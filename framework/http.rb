@@ -1,0 +1,113 @@
+require "socket"
+require "uri"
+
+# Loopback HTTP adapter for the prototype. Serves one request per connection.
+module HTTP
+  def self.run(build, requested_port, operations)
+    server = TCPServer.new("127.0.0.1", requested_port)
+    port = server.addr[1].to_i
+    origin = "http://127.0.0.1:#{port}"
+    $stdout.sync = true
+    puts "Ruby JSX prototype at #{origin}"
+
+    while true
+      socket = server.accept
+      begin
+        response = read_request(socket, build, origin, operations)
+        write_response(socket, response) unless response.nil?
+      rescue IOError, SystemCallError
+        # A client can close the connection before the response is written.
+      rescue StandardError => error
+        warn(error.message)
+        write_response(socket, Response.text("Internal server error", 500))
+      ensure
+        socket.close
+      end
+    end
+  end
+
+  def self.read_request(socket, build, origin, operations)
+    line = socket.gets(8192)
+    return nil if line.nil?
+    return Response.text("Bad request", 400) unless line.end_with?("\r\n")
+
+    request = line.strip.split(" ")
+    return Response.text("Bad request", 400) unless request.length == 3 && request[2] == "HTTP/1.1"
+    method, target = request
+    path = target.split("?", 2)[0]
+    return Response.text("Bad request", 400) unless path.start_with?("/")
+
+    headers = {}
+    header_bytes = 0
+    while true
+      line = socket.gets(8192)
+      return Response.text("Bad request", 400) if line.nil? || !line.end_with?("\r\n")
+      break if line == "\r\n"
+
+      header_bytes += line.bytesize
+      return Response.text("Bad request", 400) if header_bytes > 16_384
+
+      key, value = line.split(":", 2)
+      return Response.text("Bad request", 400) if value.nil? || headers.key?(key.downcase)
+
+      headers[key.downcase] = value.strip
+    end
+
+    expected_host = origin.delete_prefix("http://")
+    return Response.text("Forbidden", 403) unless headers["host"] == expected_host
+    return Response.text("Bad request", 400) if headers.key?("transfer-encoding")
+
+    if method == "POST"
+      return Response.text("Forbidden", 403) unless headers["origin"] == origin
+      media_type = headers.fetch("content-type", "").split(";", 2).first.to_s.strip.downcase
+      return Response.text("Unsupported media type", 415) unless media_type == "application/x-www-form-urlencoded"
+
+      length = headers.fetch("content-length", "")
+      return Response.text("Bad request", 400) unless length.match?(/\A[0-9]{1,6}\z/)
+      size = length.to_i
+      return Response.text("Request too large", 413) if size > 65_536
+
+      body = socket.read(size)
+      return Response.text("Bad request", 400) if body.nil? || body.bytesize != size
+      begin
+        form = URI.decode_www_form(body).to_h
+      rescue ArgumentError
+        return Response.text("Invalid form data", 400)
+      end
+      return Routes.dispatch(method, path, form, operations)
+    end
+
+    if method == "GET" && path.start_with?("/assets/")
+      return asset(build, path.delete_prefix("/assets/"))
+    end
+
+    Routes.dispatch(method, path, {}, operations)
+  end
+
+  def self.asset(build, name)
+    allowed = ["ruby-jsx.js", "wasi/index.js", "wasi/wasi.js", "wasi/wasi_defs.js",
+               "wasi/fd.js", "wasi/fs_mem.js", "wasi/fs_opfs.js", "wasi/debug.js", "wasi/strace.js"]
+    client_module = name.match?(%r{\Aclient/[a-z][a-z0-9_]*\.wasm\z})
+    return Response.text("Not found", 404) unless allowed.include?(name) || client_module
+
+    file = File.join(build, "assets", name)
+    return Response.text("Not found", 404) unless File.file?(file)
+
+    type = name.end_with?(".wasm") ? "application/wasm" : "text/javascript; charset=utf-8"
+    Response.new(200, type, File.binread(file))
+  end
+
+  def self.write_response(socket, response)
+    reasons = {200 => "OK", 201 => "Created", 303 => "See Other", 400 => "Bad Request", 403 => "Forbidden",
+               404 => "Not Found", 413 => "Content Too Large", 415 => "Unsupported Media Type",
+               422 => "Unprocessable Content", 500 => "Internal Server Error"}
+    reason = reasons.fetch(response.code, "")
+    head = "HTTP/1.1 #{response.code} #{reason}\r\n" +
+           "Content-Type: #{response.type}\r\n" +
+           "Content-Length: #{response.body.bytesize}\r\n" +
+           "X-Content-Type-Options: nosniff\r\nConnection: close\r\n"
+    head += "Location: #{response.location}\r\n" unless response.location.empty?
+    socket.write(head + "\r\n")
+    socket.write(response.body)
+  end
+end
