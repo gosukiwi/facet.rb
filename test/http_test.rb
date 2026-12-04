@@ -135,6 +135,33 @@ class HTTPTest < Minitest::Test
     assert_includes socket.string.lines, "Location: /items/42\r\n"
   end
 
+  def test_response_rejects_control_characters_in_content_type
+    ["\r", "\n", "\x00", "\x1f", "\x7f"].each do |control|
+      error = assert_raises(ArgumentError) { Response.new(200, "text/plain#{control}", "") }
+      assert_includes error.message, "Content-Type"
+    end
+  end
+
+  def test_redirect_rejects_control_characters_in_location
+    ["\r", "\n", "\x00", "\x1f", "\x7f"].each do |control|
+      error = assert_raises(ArgumentError) { Response.redirect("/items/42#{control}") }
+      assert_includes error.message, "Location"
+    end
+  end
+
+  def test_response_keeps_validated_header_values
+    type = +"text/plain;\tcharset=utf-8"
+    location = +"/items/42"
+    response = Response.new(303, type, "", location)
+    type.replace("text/html")
+    location.replace("/items/43")
+
+    assert_equal "text/plain;\tcharset=utf-8", response.type
+    assert_equal "/items/42", response.location
+    assert_predicate response.type, :frozen?
+    assert_predicate response.location, :frozen?
+  end
+
   private
 
   def read(request)

@@ -18,7 +18,7 @@ module Facet
 
     def snapshot
       files = {}
-      build = File.join(@app, "build")
+      build = generated_directory
       pending = [@app, __dir__]
       visited = {}
       until pending.empty?
@@ -27,12 +27,16 @@ module Facet
           stat = File.stat(path)
           if stat.directory?
             directory = File.realpath(path)
-            next if directory == build || %w[.git node_modules].include?(File.basename(directory))
+            next if directory == build || directory.start_with?(build + File::SEPARATOR)
+            next if %w[.git node_modules].include?(File.basename(directory))
+
+            files[path] = directory if path != directory
             next if visited[directory]
+
             visited[directory] = true
             pending.concat(Dir.children(directory).map { |name| File.join(directory, name) })
           elsif %w[.rb .rbx .js .c].include?(File.extname(path))
-            files[path] = stat.mtime
+            files[path] = File.symlink?(path) ? [File.realpath(path), stat.mtime] : stat.mtime
           end
         rescue Errno::ENOENT, Errno::ENOTDIR, Errno::ELOOP, Errno::EACCES
           # The next poll picks up entries that move or become readable.
@@ -68,6 +72,13 @@ module Facet
     end
 
     private
+
+    def generated_directory
+      path = File.join(@app, "build")
+      File.realdirpath(path)
+    rescue Errno::ENOENT, Errno::ENOTDIR, Errno::ELOOP, Errno::EACCES
+      path
+    end
 
     def rebuild(workspace)
       started = monotonic_time
