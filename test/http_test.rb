@@ -7,6 +7,9 @@ require_relative "../framework/response"
 
 module Routes
   def self.dispatch(method, path, form, operations, accept)
+    if path == "/tags"
+      return Response.json([form["tag"], form.fetch("missing", "fallback"), form.get_all("tag"), form.get_all("missing")])
+    end
     return Response.new(422, "text/html", "<body>Invalid</body>") if path == "/html"
     Response.json({"method" => method, "path" => path, "form" => form, "operations" => operations, "accept" => accept})
   end
@@ -70,6 +73,15 @@ class HTTPTest < Minitest::Test
     assert_equal 200, response.code
     assert_equal({"title" => "Hello world", "body" => "café"}, JSON.parse(response.body).fetch("form"))
     assert_equal "application/json", JSON.parse(response.body).fetch("accept")
+  end
+
+  def test_preserves_repeated_post_fields_in_submission_order
+    data = "tag=ruby&other=x&tag=&tag=web%2Bassembly&tag=ruby"
+    request = "POST /tags HTTP/1.1\r\nHost: #{HOST}\r\nOrigin: #{ORIGIN}\r\n" +
+              "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: #{data.bytesize}\r\n\r\n#{data}"
+    response = read(request)
+    assert_equal 200, response.code
+    assert_equal ["ruby", "fallback", ["ruby", "", "web+assembly", "ruby"], []], JSON.parse(response.body)
   end
 
   def test_rejects_a_different_host_or_missing_or_foreign_origin

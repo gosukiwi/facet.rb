@@ -1,6 +1,7 @@
 require "socket"
 require "uri"
 require_relative "request"
+require_relative "form_data"
 
 # Loopback HTTP adapter for the prototype. Serves one request per connection.
 module HTTP
@@ -77,7 +78,7 @@ module HTTP
       body = socket.read(size)
       return Response.text("Bad request", 400) if body.nil? || body.bytesize != size
       begin
-        form = URI.decode_www_form(body).to_h
+        form = Facet::FormData.new(URI.decode_www_form(body))
       rescue ArgumentError
         return Response.text("Invalid form data", 400)
       end

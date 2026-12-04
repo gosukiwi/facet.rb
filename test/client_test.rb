@@ -3,9 +3,10 @@ require "json"
 require "open3"
 require "tmpdir"
 require_relative "../framework/rbx"
+require_relative "../framework/build_client"
 
 class ClientTest < Minitest::Test
-  BUILDER = File.expand_path("../framework/build_client.rb", __dir__)
+
 
   def test_each_mount_initializes_and_retains_independent_ruby_state
     component = <<~RUBY
@@ -107,8 +108,8 @@ class ClientTest < Minitest::Test
     RBX
     Dir.mktmpdir("facet-event") do |directory|
       browser_output = File.join(directory, "counter.browser.rb")
-      RBX.new(source, "counter.client.rbx").compile(client: "counter", browser_output: browser_output)
-      result = run_client(File.read(browser_output), <<~RUBY, value_method: "label")
+      compiled = RBX.new(source, "counter.client.rbx").compile_view(client: "counter", browser_output: browser_output)
+      result = run_client(compiled.browser_component, <<~RUBY)
         first = FacetClient.mount(JSON.generate({"value" => 4}))
         second = FacetClient.mount(JSON.generate({"value" => nil}))
         initial = FacetClient.value(first)
@@ -151,8 +152,8 @@ class ClientTest < Minitest::Test
     RBX
     Dir.mktmpdir("facet-label") do |directory|
       browser_output = File.join(directory, "label.browser.rb")
-      RBX.new(source, "label.client.rbx").compile(client: "label", browser_output: browser_output)
-      result = run_client(File.read(browser_output), <<~RUBY, value_method: "label")
+      compiled = RBX.new(source, "label.client.rbx").compile_view(client: "label", browser_output: browser_output)
+      result = run_client(compiled.browser_component, <<~RUBY)
         handle = FacetClient.mount("First")
         puts JSON.generate([FacetClient.value(handle), FacetClient.update(handle, "Next")])
       RUBY
@@ -183,8 +184,8 @@ class ClientTest < Minitest::Test
     RBX
     Dir.mktmpdir("facet-response") do |directory|
       browser_output = File.join(directory, "form.browser.rb")
-      RBX.new(source, "form.client.rbx").compile(client: "form", browser_output: browser_output)
-      result = run_client(File.read(browser_output), <<~RUBY, value_method: "label")
+      compiled = RBX.new(source, "form.client.rbx").compile_view(client: "form", browser_output: browser_output)
+      result = run_client(compiled.browser_component, <<~RUBY)
         handle = FacetClient.mount(JSON.generate({"value" => nil}))
         payload = {"type" => "response", "handler" => "submitted"}
         rejected = payload.merge("status" => 422, "body" => ["Try again"])
@@ -204,9 +205,14 @@ class ClientTest < Minitest::Test
     Dir.mktmpdir("facet-client") do |directory|
       component = File.join(directory, "counter.client.rb")
       entry = File.join(directory, "entry.rb")
-      File.write(component, source)
-      output, status = Open3.capture2e(RbConfig.ruby, BUILDER, component, entry, value_method)
-      assert status.success?, output
+      if source.is_a?(Facet::BrowserComponent)
+        descriptor = source
+      else
+        File.write(component, source)
+        descriptor = Facet::BrowserComponent.from_ruby(component)
+        descriptor = descriptor.with(adapter: :label) if value_method == "label"
+      end
+      Facet::BuildClient.write(descriptor, entry)
 
       output, status = Open3.capture2e(RbConfig.ruby, "-rjson", "-r", entry, "-e", script)
       assert status.success?, output

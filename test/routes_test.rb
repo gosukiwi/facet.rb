@@ -129,7 +129,7 @@ class RoutesTest < Minitest::Test
     default = '<section data-ruby-component="counter"><input name="title" value="hi"><output aria-label="Count">2</output></section>'
     prefilled = '<section data-ruby-component="counter"><input name="body" value="asd"><output aria-label="Body count">3</output></section>'
     assert_equal "<!doctype html>\n<main>#{default}#{prefilled}</main>", dispatch("GET", "/")[2]
-    browser_path = File.read(File.join(@root, "build", "client_views.list")).strip
+    browser_path = File.join(@root, "build/views/components/counter.client.rb.browser.rb")
     browser_source = File.read(browser_path)
     namespace = Module.new
     namespace.module_eval(browser_source)

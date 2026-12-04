@@ -1,6 +1,7 @@
 require "prism"
 require "ripper"
 require "strscan"
+require_relative "browser_component"
 
 # RBX expressions begin at the start of a Ruby line, optionally after "return".
 # The rest of the file is ordinary Ruby. Tags may span several lines.
@@ -18,7 +19,13 @@ class RBX
     @events = []
   end
 
-  def compile(client: nil, browser_output: nil, &resolve_import)
+  Compilation = Data.define(:server_source, :browser_component)
+
+  def compile(**options, &resolve_import)
+    compile_view(**options, &resolve_import).server_source
+  end
+
+  def compile_view(client: nil, browser_output: nil, &resolve_import)
     @client = client
     output, roots = lower_markup
     parsed = Prism.parse(output)
@@ -30,6 +37,16 @@ class RBX
     edits = resolve_import ? import_edits(parsed.value, &resolve_import) : []
     if client
       owner, render = client_render(parsed.value)
+      if browser_output
+        adapter = if @handlers.any?
+          :events
+        elsif owner.is_a?(Prism::ModuleNode)
+          :module_update
+        else
+          :label
+        end
+        component = Facet::BrowserComponent.new(client, browser_output, owner.constant_path.slice, adapter)
+      end
       if @handlers.any?
         event_view_edits(owner, render, roots, client, output, edits, browser_output)
       else
@@ -37,7 +54,7 @@ class RBX
           view_methods = owner.body.body.grep(Prism::DefNode).select do |method|
             roots.keys.any? { |offset| method.location.start_offset <= offset && offset < method.location.end_offset }
           end
-          write_browser_view(browser_output, output, view_methods, edits, owner)
+          write_browser_view(browser_output, output, view_methods, edits)
         end
         edits << mount_edit(render, roots, client)
         if render.receiver.nil?
@@ -45,7 +62,7 @@ class RBX
         end
       end
     end
-    apply_edits(output, edits)
+    Compilation.new(apply_edits(output, edits), component)
   end
 
   private
@@ -58,7 +75,7 @@ class RBX
     bytes.force_encoding(output.encoding)
   end
 
-  def write_browser_view(path, output, view_methods, edits, owner)
+  def write_browser_view(path, output, view_methods, edits)
     locations = view_methods.map(&:location)
     browser_edits = edits.reject do |offset, _, _|
       locations.any? { |location| location.start_offset <= offset && offset < location.end_offset }
@@ -66,13 +83,7 @@ class RBX
     locations.each do |location|
       browser_edits << [location.start_offset, location.length, "\n" * (location.end_line - location.start_line)]
     end
-    write_browser_source(path, output, browser_edits, owner, "legacy")
-  end
-
-  def write_browser_source(path, output, edits, owner, mode)
-    declaration = owner.is_a?(Prism::ClassNode) ? "class" : "module"
-    metadata = "# facet-browser-view: #{mode} #{declaration} #{owner.constant_path.slice}"
-    File.write(path, "#{apply_edits(output, edits)}\n#{metadata}\n")
+    File.write(path, apply_edits(output, browser_edits))
   end
 
   def lower_markup
@@ -214,7 +225,7 @@ class RBX
     keywords = render_keywords(render)
     if browser_output
       browser_entry = event_browser_entry(owner, keywords, methods)
-      write_browser_source(browser_output, output, edits + [[output.bytesize, 0, browser_entry]], owner, "event")
+      File.write(browser_output, apply_edits(output, edits + [[output.bytesize, 0, browser_entry]]))
     end
 
     initial_value = "__facet_initial_value"

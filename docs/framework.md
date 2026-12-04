@@ -123,3 +123,12 @@ included. Facet.rb reuses the linked WASM when the C, header, host adapter, buil
 recipe, runtime archive, and package objects match. The cache keeps the latest
 successful link for each component. Restart the dev server after replacing the
 toolchain. `bin/build` uses Spinel’s release defaults.
+
+POST handlers receive a `Facet::FormData` hash. For a submission such as
+`tag=ruby&tag=wasm`, `form["tag"]` and `form.fetch("tag")` return `"wasm"`.
+Use `form.get_all("tag")` for all submitted values in order, including duplicates
+and empty strings. A missing name returns an empty array from `get_all`.
+
+RBX compilation produces server source and an optional browser component
+descriptor. The descriptor carries the generated Ruby path, component name,
+render owner, and adapter directly to the WASM entry generator.

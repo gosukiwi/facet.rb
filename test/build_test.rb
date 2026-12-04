@@ -10,6 +10,7 @@ class BuildTest < Minitest::Test
       name = "a" * 240
       source = File.join(root, "#{name}.client.rb")
       File.write(source, "class Badge\nend")
+      component = Facet::BrowserComponent.from_ruby(source)
       build = Facet::Build.new(root, {"SPINEL_DIR" => root, "WASI_SDK" => root})
       generated_c = "first"
       links = 0
@@ -27,27 +28,27 @@ class BuildTest < Minitest::Test
       end
       cache = File.join(root, "cache")
       wasm = File.join(root, "assets/client/#{name}.wasm")
-      build.send(:compile_client, root, source, cache)
+      build.send(:compile_client, root, component, cache)
       File.unlink(wasm)
-      build.send(:compile_client, root, source, cache)
+      build.send(:compile_client, root, component, cache)
       assert_equal 1, links
       assert_equal "first", File.read(wasm)
       generated_c = "second"
       link_fails = true
-      assert_raises(RuntimeError) { build.send(:compile_client, root, source, cache) }
+      assert_raises(RuntimeError) { build.send(:compile_client, root, component, cache) }
       link_fails = false
       generated_c = "first"
-      build.send(:compile_client, root, source, cache)
+      build.send(:compile_client, root, component, cache)
       assert_equal 2, links
       assert_equal "first", File.read(wasm)
 
       generated_c = "second"
-      build.send(:compile_client, root, source, cache)
+      build.send(:compile_client, root, component, cache)
       assert_equal 3, links
       assert_equal "second", File.read(wasm)
 
       generated_c = "first"
-      build.send(:compile_client, root, source, cache)
+      build.send(:compile_client, root, component, cache)
       assert_equal 4, links
       assert_equal "first", File.read(wasm)
     end
