@@ -253,3 +253,16 @@ private application interface. Forward the browser's Host and Origin to the
 HTTP backend. An HTTPS public origin enables Secure on cookies. Forwarded
 headers cannot select the public origin. The bundled database driver uses
 plain TCP and targets a trusted local PostgreSQL connection.
+
+Run the same HTTP workflow against each backend. The PostgreSQL test creates
+and removes a separate database per test and needs a role with CREATEDB.
+
+```sh
+ruby examples/posts/test/posts_http_test.rb
+FACET_TEST_PG_URL=postgresql://postgres:localtest@127.0.0.1:5433/postgres \
+  ruby examples/posts/test/posts_http_test.rb
+FACET_TEST_PG_URL=postgresql://postgres:localtest@127.0.0.1:5433/postgres \
+  ruby examples/posts/test/postgres_migrations_test.rb
+```
+
+When finished with the disposable test container, run `podman rm -f facet-posts-pg`.

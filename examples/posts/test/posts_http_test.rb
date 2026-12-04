@@ -1,25 +1,32 @@
 require "minitest/autorun"
 require "net/http"
 require "json"
-require "tmpdir"
+require "socket"
+require_relative "disposable_database"
 require "sqlite3"
 require_relative "../../../framework/migrate"
 
 class PostsHTTPTest < Minitest::Test
+  include DisposableDatabase
+
   APP = File.expand_path("..", __dir__)
 
   def test_account_workflow_across_independent_clients_and_restart
     skip "Build the posts app first" unless File.executable?(File.join(APP, "build/server"))
-    Dir.mktmpdir do |dir|
-      @database = File.join(dir, "accounts.sqlite3")
+    with_database do |database|
+      @database = database
       Facet::Migrate.new(APP, @database).run
       start_server
+      assert_equal "ok", get("/health?private=log-secret").body
+      assert_equal "404", get("/__facet/version").code
+      refute_includes get("/signup").body, "/__facet/version"
       assert_includes get("/signup").body, 'autocomplete="new-password"'
       assert_includes get("/login").body, 'autocomplete="current-password"'
       assert_includes authenticate("/signup", "invalid", "nothing").body, "valid email"
       signup = authenticate("/signup", "author@example.org", "correct horse")
       assert_equal "303", signup.code
       first = signup.fetch("Set-Cookie").split(";").first
+      assert_includes signup.fetch("Set-Cookie"), "; Secure"
       assert_match(/HttpOnly/, signup.fetch("Set-Cookie"))
       assert_includes get("/account", first).body, "signed in as author"
       assert_includes get("/account").body, 'href="/signup"'
@@ -36,7 +43,11 @@ class PostsHTTPTest < Minitest::Test
       assert_includes post("/logout", {}, rotated).fetch("Set-Cookie"), "Max-Age=0"
       assert_includes get("/account", rotated).body, 'href="/signup"'
       fresh = authenticate("/login", "author@example.org", "correct horse").fetch("Set-Cookie").split(";").first
-      SQLite3::Database.new(@database) { |db| db.execute("UPDATE sessions SET expires_at = 0") }
+      if ENV["FACET_TEST_PG_URL"]
+        PG.connect(@database) { |db| db.exec("UPDATE sessions SET expires_at = 0") }
+      else
+        SQLite3::Database.new(@database) { |db| db.execute("UPDATE sessions SET expires_at = 0") }
+      end
       assert_includes get("/account", fresh).body, 'href="/signup"'
     ensure
       stop_server
@@ -45,8 +56,8 @@ class PostsHTTPTest < Minitest::Test
 
   def test_native_draft_workflow_and_public_read_boundaries
     skip "Build the posts app first" unless File.executable?(File.join(APP, "build/server"))
-    Dir.mktmpdir do |dir|
-      @database = File.join(dir, "posts.sqlite3")
+    with_database do |database|
+      @database = database
       Facet::Migrate.new(APP, @database).run
       start_server
       owner = authenticate("/signup", "owner@example.org", "correct horse").fetch("Set-Cookie").split(";").first
@@ -79,6 +90,8 @@ class PostsHTTPTest < Minitest::Test
       refute_includes get("/posts?q=unique", owner).body, "Private unique title"
 
       assert_equal detail, post(detail, {"action" => "publish"}, owner).fetch("Location")
+      stop_server
+      start_server
       assert_includes get(detail).body, "Owner draft"
       assert_equal "200", get(api_detail).code
       assert_includes get("/posts?q=unique").body, detail
@@ -112,20 +125,26 @@ class PostsHTTPTest < Minitest::Test
   private
 
   def start_server
-    @server = IO.popen([File.join(APP, "build/server"), "0", @database])
-    @origin = @server.readline.split.last
+    @port = TCPServer.open("127.0.0.1", 0) { |socket| socket.addr[1] }
+    @origin = "https://authors.example"
+    env = {"FACET_ENV" => "production", "FACET_BIND" => "127.0.0.1", "FACET_PORT" => @port.to_s,
+           "FACET_ORIGIN" => @origin, "FACET_DATABASE" => @database}
+    @server = IO.popen([env, File.join(APP, "build/server")], err: [:child, :out])
+    assert_equal "Facet.rb at #{@origin}", @server.readline.chomp
   end
 
   def stop_server
     return unless @server
     Process.kill("TERM", @server.pid)
+    logs = @server.read
     @server.close
     @server = nil
+    refute_empty logs
+    assert logs.lines.all? { |line| /\Arequest status=[0-9]{3}\n\z/.match?(line) }, "Log contains request data"
   end
 
   def get(path, cookie = "")
-    uri = URI(@origin + path)
-    Net::HTTP.start(uri.host, uri.port) { |http| http.get(uri.request_uri, {"Cookie" => cookie}) }
+    Net::HTTP.start("127.0.0.1", @port) { |http| http.get(path, {"Cookie" => cookie, "Host" => "authors.example"}) }
   end
 
   def authenticate(path, email, password, cookie = "")
@@ -135,9 +154,10 @@ class PostsHTTPTest < Minitest::Test
   def post(path, fields, cookie, origin = @origin)
     uri = URI(@origin + path)
     request = Net::HTTP::Post.new(uri)
+    request["Host"] = "authors.example"
     request["Origin"] = origin
     request["Cookie"] = cookie
     request.set_form_data(fields)
-    Net::HTTP.start(uri.host, uri.port) { |http| http.request(request) }
+    Net::HTTP.start("127.0.0.1", @port) { |http| http.request(request) }
   end
 end
