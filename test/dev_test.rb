@@ -30,7 +30,7 @@ class DevTest < Minitest::Test
       Dir.mkdir(app)
       source = File.join(File.realpath(app), "application.rb")
       File.write(source, "module Application; end")
-      dev = RubyJSX::Dev.new(app, 3000, [])
+      dev = Facet::Dev.new(app, 3000, [])
       initial = dev.snapshot
 
       File.rename(app, moved)
@@ -44,7 +44,7 @@ class DevTest < Minitest::Test
     Dir.mktmpdir do |root|
       app = File.join(root, "app")
       Dir.mkdir(app)
-      dev = RubyJSX::Dev.new(app, 3000, [])
+      dev = Facet::Dev.new(app, 3000, [])
       dev.define_singleton_method(:snapshot) do
         File.rename(app, File.join(root, "moved"))
         shutdown
