@@ -1,4 +1,4 @@
-export function componentGet(root, lifetime, deliver) {
+export function componentRequest(root, lifetime, deliver) {
   let pending;
   lifetime.addEventListener("abort", () => pending?.abort(), { once: true });
 
