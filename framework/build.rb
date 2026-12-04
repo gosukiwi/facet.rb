@@ -28,7 +28,8 @@ module RubyJSX
         File.open(output) do |lock|
           raise "Could not lock build directory #{output}" unless lock.flock(File::LOCK_EX)
 
-          Thread.handle_interrupt(Interrupt => :never) { publish(stage, output) }
+          # Finish publishing or rolling back before acting on INT or TERM.
+          Thread.handle_interrupt(SignalException => :never) { publish(stage, output) }
         end
       end
     end

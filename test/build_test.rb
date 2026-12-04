@@ -29,7 +29,7 @@ class BuildTest < Minitest::Test
     end
   end
 
-  def test_failed_publication_restores_the_existing_browser_build
+  def test_publication_keeps_a_complete_browser_build_after_rename_failure_or_sigterm
     Dir.mktmpdir do |root|
       FileUtils.cp_r(File.expand_path("../framework", __dir__), root)
       write(root, "node_modules/@bjorn3/browser_wasi_shim/dist/index.js", "shim")
@@ -66,27 +66,38 @@ class BuildTest < Minitest::Test
 
       page = File.join(root, "app/app/page.rbx")
       File.write(page, File.read(page).sub("First", "Second"))
-      failure_log, failure_status = run_browser_build(root, "second", fail_publish: true)
+      failure_log, failure_status = run_browser_build(root, "second", publish_failure: :rename)
       refute failure_status.success?
       assert_includes failure_log, "late publication failure"
       assert_equal before, artifacts.to_h { |path| [path, File.binread(File.join(output, path))] }
+
+      termination_log, termination_status = run_browser_build(root, "second", publish_failure: :term)
+      assert_equal Signal.list.fetch("TERM"), termination_status.termsig, termination_log
+      assert_equal "server second", File.read(File.join(output, "server"))
+      assert_equal "wasm second", File.read(File.join(output, "assets/client/counter.wasm"))
+      assert_equal "data", File.read(File.join(output, "posts.sqlite3"))
     end
   end
 
   private
 
-  def run_browser_build(root, revision, fail_publish: false)
+  def run_browser_build(root, revision, publish_failure: nil)
     toolchain = File.join(root, "toolchain")
     env = {"SPINEL_DIR" => toolchain, "WASI_SDK" => toolchain, "REVISION" => revision}
     script = <<~'RUBY'
-      root, fail_publish = ARGV
+      root, publish_failure = ARGV
       require File.join(root, "framework/build")
-      if fail_publish == "true"
+      unless publish_failure.empty?
         output = File.join(File.realpath(root), "app/build/server")
         File.singleton_class.prepend(Module.new do
           define_method(:rename) do |source, target|
             if target == output && File.read(source) == "server second"
-              raise Errno::EACCES, "late publication failure"
+              case publish_failure
+              when "rename"
+                raise Errno::EACCES, "late publication failure"
+              when "term"
+                Process.kill("TERM", Process.pid)
+              end
             end
             super(source, target)
           end
@@ -94,7 +105,7 @@ class BuildTest < Minitest::Test
       end
       RubyJSX::Build.new(File.join(root, "app")).run
     RUBY
-    Open3.capture2e(env, RbConfig.ruby, "-e", script, root, fail_publish.to_s)
+    Open3.capture2e(env, RbConfig.ruby, "-e", script, root, publish_failure.to_s)
   end
 
   def write(root, relative, content)
