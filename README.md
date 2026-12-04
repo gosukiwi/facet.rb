@@ -128,6 +128,8 @@ Run `bin/test` with CRuby and Minitest installed (`gem install minitest`).
 The suite uses temporary app fixtures to exercise RBX compilation, route
 generation, HTTP request handling, and client instance state. It runs without building Spinel,
 installing the WASI SDK, or starting the example app.
+With `SPINEL_DIR` and `WASI_SDK` set and npm dependencies installed, the suite
+also checks WASM reuse and invalidation with the pinned toolchain.
 
 ## Development server
 

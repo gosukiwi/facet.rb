@@ -81,6 +81,22 @@ class HTTPTest < Minitest::Test
     end
   end
 
+  def test_serves_the_browser_bridge_to_existing_layouts
+    Dir.mktmpdir("facet-assets") do |build|
+      assets = File.join(build, "assets")
+      FileUtils.mkdir_p(assets)
+      File.write(File.join(assets, "facet.js"), "import './wasi/index.js';")
+
+      %w[facet.js ruby-jsx.js].each do |name|
+        request = "GET /assets/#{name} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"
+        asset = HTTP.read_request(StringIO.new(request), build, ORIGIN, "fixture")
+        assert_equal 200, asset.code
+        assert_equal "text/javascript; charset=utf-8", asset.type
+        assert_equal "import './wasi/index.js';", asset.body
+      end
+    end
+  end
+
   def test_writes_the_byte_length_and_location
     socket = StringIO.new
     HTTP.write_response(socket, Response.text("café", 201))

@@ -36,6 +36,75 @@ class BuildTest < Minitest::Test
     end
   end
 
+  def test_dev_build_reuses_wasm_across_stages_and_relinks_for_an_import_edit
+    skip "Set SPINEL_DIR and WASI_SDK to run the pinned build test" unless ENV["SPINEL_DIR"] && ENV["WASI_SDK"]
+
+    Dir.mktmpdir do |app|
+      FileUtils.mkdir_p([File.join(app, "app"), File.join(app, "client")])
+      File.write(File.join(app, "application.rb"), <<~RUBY)
+        module Application
+          def self.operations(_build, _args)
+            "fixture"
+          end
+        end
+      RUBY
+      page = File.join(app, "app/page.rbx")
+      File.write(page, <<~RBX)
+        module Page
+          def self.render(_operations, _params)
+            <p>First</p>
+          end
+        end
+      RBX
+      File.write(File.join(app, "client/badge.client.rb"), <<~RUBY)
+        require_relative "label"
+
+        class Badge
+          attr_reader :value
+
+          def initialize(text)
+            update(text)
+          end
+
+          def update(text)
+            @value = Label.format(text)
+          end
+        end
+      RUBY
+      label = File.join(app, "client/label.rb")
+      File.write(label, <<~RUBY)
+        module Label
+          def self.format(text)
+            "first " + text
+          end
+        end
+      RUBY
+
+      build = Facet::Build.new(app)
+      links = 0
+      clang = File.join(ENV.fetch("WASI_SDK"), "bin/clang")
+      build.define_singleton_method(:command) do |*args|
+        links += 1 if args.first == clang
+        super(*args)
+      end
+      cache = File.join(app, "cache")
+      rebuild = ->(version) do
+        output = File.join(app, version)
+        build.run(output, dev_version: version, cache: cache)
+        Digest::SHA256.file(File.join(output, "assets/client/badge.wasm")).hexdigest
+      end
+
+      initial = rebuild.call("initial")
+      assert_equal 1, links
+      File.write(page, File.read(page).sub("First", "Second"))
+      assert_equal initial, rebuild.call("server-edit")
+      assert_equal 1, links
+      File.write(label, File.read(label).sub("first", "second"))
+      refute_equal initial, rebuild.call("import-edit")
+      assert_equal 2, links
+    end
+  end
+
   def test_failed_recompile_preserves_the_server_and_database
     Dir.mktmpdir do |app|
       spinel = File.join(app, "spinel")
