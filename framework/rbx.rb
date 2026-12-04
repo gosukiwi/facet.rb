@@ -1,4 +1,5 @@
 require "prism"
+require "ripper"
 require "strscan"
 
 # RBX expressions begin at the start of a Ruby line, optionally after "return".
@@ -11,6 +12,8 @@ class RBX
     @source = source
     @path = path
     @input = StringScanner.new(source)
+    @line_number = 1
+    @line_offset = 0
     @handlers = []
     @events = []
   end
@@ -75,31 +78,63 @@ class RBX
   def lower_markup
     output = +""
     roots = {}
-    until @input.eos?
-      prefix = @input.check(/[ \t]*(?:return[ \t]+)?(?=<[A-Za-z])/)
-      if prefix && ruby_markup_position?(output)
-        @input.pos += prefix.bytesize
-        start_line = line
-        output << prefix
-        roots[output.bytesize] = @input.check(/<[A-Za-z][\w-]*/)
-        markup = element
-        output << markup
-        output << "\n" * (line - start_line - markup.count("\n"))
-        tail = @input.scan(/[ \t]*(?:#[^\n]*)?(?:\n|\z)/)
-        error("expected end of line after markup") unless tail
-        output << tail
-      else
-        output << @input.scan(/[^\n]*\n|[^\n]+\z/)
+    # Feed the Ruby lexer ordinary source lines and one identifier for each
+    # possible markup expression. Its token callback distinguishes Ruby code
+    # from a heredoc, quoted string, block comment, or data section.
+    lexer = MarkupLexer.new(@source) do |lines|
+      until @input.eos?
+        prefix = @input.check(/[ \t]*(?:return[ \t]+)?(?=<[A-Za-z])/)
+        if prefix && lexer.markup?(lines)
+          @input.pos += prefix.bytesize
+          start_line = line
+          output << prefix
+          roots[output.bytesize] = @input.check(/<[A-Za-z][\w-]*/)
+          markup = element
+          output << markup
+          output << "\n" * (line - start_line - markup.count("\n"))
+          tail = @input.scan(/[ \t]*(?:#[^\n]*)?(?:\n|\z)/)
+          error("expected end of line after markup") unless tail
+          output << tail
+          # Keep this one expression in the lexer stream. Seeing the lowered
+          # Ruby matters when an interpolation introduces a local variable.
+          ".itself(#{markup})\n".each_line { |ruby_line| lines << ruby_line }
+        else
+          source_line = @input.scan(/[^\n]*\n|[^\n]+\z/)
+          output << source_line
+          lines << source_line
+        end
       end
     end
+    lexer.parse
+    output << @input.rest # Ripper stops reading at __END__.
     [output, roots]
   end
 
-  def ruby_markup_position?(output)
-    # The probe is a Ruby identifier only outside a string, heredoc, or comment.
-    tokens = Prism.lex(output + "facet_rbx_markup\n").value
-    tokens.any? { |token, _state| token.type == :IDENTIFIER && token.location.start_offset == output.bytesize }
+  class MarkupLexer < Ripper
+    def initialize(source, &lines)
+      @lines = Enumerator.new(&lines)
+      @probe = "facetmarkupprobe"
+      @probe += "x" while source.include?(@probe)
+      super(self)
+    end
+
+    def gets
+      @lines.next
+    rescue StopIteration
+      nil
+    end
+
+    def markup?(lines)
+      @in_code = false
+      lines << @probe + "\n"
+      @in_code
+    end
+
+    def on_ident(token)
+      @in_code = true if token == @probe
+    end
   end
+  private_constant :MarkupLexer
 
   def import_edits(program)
     replacements = []
@@ -345,17 +380,25 @@ class RBX
   def expression
     expect(/\{/)
     start = @input.pos
-    depth = 1
-    Prism.lex("{" + @input.rest).value.drop(1).each do |token, _state|
-      depth += 1 if %i[BRACE_LEFT LAMBDA_BEGIN].include?(token.type)
-      next unless token.type == :BRACE_RIGHT
+    # Ask Prism for just enough Ruby to find the matching brace. Grow the
+    # window for long expressions, keeping short interpolations local.
+    available = @source.bytesize - start
+    length = [128, available].min
+    loop do
+      depth = 1
+      snippet = @source.byteslice(start, length)
+      Prism.lex("{" + snippet).value.drop(1).each do |token, _state|
+        depth += 1 if %i[BRACE_LEFT LAMBDA_BEGIN].include?(token.type)
+        next unless token.type == :BRACE_RIGHT
+        depth -= 1
+        next unless depth.zero?
 
-      depth -= 1
-      next unless depth.zero?
-
-      finish = start + token.location.start_offset - 1
-      @input.pos = finish + 1
-      return "(" + @source.byteslice(start...finish) + ")"
+        finish = start + token.location.start_offset - 1
+        @input.pos = finish + 1
+        return "(" + @source.byteslice(start...finish) + ")"
+      end
+      break if length == available
+      length = [length * 2, available].min
     end
     error("missing } in Ruby expression")
   end
@@ -365,7 +408,9 @@ class RBX
   end
 
   def line
-    @source.byteslice(0, @input.pos).count("\n") + 1
+    @line_number += @source.byteslice(@line_offset...@input.pos).count("\n")
+    @line_offset = @input.pos
+    @line_number
   end
 
   def error(message)

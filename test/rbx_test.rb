@@ -51,6 +51,30 @@ class RBXTest < Minitest::Test
     assert_equal "<p>&lt;p&gt;Example&lt;/p&gt;&lt;b&gt;Label&lt;/b&gt;</p>", fragment.markup
   end
 
+  def test_streaming_lexer_tracks_ruby_context_between_roots
+    source = <<~'RBX'
+      def self.view
+        label = <<~'<label>'
+          <b>literal</b>
+        <label>
+        <p>{number = 6}</p>
+        half = number /2
+        return <p>{label.chomp}{half}</p>
+      end
+      __END__
+      <invalid markup in data
+    RBX
+
+    assert_equal "<p>&lt;b&gt;literal&lt;/b&gt;3</p>", render(source).markup
+    assert compile(source).end_with?("__END__\n<invalid markup in data\n")
+  end
+
+  def test_long_interpolation_keeps_braces_in_multibyte_strings
+    text = "é}" * 200
+    source = "def self.view\n  <p>{ {label: #{text.dump}}.fetch(:label) }</p>\nend\n"
+    assert_equal "<p>#{text}</p>", render(source).markup
+  end
+
   def test_omits_false_boolean_attributes_without_omitting_false_data
     fragment = render(<<~'RBX')
       def self.view
