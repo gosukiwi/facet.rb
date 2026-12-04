@@ -1,4 +1,4 @@
-# Ruby JSX framework prototype
+# Facet.rb framework prototype
 
 The framework lives in `framework/`. [The posts example](examples/posts) is
 the application a framework user would write. Spinel compiles its server to a

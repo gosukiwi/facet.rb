@@ -159,7 +159,7 @@ class RBX
     end
 
     mount = mount_edit(render, roots, client)
-    mount[2] += ' + HTML.attribute("data-ruby-props", @ruby_jsx_data)'
+    mount[2] += ' + HTML.attribute("data-ruby-props", @facet_data)'
     mount[2] += " + HTML.attribute(\"data-ruby-events\", #{@events.uniq.join(' ').dump})"
     edits << mount
     edits << [0, 0, "require \"json\"\n"]
@@ -175,11 +175,11 @@ class RBX
     edits << [output.bytesize, 0, <<~RUBY]
 
       class #{owner.constant_path.slice}
-        attr_writer :ruby_jsx_data
+        attr_writer :facet_data
 
         def self.render(#{parameters})
           instance = value.nil? ? new : new(value)
-          instance.ruby_jsx_data = JSON.generate({#{values}})
+          instance.facet_data = JSON.generate({#{values}})
           instance.render(#{props})
         end
       end
@@ -187,7 +187,7 @@ class RBX
   end
 
   def event_browser_entry(owner, keywords, methods)
-    props = keywords.map { |prop| "#{prop.name}: @ruby_jsx_props.fetch(#{prop.name.to_s.dump})" }.join(", ")
+    props = keywords.map { |prop| "#{prop.name}: @facet_props.fetch(#{prop.name.to_s.dump})" }.join(", ")
     calls = @handlers.uniq.map do |handler|
       parameters = methods.fetch(handler.to_sym).parameters&.compact_child_nodes || []
       arg = parameters.empty? ? "" : "event"
@@ -198,31 +198,31 @@ class RBX
     <<~RUBY
 
       class #{owner.constant_path.slice}
-        def self.ruby_jsx_mount(data)
+        def self.facet_mount(data)
           props = JSON.parse(data)
           value = props.fetch("value")
           instance = value.nil? ? new : new(value)
-          instance.ruby_jsx_attach(props, data)
+          instance.facet_attach(props, data)
           #{mounted}
           instance
         end
 
-        def ruby_jsx_attach(props, data)
-          @ruby_jsx_props = props
-          @ruby_jsx_data = data
+        def facet_attach(props, data)
+          @facet_props = props
+          @facet_data = data
         end
 
-        def ruby_jsx_dispatch(handler, event)
+        def facet_dispatch(handler, event)
           case handler
       #{calls}
           end
         end
 
-        def ruby_jsx_html
+        def facet_html
           render(#{props}).markup
         end
 
-        def ruby_jsx_unmount
+        def facet_unmount
           #{unmounted}
         end
       end

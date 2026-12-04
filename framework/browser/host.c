@@ -21,7 +21,7 @@ int input_capacity(void) {
 
 __attribute__((export_name("init")))
 void init(void) {
-  ruby_jsx_client();
+  facet_client();
 }
 
 __attribute__((export_name("mount")))
@@ -29,12 +29,12 @@ int mount(int length) {
   if (length < 0 || length > (int)sizeof(input)) return -1;
   sp_String *text = sp_String_new_len(input, length);
   SP_GC_ROOT_STR(text);
-  return sp_RubyJSXClient_s_mount(text);
+  return sp_FacetClient_s_mount(text);
 }
 
 __attribute__((export_name("value")))
 const char *value(int handle) {
-  return display(sp_RubyJSXClient_s_value(handle));
+  return display(sp_FacetClient_s_value(handle));
 }
 
 __attribute__((export_name("update")))
@@ -45,7 +45,7 @@ const char *update(int handle, int length) {
   }
   sp_String *text = sp_String_new_len(input, length);
   SP_GC_ROOT_STR(text);
-  return display(sp_RubyJSXClient_s_update(handle, text));
+  return display(sp_FacetClient_s_update(handle, text));
 }
 
 __attribute__((export_name("output_length")))
@@ -55,5 +55,5 @@ int output_length(void) {
 
 __attribute__((export_name("unmount")))
 void unmount(int handle) {
-  sp_RubyJSXClient_s_unmount(handle);
+  sp_FacetClient_s_unmount(handle);
 }

@@ -9,7 +9,7 @@ module HTTP
     port = server.addr[1].to_i
     origin = "http://127.0.0.1:#{port}"
     $stdout.sync = true
-    puts "Ruby JSX prototype at #{origin}"
+    puts "Facet.rb prototype at #{origin}"
 
     while true
       socket = server.accept
@@ -61,7 +61,7 @@ module HTTP
     return Response.text("Forbidden", 403) unless headers["host"] == expected_host
     return Response.text("Bad request", 400) if headers.key?("transfer-encoding")
 
-    if !dev_version.empty? && method == "GET" && path == "/__ruby_jsx/version"
+    if !dev_version.empty? && method == "GET" && path == "/__facet/version"
       return Response.text(dev_version)
     end
 
@@ -95,14 +95,14 @@ module HTTP
   def self.with_live_reload(response, version)
     return response unless response.type.start_with?("text/html")
 
-    script = "<script>setInterval(async()=>{try{const r=await fetch('/__ruby_jsx/version',{cache:'no-store'});if(r.ok && await r.text()!=='#{version}') location.reload()}catch{}},500)</script>"
+    script = "<script>setInterval(async()=>{try{const r=await fetch('/__facet/version',{cache:'no-store'});if(r.ok && await r.text()!=='#{version}') location.reload()}catch{}},500)</script>"
     body = response.body
     markup = body.include?("</body>") ? body.sub("</body>", script + "</body>") : body + script
     Response.new(response.code, response.type, markup, response.location)
   end
 
   def self.asset(build, name)
-    allowed = ["ruby-jsx.js", "morphdom.js", "wasi/index.js", "wasi/wasi.js", "wasi/wasi_defs.js",
+    allowed = ["facet.js", "morphdom.js", "wasi/index.js", "wasi/wasi.js", "wasi/wasi_defs.js",
                "wasi/fd.js", "wasi/fs_mem.js", "wasi/fs_opfs.js", "wasi/debug.js", "wasi/strace.js"]
     client_module = name.match?(%r{\Aclient/[a-z][a-z0-9_]*\.wasm\z})
     return Response.text("Not found", 404) unless allowed.include?(name) || client_module

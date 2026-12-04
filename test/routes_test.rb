@@ -23,7 +23,7 @@ class RoutesTest < Minitest::Test
   RUBY
 
   def setup
-    @root = Dir.mktmpdir("ruby-jsx-routes")
+    @root = Dir.mktmpdir("facet-routes")
     FileUtils.mkdir_p(File.join(@root, "build"))
     write("application.rb", <<~RUBY)
       module Application

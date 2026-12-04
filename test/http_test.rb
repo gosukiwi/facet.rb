@@ -16,9 +16,9 @@ class HTTPTest < Minitest::Test
   ORIGIN = "http://#{HOST}"
 
   def test_reload_version_is_only_reserved_in_development
-    request = "GET /__ruby_jsx/version HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"
+    request = "GET /__facet/version HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"
     assert_equal "abc", HTTP.read_request(StringIO.new(request), ".", ORIGIN, "fixture", "abc").body
-    assert_equal "/__ruby_jsx/version", JSON.parse(read(request).body).fetch("path")
+    assert_equal "/__facet/version", JSON.parse(read(request).body).fetch("path")
   end
 
   def test_live_reload_preserves_html_errors_and_leaves_json_alone
@@ -65,7 +65,7 @@ class HTTPTest < Minitest::Test
   end
 
   def test_serves_only_framework_and_compiled_client_assets
-    Dir.mktmpdir("ruby-jsx-assets") do |build|
+    Dir.mktmpdir("facet-assets") do |build|
       FileUtils.mkdir_p(File.join(build, "assets", "client"))
       wasm = "\x00asm\xFF".b
       File.binwrite(File.join(build, "assets", "client", "component.wasm"), wasm)

@@ -2,7 +2,7 @@
 require_relative "../framework/build"
 
 begin
-  RubyJSX::Build.new(ARGV.fetch(0, File.expand_path("../examples/posts", __dir__))).run
+  Facet::Build.new(ARGV.fetch(0, File.expand_path("../examples/posts", __dir__))).run
 rescue StandardError => error
   abort error.message
 end
