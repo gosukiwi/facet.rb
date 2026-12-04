@@ -37,8 +37,10 @@ Use a literal path and include `.rbx` for view imports. The compiler resolves
 relative paths from the source view and compiles imported RBX files as needed.
 
 At startup, `application.rb` opens SQLite through `infrastructure/database.rb`
-and passes the connection to the posts repository. The repository owns the
-SQL and builds plain Ruby `Post` objects from the rows it reads.
+and passes the connection to the posts repository. It returns an `OpenStruct`
+with a `posts` group, so pages and routes call methods such as
+`operations.posts.list_posts`. The repository owns the SQL and builds plain
+Ruby `Post` objects from the rows it reads.
 
 `models/post.shared.rb` can compile for the server and browser. When a client
 needs a post, send its field values as data and construct a new `Post` in the

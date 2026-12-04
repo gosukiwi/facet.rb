@@ -2,7 +2,7 @@ module PostsFormRoute
   def self.post(operations, _params, form, request)
     title = form.fetch("title", "")
     body = form.fetch("body", "")
-    result = operations.create_post(title, body)
+    result = operations.posts.create_post(title, body)
     if request.accepts_json?
       return Response.json({"error" => result.error}, 422) if result.id == 0
 
