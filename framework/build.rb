@@ -16,13 +16,13 @@ module RubyJSX
       @sdk = env["WASI_SDK"]
     end
 
-    def run(output = File.join(@app, "build"))
+    def run(output = File.join(@app, "build"), dev_version: nil)
       version, status = Open3.capture2(@spinel, "--version")
       raise "Expected #{VERSION}, got #{version.strip}" unless status.success? && version.start_with?(VERSION)
       FileUtils.mkdir_p(output)
       # A sibling directory keeps generated relative imports valid after publication.
       Dir.mktmpdir(".ruby-jsx-", File.dirname(output)) do |stage|
-        compile(stage, output)
+        compile(stage, output, dev_version)
         %w[views generated assets server.rb client_views.list server].each do |name|
           target = File.join(output, name)
           source = File.join(stage, name)
@@ -38,8 +38,8 @@ module RubyJSX
       raise "Failed running #{args.first}" unless system(*args)
     end
 
-    def compile(stage, output)
-      BuildRoutes.new(@app, stage, output).run
+    def compile(stage, output, dev_version)
+      BuildRoutes.new(@app, stage, output, dev_version).run
       command(@spinel, "--strict-require", File.join(stage, "server.rb"), "-o", File.join(stage, "server"))
       list = File.join(stage, "client_views.list")
       views = File.readlines(list, chomp: true)

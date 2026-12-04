@@ -15,6 +15,21 @@ class HTTPTest < Minitest::Test
   HOST = "127.0.0.1:3000"
   ORIGIN = "http://#{HOST}"
 
+  def test_reload_version_is_only_reserved_in_development
+    request = "GET /__ruby_jsx/version HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"
+    assert_equal "abc", HTTP.read_request(StringIO.new(request), ".", ORIGIN, "fixture", "abc").body
+    assert_equal "/__ruby_jsx/version", JSON.parse(read(request).body).fetch("path")
+  end
+
+  def test_live_reload_preserves_html_errors_and_leaves_json_alone
+    response = Response.new(422, "text/html", "<body>Invalid</body>")
+    page = HTTP.with_live_reload(response, "abc")
+    assert_equal 422, page.code
+    assert_match %r{Invalid<script>.*abc.*</script></body>}, page.body
+    json = Response.json({"error" => "Invalid"}, 422)
+    assert_same json, HTTP.with_live_reload(json, "abc")
+  end
+
   def test_strips_the_query_before_dispatching
     response = read("GET /items/23?sort=name HTTP/1.1\r\nHost: #{HOST}\r\n\r\n")
 

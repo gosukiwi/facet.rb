@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+require_relative "../framework/dev"
+
+app = ARGV.shift || File.expand_path("../examples/posts", __dir__)
+dev = RubyJSX::Dev.new(app, ARGV.shift || 3000, ARGV)
+%w[INT TERM].each { |signal| Signal.trap(signal) { dev.shutdown } }
+dev.run
