@@ -8,6 +8,7 @@ module RubyJSX
     ROOT = File.expand_path("..", __dir__)
     VERSION = "spinel 2026.11.29 (355f03cb)"
     EXPORTS = %w[mount value update unmount].map { |name| "RubyJSXClient.#{name}" }.join(",")
+    ARTIFACTS = %w[views generated assets server.rb client_views.list server].freeze
 
     def initialize(app, env = ENV)
       @app = File.realpath(app)
@@ -20,19 +21,45 @@ module RubyJSX
       version, status = Open3.capture2(@spinel, "--version")
       raise "Expected #{VERSION}, got #{version.strip}" unless status.success? && version.start_with?(VERSION)
       FileUtils.mkdir_p(output)
+      output = File.realpath(output)
       # A sibling directory keeps generated relative imports valid after publication.
       Dir.mktmpdir(".ruby-jsx-", File.dirname(output)) do |stage|
         compile(stage, output)
-        %w[views generated assets server.rb client_views.list server].each do |name|
-          target = File.join(output, name)
-          source = File.join(stage, name)
-          FileUtils.rm_rf(target) if File.directory?(target)
-          File.rename(source, target) if File.exist?(source)
+        File.open(output) do |lock|
+          raise "Could not lock build directory #{output}" unless lock.flock(File::LOCK_EX)
+
+          Thread.handle_interrupt(Interrupt => :never) { publish(stage, output) }
         end
       end
     end
 
     private
+
+    def publish(stage, output)
+      previous = Dir.mktmpdir(".ruby-jsx-previous-", File.dirname(output))
+      moves = []
+      move = ->(source, target) do
+        File.rename(source, target)
+        moves << [target, source]
+      end
+
+      ARTIFACTS.each do |name|
+        source = File.join(stage, name)
+        target = File.join(output, name)
+        move.call(target, File.join(previous, name)) if File.exist?(target) || File.symlink?(target)
+        move.call(source, target) if File.exist?(source)
+      end
+    rescue SystemCallError => error
+      begin
+        moves&.reverse_each { |source, target| File.rename(source, target) }
+      rescue SystemCallError => restore_error
+        raise "#{error.message}\nCould not restore prior build from #{previous}: #{restore_error.message}"
+      end
+      FileUtils.rm_rf(previous) if previous
+      raise
+    else
+      FileUtils.rm_rf(previous)
+    end
 
     def command(*args)
       raise "Failed running #{args.first}" unless system(*args)
@@ -40,7 +67,9 @@ module RubyJSX
 
     def compile(stage, output)
       BuildRoutes.new(@app, stage, output).run
-      command(@spinel, "--strict-require", File.join(stage, "server.rb"), "-o", File.join(stage, "server"))
+      server = File.join(stage, "server")
+      command(@spinel, "--strict-require", File.join(stage, "server.rb"), "-o", server)
+      raise "Spinel did not write the server executable" unless File.file?(server)
       list = File.join(stage, "client_views.list")
       views = File.readlines(list, chomp: true)
       sources = Dir[File.join(@app, "client/*.client.rb")] + views
