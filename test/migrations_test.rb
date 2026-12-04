@@ -1,0 +1,130 @@
+require "minitest/autorun"
+require "fileutils"
+require "open3"
+require "sqlite3"
+require "tmpdir"
+
+class MigrationsTest < Minitest::Test
+  COMMAND = File.expand_path("../bin/migrate", __dir__)
+
+  def setup
+    @app = Dir.mktmpdir("facet-migrations-")
+    @migrations = File.join(@app, "migrations")
+    Dir.mkdir(@migrations)
+    @database = File.join(@app, "custom database.sqlite3")
+  end
+
+  def teardown
+    FileUtils.remove_entry(@app)
+  end
+
+  def test_migrations_run_in_numeric_order_and_only_once
+    write_migration("10_seed.sql", "INSERT INTO posts VALUES ('first');")
+    write_migration("2_create_posts.sql", "CREATE TABLE posts (title TEXT);")
+
+    migrate
+    SQLite3::Database.new(@database) do |db|
+      assert_equal [["first"]], db.execute("SELECT title FROM posts")
+      db.execute("INSERT INTO posts VALUES ('saved post')")
+    end
+
+    migrate
+    SQLite3::Database.new(@database) do |db|
+      assert_equal [["first"], ["saved post"]], db.execute("SELECT title FROM posts ORDER BY rowid")
+    end
+  end
+
+  def test_failed_migration_rolls_back_its_changes_and_can_be_retried
+    write_migration("1_create_posts.sql", "CREATE TABLE posts (title TEXT);")
+    write_migration("2_publish.sql", <<~SQL)
+      ALTER TABLE posts ADD COLUMN published BOOLEAN;
+      INSERT INTO posts VALUES ('partial', 1);
+      INSERT INTO missing_table VALUES (42);
+    SQL
+    _output, error, status = run_migrations
+    refute status.success?
+    assert_includes error, "2_publish.sql"
+    SQLite3::Database.new(@database) do |db|
+      assert_equal [["1"]], db.execute("SELECT version FROM facet_schema_migrations")
+      assert_equal ["title"], db.execute("PRAGMA table_info(posts)").map { |row| row[1] }
+      assert_empty db.execute("SELECT * FROM posts")
+    end
+
+    write_migration("2_publish.sql", "ALTER TABLE posts ADD COLUMN published BOOLEAN;")
+    migrate
+    SQLite3::Database.new(@database) do |db|
+      assert_equal [["1"], ["2"]], db.execute("SELECT version FROM facet_schema_migrations ORDER BY version")
+      assert_equal ["title", "published"], db.execute("PRAGMA table_info(posts)").map { |row| row[1] }
+    end
+  end
+
+  def test_migration_cannot_commit_before_history_is_written
+    write_migration("1_create_posts.sql", <<~SQL)
+      CREATE TABLE posts (title TEXT);
+      COMMIT;
+    SQL
+    _output, error, status = run_migrations
+    refute status.success?
+    assert_includes error, "1_create_posts.sql"
+    SQLite3::Database.new(@database) do |db|
+      assert_empty db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    end
+  end
+
+  def test_competing_commands_apply_each_migration_once
+    write_migration("1_create_posts.sql", <<~SQL)
+      CREATE TABLE posts (title TEXT);
+      INSERT INTO posts VALUES ('first');
+    SQL
+
+    commands = 2.times.map do
+      Open3.popen2e(RbConfig.ruby, COMMAND, @app, @database)
+    end
+    commands.each do |input, output, child|
+      input.close
+      message = output.read
+      output.close
+      assert child.value.success?, message
+    end
+
+    SQLite3::Database.new(@database) do |db|
+      assert_equal [["first"]], db.execute("SELECT title FROM posts")
+      assert_equal [["1"]], db.execute("SELECT version FROM facet_schema_migrations")
+    end
+  end
+
+  def test_default_database_is_separate_from_earlier_posts_prototype
+    app = File.join(@app, "posts [test]")
+    Dir.mkdir(app)
+    FileUtils.mv(@migrations, app)
+    build = File.join(app, "build")
+    FileUtils.mkdir_p(build)
+    legacy_path = File.join(build, "prototype-posts.sqlite3")
+    SQLite3::Database.new(legacy_path) { |db| db.execute("CREATE TABLE legacy (title TEXT)") }
+    File.write(File.join(app, "migrations", "1_create_posts.sql"), "CREATE TABLE posts (title TEXT);")
+
+    _output, error, status = Open3.capture3(RbConfig.ruby, COMMAND, app)
+    assert status.success?, error
+    SQLite3::Database.new(File.join(build, "app.sqlite3")) do |db|
+      assert_equal "posts", db.get_first_value("SELECT name FROM sqlite_master WHERE name = 'posts'")
+    end
+    SQLite3::Database.new(legacy_path) do |db|
+      assert_equal [["legacy"]], db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    end
+  end
+
+  private
+
+  def write_migration(filename, sql)
+    File.write(File.join(@migrations, filename), sql)
+  end
+
+  def migrate
+    _output, error, status = run_migrations
+    assert status.success?, error
+  end
+
+  def run_migrations
+    Open3.capture3(RbConfig.ruby, COMMAND, @app, @database)
+  end
+end

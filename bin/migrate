@@ -1,0 +1,13 @@
+#!/usr/bin/env ruby
+abort "Usage: bin/migrate APP [database]" unless (1..2).cover?(ARGV.length)
+
+begin
+  require_relative "../framework/migrate"
+  Facet::Migrate.new(*ARGV).run
+rescue LoadError => error
+  raise unless error.path == "sqlite3"
+
+  abort "Install the SQLite Ruby gem with gem install sqlite3"
+rescue StandardError => error
+  abort error.message
+end
