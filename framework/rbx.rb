@@ -280,7 +280,10 @@ class RBX
         @handlers << handler
         type = key.delete_prefix("on_").tr("_", "-")
         error("invalid event name #{key}") unless type.match?(/\A[a-z][a-z0-9-]*\z/)
-        @events << type
+        if type == "response" && name != "form"
+          error("on_response can only be used on a form")
+        end
+        @events << (type == "response" ? "submit" : type)
         key = "data-ruby-on-#{type}"
         value = handler.dump
       end

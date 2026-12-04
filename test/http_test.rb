@@ -6,8 +6,8 @@ require_relative "../framework/http"
 require_relative "../framework/response"
 
 module Routes
-  def self.dispatch(method, path, form, operations)
-    Response.json({"method" => method, "path" => path, "form" => form, "operations" => operations})
+  def self.dispatch(method, path, form, operations, accept)
+    Response.json({"method" => method, "path" => path, "form" => form, "operations" => operations, "accept" => accept})
   end
 end
 
@@ -19,16 +19,17 @@ class HTTPTest < Minitest::Test
     response = read("GET /items/23?sort=name HTTP/1.1\r\nHost: #{HOST}\r\n\r\n")
 
     assert_equal 200, response.code
-    assert_equal({"method" => "GET", "path" => "/items/23", "form" => {}, "operations" => "fixture"},
+    assert_equal({"method" => "GET", "path" => "/items/23", "form" => {}, "operations" => "fixture", "accept" => ""},
                  JSON.parse(response.body))
   end
 
   def test_decodes_a_same_origin_urlencoded_post_with_a_charset
     response = post("title=Hello+world&body=caf%C3%A9",
-                    type: "application/x-www-form-urlencoded; charset=UTF-8")
+                    type: "application/x-www-form-urlencoded; charset=UTF-8", accept: "application/json")
 
     assert_equal 200, response.code
     assert_equal({"title" => "Hello world", "body" => "café"}, JSON.parse(response.body).fetch("form"))
+    assert_equal "application/json", JSON.parse(response.body).fetch("accept")
   end
 
   def test_rejects_a_different_host_or_missing_or_foreign_origin
@@ -84,9 +85,10 @@ class HTTPTest < Minitest::Test
     HTTP.read_request(StringIO.new(request), ".", ORIGIN, "fixture")
   end
 
-  def post(body, origin: ORIGIN, host: HOST, type: "application/x-www-form-urlencoded", length: body.bytesize)
+  def post(body, origin: ORIGIN, host: HOST, type: "application/x-www-form-urlencoded", length: body.bytesize, accept: nil)
     headers = ["Host: #{host}", "Content-Type: #{type}", "Content-Length: #{length}"]
     headers << "Origin: #{origin}" if origin
+    headers << "Accept: #{accept}" if accept
     read((["POST /items HTTP/1.1"] + headers).join("\r\n") + "\r\n\r\n" + body)
   end
 end

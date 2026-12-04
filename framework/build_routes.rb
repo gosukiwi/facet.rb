@@ -41,15 +41,21 @@ class BuildRoutes
     endpoints.each do |path|
       name, methods = endpoint_methods(File.join(@app, path))
       _, params = match(File.dirname(path))
-      methods.each do |method|
+      methods.each do |definition|
+        method = definition.name
         args = method == :get ? "operations, #{params}" : "operations, #{params}, form"
+        usual_arity = method == :get ? 2 : 3
+        parameters = definition.parameters
+        if parameters && parameters.requireds.length + parameters.optionals.length + parameters.posts.length > usual_arity
+          args += ", Request.new(accept)"
+        end
         register(routes, method.to_s.upcase, path, ["return #{name}.#{method}(#{args})"])
       end
     end
 
     route_lines = [
       "module Routes",
-      "  def self.dispatch(method, path, form, operations)",
+      '  def self.dispatch(method, path, form, operations, accept = "")',
       '    parts = path.delete_prefix("/").split("/", -1)'
     ]
     ordered(routes).each do |(method, condition), (_, body)|
@@ -128,7 +134,7 @@ class BuildRoutes
 
     route = parsed.value.statements.body.grep(Prism::ModuleNode).find { |node| node.constant_path.slice == name }
     methods = (route&.body&.body || []).grep(Prism::DefNode).filter_map do |definition|
-      definition.name if definition.receiver.is_a?(Prism::SelfNode) && %i[get post].include?(definition.name)
+      definition if definition.receiver.is_a?(Prism::SelfNode) && %i[get post].include?(definition.name)
     end
     raise "#{path}: define self.get or self.post in #{name}" if methods.empty?
 

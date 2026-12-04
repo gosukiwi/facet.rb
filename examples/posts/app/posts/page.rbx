@@ -1,4 +1,4 @@
-require_relative "../../components/post_form.rbx"
+require_relative "../../components/post_form.client.rbx"
 require_relative "../../components/post_link.rbx"
 
 module PostsPage

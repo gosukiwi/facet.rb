@@ -20,7 +20,7 @@ examples/posts/
     api/posts/route.rb              # GET and POST /api/posts
   components/
     counted_field.client.rbx         # Text field, state, and browser label
-    post_form.rbx
+    post_form.client.rbx            # Form submission and inline validation
     post_link.rbx
   operations/posts.rb
   repositories/posts.rb
@@ -39,7 +39,8 @@ relative paths from the source view and compiles imported RBX files as needed.
   escapes interpolated text and attribute values and lowers the markup to Ruby.
 - A sibling `route.rb` handles POST submissions. The posts handler calls
   an operation to validate input, then a repository to persist it with
-  bound SQL parameters. It sends a 303 to the new post or renders a 422.
+  bound SQL parameters. It returns JSON to the enhanced form. A native
+  submission gets a redirect on success or the form HTML on validation failure.
 - A plain Ruby `route.rb` can define `self.get(operations, params)` or
   `self.post(operations, params, form)` in a named module. Both return a
   `Response`. `params` contains the dynamic path segments. POST requests

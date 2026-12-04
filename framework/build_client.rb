@@ -29,12 +29,18 @@ directory = Pathname.new(output).dirname.realpath
 import = Pathname.new(source).realpath.relative_path_from(directory).to_s
 imports = [import]
 if code.include?("def self.ruby_jsx_mount(data)")
-  imports.unshift(*%w[html browser/event].map { |path| Pathname.new(File.join(__dir__, path)).relative_path_from(directory).to_s })
+  imports.unshift(*%w[html browser/event browser/form_response].map { |path| Pathname.new(File.join(__dir__, path)).relative_path_from(directory).to_s })
   initialize_component = "#{name}.ruby_jsx_mount(text)"
   display = "ruby_jsx_html"
   update = <<~RUBY
     payload = JSON.parse(text)
-    instance.ruby_jsx_dispatch(payload.fetch("handler").to_s, RubyJSXEvent.new(payload))
+    handler = payload.fetch("handler").to_s
+    if payload.fetch("type").to_s == "response"
+      response = RubyJSXFormResponse.new(payload.fetch("status").to_i, payload.fetch("body"))
+      instance.ruby_jsx_dispatch(handler, response)
+      return JSON.generate({"markup" => instance.ruby_jsx_html, "location" => response.location})
+    end
+    instance.ruby_jsx_dispatch(handler, RubyJSXEvent.new(payload))
   RUBY
   unmount = "instance.ruby_jsx_unmount"
 else
