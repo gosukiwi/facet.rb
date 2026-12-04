@@ -29,6 +29,11 @@ module Facet
             INSTANCES.fetch(handle).facet_html
           end
 
+          #: (Integer) -> String
+          def self.request(handle)
+            INSTANCES.fetch(handle).facet_take_request
+          end
+
           #: (Integer, String) -> String
           def self.update(handle, text)
             instance = INSTANCES.fetch(handle)

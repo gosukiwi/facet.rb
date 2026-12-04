@@ -130,6 +130,22 @@ recipe, runtime archive, and package objects match. The cache keeps the latest
 successful link for each component. Restart the dev server after replacing the
 toolchain. `bin/build` uses Spinel’s release defaults.
 
+## JSON GET requests
+
+In a client component, call `get_json("/api/search", :received, {"q" => text})`
+from an event handler or from `mounted`. The browser encodes the optional
+query hash and fetches JSON from the same origin. Define the named callback
+as an instance method taking a response. Its `status` and `body` follow the form
+response convention, including status zero and a nil body for failures.
+The component renders again after the callback.
+
+Each instance has one active GET. A new GET replaces its predecessor, and
+`cancel_get` cancels it explicitly. Unmounting also cancels the active GET.
+Use initial server props for data already present in the page.
+
+GET pages and route handlers receive decoded query fields in their params
+hash. A path parameter takes precedence over a query field with the same name.
+
 ## Request and response cookies
 
 A route handler can accept a request as its last argument (third for GET,

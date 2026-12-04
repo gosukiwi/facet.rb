@@ -1,0 +1,40 @@
+class PostSearch
+  def initialize(value = "")
+    @query = value
+    @suggestions = []
+    @message = ""
+  end
+
+  def changed(event)
+    @query = event.value
+    @suggestions = []
+    @message = ""
+    if @query.strip.empty?
+      cancel_get
+    else
+      get_json("/api/search", :received, {"q" => @query})
+    end
+  end
+
+  def received(response)
+    if response.status == 200
+      @suggestions = response.body
+    else
+      @message = "Suggestions unavailable. Submit the form to search."
+    end
+  end
+
+  def suggestion(post)
+    <li><a href={"/posts/#{post.fetch('id')}"}>{post.fetch("title")}</a></li>
+  end
+
+  def render
+    links = @suggestions.map { |post| suggestion(post) }
+    <form method="get" action="/posts" role="search">
+      <label>Search titles <input type="search" name="q" value={@query} on_input={:changed} /></label>
+      <button type="submit">Search</button>
+      <p role="status">{@message}</p>
+      <ul aria-label="Suggestions">{links}</ul>
+    </form>
+  end
+end

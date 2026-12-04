@@ -77,6 +77,58 @@ function mountEvents(root, signal) {
   let previous;
   let connection;
   const pendingForms = new WeakSet();
+  let pendingGet;
+  signal.addEventListener("abort", () => pendingGet?.abort(), { once: true });
+
+  function runRequestedGet() {
+    const { ruby, handle } = connection;
+    const command = readOutput(ruby, ruby.request(handle));
+    if (!command) return;
+    pendingGet?.abort();
+    const request = JSON.parse(command);
+    if (!request) return;
+    pendingGet = new AbortController();
+    get(request, pendingGet).catch(console.error);
+  }
+
+  async function get(request, controller) {
+    let status = 0;
+    let body = null;
+    try {
+      const url = new URL(request.url, document.baseURI);
+      for (const [key, value] of Object.entries(request.query)) url.searchParams.set(key, value);
+      if (url.origin === location.origin && /^https?:$/.test(url.protocol)) {
+        const response = await fetch(url, {
+          headers: { Accept: "application/json" }, redirect: "error", signal: controller.signal,
+        });
+        if (response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() === "application/json") {
+          body = await response.json();
+          status = response.status;
+        }
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) console.error(error);
+    }
+    if (controller.signal.aborted || !root.isConnected) return;
+    pendingGet = undefined;
+    deliver(request.handler, status, body);
+  }
+
+  function deliver(handler, status, body) {
+    const { ruby, handle, morphdom } = connection;
+    let payload = JSON.stringify({ type: "response", handler, status, body });
+    if (encoder.encode(payload).length > ruby.input_capacity()) {
+      payload = JSON.stringify({ type: "response", handler, status: 0, body: null });
+    }
+    const pointer = ruby.update(handle, writeInput(ruby, payload));
+    const result = JSON.parse(readOutput(ruby, pointer));
+    patch(result.markup, morphdom);
+    runRequestedGet();
+    if (result.location) {
+      const destination = new URL(result.location, location.href);
+      if (destination.origin === location.origin) location.assign(destination);
+    }
+  }
 
   function patch(markup, morphdom) {
     if (markup === previous) return;
@@ -122,6 +174,7 @@ function mountEvents(root, signal) {
       const { ruby, handle, morphdom } = state;
       const pointer = ruby.update(handle, writeInput(ruby, payload));
       patch(readOutput(ruby, pointer), morphdom);
+      runRequestedGet();
     }).catch(console.error);
   }
 
@@ -145,15 +198,7 @@ function mountEvents(root, signal) {
       }
 
       if (signal.aborted || !form.isConnected || form.closest(componentSelector) !== root) return;
-      const { ruby, handle, morphdom } = connection;
-      const payload = JSON.stringify({ type: "response", handler, status, body: responseBody });
-      const pointer = ruby.update(handle, writeInput(ruby, payload));
-      const result = JSON.parse(readOutput(ruby, pointer));
-      patch(result.markup, morphdom);
-      if (result.location) {
-        const destination = new URL(result.location, location.href);
-        if (destination.origin === location.origin) location.assign(destination);
-      }
+      deliver(handler, status, responseBody);
     } finally {
       pendingForms.delete(form);
     }
@@ -169,6 +214,7 @@ function mountEvents(root, signal) {
       throw error;
     }
     connection = { ruby, handle, morphdom: library.default };
+    runRequestedGet();
     return connection;
   });
   ready.catch(console.error);

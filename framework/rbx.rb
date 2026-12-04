@@ -167,6 +167,20 @@ class RBX
 
   def client_view_edits(owner, render, roots, client, output, edits, browser_output)
     methods = owner.body.body.grep(Prism::DefNode).select { |method| method.receiver.nil? }.to_h { |method| [method.name, method] }
+    methods.each_value do |method|
+      pending = [method]
+      until pending.empty?
+        node = pending.pop
+        pending.concat(node.compact_child_nodes)
+        next unless node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == :get_json
+
+        args = node.arguments&.arguments || []
+        unless (2..3).cover?(args.size) && args[1].is_a?(Prism::SymbolNode)
+          raise "#{@path}:#{node.location.start_line}: get_json needs a path and a literal callback symbol"
+        end
+        @handlers << args[1].unescaped
+      end
+    end
     @handlers.uniq.each do |handler|
       raise "#{@path}: unknown event handler #{handler}" unless methods.key?(handler.to_sym)
     end
@@ -226,8 +240,23 @@ class RBX
         end
 
         def facet_attach(props, data)
+          @facet_request = ""
           @facet_props = props
           @facet_data = data
+        end
+
+        def get_json(url, handler, query = {})
+          @facet_request = JSON.generate({"url" => url, "handler" => handler.to_s, "query" => query})
+        end
+
+        def cancel_get
+          @facet_request = "null"
+        end
+
+        def facet_take_request
+          command = @facet_request
+          @facet_request = ""
+          command
         end
 
         def facet_dispatch(handler, event)
