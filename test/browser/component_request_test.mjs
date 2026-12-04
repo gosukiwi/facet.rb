@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { componentGet } from "../../framework/browser/component_get.mjs";
+import { componentGet } from "../../framework/browser/component_request.mjs";
 
 function mount(t) {
   const page = new URL("http://localhost/posts");
