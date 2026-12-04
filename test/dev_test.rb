@@ -71,6 +71,62 @@ class DevTest < Minitest::Test
     end
   end
 
+  def test_ignores_generated_output_when_build_directory_is_a_symlink
+    Dir.mktmpdir do |app|
+      artifacts = File.join(app, "artifacts")
+      Dir.mkdir(artifacts)
+      File.symlink("artifacts", File.join(app, "build"))
+      dev = Facet::Dev.new(app, 3000, [])
+      before = dev.snapshot
+
+      File.write(File.join(artifacts, "server.rb"), "generated")
+
+      assert_equal before, dev.snapshot
+    end
+  end
+
+  def test_detects_source_symlinks_retargeted_to_already_watched_sources
+    Dir.mktmpdir do |app|
+      %w[first second].each do |name|
+        directory = File.join(app, name)
+        Dir.mkdir(directory)
+        source = File.join(directory, "label.rb")
+        File.write(source, "module Label; TEXT = #{name.dump}; end")
+        File.utime(0, 0, source)
+      end
+      directory_link = File.join(app, "components")
+      source_link = File.join(app, "label.rb")
+      File.symlink("first", directory_link)
+      File.symlink("first/label.rb", source_link)
+      dev = Facet::Dev.new(app, 3000, [])
+      before = dev.snapshot
+
+      File.unlink(directory_link)
+      File.symlink("second", directory_link)
+      after_directory_change = dev.snapshot
+      refute_equal before, after_directory_change
+
+      File.unlink(source_link)
+      File.symlink("second/label.rb", source_link)
+      refute_equal after_directory_change, dev.snapshot
+    end
+  end
+
+  def test_watches_linked_directories_once_even_when_they_link_back
+    Dir.mktmpdir do |root|
+      app = File.join(root, "app")
+      shared = File.join(root, "shared")
+      FileUtils.mkdir_p([app, shared])
+      File.symlink(shared, File.join(app, "components"))
+      File.symlink(app, File.join(shared, "back"))
+      watcher = Facet::Dev.new(app, 3000, [])
+      before = watcher.snapshot
+      File.write(File.join(shared, "label.rb"), "module Label; end")
+      after = Timeout.timeout(2) { watcher.snapshot }
+      assert_equal 1, (after.keys - before.keys).size
+    end
+  end
+
   def test_watches_imports_in_hidden_directories
     Dir.mktmpdir do |app|
       imported = File.join(app, ".components", "count.client.rbx")

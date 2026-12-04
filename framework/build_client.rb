@@ -4,7 +4,12 @@ source, output, value_method = ARGV
 value_method ||= "value"
 abort "Expected a value or label method" unless %w[value label].include?(value_method)
 code = File.read(source)
-declaration, name = code.match(/^(class|module) ([A-Z][A-Za-z0-9_]*)$/)&.captures
+metadata = code.match(/^# facet-browser-view: (event|legacy) (class|module) (.+)\n\z/)
+if metadata
+  mode, declaration, name = metadata.captures
+else
+  declaration, name = code.match(/^(class|module) ([A-Z][A-Za-z0-9_]*)$/)&.captures
+end
 abort "Expected a top-level Ruby class or module in #{source}" unless name
 
 if declaration == "module"
@@ -28,7 +33,7 @@ end
 directory = Pathname.new(output).dirname.realpath
 import = Pathname.new(source).realpath.relative_path_from(directory).to_s
 imports = [import]
-if code.include?("def self.facet_mount(data)")
+if mode == "event"
   imports.unshift(*%w[html browser/event browser/form_response].map { |path| Pathname.new(File.join(__dir__, path)).relative_path_from(directory).to_s })
   initialize_component = "#{name}.facet_mount(text)"
   display = "facet_html"

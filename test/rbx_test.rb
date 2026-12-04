@@ -35,6 +35,56 @@ class RBXTest < Minitest::Test
     assert_equal "<div>}<em>trusted</em>&lt;unsafe&gt;</div>", fragment.markup
   end
 
+  def test_leaves_markup_shaped_lines_in_ruby_literals_alone
+    fragment = render(<<~'RBX')
+      def self.view
+        sample = <<~HTML
+          <p>Example</p>
+        HTML
+        label = %q{
+          <b>Label</b>
+        }
+        <p>{sample.chomp}{label.strip}</p>
+      end
+    RBX
+
+    assert_equal "<p>&lt;p&gt;Example&lt;/p&gt;&lt;b&gt;Label&lt;/b&gt;</p>", fragment.markup
+  end
+
+  def test_omits_false_boolean_attributes_without_omitting_false_data
+    fragment = render(<<~'RBX')
+      def self.view
+        <input disabled={false} checked={true} required={nil} aria-hidden={false} />
+      end
+    RBX
+
+    assert_equal '<input checked aria-hidden="false">', fragment.markup
+  end
+
+  def test_preserves_preformatted_whitespace_and_escapes_expressions
+    fragment = render(<<~'RBX')
+      def self.view
+        <pre>first
+          <code>  second { '<tag>' }</code>
+        third</pre>
+      end
+    RBX
+
+    assert_equal "<pre>first\n    <code>  second &lt;tag&gt;</code>\n  third</pre>", fragment.markup
+  end
+
+  def test_preserves_literal_javascript_and_css
+    fragment = render(<<~'RBX')
+      def self.view
+        <main><script>if (count < 2) { console.log("ready"); }</script><style>
+          main { color: red; }
+        </style></main>
+      end
+    RBX
+
+    assert_equal "<main><script>if (count < 2) { console.log(\"ready\"); }</script><style>\n    main { color: red; }\n  </style></main>", fragment.markup
+  end
+
   def test_multiline_markup_preserves_the_location_of_following_ruby
     source = <<~'RBX'
       def self.view
@@ -124,6 +174,51 @@ class RBXTest < Minitest::Test
     assert_includes markup, 'data-ruby-props="{&quot;value&quot;:3,&quot;caption&quot;:&quot;Score&quot;}"'
     assert_includes markup, 'data-ruby-events="click"'
     assert_includes markup, 'data-ruby-on-click="increment">Score 3</button>'
+  end
+
+  def test_event_client_resolves_defaults_on_the_instance_and_serializes_them
+    source = <<~'RBX'
+      class Counter
+        def initialize(value = "Count")
+          @caption = value
+        end
+
+        def increment
+        end
+
+        def render(caption: @caption, hint: caption.to_s + "!")
+          <button on_click={:increment}>{caption} {hint}</button>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(source, client: "counter"))
+    counter = namespace.const_get(:Counter)
+    default = counter.render(value: "Total").markup
+    explicit = counter.render(value: "Total", caption: nil).markup
+
+    assert_includes default, '&quot;caption&quot;:&quot;Total&quot;,&quot;hint&quot;:&quot;Total!&quot;'
+    assert_includes default, '>Total Total!</button>'
+    assert_includes explicit, '&quot;caption&quot;:null,&quot;hint&quot;:&quot;!&quot;'
+  end
+
+  def test_eventless_client_resolves_defaults_on_the_instance
+    source = <<~'RBX'
+      class Badge
+        def initialize(value = "Count")
+          @caption = value
+        end
+
+        def render(caption: @caption)
+          <output>{caption}</output>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(source, client: "badge"))
+
+    assert_equal '<output data-ruby-component="badge">Total</output>',
+                 namespace.const_get(:Badge).render(value: "Total").markup
   end
 
   def test_client_event_rejects_an_unknown_handler

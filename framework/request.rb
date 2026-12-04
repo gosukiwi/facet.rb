@@ -1,4 +1,15 @@
+require "uri"
+
 class Request
+  def self.path_segments(path)
+    segments = path.delete_prefix("/").split("/", -1).map { |segment| URI.decode_uri_component(segment) }
+    return nil unless segments.all? { |segment| segment.valid_encoding? }
+
+    segments
+  rescue ArgumentError
+    nil
+  end
+
   def initialize(accept)
     @accept = accept
   end

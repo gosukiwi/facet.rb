@@ -7,7 +7,8 @@ class BuildTest < Minitest::Test
       FileUtils.mkdir_p(File.join(root, "lib/wasm32-wasi"))
       File.write(File.join(root, "lib/wasm32-wasi/libspinel_rt_noexc.a"), "runtime")
       FileUtils.mkdir_p(File.join(root, "assets/client"))
-      source = File.join(root, "badge.client.rb")
+      name = "a" * 240
+      source = File.join(root, "#{name}.client.rb")
       File.write(source, "class Badge\nend")
       build = Facet::Build.new(root, {"SPINEL_DIR" => root, "WASI_SDK" => root})
       generated_c = "first"
@@ -25,7 +26,7 @@ class BuildTest < Minitest::Test
         end
       end
       cache = File.join(root, "cache")
-      wasm = File.join(root, "assets/client/badge.wasm")
+      wasm = File.join(root, "assets/client/#{name}.wasm")
       build.send(:compile_client, root, source, cache)
       File.unlink(wasm)
       build.send(:compile_client, root, source, cache)

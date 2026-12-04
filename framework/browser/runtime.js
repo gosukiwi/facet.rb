@@ -82,7 +82,7 @@ function mountEvents(root, signal) {
     if (markup === previous) return;
     morphdom(root, markup, {
       onBeforeElUpdated(current, next) {
-        if (current !== root && current.matches(componentSelector)) {
+        if (current !== root && (current.matches(componentSelector) || next.matches(componentSelector))) {
           if (current.dataset.rubyComponent === next.dataset.rubyComponent &&
               current.dataset.rubyProps === next.dataset.rubyProps) return false;
           detach(current);

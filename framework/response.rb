@@ -5,9 +5,9 @@ class Response
 
   def initialize(code, type, body, location = "")
     @code = code
-    @type = type
+    @type = header_value("Content-Type", type)
     @body = body
-    @location = location
+    @location = header_value("Location", location)
   end
 
   def self.html(fragment, code = 200)
@@ -24,5 +24,17 @@ class Response
 
   def self.redirect(location)
     Response.new(303, "text/plain; charset=utf-8", "", location)
+  end
+
+  private
+
+  def header_value(name, value)
+    snapshot = value.dup.freeze
+    snapshot.each_byte do |byte|
+      if (byte < 32 && byte != 9) || byte == 127
+        raise ArgumentError, "#{name} response header contains a control character"
+      end
+    end
+    snapshot
   end
 end

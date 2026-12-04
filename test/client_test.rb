@@ -77,8 +77,14 @@ class ClientTest < Minitest::Test
 
   def test_event_handler_updates_only_its_instance_and_renders_after_each_event
     source = <<~'RBX'
+      module CounterDefaults
+        def self.start
+          0
+        end
+      end
+
       class Counter
-        def initialize(value = 0)
+        def initialize(value = CounterDefaults.start)
           @count = value
         end
 
@@ -114,6 +120,44 @@ class ClientTest < Minitest::Test
       RUBY
 
       assert_equal [true, true, true, true], result
+    end
+  end
+
+  def test_eventless_browser_view_uses_the_class_that_owns_render
+    source = <<~'RBX'
+      module LabelText
+        def self.format(text)
+          "Label: " + text
+        end
+      end
+
+      class Label
+        def initialize(text = "")
+          @text = text
+        end
+
+        def update(text)
+          @text = text
+        end
+
+        def label
+          LabelText.format(@text)
+        end
+
+        def render
+          <output>{label}</output>
+        end
+      end
+    RBX
+    Dir.mktmpdir("facet-label") do |directory|
+      browser_output = File.join(directory, "label.browser.rb")
+      RBX.new(source, "label.client.rbx").compile(client: "label", browser_output: browser_output)
+      result = run_client(File.read(browser_output), <<~RUBY, value_method: "label")
+        handle = FacetClient.mount("First")
+        puts JSON.generate([FacetClient.value(handle), FacetClient.update(handle, "Next")])
+      RUBY
+
+      assert_equal ["Label: First", "Label: Next"], result
     end
   end
 

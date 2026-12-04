@@ -133,7 +133,7 @@ module Facet
         cache_directory = File.dirname(cached)
         FileUtils.mkdir_p(cache_directory)
         # Store the key and output together so readers see one complete artifact.
-        Tempfile.create(name, cache_directory, binmode: true) do |artifact|
+        Tempfile.create("wasm-", cache_directory, binmode: true) do |artifact|
           artifact.write(key)
           IO.copy_stream(wasm, artifact)
           artifact.close
