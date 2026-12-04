@@ -16,6 +16,10 @@ class PostOperations
     @posts.all
   end
 
+  def search_posts(query, limit = -1)
+    @posts.search(query.strip, limit)
+  end
+
   def find_post(id)
     return nil unless id.match?(/\A[1-9][0-9]{0,17}\z/)
 

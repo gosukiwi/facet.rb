@@ -1,3 +1,4 @@
+import { componentRequest } from "./component_request.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
@@ -77,6 +78,29 @@ function mountEvents(root, signal) {
   let previous;
   let connection;
   const pendingForms = new WeakSet();
+  const dispatchGet = componentRequest(root, signal, deliver);
+
+  function runRequestedGet() {
+    const { ruby, handle } = connection;
+    const command = readOutput(ruby, ruby.request(handle));
+    if (command) dispatchGet(JSON.parse(command)).catch(console.error);
+  }
+
+  function deliver(handler, status, body) {
+    const { ruby, handle, morphdom } = connection;
+    let payload = JSON.stringify({ type: "response", handler, status, body });
+    if (encoder.encode(payload).length > ruby.input_capacity()) {
+      payload = JSON.stringify({ type: "response", handler, status: 0, body: null });
+    }
+    const pointer = ruby.update(handle, writeInput(ruby, payload));
+    const result = JSON.parse(readOutput(ruby, pointer));
+    patch(result.markup, morphdom);
+    runRequestedGet();
+    if (result.location) {
+      const destination = new URL(result.location, location.href);
+      if (destination.origin === location.origin) location.assign(destination);
+    }
+  }
 
   function patch(markup, morphdom) {
     if (markup === previous) return;
@@ -122,6 +146,7 @@ function mountEvents(root, signal) {
       const { ruby, handle, morphdom } = state;
       const pointer = ruby.update(handle, writeInput(ruby, payload));
       patch(readOutput(ruby, pointer), morphdom);
+      runRequestedGet();
     }).catch(console.error);
   }
 
@@ -145,15 +170,7 @@ function mountEvents(root, signal) {
       }
 
       if (signal.aborted || !form.isConnected || form.closest(componentSelector) !== root) return;
-      const { ruby, handle, morphdom } = connection;
-      const payload = JSON.stringify({ type: "response", handler, status, body: responseBody });
-      const pointer = ruby.update(handle, writeInput(ruby, payload));
-      const result = JSON.parse(readOutput(ruby, pointer));
-      patch(result.markup, morphdom);
-      if (result.location) {
-        const destination = new URL(result.location, location.href);
-        if (destination.origin === location.origin) location.assign(destination);
-      }
+      deliver(handler, status, responseBody);
     } finally {
       pendingForms.delete(form);
     }
@@ -169,6 +186,7 @@ function mountEvents(root, signal) {
       throw error;
     }
     connection = { ruby, handle, morphdom: library.default };
+    runRequestedGet();
     return connection;
   });
   ready.catch(console.error);

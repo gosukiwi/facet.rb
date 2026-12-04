@@ -2,4 +2,5 @@
 set -eu
 
 cd "$(dirname "$0")/.."
+node --test test/browser/*_test.mjs
 exec ruby -Itest -e 'Dir["test/**/*_test.rb"].sort.each { |path| require_relative path }' -- "$@"

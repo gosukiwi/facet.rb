@@ -134,6 +134,87 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_request_get_from_mounted_and_click_delivers_response_to_its_owner
+    source = <<~'RBX'
+      class Lookup
+        def mounted
+          @label = "waiting"
+          request.get("/initial", as: :json, on_response: :loaded)
+        end
+
+        def clicked
+          request.get("/clicked", query: {"q" => "ruby"}, as: :json, on_response: :loaded)
+        end
+
+        def loaded(response)
+          @label = response.body.fetch("label").to_s
+        end
+
+        def render
+          <button on_click={:clicked}>{@label}</button>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "lookup.client.rbx").compile(client: "lookup", browser_output: File.join(directory, "lookup.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        first = FacetClient.mount('{"value":null}')
+        other = FacetClient.mount('{"value":null}')
+        initial = JSON.parse(FacetClient.request(first))
+        FacetClient.update(first, '{"type":"click","handler":"clicked","value":"","checked":false,"key":""}')
+        clicked = JSON.parse(FacetClient.request(first))
+        response = FacetClient.update(first, '{"type":"response","handler":"loaded","status":200,"body":{"label":"ready"}}')
+        puts JSON.generate([initial, clicked, FacetClient.request(first), JSON.parse(response)["markup"].include?("ready"), FacetClient.value(other).include?("waiting")])
+      RUBY
+      assert_equal [{"url" => "/initial", "handler" => "loaded", "query" => {}}, {"url" => "/clicked", "handler" => "loaded", "query" => {"q" => "ruby"}}, "", true, true], result
+    end
+  end
+
+  def test_request_get_rejects_invalid_options_and_missing_callbacks
+    [
+      'request.get("/", as: :text, on_response: :loaded)',
+      'request.get("/", as: :json, on_response: callback)',
+      'request.get("/", as: :json, on_response: :missing)',
+      'request.get("/", as: :json, on_response: :loaded, headers: {})',
+      'request.get("/", on_response: :loaded)',
+      'request.get("/", as: :json)'
+    ].each do |call|
+      source = "class Lookup\n def loaded(response); end\n def mounted; #{call}; end\n def render\n  <p>ok</p>\n end\nend"
+      Dir.mktmpdir do |directory|
+        assert_raises(RuntimeError, call) do
+          RBX.new(source, "lookup.client.rbx").compile(client: "lookup", browser_output: File.join(directory, "lookup.rb"))
+        end
+      end
+    end
+  end
+
+  def test_request_cancel_is_per_instance
+    source = <<~'RBX'
+      class Lookup
+        def mounted
+          request.get("/initial", as: :json, on_response: :loaded)
+        end
+        def stop
+          request.cancel
+        end
+        def loaded(response); end
+        def render
+          <button on_click={:stop}>Stop</button>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "lookup.client.rbx").compile(client: "lookup", browser_output: File.join(directory, "lookup.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        first = FacetClient.mount('{"value":null}')
+        second = FacetClient.mount('{"value":null}')
+        FacetClient.update(first, '{"type":"click","handler":"stop","value":"","checked":false,"key":""}')
+        puts JSON.generate([FacetClient.request(first), JSON.parse(FacetClient.request(second))["url"], FacetClient.request(first)])
+      RUBY
+      assert_equal ["null", "/initial", ""], result
+    end
+  end
+
   private
 
   def run_client(descriptor, script)

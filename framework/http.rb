@@ -38,7 +38,7 @@ module HTTP
     request = line.strip.split(" ")
     return Response.text("Bad request", 400) unless request.length == 3 && request[2] == "HTTP/1.1"
     method, target = request
-    path = target.split("?", 2)[0]
+    path, query = target.split("?", 2)
     return Response.text("Bad request", 400) unless path.start_with?("/")
 
     headers = {}
@@ -89,7 +89,12 @@ module HTTP
       return asset(build, path.delete_prefix("/assets/"))
     end
 
-    response = Routes.dispatch(method, path, {}, operations, headers.fetch("accept", ""), headers.fetch("cookie", ""))
+    begin
+      fields = URI.decode_www_form(query.to_s).to_h
+    rescue ArgumentError
+      return Response.text("Invalid query", 400)
+    end
+    response = Routes.dispatch(method, path, fields, operations, headers.fetch("accept", ""), headers.fetch("cookie", ""))
     method == "GET" && !dev_version.empty? ? with_live_reload(response, dev_version) : response
   end
 
@@ -102,7 +107,7 @@ module HTTP
   end
 
   def self.asset(build, name)
-    allowed = ["facet.js", "morphdom.js", "wasi/index.js", "wasi/wasi.js", "wasi/wasi_defs.js",
+    allowed = ["facet.js", "component_request.mjs", "morphdom.js", "wasi/index.js", "wasi/wasi.js", "wasi/wasi_defs.js",
                "wasi/fd.js", "wasi/fs_mem.js", "wasi/fs_opfs.js", "wasi/debug.js", "wasi/strace.js"]
     client_module = name.match?(%r{\Aclient/[a-z][a-z0-9_]*\.wasm\z})
     return Response.text("Not found", 404) unless allowed.include?(name) || client_module

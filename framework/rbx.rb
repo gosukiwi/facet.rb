@@ -167,6 +167,37 @@ class RBX
 
   def client_view_edits(owner, render, roots, client, output, edits, browser_output)
     methods = owner.body.body.grep(Prism::DefNode).select { |method| method.receiver.nil? }.to_h { |method| [method.name, method] }
+    methods.each_value do |method|
+      pending = [method]
+      until pending.empty?
+        node = pending.pop
+        pending.concat(node.compact_child_nodes)
+        next unless node.is_a?(Prism::CallNode) && node.name == :get
+        receiver = node.receiver
+        next unless receiver.is_a?(Prism::CallNode) && receiver.name == :request &&
+          receiver.arguments.nil? && (receiver.receiver.nil? || receiver.receiver.is_a?(Prism::SelfNode))
+
+        args = node.arguments&.arguments || []
+        options = args.last
+        unless args.size == 2 && options.is_a?(Prism::KeywordHashNode)
+          raise "#{@path}:#{node.location.start_line}: request.get expects a URL, as: :json and on_response: :callback"
+        end
+        values = {}
+        options.elements.each do |option|
+          unless option.is_a?(Prism::AssocNode) && option.key.is_a?(Prism::SymbolNode) &&
+              %w[as query on_response].include?(option.key.unescaped)
+            raise "#{@path}:#{node.location.start_line}: supported request.get keywords are query, as and on_response"
+          end
+          values[option.key.unescaped] = option.value
+        end
+        format = values["as"]
+        callback = values["on_response"]
+        unless format.is_a?(Prism::SymbolNode) && format.unescaped == "json" && callback.is_a?(Prism::SymbolNode)
+          raise "#{@path}:#{node.location.start_line}: request.get requires as: :json and a literal on_response: callback symbol"
+        end
+        @handlers << callback.unescaped
+      end
+    end
     @handlers.uniq.each do |handler|
       raise "#{@path}: unknown event handler #{handler}" unless methods.key?(handler.to_sym)
     end
@@ -226,8 +257,13 @@ class RBX
         end
 
         def facet_attach(props, data)
+          @facet_request = FacetClientRequest.new
           @facet_props = props
           @facet_data = data
+        end
+
+        def request
+          @facet_request
         end
 
         def facet_dispatch(handler, event)
