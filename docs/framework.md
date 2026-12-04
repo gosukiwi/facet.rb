@@ -6,6 +6,12 @@
 to a native executable with Spinel. It also compiles browser components to
 Wasm. See the [README](../README.md) for the pinned toolchain and commands.
 
+Apps declare Facet and other Spinel dependencies in their own `spin.toml`.
+Both release and dev builds resolve native dependencies with `spin flags`.
+Native Ruby code can `require "facet"` to load the runtime, including
+`Response`, `Request`, and `Facet::FormData`. Browser entry points load
+`facet/browser` and use the resolved Ruby include paths for WASI.
+
 - [build_routes.rb](../framework/build_routes.rb) discovers routes and layouts
   in `app/`. `page.rbx` renders GET, and `route.rb` can return a response for
   GET or POST. Layouts wrap page HTML. Both pages and route handlers receive

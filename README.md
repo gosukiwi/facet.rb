@@ -228,7 +228,9 @@ and drives the account and post forms without JavaScript.
 ### Run the release locally
 
 The posts executable supports SQLite and PostgreSQL. The native PostgreSQL
-driver is vendored at its pinned revision in `examples/posts/vendor/spinel-pg/SOURCE`.
+driver is the published Spinel `pg` package declared in
+[`examples/posts/spin.toml`](examples/posts/spin.toml) and pinned in
+[`examples/posts/spin.lock`](examples/posts/spin.lock).
 Build the release with the Spinel and WASI environment described above.
 Install the pg gem alongside sqlite3 for the PostgreSQL migration command.
 

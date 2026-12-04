@@ -2,8 +2,72 @@ require "minitest/autorun"
 require_relative "../framework/build"
 
 class BuildTest < Minitest::Test
+  def test_build_uses_the_external_apps_declared_packages
+    skip "Set SPINEL_DIR to run the pinned build test" unless ENV["SPINEL_DIR"]
+
+    Dir.mktmpdir do |root|
+      app = File.join(root, "external app")
+      write(app, "spin.toml", <<~TOML)
+        [package]
+        name = "external-app"
+
+        [dependencies]
+        facet = { path = "../facet runtime" }
+        greetings = { path = "../greetings" }
+      TOML
+      write(root, "facet runtime/spin.toml", "[package]\nname = \"facet\"\n")
+      write(root, "facet runtime/facet.rb", <<~RUBY)
+        module Request
+          def self.path_segments(_path)
+            []
+          end
+        end
+
+        module Response
+          def self.text(message)
+            "Facet package: " + message
+          end
+        end
+
+        module HTTP
+          def self.run(_build, _port, operations)
+            puts Routes.dispatch("GET", "/", {}, operations)
+          end
+        end
+      RUBY
+      write(root, "greetings/spin.toml", "[package]\nname = \"greetings\"\n")
+      write(root, "greetings/greetings.rb", "GREETINGS = \"hello from an app dependency\"\n")
+      write(app, "application.rb", <<~RUBY)
+        require "greetings"
+
+        module Application
+          def self.operations(_build, _args)
+            GREETINGS
+          end
+        end
+      RUBY
+      write(app, "app/route.rb", <<~RUBY)
+        require "facet"
+
+        module IndexRoute
+          def self.get(operations, _params)
+            Response.text(operations)
+          end
+        end
+      RUBY
+
+      Facet::Build.new(app).run
+
+      executable = File.join(app, "build/server")
+      output, status = Open3.capture2e([executable, executable])
+      assert status.success?, output
+      assert_equal "Facet package: hello from an app dependency\n", output
+    end
+  end
+
   def test_raw_client_files_are_not_discovered
     Dir.mktmpdir do |app|
+      write_stub_spin(app, app)
       write(app, "client/counter.client.rb", "class Counter; end\n")
       write(app, "spinel", <<~SCRIPT)
         #!#{RbConfig.ruby}
@@ -47,27 +111,27 @@ class BuildTest < Minitest::Test
       end
       cache = File.join(root, "cache")
       wasm = File.join(root, "assets/client/#{name}.wasm")
-      build.send(:compile_client, root, component, cache)
+      build.send(:compile_client, root, component, [], cache)
       File.unlink(wasm)
-      build.send(:compile_client, root, component, cache)
+      build.send(:compile_client, root, component, [], cache)
       assert_equal 1, links
       assert_equal "first", File.read(wasm)
       generated_c = "second"
       link_fails = true
-      assert_raises(RuntimeError) { build.send(:compile_client, root, component, cache) }
+      assert_raises(RuntimeError) { build.send(:compile_client, root, component, [], cache) }
       link_fails = false
       generated_c = "first"
-      build.send(:compile_client, root, component, cache)
+      build.send(:compile_client, root, component, [], cache)
       assert_equal 2, links
       assert_equal "first", File.read(wasm)
 
       generated_c = "second"
-      build.send(:compile_client, root, component, cache)
+      build.send(:compile_client, root, component, [], cache)
       assert_equal 3, links
       assert_equal "second", File.read(wasm)
 
       generated_c = "first"
-      build.send(:compile_client, root, component, cache)
+      build.send(:compile_client, root, component, [], cache)
       assert_equal 4, links
       assert_equal "first", File.read(wasm)
     end
@@ -77,6 +141,14 @@ class BuildTest < Minitest::Test
     skip "Set SPINEL_DIR and WASI_SDK to run the pinned build test" unless ENV["SPINEL_DIR"] && ENV["WASI_SDK"]
 
     Dir.mktmpdir do |app|
+      framework = File.expand_path("../framework", __dir__)
+      write(app, "spin.toml", <<~TOML)
+        [package]
+        name = "browser-fixture"
+
+        [dependencies]
+        facet = { path = #{framework.dump} }
+      TOML
       FileUtils.mkdir_p([File.join(app, "app"), File.join(app, "client")])
       File.write(File.join(app, "application.rb"), <<~RUBY)
         module Application
@@ -139,6 +211,7 @@ class BuildTest < Minitest::Test
 
   def test_failed_recompile_preserves_the_server_and_database
     Dir.mktmpdir do |app|
+      write_stub_spin(app, app)
       spinel = File.join(app, "spinel")
       File.write(spinel, <<~SCRIPT)
         #!#{RbConfig.ruby}
@@ -166,6 +239,7 @@ class BuildTest < Minitest::Test
 
   def test_native_build_uses_session_cache_and_incremental_flags_in_dev
     Dir.mktmpdir do |app|
+      write_stub_spin(app, app)
       spinel = File.join(app, "spinel")
       File.write(spinel, <<~SCRIPT)
         #!#{RbConfig.ruby}
@@ -198,6 +272,7 @@ class BuildTest < Minitest::Test
   def test_publication_keeps_a_complete_browser_build_after_rename_failure_or_sigterm
     Dir.mktmpdir do |root|
       FileUtils.cp_r(File.expand_path("../framework", __dir__), root)
+      write_stub_spin(File.join(root, "app"), File.join(root, "toolchain"), "--strict-require -I #{File.join(root, 'framework')} --link native.o")
       write(root, "node_modules/@bjorn3/browser_wasi_shim/dist/index.js", "shim")
       write(root, "node_modules/morphdom/dist/morphdom-esm.js", "morphdom")
       write(root, "app/client/counter.client.rbx", "class Counter\n  def render\n    <p>Counter</p>\n  end\nend\n")
@@ -207,8 +282,10 @@ class BuildTest < Minitest::Test
         if ARGV == ["--version"]
           puts #{Facet::Build::VERSION.dump}
         elsif ARGV.include?("--target=wasm32-wasi")
+          abort "native link flag leaked into browser build" if ARGV.include?("--link")
           File.write(ARGV.last, "/* SPINEL_LINK_OBJ: packages/sample.o */\n")
         else
+          abort "missing native link flag" unless ARGV.include?("native.o")
           File.write(ARGV.last, "server " + ENV.fetch("REVISION"))
         end
       SCRIPT
@@ -246,6 +323,12 @@ class BuildTest < Minitest::Test
   end
 
   private
+
+  def write_stub_spin(app, toolchain, flags = "--strict-require")
+    write(app, "spin.toml", "[package]\nname = \"fixture\"\n")
+    write(toolchain, "bin/spin", "#!#{RbConfig.ruby}\nputs #{flags.dump}\n")
+    File.chmod(0755, File.join(toolchain, "bin/spin"))
+  end
 
   def run_browser_build(root, revision, publish_failure: nil)
     toolchain = File.join(root, "toolchain")

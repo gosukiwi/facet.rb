@@ -1,6 +1,7 @@
 require "digest"
 require "fileutils"
 require "open3"
+require "shellwords"
 require "tempfile"
 require "tmpdir"
 require_relative "build_routes"
@@ -17,6 +18,8 @@ module Facet
       @app = File.realpath(app)
       @spinel_dir = File.expand_path(env.fetch("SPINEL_DIR"))
       @spinel = File.join(@spinel_dir, "spinel")
+      @spin = File.join(@spinel_dir, "spin")
+      @spin = File.join(@spinel_dir, "bin", "spin") unless File.executable?(@spin)
       @sdk = env["WASI_SDK"]
     end
 
@@ -69,16 +72,31 @@ module Facet
       raise "Failed running #{args.find { |arg| arg.is_a?(String) }}" unless system(*args)
     end
 
-    def compile(stage, output, dev_version, cache)
-      views = BuildRoutes.new(@app, stage, output, dev_version).run
-      flags = dev_version ? %w[--incremental --no-line-map -O0] : []
-      Dir.glob(File.join(@app, "vendor", "*")).sort.each do |package|
-        flags += ["-I", package] if File.directory?(package)
+    def package_flags
+      manifest = File.join(@app, "spin.toml")
+      raise "Missing Spinel app manifest: #{manifest}" unless File.file?(manifest)
+
+      output, status = Open3.capture2(@spin, "flags", chdir: @app)
+      raise "Could not resolve Spinel packages in #{@app}" unless status.success?
+
+      # Pinned Spinel prints include and RBS paths without shell quoting.
+      # Split at option boundaries so a path containing spaces stays one argument.
+      output.chomp.split(/ (?=-I |--rbs |--link )/).flat_map do |option|
+        flag, separator, argument = option.partition(" ")
+        next flag if separator.empty?
+
+        arguments = argument.start_with?("'") ? Shellwords.split(argument) : [argument]
+        [flag, *arguments]
       end
+    end
+
+    def compile(stage, output, dev_version, cache)
+      components = BuildRoutes.new(@app, stage, output, dev_version).run
+      packages = package_flags
+      flags = dev_version ? %w[--incremental --no-line-map -O0] : []
       environment = cache ? {"SPINEL_CACHE_DIR" => File.join(cache, "native")} : {}
-      command(environment, @spinel, *flags, "--strict-require", File.join(stage, "server.rb"), "-o", File.join(stage, "server"))
+      command(environment, @spinel, *flags, *packages, File.join(stage, "server.rb"), "-o", File.join(stage, "server"))
       raise "Spinel did not write the server executable" unless File.file?(File.join(stage, "server"))
-      components = views
       return if components.empty?
 
       raise "Set WASI_SDK to the WASI SDK 34 directory" unless @sdk
@@ -86,14 +104,16 @@ module Facet
       raise "Run npm ci to install the WASI shim" unless File.directory?(shim)
       assets = File.join(stage, "assets")
       FileUtils.mkdir_p([File.join(assets, "client"), File.join(assets, "wasi")])
-      components.each { |component| compile_client(stage, component, cache) }
+      # Spin's link flags contain native objects. WASI only shares the Ruby load paths.
+      includes = packages.each_cons(2).select { |flag, _path| flag == "-I" }.flatten
+      components.each { |component| compile_client(stage, component, includes, cache) }
       FileUtils.cp(File.join(__dir__, "browser/component_request.mjs"), assets)
       FileUtils.cp(File.join(__dir__, "browser/runtime.js"), File.join(assets, "facet.js"))
       FileUtils.cp(File.join(ROOT, "node_modules/morphdom/dist/morphdom-esm.js"), File.join(assets, "morphdom.js"))
       FileUtils.cp(Dir[File.join(shim, "*.js")], File.join(assets, "wasi"))
     end
 
-    def compile_client(stage, browser_component, cache)
+    def compile_client(stage, browser_component, includes, cache)
       name = browser_component.name
       directory = File.join(stage, "generated/client", name)
       FileUtils.mkdir_p(directory)
@@ -101,7 +121,7 @@ module Facet
       component = File.join(directory, "component.c")
       BuildClient.write(browser_component, entry)
       flags = cache ? ["--no-line-map"] : []
-      command(@spinel, *flags, "--strict-require", "--target=wasm32-wasi", "--exceptions=abort", "-c", "--ext-init",
+      command(@spinel, *flags, *includes, "--strict-require", "--target=wasm32-wasi", "--exceptions=abort", "-c", "--ext-init",
               "facet_client", "--ext-entry", EXPORTS, entry, "-o", component)
       packages = File.read(component).scan(%r{^/\* SPINEL_LINK_OBJ: (packages/[^ ]+)\.o \*/$}).flatten
       objects = packages.map { |package| File.join(@spinel_dir, "#{package}_wasi_noexc.o") }

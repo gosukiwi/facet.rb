@@ -68,6 +68,11 @@ class DevTest < Minitest::Test
       assert_includes dev.snapshot.keys, File.realpath(component)
       File.unlink(component)
       assert_equal initial, dev.snapshot
+      %w[spin.toml spin.lock].each do |name|
+        config = File.join(File.realpath(app), name)
+        File.write(config, "")
+        assert_includes dev.snapshot.keys, config
+      end
     end
   end
 
@@ -160,6 +165,7 @@ class DevTest < Minitest::Test
       RUBY
       startup = File.join(app, "startup.rb")
       File.write(startup, "# start normally\n")
+      File.write(File.join(app, "spin.toml"), "[package]\nname = \"fixture\"\n")
       write_stub_compiler(root)
       port = available_port
       env = {"SPINEL_DIR" => root, "FIXTURE_STARTUP" => startup}
@@ -195,14 +201,19 @@ class DevTest < Minitest::Test
   end
 
   def write_stub_compiler(root)
+    FileUtils.mkdir_p(File.join(root, "bin"))
+    spin = File.join(root, "bin", "spin")
+    File.write(spin, "#!#{RbConfig.ruby}\nputs '--strict-require'\n")
+    File.chmod(0755, spin)
+    framework = File.expand_path("../framework", __dir__)
     spinel = File.join(root, "spinel")
-    File.write(spinel, "#!#{RbConfig.ruby}\n" + <<~'RUBY')
+    File.write(spinel, "#!#{RbConfig.ruby}\nframework = #{framework.dump}\n" + <<~'RUBY')
       if ARGV == ["--version"]
         puts "spinel 2026.11.29 (355f03cb)"
       else
         executable = ARGV.last
         startup = File.read(ENV.fetch("FIXTURE_STARTUP"))
-        File.write(executable, "#!#{RbConfig.ruby}\n#{startup}\nload File.join(__dir__, 'server.rb')\n")
+        File.write(executable, "#!#{RbConfig.ruby}\n$LOAD_PATH.unshift(#{framework.dump})\n#{startup}\nload File.join(__dir__, 'server.rb')\n")
         File.chmod(0755, executable)
       end
     RUBY

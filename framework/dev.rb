@@ -35,7 +35,7 @@ module Facet
 
             visited[directory] = true
             pending.concat(Dir.children(directory).map { |name| File.join(directory, name) })
-          elsif %w[.rb .rbx .js .c].include?(File.extname(path))
+          elsif %w[.rb .rbx .js .c].include?(File.extname(path)) || %w[spin.toml spin.lock].include?(File.basename(path))
             files[path] = File.symlink?(path) ? [File.realpath(path), stat.mtime] : stat.mtime
           end
         rescue Errno::ENOENT, Errno::ENOTDIR, Errno::ELOOP, Errno::EACCES
