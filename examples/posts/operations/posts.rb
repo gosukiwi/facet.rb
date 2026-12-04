@@ -1,8 +1,9 @@
-class CreatePostResult
-  attr_reader :id, :error
+class PostResult
+  attr_reader :id, :status, :error
 
-  def initialize(id, error)
+  def initialize(id, status, error = "")
     @id = id
+    @status = status
     @error = error
   end
 end
@@ -13,21 +14,66 @@ class PostOperations
   end
 
   def list_posts
-    @posts.all
+    @posts.published
   end
 
-  def find_post(id)
+  def search_posts(query, limit = -1)
+    @posts.search(query.strip, limit)
+  end
+
+  def author_posts(author_id)
+    return [] if author_id <= 0
+
+    @posts.by_author(author_id)
+  end
+
+  def find_post(id, author_id)
     return nil unless id.match?(/\A[1-9][0-9]{0,17}\z/)
 
-    @posts.find(id.to_i)
+    @posts.find_visible(id.to_i, author_id)
   end
 
-  def create_post(title, body)
+  def create_draft(author_id, title, body)
+    return PostResult.new(0, 401, "Sign in to create a draft.") if author_id <= 0
+
     title = title.strip
     body = body.strip
-    return CreatePostResult.new(0, "Enter a title and body.") if title.empty? || body.empty?
-    return CreatePostResult.new(0, "Use at most 120 characters for the title and 4,000 for the body.") if title.length > 120 || body.length > 4_000
+    error = validation_error(title, body)
+    return PostResult.new(0, 422, error) unless error.empty?
 
-    CreatePostResult.new(@posts.insert(title, body), "")
+    PostResult.new(@posts.insert(author_id, title, body), 201)
+  end
+
+  def change_post(id, author_id, action, title, body)
+    post = find_post(id, author_id)
+    return PostResult.new(0, 404, "Not found") if post.nil? || !post.owned_by?(author_id)
+
+    changed = case action
+    when "publish"
+      @posts.publish(post.id, author_id)
+    when "edit"
+      title = title.strip
+      body = body.strip
+      error = validation_error(title, body)
+      return PostResult.new(post.id, 422, error) unless error.empty?
+
+      @posts.update(post.id, author_id, title, body)
+    when "delete"
+      @posts.delete(post.id, author_id)
+    else
+      return PostResult.new(post.id, 422, "Choose publish, edit or delete.")
+    end
+    return PostResult.new(0, 404, "Not found") unless changed
+
+    PostResult.new(post.id, 200)
+  end
+
+  private
+
+  def validation_error(title, body)
+    return "Enter a title and body." if title.empty? || body.empty?
+    return "Use at most 120 characters for the title and 4,000 for the body." if title.length > 120 || body.length > 4_000
+
+    ""
   end
 end

@@ -134,6 +134,42 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_get_json_from_mounted_and_click_delivers_response_to_its_owner
+    source = <<~'RBX'
+      class Lookup
+        def mounted
+          @label = "waiting"
+          get_json("/initial", :loaded)
+        end
+
+        def clicked
+          get_json("/clicked", :loaded)
+        end
+
+        def loaded(response)
+          @label = response.body.fetch("label").to_s
+        end
+
+        def render
+          <button on_click={:clicked}>{@label}</button>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "lookup.client.rbx").compile(client: "lookup", browser_output: File.join(directory, "lookup.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        first = FacetClient.mount('{"value":null}')
+        other = FacetClient.mount('{"value":null}')
+        initial = JSON.parse(FacetClient.request(first))
+        FacetClient.update(first, '{"type":"click","handler":"clicked","value":"","checked":false,"key":""}')
+        clicked = JSON.parse(FacetClient.request(first))
+        response = FacetClient.update(first, '{"type":"response","handler":"loaded","status":200,"body":{"label":"ready"}}')
+        puts JSON.generate([initial, clicked, FacetClient.request(first), JSON.parse(response)["markup"].include?("ready"), FacetClient.value(other).include?("waiting")])
+      RUBY
+      assert_equal [{"url" => "/initial", "handler" => "loaded", "query" => {}}, {"url" => "/clicked", "handler" => "loaded", "query" => {}}, "", true, true], result
+    end
+  end
+
   private
 
   def run_client(descriptor, script)

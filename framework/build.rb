@@ -10,7 +10,7 @@ module Facet
   class Build
     ROOT = File.expand_path("..", __dir__)
     VERSION = "spinel 2026.11.29 (355f03cb)"
-    EXPORTS = %w[mount value update unmount].map { |name| "FacetClient.#{name}" }.join(",")
+    EXPORTS = %w[mount value request update unmount].map { |name| "FacetClient.#{name}" }.join(",")
     ARTIFACTS = %w[views generated assets server.rb server].freeze
 
     def initialize(app, env = ENV)
