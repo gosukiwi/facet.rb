@@ -203,6 +203,18 @@ a draft with `POST /api/posts`. To modify a post, send `action=edit`,
 and editing accept the URL-encoded fields `title` and `body`. Mutations
 use the author's session cookie and the app's same-origin POST check.
 
+To try the workflow with sample content, create a disposable database:
+
+```sh
+demo=$(mktemp -d)
+examples/posts/bin/seed-demo "$demo/posts.sqlite3"
+examples/posts/build/server 3000 "$demo/posts.sqlite3"
+```
+
+The seed command creates one published post and one private draft. It prints
+the demo author's email and a randomly generated password for local sign-in.
+The target path must be new.
+
 Run the example checks after building the native server:
 
 ```sh
