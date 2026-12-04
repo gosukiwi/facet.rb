@@ -1,3 +1,5 @@
+require_relative "../components/account_panel.rbx"
+
 module RootLayout
   def self.render(content)
     <html lang="en">
@@ -8,6 +10,7 @@ module RootLayout
         <script type="module" src="/assets/facet.js"></script>
       </head>
       <body>
+        <nav><a href="/account">Author account</a></nav>
         <main>{content}</main>
       </body>
     </html>
