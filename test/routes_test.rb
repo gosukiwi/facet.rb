@@ -1,0 +1,264 @@
+require "minitest/autorun"
+require "fileutils"
+require "json"
+require "open3"
+require "tmpdir"
+
+class RoutesTest < Minitest::Test
+  FRAMEWORK = File.expand_path("../framework", __dir__)
+  DISPATCH = <<~'RUBY'
+    require "json"
+    require File.join(ARGV.shift, "http")
+
+    # Let the generated entry point call into the route table without opening a socket.
+    module HTTP
+      def self.run(_build, _port, operations)
+        method, path, form = JSON.parse(ENV.fetch("ROUTE_REQUEST"))
+        response = Routes.dispatch(method, path, form, operations)
+        puts JSON.generate([response.code, response.type, response.body, response.location])
+      end
+    end
+
+    load ARGV.shift
+  RUBY
+
+  def setup
+    @root = Dir.mktmpdir("ruby-jsx-routes")
+    FileUtils.mkdir_p(File.join(@root, "build"))
+    write("application.rb", <<~RUBY)
+      module Application
+        def self.operations(_build, _args)
+          "repository"
+        end
+      end
+    RUBY
+  end
+
+  def teardown
+    FileUtils.remove_entry(@root)
+  end
+
+  def test_pages_use_components_and_wrap_inner_then_outer_layouts
+    write("components/label.rbx", <<~RUBY)
+      require_relative "format"
+      module Label
+        def self.render(text:)
+          <b>{LabelFormat.apply(text)}</b>
+        end
+      end
+    RUBY
+    write("components/format.rb", <<~'RUBY')
+      module LabelFormat
+        def self.apply(value)
+          "Item #{value}"
+        end
+      end
+    RUBY
+    layout("app/layout.rbx", "OuterLayout", "main")
+    layout("app/items/layout.rbx", "InnerLayout", "section")
+    write("app/items/[id]/page.rbx", <<~'RBX')
+      require_relative "../../../components/label.rbx"
+      module ItemPage
+        def self.render(_operations, params)
+          <Label text={params.fetch("id")} />
+        end
+      end
+    RBX
+    page("app/items/shared.rbx", "NotAPage", '<p>Ignored</p>')
+    write("components/unused.rbx", "<broken")
+
+    build!
+    status, type, body, = dispatch("GET", "/items/42")
+
+    assert_equal 200, status
+    assert_equal "text/html; charset=utf-8", type
+    assert_equal "<!doctype html>\n<main><section><b>Item 42</b></section></main>", body
+    refute_path_exists File.join(@root, "build", "views", "app", "items", "shared.rb")
+    refute_path_exists File.join(@root, "build", "views", "components", "unused.rb")
+  end
+
+  def test_reports_missing_rbx_imports_at_the_source_line
+    write("app/page.rbx", <<~RUBY)
+      # source view
+      require_relative "../components/missing.rbx"
+      module HomePage
+      end
+    RUBY
+
+    output, status = build
+
+    refute status.success?
+    assert_includes output, 'app/page.rbx:2: cannot find require_relative "../components/missing.rbx"'
+  end
+
+  def test_instance_render_uses_a_default_or_prefilled_value_on_the_server
+    write("components/counter.client.rbx", <<~RUBY)
+      class Counter
+        def initialize(value = "hi")
+          @value = value
+        end
+
+        def label
+          @value.length.to_s
+        end
+
+        def render(name:, caption: "Count")
+          field = render_input(name)
+          <section>
+            {field}
+            <output aria-label={caption}>{label}</output>
+          </section>
+        end
+
+        def render_input(name)
+          <input name={name} value={@value} />
+        end
+      end
+    RUBY
+    write("app/page.rbx", <<~RUBY)
+      require_relative "../components/counter.client.rbx"
+      module HomePage
+        def self.render(_operations, _params)
+          <main><Counter name="title" /><Counter name="body" caption="Body count" value="asd" /></main>
+        end
+      end
+    RUBY
+
+    build!
+
+    default = '<section data-ruby-component="counter"><input name="title" value="hi"><output aria-label="Count">2</output></section>'
+    prefilled = '<section data-ruby-component="counter"><input name="body" value="asd"><output aria-label="Body count">3</output></section>'
+    assert_equal "<!doctype html>\n<main>#{default}#{prefilled}</main>", dispatch("GET", "/")[2]
+    browser_path = File.read(File.join(@root, "build", "client_views.list")).strip
+    browser_source = File.read(browser_path)
+    namespace = Module.new
+    namespace.module_eval(browser_source)
+    counter = namespace.const_get(:Counter)
+    assert_equal "2", counter.new.label
+    refute_respond_to counter, :render
+    refute_respond_to counter.new, :render
+    refute_respond_to counter.new, :render_input
+  end
+
+  def test_static_ruby_get_takes_precedence_over_a_dynamic_page
+    page("app/items/[id]/page.rbx", "ItemPage", '<p>{params.fetch("id")}</p>')
+    write("app/items/search/route.rb", <<~RUBY)
+      module SearchRoute
+        def self.get(_operations, _params)
+          Response.text("search endpoint")
+        end
+      end
+    RUBY
+
+    build!
+
+    assert_equal [200, "text/plain; charset=utf-8", "search endpoint", ""], dispatch("GET", "/items/search")
+    assert_equal 404, dispatch("GET", "/missing").first
+  end
+
+  def test_plain_post_gets_operations_path_params_and_form_data
+    write("app/items/[id]/route.rb", <<~RUBY)
+      module ItemRoute
+        def self.post(operations, params, form)
+          Response.json({"operations" => operations, "id" => params["id"], "title" => form["title"]}, 201)
+        end
+      end
+    RUBY
+
+    build!
+    status, type, body, = dispatch("POST", "/items/42", {"title" => "new title"})
+
+    assert_equal 201, status
+    assert_equal "application/json", type
+    assert_equal({"operations" => "repository", "id" => "42", "title" => "new title"}, JSON.parse(body))
+    assert_equal 404, dispatch("GET", "/items/42").first
+  end
+
+  def test_page_and_action_share_a_path
+    page("app/page.rbx", "HomePage", "<p>Home</p>")
+    write("app/action.rb", <<~RUBY)
+      module HomeAction
+        def self.run(_operations, form)
+          Response.redirect("/items/" + form.fetch("id"))
+        end
+      end
+    RUBY
+
+    build!
+
+    assert_equal 200, dispatch("GET", "/").first
+    assert_equal [303, "text/plain; charset=utf-8", "", "/items/42"], dispatch("POST", "/", {"id" => "42"})
+  end
+
+  def test_rejects_competing_dynamic_routes_for_the_same_verb
+    page("app/items/[id]/page.rbx", "ItemPage", "<p>Page</p>")
+    write("app/items/[slug]/route.rb", <<~RUBY)
+      module ItemRoute
+        def self.get(_operations, _params)
+          Response.text("competing endpoint")
+        end
+      end
+    RUBY
+
+    output, status = build
+
+    refute status.success?
+    assert_includes output, "Duplicate GET route in items/[id]/page.rbx and items/[slug]/route.rb"
+  end
+
+  def test_generated_imports_work_through_an_app_directory_symlink
+    page("app/page.rbx", "HomePage", "<p>Home</p>")
+    link_directory = File.join(@root, "aliases", "nested")
+    FileUtils.mkdir_p(link_directory)
+    symlink = File.join(link_directory, "app-root")
+    File.symlink(@root, symlink)
+
+    build!(symlink)
+
+    assert_equal "<!doctype html>\n<p>Home</p>", dispatch("GET", "/", root: symlink)[2]
+  end
+
+  private
+
+  def write(relative_path, source)
+    path = File.join(@root, relative_path)
+    FileUtils.mkdir_p(File.dirname(path))
+    File.write(path, source)
+  end
+
+  def page(path, name, markup)
+    write(path, <<~RUBY)
+      module #{name}
+        def self.render(_operations, params)
+          #{markup}
+        end
+      end
+    RUBY
+  end
+
+  def layout(path, name, tag)
+    write(path, <<~RUBY)
+      module #{name}
+        def self.render(content)
+          <#{tag}>{content}</#{tag}>
+        end
+      end
+    RUBY
+  end
+
+  def build(root = @root)
+    Open3.capture2e(RbConfig.ruby, File.join(FRAMEWORK, "build_routes.rb"), root)
+  end
+
+  def build!(root = @root)
+    output, status = build(root)
+    assert status.success?, output
+  end
+
+  def dispatch(method, path, form = {}, root: @root)
+    env = {"ROUTE_REQUEST" => JSON.generate([method, path, form])}
+    output, status = Open3.capture2e(env, RbConfig.ruby, "-e", DISPATCH, FRAMEWORK, File.join(root, "build", "server.rb"))
+    assert status.success?, output
+    JSON.parse(output)
+  end
+end

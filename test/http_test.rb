@@ -1,0 +1,92 @@
+require "minitest/autorun"
+require "fileutils"
+require "stringio"
+require "tmpdir"
+require_relative "../framework/http"
+require_relative "../framework/response"
+
+module Routes
+  def self.dispatch(method, path, form, operations)
+    Response.json({"method" => method, "path" => path, "form" => form, "operations" => operations})
+  end
+end
+
+class HTTPTest < Minitest::Test
+  HOST = "127.0.0.1:3000"
+  ORIGIN = "http://#{HOST}"
+
+  def test_strips_the_query_before_dispatching
+    response = read("GET /items/23?sort=name HTTP/1.1\r\nHost: #{HOST}\r\n\r\n")
+
+    assert_equal 200, response.code
+    assert_equal({"method" => "GET", "path" => "/items/23", "form" => {}, "operations" => "fixture"},
+                 JSON.parse(response.body))
+  end
+
+  def test_decodes_a_same_origin_urlencoded_post_with_a_charset
+    response = post("title=Hello+world&body=caf%C3%A9",
+                    type: "application/x-www-form-urlencoded; charset=UTF-8")
+
+    assert_equal 200, response.code
+    assert_equal({"title" => "Hello world", "body" => "café"}, JSON.parse(response.body).fetch("form"))
+  end
+
+  def test_rejects_a_different_host_or_missing_or_foreign_origin
+    assert_equal 403, post("title=hello", host: "localhost:3000").code
+    assert_equal 403, post("title=hello", origin: nil).code
+    assert_equal 403, post("title=hello", origin: "http://example.invalid").code
+  end
+
+  def test_rejects_unsupported_or_incomplete_request_bodies
+    assert_equal 415, post("{}", type: "application/json").code
+    assert_equal 400, post("title=hello", length: 50).code
+    assert_equal 413, post("", length: 65_537).code
+  end
+
+  def test_rejects_duplicate_headers_and_transfer_encoding
+    assert_equal 400, read("GET / HTTP/1.1\r\nHost: #{HOST}\r\nhost: #{HOST}\r\n\r\n").code
+    assert_equal 400, read("POST / HTTP/1.1\r\nHost: #{HOST}\r\nTransfer-Encoding: chunked\r\n\r\n").code
+  end
+
+  def test_serves_only_framework_and_compiled_client_assets
+    Dir.mktmpdir("ruby-jsx-assets") do |build|
+      FileUtils.mkdir_p(File.join(build, "assets", "client"))
+      wasm = "\x00asm\xFF".b
+      File.binwrite(File.join(build, "assets", "client", "component.wasm"), wasm)
+      File.write(File.join(build, "assets", "private.txt"), "fixture")
+
+      asset = HTTP.asset(build, "client/component.wasm")
+      assert_equal 200, asset.code
+      assert_equal "application/wasm", asset.type
+      assert_equal wasm, asset.body
+      %w[client/missing.wasm private.txt client/../private.txt].each do |name|
+        assert_equal 404, HTTP.asset(build, name).code
+      end
+    end
+  end
+
+  def test_writes_the_byte_length_and_location
+    socket = StringIO.new
+    HTTP.write_response(socket, Response.text("café", 201))
+
+    assert_equal "HTTP/1.1 201 Created\r\nContent-Type: text/plain; charset=utf-8\r\n" \
+                 "Content-Length: 5\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\ncafé",
+                 socket.string
+
+    socket = StringIO.new
+    HTTP.write_response(socket, Response.redirect("/items/42"))
+    assert_includes socket.string.lines, "Location: /items/42\r\n"
+  end
+
+  private
+
+  def read(request)
+    HTTP.read_request(StringIO.new(request), ".", ORIGIN, "fixture")
+  end
+
+  def post(body, origin: ORIGIN, host: HOST, type: "application/x-www-form-urlencoded", length: body.bytesize)
+    headers = ["Host: #{host}", "Content-Type: #{type}", "Content-Length: #{length}"]
+    headers << "Origin: #{origin}" if origin
+    read((["POST /items HTTP/1.1"] + headers).join("\r\n") + "\r\n\r\n" + body)
+  end
+end

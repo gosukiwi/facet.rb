@@ -18,7 +18,11 @@ ruby "$root/framework/build_routes.rb" "$app_root"
 "$spinel" --strict-require "$output/server.rb" -o "$output/server"
 
 set -- "$app_root"/client/*.client.rb
-[ -f "$1" ] || exit 0
+[ -f "$1" ] || set --
+while IFS= read -r client_view; do
+  set -- "$@" "$client_view"
+done < "$output/client_views.list"
+[ "$#" -gt 0 ] || exit 0
 : "${WASI_SDK:?Set WASI_SDK to your WASI SDK 34 installation}"
 export WASI_SDK
 
@@ -31,7 +35,10 @@ fi
 lib="$SPINEL_DIR/lib"
 mkdir -p "$output/assets/client" "$output/assets/wasi"
 for source do
-  name=$(basename "$source" .client.rb)
+  case "$source" in
+    *.client.rb.browser.rb) name=$(basename "$source" .client.rb.browser.rb); value_method=label ;;
+    *) name=$(basename "$source" .client.rb); value_method=value ;;
+  esac
   case "$name" in
     [!a-z]*|*[!a-z0-9_]*)
       echo "Invalid client component filename: $source" >&2
@@ -39,22 +46,17 @@ for source do
       ;;
   esac
 
-  module=$(sed -nE 's/^module ([A-Z][A-Za-z0-9_]*)$/\1/p' "$source" | head -n 1)
-  if [ -z "$module" ]; then
-    echo "Expected a top-level Ruby module in $source" >&2
-    exit 1
-  fi
-
   generated="$output/generated/client/$name"
   mkdir -p "$generated"
-  "$spinel" --target=wasm32-wasi --exceptions=abort -c --ext-init ruby_jsx_client \
-    --ext-entry "$module.update" "$source" -o "$generated/component.c"
+  ruby "$root/framework/build_client.rb" "$source" "$generated/entry.rb" "$value_method"
+  "$spinel" --strict-require --target=wasm32-wasi --exceptions=abort -c --ext-init ruby_jsx_client \
+    --ext-entry RubyJSXClient.mount,RubyJSXClient.value,RubyJSXClient.update \
+    "$generated/entry.rb" -o "$generated/component.c"
 
   # Link the generated Ruby entry as a WASI reactor with the shared browser ABI.
   "$WASI_SDK/bin/clang" -O2 -mexec-model=reactor -DSP_EXC_ABORT \
     -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS \
     -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN \
-    "-DRUBY_JSX_UPDATE=sp_${module}_s_update" \
     -I"$generated" -isystem "$lib" -isystem "$lib/wasi" \
     "$generated/component.c" "$root/framework/browser/host.c" "$lib/wasm32-wasi/libspinel_rt_noexc.a" \
     -lwasi-emulated-signal -lwasi-emulated-process-clocks \

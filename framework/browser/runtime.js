@@ -1,25 +1,39 @@
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
-async function mount(root) {
-  const output = root.querySelector("output");
-  const input = document.getElementById(output?.htmlFor.value);
-  if (!output || !input) throw new Error("Ruby client components require an output linked to an input");
+const components = new Map();
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
+async function loadComponent(name) {
   const wasi = new WASI([], ["SPINEL_GC_SLAB=0"], [
     new OpenFile(new File([])),
     ConsoleStdout.lineBuffered((line) => console.log(line)),
     ConsoleStdout.lineBuffered((line) => console.error(line)),
   ]);
-  const component = encodeURIComponent(root.dataset.rubyComponent);
   const { instance } = await WebAssembly.instantiateStreaming(
-    fetch(`/assets/client/${component}.wasm`),
+    fetch(`/assets/client/${encodeURIComponent(name)}.wasm`),
     { wasi_snapshot_preview1: wasi.wasiImport },
   );
 
   wasi.initialize(instance);
-  const ruby = instance.exports;
-  ruby.init();
-  const encoder = new TextEncoder();
+  instance.exports.init();
+  return instance.exports;
+}
+
+function outputFor(root) {
+  return root.matches("output") ? root : root.querySelector("output");
+}
+
+async function mount(root) {
+  const output = outputFor(root);
+  const inputId = output?.htmlFor.value;
+  const input = inputId ? document.getElementById(inputId) : root.querySelector("input, textarea");
+  if (!output || !input) throw new Error("Ruby client components require a text field and output");
+
+  const component = root.dataset.rubyComponent;
+  if (!components.has(component)) components.set(component, loadComponent(component));
+  const ruby = await components.get(component);
+  let handle;
 
   function render() {
     const text = encoder.encode(input.value);
@@ -29,9 +43,16 @@ async function mount(root) {
     }
 
     new Uint8Array(ruby.memory.buffer, ruby.input_buffer(), text.length).set(text);
-    const result = ruby.update(text.length);
-    const unit = result === 1 ? output.dataset.singular : output.dataset.plural;
-    output.textContent = unit ? `${result} ${unit}` : String(result);
+    let label;
+    if (handle === undefined) {
+      handle = ruby.mount(text.length);
+      label = ruby.value(handle);
+    } else {
+      label = ruby.update(handle, text.length);
+    }
+
+    const display = decoder.decode(new Uint8Array(ruby.memory.buffer, label, ruby.output_length()));
+    if (output.textContent !== display) output.textContent = display;
   }
 
   render();
@@ -40,7 +61,7 @@ async function mount(root) {
 
 for (const root of document.querySelectorAll("[data-ruby-component]")) {
   mount(root).catch((error) => {
-    const output = root.querySelector("output");
+    const output = outputFor(root);
     if (output) output.textContent = "Live output unavailable.";
     console.error(error);
   });

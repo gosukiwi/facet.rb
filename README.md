@@ -18,10 +18,9 @@ examples/posts/
       [id]/page.rbx                 # GET /posts/:id
     api/posts/route.rb              # GET and POST /api/posts
   components/
+    counted_field.client.rbx         # Text field, state, and browser label
     post_form.rbx
     post_link.rbx
-  client/
-    character_count.client.rb       # Ruby that runs in the browser
   operations/posts.rb
   repositories/posts.rb
   build/                            # Generated and gitignored
@@ -29,8 +28,10 @@ examples/posts/
 
 `app/` is the file router. Shared views, browser code, operations, and
 repositories live beside it. The framework discovers `page.rbx`, `layout.rbx`,
-`action.rb`, and `route.rb` under `app/`, reusable RBX views under `components/`,
-and browser modules under `client/`.
+`action.rb`, and `route.rb` under `app/`, and builds imported `.client.rbx`
+components for the browser. Each view declares dependencies with `require_relative`.
+Use a literal path and include `.rbx` for view imports. The compiler resolves
+relative paths from the source view and compiles imported RBX files as needed.
 
 - Pages and components use RBX tags, quoted attributes, and Ruby expressions
   in braces. A markup expression starts on its own line. The framework
@@ -44,11 +45,26 @@ and browser modules under `client/`.
   use URL-encoded form data. `/api/posts` shows both methods with JSON
   responses. At the same URL, a page supplies GET and an action supplies
   POST. The build rejects duplicate handlers for a method.
-- A browser component declares `self.update(text)` in a Ruby module and
-  returns a 32-bit integer. The example uses
-  `data-ruby-component="character_count"` and an `<output>` whose `for`
-  points to the input field. The framework script in the layout loads the
-  compiled module once and calls it on input events.
+
+## Server and client state
+
+Server RBX views render from their arguments and fresh server reads. Render
+locals last for the request. Repositories and sessions hold state that needs
+to survive requests. The posts action persists completed submissions in SQLite
+and sends draft values back in the HTML when validation fails.
+
+`PostForm` renders `<CountedField name="title" caption="Title" />` and
+passes `value:` when it has a draft. With no value, the framework constructs
+the Ruby object with no arguments so the component supplies its own default.
+With a value, the framework passes it to `initialize`. The remaining keyword
+props go to the component's instance `render`, which ends with one root tag.
+Both the input value and the initial count are in the server HTML.
+
+The compiler adds a mount marker to the root and builds the component to
+Wasm with its markup methods removed. The browser initializes each Ruby
+object from the text field inside its root. It calls `update(text)` on input
+and displays the string returned by `label`. Mounted instances of the same
+class share a Wasm instance per document and keep their own Ruby state.
 
 Application authors work in Ruby and RBX. The C file in `framework/browser/`
 adapts Spinel's C interface to WebAssembly exports. The JavaScript file in
@@ -78,8 +94,8 @@ bin/build examples/posts
 examples/posts/build/server
 ```
 
-Open [the posts page](http://127.0.0.1:3000/posts). Type in the body field
-to see the Ruby counter run in your browser, then submit to save the post.
+Open [the posts page](http://127.0.0.1:3000/posts). Type in the title and body
+fields to see the independent Ruby counters, then submit to save the post.
 The server takes an optional port and SQLite path, in that order. The default
 database is `examples/posts/build/prototype-posts.sqlite3`. Pass a path
 outside `build/` to keep data independently of generated files.
@@ -90,3 +106,10 @@ Wasm, and copies of browser runtime assets. The HTTP adapter binds to
 `127.0.0.1` and handles one connection at a time. Spinel emits warnings from
 the bundled SQLite package for dynamic method definitions and extension
 loading, outside the SQLite features used by the example.
+
+## Framework tests
+
+Run `bin/test` with CRuby and Minitest installed (`gem install minitest`).
+The suite uses temporary app fixtures to exercise RBX compilation, route
+generation, HTTP request handling, and client instance state. It runs without building Spinel,
+installing the WASI SDK, or starting the example app.

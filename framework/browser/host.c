@@ -1,6 +1,13 @@
 #include "component.h"
 
 static char input[16384];
+static int output_bytes;
+
+/* The browser reads the result before making another call into Ruby. */
+static const char *display(sp_String *label) {
+  output_bytes = (int)sp_String_length(label);
+  return sp_String_cstr(label);
+}
 
 __attribute__((export_name("input_buffer")))
 char *input_buffer(void) {
@@ -17,10 +24,31 @@ void init(void) {
   ruby_jsx_client();
 }
 
-__attribute__((export_name("update")))
-int update(int length) {
+__attribute__((export_name("mount")))
+int mount(int length) {
   if (length < 0 || length > (int)sizeof(input)) return -1;
   sp_String *text = sp_String_new_len(input, length);
   SP_GC_ROOT_STR(text);
-  return RUBY_JSX_UPDATE(text);
+  return sp_RubyJSXClient_s_mount(text);
+}
+
+__attribute__((export_name("value")))
+const char *value(int handle) {
+  return display(sp_RubyJSXClient_s_value(handle));
+}
+
+__attribute__((export_name("update")))
+const char *update(int handle, int length) {
+  if (length < 0 || length > (int)sizeof(input)) {
+    output_bytes = 0;
+    return "";
+  }
+  sp_String *text = sp_String_new_len(input, length);
+  SP_GC_ROOT_STR(text);
+  return display(sp_RubyJSXClient_s_update(handle, text));
+}
+
+__attribute__((export_name("output_length")))
+int output_length(void) {
+  return output_bytes;
 }

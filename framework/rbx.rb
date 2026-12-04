@@ -12,13 +12,62 @@ class RBX
     @input = StringScanner.new(source)
   end
 
-  def compile
+  def compile(client: nil, browser_output: nil, &resolve_import)
+    output, roots = lower_markup
+    parsed = Prism.parse(output)
+    unless parsed.success?
+      diagnostic = parsed.errors.first
+      raise "#{@path}:#{diagnostic.location.start_line}: #{diagnostic.message}"
+    end
+
+    edits = resolve_import ? import_edits(parsed.value, &resolve_import) : []
+    if client
+      owner, render = client_render(parsed.value)
+      if browser_output
+        view_methods = owner.body.body.grep(Prism::DefNode).select do |method|
+          roots.keys.any? { |offset| method.location.start_offset <= offset && offset < method.location.end_offset }
+        end
+        write_browser_view(browser_output, output, view_methods, edits)
+      end
+      edits << mount_edit(render, roots, client)
+      if render.receiver.nil?
+        edits << [output.bytesize, 0, instance_render_entry(owner, render)]
+      end
+    end
+    apply_edits(output, edits)
+  end
+
+  private
+
+  def apply_edits(output, edits)
+    bytes = output.b
+    edits.sort_by(&:first).reverse_each do |offset, length, replacement|
+      bytes[offset, length] = replacement.b
+    end
+    bytes.force_encoding(output.encoding)
+  end
+
+  def write_browser_view(path, output, view_methods, edits)
+    locations = view_methods.map(&:location)
+    browser_edits = edits.reject do |offset, _, _|
+      locations.any? { |location| location.start_offset <= offset && offset < location.end_offset }
+    end
+    locations.each do |location|
+      browser_edits << [location.start_offset, location.length, "\n" * (location.end_line - location.start_line)]
+    end
+    File.write(path, apply_edits(output, browser_edits))
+  end
+
+  def lower_markup
     output = +""
+    roots = {}
     until @input.eos?
       if (prefix = @input.scan(/[ \t]*(?:return[ \t]+)?(?=<[A-Za-z])/))
         start_line = line
+        output << prefix
+        roots[output.bytesize] = @input.check(/<[A-Za-z][\w-]*/)
         markup = element
-        output << prefix << markup
+        output << markup
         output << "\n" * (line - start_line - markup.count("\n"))
         tail = @input.scan(/[ \t]*(?:#[^\n]*)?(?:\n|\z)/)
         error("expected end of line after markup") unless tail
@@ -27,15 +76,85 @@ class RBX
         output << @input.scan(/[^\n]*\n|[^\n]+\z/)
       end
     end
-    parsed = Prism.parse(output)
-    unless parsed.success?
-      diagnostic = parsed.errors.first
-      raise "#{@path}:#{diagnostic.location.start_line}: #{diagnostic.message}"
-    end
-    output
+    [output, roots]
   end
 
-  private
+  def import_edits(program)
+    replacements = []
+    pending = [program]
+    until pending.empty?
+      node = pending.pop
+      pending.concat(node.compact_child_nodes)
+      next unless node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == :require_relative
+
+      arguments = node.arguments&.arguments || []
+      literal = arguments.first
+      unless arguments.length == 1 && literal.is_a?(Prism::StringNode)
+        raise "#{@path}:#{node.location.start_line}: require_relative needs a literal path in RBX"
+      end
+
+      location = literal.location
+      resolved = yield(literal.unescaped, location.start_line)
+      replacements << [location.start_offset, location.length, resolved.dump]
+    end
+    replacements
+  end
+
+  def client_render(program)
+    renders = program.statements.body.flat_map do |declaration|
+      next [] unless declaration.is_a?(Prism::ModuleNode) || declaration.is_a?(Prism::ClassNode)
+
+      body = declaration.body
+      next [] unless body.is_a?(Prism::StatementsNode)
+
+      body.body.grep(Prism::DefNode).filter_map do |method|
+        next unless method.name == :render
+        next unless method.receiver.is_a?(Prism::SelfNode) || (method.receiver.nil? && declaration.is_a?(Prism::ClassNode))
+
+        [declaration, method]
+      end
+    end
+    owner, render = renders.first
+    unless renders.length == 1 && render.body.is_a?(Prism::StatementsNode)
+      raise "#{@path}: a client view needs one render method"
+    end
+    [owner, render]
+  end
+
+  def instance_render_entry(owner, render)
+    keywords = render.parameters&.keywords || []
+    if (render.parameters && render.parameters.compact_child_nodes != keywords) || keywords.any? { |prop| prop.name == :value }
+      raise "#{@path}:#{render.location.start_line}: client render takes keyword props other than value"
+    end
+
+    parameters = ["value: nil", *keywords.map { |prop| prop.location.slice }].join(", ")
+    props = keywords.map { |prop| "#{prop.name}: #{prop.name}" }.join(", ")
+    <<~RUBY
+
+      class #{owner.constant_path.slice}
+        def self.render(#{parameters})
+          (value.nil? ? new : new(value)).render(#{props})
+        end
+      end
+    RUBY
+  end
+
+  def mount_edit(render, roots, client)
+    expression = render.body.body.last
+    expression = expression.arguments&.arguments&.first if expression.is_a?(Prism::ReturnNode)
+    root_offset = expression&.location&.start_offset
+    tag = roots[root_offset]
+    roots_in_render = roots.keys.count do |offset|
+      offset >= render.body.location.start_offset && offset < render.body.location.end_offset
+    end
+    unless tag&.match?(/\A<[a-z]/) && roots_in_render == 1
+      raise "#{@path}:#{render.location.start_line}: client render must end with one root HTML tag"
+    end
+
+    opening = expression.arguments.arguments.first
+    opening = opening.receiver while opening.is_a?(Prism::CallNode) && opening.name == :+
+    [opening.location.end_offset, 0, " + HTML.attribute(\"data-ruby-component\", #{client.dump})"]
+  end
 
   def element
     expect(/</)

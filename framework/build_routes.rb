@@ -4,22 +4,23 @@ require_relative "rbx"
 
 class BuildRoutes
   def initialize(root)
-    @root = root
-    @build = File.join(root, "build")
-    @app = File.join(root, "app")
+    @root = File.realpath(root)
+    @build = File.join(@root, "build")
+    @app = File.join(@root, "app")
+    @compiled_views = {}
+    @client_views = {}
   end
 
   def run
     views = Dir.glob("**/{layout,page}.rbx", base: @app).to_h do |path|
-      [path, compile_view("app/#{path}")]
+      source = File.join(@app, path)
+      compile_view(source)
+      [path, module_name(source)]
     end
-    components = Dir.glob("components/**/*.rbx", base: @root)
-    components.each { |path| compile_view(path) }
     actions = Dir.glob("**/action.rb", base: @app)
     endpoints = Dir.glob("**/route.rb", base: @app)
-    framework = Pathname.new(__dir__).relative_path_from(Pathname.new(@build)).to_s
+    framework = Pathname.new(__dir__).realpath.relative_path_from(Pathname.new(@build).realpath).to_s
     imports = ["#{framework}/html", "#{framework}/response", "../application"]
-    imports.concat(components.map { |path| "./views/#{path.delete_suffix('.rbx')}" })
     imports.concat(views.keys.map { |path| "./views/app/#{path.delete_suffix('.rbx')}" })
     imports.concat((actions + endpoints).map { |path| "../app/#{path.delete_suffix('.rb')}" })
     imports << "#{framework}/http"
@@ -73,16 +74,53 @@ class BuildRoutes
       HTTP.run(__dir__, port, operations)
     RUBY
     File.write(File.join(@build, "server.rb"), entry)
+    File.write(File.join(@build, "client_views.list"), @client_views.values.sort.map { |path| "#{path}\n" }.join)
   end
 
   private
 
-  def compile_view(path)
-    source = File.join(@root, path)
+  def compile_view(source)
+    return @compiled_views.fetch(source) if @compiled_views.key?(source)
+
+    path = source.delete_prefix("#{@root}/")
     output = File.join(@build, "views", path.delete_suffix(".rbx") + ".rb")
+    @compiled_views[source] = output
     FileUtils.mkdir_p(File.dirname(output))
-    File.write(output, RBX.new(File.read(source), source).compile)
-    module_name(source)
+    client = client_component(source)
+    browser_output = "#{output}.browser.rb" if client
+    @client_views[client] = browser_output if client
+    code = RBX.new(File.read(source), source).compile(client: client, browser_output: browser_output) do |requested, line|
+      resolve_view_import(source, output, requested, line)
+    end
+    File.write(output, code)
+    output
+  end
+
+  def client_component(source)
+    return unless source.end_with?(".client.rbx")
+
+    name = File.basename(source, ".client.rbx")
+    raise "#{source}: invalid client component name" unless name.match?(/\A[a-z][a-z0-9_]*\z/)
+    if @client_views.key?(name) || File.file?(File.join(@root, "client", "#{name}.client.rb"))
+      raise "#{source}: duplicate client component #{name}"
+    end
+    name
+  end
+
+  def resolve_view_import(source, output, requested, line)
+    base = File.expand_path(requested, File.dirname(source))
+    target = [base, "#{base}.rb"].find { |candidate| File.file?(candidate) }
+    raise "#{source}:#{line}: cannot find require_relative #{requested.inspect}" unless target
+
+    target = File.realpath(target)
+    if target.end_with?(".rbx")
+      unless target.start_with?("#{@root}/")
+        raise "#{source}:#{line}: RBX imports must be inside the app directory"
+      end
+      target = compile_view(target)
+    end
+
+    Pathname.new(target).relative_path_from(Pathname.new(File.dirname(output))).to_s
   end
 
   def module_name(path)
