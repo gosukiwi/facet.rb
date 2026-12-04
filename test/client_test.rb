@@ -52,6 +52,31 @@ class ClientTest < Minitest::Test
     assert_equal ["3", "0"], result
   end
 
+  def test_legacy_client_skips_inherited_class_before_plain_owner
+    component = <<~RUBY
+      class Helper < Object
+      end
+
+      class Counter
+        def initialize(text)
+          @value = text
+        end
+
+        def update(text)
+          @value = text
+        end
+
+        attr_reader :value
+      end
+    RUBY
+    result = run_client(component, <<~RUBY)
+      handle = FacetClient.mount("first")
+      puts JSON.generate([FacetClient.value(handle), FacetClient.update(handle, "next")])
+    RUBY
+
+    assert_equal ["first", "next"], result
+  end
+
   def test_class_label_is_returned_as_text
     component = <<~'RUBY'
       class Label
