@@ -21,11 +21,7 @@ class RBX
 
   Compilation = Data.define(:server_source, :browser_component)
 
-  def compile(**options, &resolve_import)
-    compile_view(**options, &resolve_import).server_source
-  end
-
-  def compile_view(client: nil, browser_output: nil, &resolve_import)
+  def compile(client: nil, browser_output: nil, &resolve_import)
     @client = client
     output, roots = lower_markup
     parsed = Prism.parse(output)
@@ -37,30 +33,8 @@ class RBX
     edits = resolve_import ? import_edits(parsed.value, &resolve_import) : []
     if client
       owner, render = client_render(parsed.value)
-      if browser_output
-        adapter = if @handlers.any?
-          :events
-        elsif owner.is_a?(Prism::ModuleNode)
-          :module_update
-        else
-          :label
-        end
-        component = Facet::BrowserComponent.new(client, browser_output, owner.constant_path.slice, adapter)
-      end
-      if @handlers.any?
-        event_view_edits(owner, render, roots, client, output, edits, browser_output)
-      else
-        if browser_output
-          view_methods = owner.body.body.grep(Prism::DefNode).select do |method|
-            roots.keys.any? { |offset| method.location.start_offset <= offset && offset < method.location.end_offset }
-          end
-          write_browser_view(browser_output, output, view_methods, edits)
-        end
-        edits << mount_edit(render, roots, client)
-        if render.receiver.nil?
-          edits << [output.bytesize, 0, instance_render_entry(owner, render)]
-        end
-      end
+      component = Facet::BrowserComponent.new(client, browser_output, owner.constant_path.slice) if browser_output
+      client_view_edits(owner, render, roots, client, output, edits, browser_output)
     end
     Compilation.new(apply_edits(output, edits), component)
   end
@@ -75,27 +49,14 @@ class RBX
     bytes.force_encoding(output.encoding)
   end
 
-  def write_browser_view(path, output, view_methods, edits)
-    locations = view_methods.map(&:location)
-    browser_edits = edits.reject do |offset, _, _|
-      locations.any? { |location| location.start_offset <= offset && offset < location.end_offset }
-    end
-    locations.each do |location|
-      browser_edits << [location.start_offset, location.length, "\n" * (location.end_line - location.start_line)]
-    end
-    File.write(path, apply_edits(output, browser_edits))
-  end
-
   def lower_markup
     output = +""
     roots = {}
-    # Feed the Ruby lexer ordinary source lines and one identifier for each
-    # possible markup expression. Its token callback distinguishes Ruby code
-    # from a heredoc, quoted string, block comment, or data section.
-    lexer = MarkupLexer.new(@source) do |lines|
+    # The lexer distinguishes Ruby code from literals and other non-code text.
+    lexer = MarkupLexer.new(@source) do |stream|
       until @input.eos?
         prefix = @input.check(/[ \t]*(?:return[ \t]+)?(?=<[A-Za-z])/)
-        if prefix && lexer.markup?(lines)
+        if prefix && stream.markup?
           @input.pos += prefix.bytesize
           start_line = line
           output << prefix
@@ -106,13 +67,11 @@ class RBX
           tail = @input.scan(/[ \t]*(?:#[^\n]*)?(?:\n|\z)/)
           error("expected end of line after markup") unless tail
           output << tail
-          # Keep this one expression in the lexer stream. Seeing the lowered
-          # Ruby matters when an interpolation introduces a local variable.
-          ".itself(#{markup})\n".each_line { |ruby_line| lines << ruby_line }
+          stream.markup(markup)
         else
           source_line = @input.scan(/[^\n]*\n|[^\n]+\z/)
           output << source_line
-          lines << source_line
+          stream.source(source_line)
         end
       end
     end
@@ -122,10 +81,16 @@ class RBX
   end
 
   class MarkupLexer < Ripper
-    def initialize(source, &lines)
-      @lines = Enumerator.new(&lines)
-      @probe = "facetmarkupprobe"
-      @probe += "x" while source.include?(@probe)
+    def initialize(source, &input)
+      @lines = Enumerator.new do |lines|
+        @writer = lines
+        input.call(self)
+      end
+      # Pick a short identifier absent from the input, including heredoc delimiters.
+      taken = source.scan(/facetmarkupprobe[0-9]+z/).to_h { |token| [token, true] }
+      suffix = 0
+      suffix += 1 while taken.key?("facetmarkupprobe#{suffix}z")
+      @probe = "facetmarkupprobe#{suffix}z"
       super(self)
     end
 
@@ -135,10 +100,19 @@ class RBX
       nil
     end
 
-    def markup?(lines)
+    def markup?
       @in_code = false
-      lines << @probe + "\n"
+      @writer << @probe + "\n"
       @in_code
+    end
+
+    def source(line)
+      @writer << line
+    end
+
+    def markup(markup)
+      # Continue the probe expression so Ripper sees locals introduced by it.
+      ".itself(#{markup})\n".each_line { |line| @writer << line }
     end
 
     def on_ident(token)
@@ -169,36 +143,18 @@ class RBX
   end
 
   def client_render(program)
-    renders = program.statements.body.flat_map do |declaration|
-      next [] unless declaration.is_a?(Prism::ModuleNode) || declaration.is_a?(Prism::ClassNode)
+    renders = program.statements.body.grep(Prism::ClassNode).flat_map do |owner|
+      next [] unless owner.body.is_a?(Prism::StatementsNode)
 
-      body = declaration.body
-      next [] unless body.is_a?(Prism::StatementsNode)
-
-      body.body.grep(Prism::DefNode).filter_map do |method|
-        next unless method.name == :render
-        next unless method.receiver.is_a?(Prism::SelfNode) || (method.receiver.nil? && declaration.is_a?(Prism::ClassNode))
-
-        [declaration, method]
+      owner.body.body.grep(Prism::DefNode).filter_map do |method|
+        [owner, method] if method.name == :render && method.receiver.nil?
       end
     end
     owner, render = renders.first
     unless renders.length == 1 && render.body.is_a?(Prism::StatementsNode)
-      raise "#{@path}: a client view needs one render method"
+      raise "#{@path}: a client view needs one class with an instance render method"
     end
     [owner, render]
-  end
-
-  def instance_render_entry(owner, render)
-    render_keywords(render)
-    <<~RUBY
-
-      class #{owner.constant_path.slice}
-        def self.render(value: nil, **props)
-          (value.nil? ? new : new(value)).render(**props)
-        end
-      end
-    RUBY
   end
 
   def render_keywords(render)
@@ -209,9 +165,7 @@ class RBX
     keywords
   end
 
-  def event_view_edits(owner, render, roots, client, output, edits, browser_output)
-    raise "#{@path}: event bindings require an instance render method" unless render.receiver.nil?
-
+  def client_view_edits(owner, render, roots, client, output, edits, browser_output)
     methods = owner.body.body.grep(Prism::DefNode).select { |method| method.receiver.nil? }.to_h { |method| [method.name, method] }
     @handlers.uniq.each do |handler|
       raise "#{@path}: unknown event handler #{handler}" unless methods.key?(handler.to_sym)
@@ -256,6 +210,7 @@ class RBX
       arg = parameters.empty? ? "" : "event"
       "    when #{handler.dump} then #{handler}(#{arg})"
     end.join("\n")
+    dispatch = "case handler\n#{calls}\n    end" unless calls.empty?
     mounted = "instance.mounted" if methods.key?(:mounted)
     unmounted = "unmounted" if methods.key?(:unmounted)
     <<~RUBY
@@ -276,9 +231,7 @@ class RBX
         end
 
         def facet_dispatch(handler, event)
-          case handler
-      #{calls}
-          end
+          #{dispatch}
         end
 
         def facet_html

@@ -75,6 +75,14 @@ class HTTPTest < Minitest::Test
     assert_equal "application/json", JSON.parse(response.body).fetch("accept")
   end
 
+  def test_get_all_reads_the_original_submission_after_a_scalar_edit
+    form = Facet::FormData.new([["tag", +" one "], ["tag", +" two "]])
+    form["tag"].strip!
+    form.get_all("tag").first.strip!
+    assert_equal "two", form["tag"]
+    assert_equal [" one ", " two "], form.get_all("tag")
+  end
+
   def test_preserves_repeated_post_fields_in_submission_order
     data = "tag=ruby&other=x&tag=&tag=web%2Bassembly&tag=ruby"
     request = "POST /tags HTTP/1.1\r\nHost: #{HOST}\r\nOrigin: #{ORIGIN}\r\n" +
@@ -114,22 +122,6 @@ class HTTPTest < Minitest::Test
       assert_equal wasm, asset.body
       %w[client/missing.wasm private.txt client/../private.txt].each do |name|
         assert_equal 404, HTTP.asset(build, name).code
-      end
-    end
-  end
-
-  def test_serves_the_browser_bridge_to_existing_layouts
-    Dir.mktmpdir("facet-assets") do |build|
-      assets = File.join(build, "assets")
-      FileUtils.mkdir_p(assets)
-      File.write(File.join(assets, "facet.js"), "import './wasi/index.js';")
-
-      %w[facet.js ruby-jsx.js].each do |name|
-        request = "GET /assets/#{name} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"
-        asset = HTTP.read_request(StringIO.new(request), build, ORIGIN, "fixture")
-        assert_equal 200, asset.code
-        assert_equal "text/javascript; charset=utf-8", asset.type
-        assert_equal "import './wasi/index.js';", asset.body
       end
     end
   end

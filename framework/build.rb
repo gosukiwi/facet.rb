@@ -11,7 +11,7 @@ module Facet
     ROOT = File.expand_path("..", __dir__)
     VERSION = "spinel 2026.11.29 (355f03cb)"
     EXPORTS = %w[mount value update unmount].map { |name| "FacetClient.#{name}" }.join(",")
-    ARTIFACTS = %w[views generated assets server.rb client_views.list server].freeze
+    ARTIFACTS = %w[views generated assets server.rb server].freeze
 
     def initialize(app, env = ENV)
       @app = File.realpath(app)
@@ -75,7 +75,7 @@ module Facet
       environment = cache ? {"SPINEL_CACHE_DIR" => File.join(cache, "native")} : {}
       command(environment, @spinel, *flags, "--strict-require", File.join(stage, "server.rb"), "-o", File.join(stage, "server"))
       raise "Spinel did not write the server executable" unless File.file?(File.join(stage, "server"))
-      components = Dir[File.join(@app, "client/*.client.rb")].map { |source| BrowserComponent.from_ruby(source) } + views
+      components = views
       return if components.empty?
 
       raise "Set WASI_SDK to the WASI SDK 34 directory" unless @sdk
