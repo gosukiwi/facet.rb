@@ -145,3 +145,14 @@ Use initial server props for data already present in the page.
 
 GET pages and route handlers receive decoded query fields in their params
 hash. A path parameter takes precedence over a query field with the same name.
+
+## Request and response cookies
+
+A route handler can accept a request as its last argument (third for GET,
+fourth for POST). `request.cookie("name")` reads the unescaped cookie value
+for this request. Missing and repeated names return an empty string.
+Attach a single Set-Cookie header with
+`Response.redirect("/account").with_cookie("name=value; Path=/; HttpOnly; SameSite=Lax")`.
+Applications set cookie attributes and validate the token before resolving
+identity. The HTTP adapter checks Host and requires the exact local Origin on
+every POST, including sign-in and sign-out.

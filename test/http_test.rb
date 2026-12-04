@@ -6,7 +6,8 @@ require_relative "../framework/http"
 require_relative "../framework/response"
 
 module Routes
-  def self.dispatch(method, path, form, operations, accept)
+  def self.dispatch(method, path, form, operations, accept, cookies)
+    return Response.text(Request.new(accept, cookies).cookie("session")) if path == "/cookie"
     if path == "/tags"
       return Response.json([form["tag"], form.fetch("missing", "fallback"), form.get_all("tag"), form.get_all("missing")])
     end
@@ -18,6 +19,16 @@ end
 class HTTPTest < Minitest::Test
   HOST = "127.0.0.1:3000"
   ORIGIN = "http://#{HOST}"
+
+  def test_cookie_boundary
+    assert_equal "123", read("GET /cookie HTTP/1.1\r\nHost: #{HOST}\r\nCookie: theme=light; session=123\r\n\r\n").body
+    assert_equal "", Request.new("", "session=123; session=456").cookie("session")
+    socket = StringIO.new
+    response = Response.redirect("/").with_cookie("session=123; Path=/; HttpOnly")
+    HTTP.write_response(socket, response)
+    assert_includes socket.string.lines, "Set-Cookie: session=123; Path=/; HttpOnly\r\n"
+    assert_raises(ArgumentError) { Response.redirect("/").with_cookie("ok\r\nInjected: bad") }
+  end
 
   def test_reload_version_is_only_reserved_in_development
     request = "GET /__facet/version HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"

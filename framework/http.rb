@@ -82,7 +82,7 @@ module HTTP
       rescue ArgumentError
         return Response.text("Invalid form data", 400)
       end
-      return Routes.dispatch(method, path, form, operations, headers.fetch("accept", ""))
+      return Routes.dispatch(method, path, form, operations, headers.fetch("accept", ""), headers.fetch("cookie", ""))
     end
 
     if method == "GET" && path.start_with?("/assets/")
@@ -94,7 +94,7 @@ module HTTP
     rescue ArgumentError
       return Response.text("Invalid query", 400)
     end
-    response = Routes.dispatch(method, path, fields, operations, headers.fetch("accept", ""))
+    response = Routes.dispatch(method, path, fields, operations, headers.fetch("accept", ""), headers.fetch("cookie", ""))
     method == "GET" && !dev_version.empty? ? with_live_reload(response, dev_version) : response
   end
 
@@ -103,7 +103,7 @@ module HTTP
 
     script = "<script>setInterval(async()=>{try{const r=await fetch('/__facet/version',{cache:'no-store'});if(r.ok && await r.text()!=='#{version}') location.reload()}catch{}},500)</script>"
     # The HTML parser handles trailing scripts in the document body.
-    Response.new(response.code, response.type, response.body + script, response.location)
+    Response.new(response.code, response.type, response.body + script, response.location, response.set_cookie)
   end
 
   def self.asset(build, name)
@@ -129,6 +129,7 @@ module HTTP
            "Content-Length: #{response.body.bytesize}\r\n" +
            "X-Content-Type-Options: nosniff\r\nConnection: close\r\n"
     head += "Location: #{response.location}\r\n" unless response.location.empty?
+    head += "Set-Cookie: #{response.set_cookie}\r\n" unless response.set_cookie.empty?
     socket.write(head + "\r\n")
     socket.write(response.body)
   end

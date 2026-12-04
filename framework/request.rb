@@ -10,8 +10,22 @@ class Request
     nil
   end
 
-  def initialize(accept)
+  def initialize(accept, cookies = "")
     @accept = accept
+    @cookies = cookies
+  end
+
+  def cookie(name)
+    value = ""
+    found = false
+    @cookies.split(";").each do |entry|
+      key, candidate = entry.strip.split("=", 2)
+      next unless key == name
+      return "" if found
+      found = true
+      value = candidate.to_s
+    end
+    value
   end
 
   def accepts_json?
