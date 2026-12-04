@@ -3,6 +3,8 @@ require "pathname"
 require_relative "rbx"
 
 class BuildRoutes
+  PARAMETER_SEGMENT = /\A\[([a-z_]\w*)\]\z/
+
   def initialize(root, build = File.join(root, "build"), runtime = build, dev_version = nil)
     @dev_version = dev_version
     @root = File.realpath(root)
@@ -59,7 +61,8 @@ class BuildRoutes
     route_lines = [
       "module Routes",
       '  def self.dispatch(method, path, form, operations, accept = "")',
-      '    parts = path.delete_prefix("/").split("/", -1)'
+      '    parts = Request.path_segments(path)',
+      '    return Response.text("Bad request", 400) if parts.nil?'
     ]
     ordered(routes).each do |(method, condition), (_, body)|
       route_lines << "    if method == #{method.dump} && #{condition}"
@@ -167,7 +170,7 @@ class BuildRoutes
 
   def ordered(routes)
     routes.sort_by do |_, (path, _)|
-      segments(File.dirname(path)).map { |segment| segment.start_with?("[") ? 1 : 0 }
+      segments(File.dirname(path)).map { |segment| PARAMETER_SEGMENT.match?(segment) ? 1 : 0 }
     end
   end
 
@@ -178,7 +181,7 @@ class BuildRoutes
     conditions = ["parts.length == #{segments.length}"]
     captures = []
     segments.each_with_index do |segment, index|
-      if (parameter = segment[/\A\[([a-z_]\w*)\]\z/, 1])
+      if (parameter = segment[PARAMETER_SEGMENT, 1])
         conditions << "!parts[#{index}].empty?"
         captures << "#{parameter.dump} => parts[#{index}]"
       else

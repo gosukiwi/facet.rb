@@ -71,6 +71,21 @@ class DevTest < Minitest::Test
     end
   end
 
+  def test_watches_linked_directories_once_even_when_they_link_back
+    Dir.mktmpdir do |root|
+      app = File.join(root, "app")
+      shared = File.join(root, "shared")
+      FileUtils.mkdir_p([app, shared])
+      File.symlink(shared, File.join(app, "components"))
+      File.symlink(app, File.join(shared, "back"))
+      watcher = Facet::Dev.new(app, 3000, [])
+      before = watcher.snapshot
+      File.write(File.join(shared, "label.rb"), "module Label; end")
+      after = Timeout.timeout(2) { watcher.snapshot }
+      assert_equal 1, (after.keys - before.keys).size
+    end
+  end
+
   def test_watches_imports_in_hidden_directories
     Dir.mktmpdir do |app|
       imported = File.join(app, ".components", "count.client.rbx")

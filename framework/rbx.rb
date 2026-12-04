@@ -5,6 +5,7 @@ require "strscan"
 # The rest of the file is ordinary Ruby. Tags may span several lines.
 class RBX
   VOID = %w[area base br col embed hr img input link meta param source track wbr].freeze
+  RAW_TEXT = %w[script style].freeze
 
   def initialize(source, path)
     @source = source
@@ -33,7 +34,7 @@ class RBX
           view_methods = owner.body.body.grep(Prism::DefNode).select do |method|
             roots.keys.any? { |offset| method.location.start_offset <= offset && offset < method.location.end_offset }
           end
-          write_browser_view(browser_output, output, view_methods, edits)
+          write_browser_view(browser_output, output, view_methods, edits, owner)
         end
         edits << mount_edit(render, roots, client)
         if render.receiver.nil?
@@ -54,7 +55,7 @@ class RBX
     bytes.force_encoding(output.encoding)
   end
 
-  def write_browser_view(path, output, view_methods, edits)
+  def write_browser_view(path, output, view_methods, edits, owner)
     locations = view_methods.map(&:location)
     browser_edits = edits.reject do |offset, _, _|
       locations.any? { |location| location.start_offset <= offset && offset < location.end_offset }
@@ -62,14 +63,22 @@ class RBX
     locations.each do |location|
       browser_edits << [location.start_offset, location.length, "\n" * (location.end_line - location.start_line)]
     end
-    File.write(path, apply_edits(output, browser_edits))
+    write_browser_source(path, output, browser_edits, owner, "legacy")
+  end
+
+  def write_browser_source(path, output, edits, owner, mode)
+    declaration = owner.is_a?(Prism::ClassNode) ? "class" : "module"
+    metadata = "# facet-browser-view: #{mode} #{declaration} #{owner.constant_path.slice}"
+    File.write(path, "#{apply_edits(output, edits)}\n#{metadata}\n")
   end
 
   def lower_markup
     output = +""
     roots = {}
     until @input.eos?
-      if (prefix = @input.scan(/[ \t]*(?:return[ \t]+)?(?=<[A-Za-z])/))
+      prefix = @input.check(/[ \t]*(?:return[ \t]+)?(?=<[A-Za-z])/)
+      if prefix && ruby_markup_position?(output)
+        @input.pos += prefix.bytesize
         start_line = line
         output << prefix
         roots[output.bytesize] = @input.check(/<[A-Za-z][\w-]*/)
@@ -84,6 +93,12 @@ class RBX
       end
     end
     [output, roots]
+  end
+
+  def ruby_markup_position?(output)
+    # The probe is a Ruby identifier only outside a string, heredoc, or comment.
+    tokens = Prism.lex(output + "facet_rbx_markup\n").value
+    tokens.any? { |token, _state| token.type == :IDENTIFIER && token.location.start_offset == output.bytesize }
   end
 
   def import_edits(program)
@@ -129,14 +144,12 @@ class RBX
   end
 
   def instance_render_entry(owner, render)
-    keywords = render_keywords(render)
-    parameters = ["value: nil", *keywords.map { |prop| prop.location.slice }].join(", ")
-    props = keywords.map { |prop| "#{prop.name}: #{prop.name}" }.join(", ")
+    render_keywords(render)
     <<~RUBY
 
       class #{owner.constant_path.slice}
-        def self.render(#{parameters})
-          (value.nil? ? new : new(value)).render(#{props})
+        def self.render(value: nil, **props)
+          (value.nil? ? new : new(value)).render(**props)
         end
       end
     RUBY
@@ -166,21 +179,25 @@ class RBX
     keywords = render_keywords(render)
     if browser_output
       browser_entry = event_browser_entry(owner, keywords, methods)
-      File.write(browser_output, apply_edits(output, edits + [[output.bytesize, 0, browser_entry]]))
+      write_browser_source(browser_output, output, edits + [[output.bytesize, 0, browser_entry]], owner, "event")
     end
 
-    parameters = ["value: nil", *keywords.map { |prop| prop.location.slice }].join(", ")
+    initial_value = "__facet_initial_value"
+    initial_value += "_" while keywords.any? { |prop| prop.name.to_s == initial_value }
+    parameters = [initial_value, *keywords.map { |prop| prop.location.slice }].join(", ")
     props = keywords.map { |prop| "#{prop.name}: #{prop.name}" }.join(", ")
-    values = [:value, *keywords.map(&:name)].map { |name| "#{name.to_s.dump} => #{name}" }.join(", ")
+    values = ['"value" => ' + initial_value, *keywords.map { |prop| "#{prop.name.to_s.dump} => #{prop.name}" }].join(", ")
     edits << [output.bytesize, 0, <<~RUBY]
 
       class #{owner.constant_path.slice}
-        attr_writer :facet_data
-
-        def self.render(#{parameters})
+        def self.render(value: nil, **props)
           instance = value.nil? ? new : new(value)
-          instance.facet_data = JSON.generate({#{values}})
-          instance.render(#{props})
+          instance.facet_initial_render(value, **props)
+        end
+
+        def facet_initial_render(#{parameters})
+          @facet_data = JSON.generate({#{values}})
+          render(#{props})
         end
       end
     RUBY
@@ -246,7 +263,7 @@ class RBX
     [opening.location.end_offset, 0, " + HTML.attribute(\"data-ruby-component\", #{client.dump})"]
   end
 
-  def element
+  def element(preserve_whitespace = false)
     expect(/</)
     name = expect(/[A-Za-z][\w-]*/)
     component = name.match?(/\A[A-Z]/)
@@ -292,23 +309,32 @@ class RBX
     opening << '">"'
     pieces = opening
     unless VOID.include?(name)
-      pieces.concat(children(name)) unless closed
+      unless closed
+        if RAW_TEXT.include?(name)
+          expect(%r{(.*?)</#{Regexp.escape(name)}\s*>}m)
+          pieces << @input[1].dump
+        else
+          pieces.concat(children(name, preserve_whitespace || name == "pre"))
+        end
+      end
       pieces << ("</" + name + ">").dump
     end
 
     "HTML::Fragment.new(#{pieces.join(' + ')})"
   end
 
-  def children(name)
+  def children(name, preserve_whitespace)
     pieces = []
     until @input.scan(%r{</#{Regexp.escape(name)}\s*>})
       if @input.check(/<[A-Za-z]/)
-        pieces << "HTML.child(#{element})"
+        pieces << "HTML.child(#{element(preserve_whitespace)})"
       elsif @input.check(/\{/)
         pieces << "HTML.child(#{expression})"
       elsif (literal = @input.scan(/[^<{]+/))
-        text = literal.gsub(/\s+/, " ")
-        pieces << "HTML.escape(#{text.dump})" unless text.strip.empty? && literal.include?("\n")
+        text = preserve_whitespace ? literal : literal.gsub(/\s+/, " ")
+        if preserve_whitespace || !text.strip.empty? || !literal.include?("\n")
+          pieces << "HTML.escape(#{text.dump})"
+        end
       else
         error("expected content or </#{name}>")
       end

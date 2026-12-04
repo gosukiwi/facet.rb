@@ -1,4 +1,10 @@
 module HTML
+  BOOLEAN_ATTRIBUTES = %w[
+    allowfullscreen async autofocus autoplay checked controls default defer disabled
+    formnovalidate inert ismap itemscope loop multiple muted nomodule novalidate
+    open playsinline readonly required reversed selected
+  ].freeze
+
   class Fragment
     attr_reader :markup
 
@@ -13,6 +19,11 @@ module HTML
   end
 
   def self.attribute(name, value)
+    if BOOLEAN_ATTRIBUTES.include?(name.downcase)
+      return "" if value.nil? || value == false
+      return " " + name if value == true
+    end
+
     " " + name + '="' + escape(value.to_s) + '"'
   end
 

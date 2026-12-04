@@ -153,7 +153,22 @@ class RoutesTest < Minitest::Test
     build!
 
     assert_equal [200, "text/plain; charset=utf-8", "search endpoint", ""], dispatch("GET", "/items/search")
+    assert_equal [200, "text/plain; charset=utf-8", "search endpoint", ""], dispatch("GET", "/items/%73earch")
     assert_equal 404, dispatch("GET", "/missing").first
+  end
+
+  def test_url_path_segments_decode_once_without_turning_separators_into_path_boundaries
+    page("app/items/[id]/page.rbx", "ItemPage", '<p>{params.fetch("id")}</p>')
+    page("app/items/café/page.rbx", "CafePage", "<p>Static café</p>")
+    page("app/items/[team-west]/page.rbx", "WestPage", "<p>West team</p>")
+    build!
+
+    assert_equal "<!doctype html>\n<p>Static café</p>", dispatch("GET", "/items/caf%C3%A9")[2]
+    assert_equal "<!doctype html>\n<p>West team</p>", dispatch("GET", "/items/%5Bteam-west%5D")[2]
+    assert_equal "<!doctype html>\n<p>café/blue+green%2F</p>",
+                 dispatch("GET", "/items/caf%C3%A9%2Fblue+green%252F")[2]
+    assert_equal 400, dispatch("GET", "/items/bad%ZZ").first
+    assert_equal 400, dispatch("GET", "/items/%FF").first
   end
 
   def test_plain_post_gets_operations_path_params_and_form_data

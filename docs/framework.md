@@ -18,6 +18,12 @@ Wasm. See the [README](../README.md) for the pinned toolchain and commands.
   and built assets. The example keeps validation and persistence in
   operations and repositories.
 
+RBX preserves whitespace inside `<pre>` and escapes Ruby expressions there
+as it does in ordinary HTML. The bodies of `<script>` and `<style>` are
+literal source. For example, `<script>if (ready) { boot(); }</script>` keeps
+the JavaScript braces. Pass dynamic values through escaped HTML attributes
+and read them from JavaScript.
+
 ## State and initial HTML
 
 Ordinary `.rbx` views render on the server. Use arguments, fresh reads, and
