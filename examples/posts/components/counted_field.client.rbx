@@ -3,8 +3,8 @@ class CountedField
     @text = text
   end
 
-  def update(text)
-    @text = text
+  def change_text(event)
+    @text = event.value
   end
 
   def label
@@ -22,10 +22,10 @@ class CountedField
   end
 
   def render_input(name)
-    <input name={name} value={@text} required="required" />
+    <input name={name} value={@text} required="required" on_input={:change_text} />
   end
 
   def render_textarea(name)
-    <textarea name={name} required="required">{"\n" + @text}</textarea>
+    <textarea name={name} required="required" on_input={:change_text}>{"\n" + @text}</textarea>
   end
 end

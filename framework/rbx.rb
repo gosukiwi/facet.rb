@@ -10,9 +10,12 @@ class RBX
     @source = source
     @path = path
     @input = StringScanner.new(source)
+    @handlers = []
+    @events = []
   end
 
   def compile(client: nil, browser_output: nil, &resolve_import)
+    @client = client
     output, roots = lower_markup
     parsed = Prism.parse(output)
     unless parsed.success?
@@ -23,15 +26,19 @@ class RBX
     edits = resolve_import ? import_edits(parsed.value, &resolve_import) : []
     if client
       owner, render = client_render(parsed.value)
-      if browser_output
-        view_methods = owner.body.body.grep(Prism::DefNode).select do |method|
-          roots.keys.any? { |offset| method.location.start_offset <= offset && offset < method.location.end_offset }
+      if @handlers.any?
+        event_view_edits(owner, render, roots, client, output, edits, browser_output)
+      else
+        if browser_output
+          view_methods = owner.body.body.grep(Prism::DefNode).select do |method|
+            roots.keys.any? { |offset| method.location.start_offset <= offset && offset < method.location.end_offset }
+          end
+          write_browser_view(browser_output, output, view_methods, edits)
         end
-        write_browser_view(browser_output, output, view_methods, edits)
-      end
-      edits << mount_edit(render, roots, client)
-      if render.receiver.nil?
-        edits << [output.bytesize, 0, instance_render_entry(owner, render)]
+        edits << mount_edit(render, roots, client)
+        if render.receiver.nil?
+          edits << [output.bytesize, 0, instance_render_entry(owner, render)]
+        end
       end
     end
     apply_edits(output, edits)
@@ -122,11 +129,7 @@ class RBX
   end
 
   def instance_render_entry(owner, render)
-    keywords = render.parameters&.keywords || []
-    if (render.parameters && render.parameters.compact_child_nodes != keywords) || keywords.any? { |prop| prop.name == :value }
-      raise "#{@path}:#{render.location.start_line}: client render takes keyword props other than value"
-    end
-
+    keywords = render_keywords(render)
     parameters = ["value: nil", *keywords.map { |prop| prop.location.slice }].join(", ")
     props = keywords.map { |prop| "#{prop.name}: #{prop.name}" }.join(", ")
     <<~RUBY
@@ -134,6 +137,93 @@ class RBX
       class #{owner.constant_path.slice}
         def self.render(#{parameters})
           (value.nil? ? new : new(value)).render(#{props})
+        end
+      end
+    RUBY
+  end
+
+  def render_keywords(render)
+    keywords = render.parameters&.keywords || []
+    if (render.parameters && render.parameters.compact_child_nodes != keywords) || keywords.any? { |prop| prop.name == :value }
+      raise "#{@path}:#{render.location.start_line}: client render takes keyword props other than value"
+    end
+    keywords
+  end
+
+  def event_view_edits(owner, render, roots, client, output, edits, browser_output)
+    raise "#{@path}: event bindings require an instance render method" unless render.receiver.nil?
+
+    methods = owner.body.body.grep(Prism::DefNode).select { |method| method.receiver.nil? }.to_h { |method| [method.name, method] }
+    @handlers.uniq.each do |handler|
+      raise "#{@path}: unknown event handler #{handler}" unless methods.key?(handler.to_sym)
+    end
+
+    mount = mount_edit(render, roots, client)
+    mount[2] += ' + HTML.attribute("data-ruby-props", @ruby_jsx_data)'
+    mount[2] += " + HTML.attribute(\"data-ruby-events\", #{@events.uniq.join(' ').dump})"
+    edits << mount
+    edits << [0, 0, "require \"json\"\n"]
+    keywords = render_keywords(render)
+    if browser_output
+      browser_entry = event_browser_entry(owner, keywords, methods)
+      File.write(browser_output, apply_edits(output, edits + [[output.bytesize, 0, browser_entry]]))
+    end
+
+    parameters = ["value: nil", *keywords.map { |prop| prop.location.slice }].join(", ")
+    props = keywords.map { |prop| "#{prop.name}: #{prop.name}" }.join(", ")
+    values = [:value, *keywords.map(&:name)].map { |name| "#{name.to_s.dump} => #{name}" }.join(", ")
+    edits << [output.bytesize, 0, <<~RUBY]
+
+      class #{owner.constant_path.slice}
+        attr_writer :ruby_jsx_data
+
+        def self.render(#{parameters})
+          instance = value.nil? ? new : new(value)
+          instance.ruby_jsx_data = JSON.generate({#{values}})
+          instance.render(#{props})
+        end
+      end
+    RUBY
+  end
+
+  def event_browser_entry(owner, keywords, methods)
+    props = keywords.map { |prop| "#{prop.name}: @ruby_jsx_props.fetch(#{prop.name.to_s.dump})" }.join(", ")
+    calls = @handlers.uniq.map do |handler|
+      parameters = methods.fetch(handler.to_sym).parameters&.compact_child_nodes || []
+      arg = parameters.empty? ? "" : "event"
+      "    when #{handler.dump} then #{handler}(#{arg})"
+    end.join("\n")
+    mounted = "instance.mounted" if methods.key?(:mounted)
+    unmounted = "unmounted" if methods.key?(:unmounted)
+    <<~RUBY
+
+      class #{owner.constant_path.slice}
+        def self.ruby_jsx_mount(data)
+          props = JSON.parse(data)
+          value = props.fetch("value")
+          instance = value.nil? ? new : new(value)
+          instance.ruby_jsx_attach(props, data)
+          #{mounted}
+          instance
+        end
+
+        def ruby_jsx_attach(props, data)
+          @ruby_jsx_props = props
+          @ruby_jsx_data = data
+        end
+
+        def ruby_jsx_dispatch(handler, event)
+          case handler
+      #{calls}
+          end
+        end
+
+        def ruby_jsx_html
+          render(#{props}).markup
+        end
+
+        def ruby_jsx_unmount
+          #{unmounted}
         end
       end
     RUBY
@@ -183,6 +273,17 @@ class RBX
 
     opening = [("<" + name).dump]
     attributes.each do |key, value|
+      if @client && key.start_with?("on_")
+        handler = value[/\A\(\s*:([a-z_][a-z0-9_]*)\s*\)\z/, 1]
+        error("#{key} expects a method symbol") unless handler
+
+        @handlers << handler
+        type = key.delete_prefix("on_").tr("_", "-")
+        error("invalid event name #{key}") unless type.match?(/\A[a-z][a-z0-9-]*\z/)
+        @events << type
+        key = "data-ruby-on-#{type}"
+        value = handler.dump
+      end
       opening << "HTML.attribute(#{key.dump}, #{value})"
     end
     opening << '">"'

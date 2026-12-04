@@ -1,6 +1,6 @@
 #include "component.h"
 
-static char input[16384];
+static char input[65536];
 static int output_bytes;
 
 /* The browser reads the result before making another call into Ruby. */
@@ -51,4 +51,9 @@ const char *update(int handle, int length) {
 __attribute__((export_name("output_length")))
 int output_length(void) {
   return output_bytes;
+}
+
+__attribute__((export_name("unmount")))
+void unmount(int handle) {
+  sp_RubyJSXClient_s_unmount(handle);
 }

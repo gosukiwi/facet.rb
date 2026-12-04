@@ -50,19 +50,28 @@ for source do
   mkdir -p "$generated"
   ruby "$root/framework/build_client.rb" "$source" "$generated/entry.rb" "$value_method"
   "$spinel" --strict-require --target=wasm32-wasi --exceptions=abort -c --ext-init ruby_jsx_client \
-    --ext-entry RubyJSXClient.mount,RubyJSXClient.value,RubyJSXClient.update \
+    --ext-entry RubyJSXClient.mount,RubyJSXClient.value,RubyJSXClient.update,RubyJSXClient.unmount \
     "$generated/entry.rb" -o "$generated/component.c"
 
   # Link the generated Ruby entry as a WASI reactor with the shared browser ABI.
-  "$WASI_SDK/bin/clang" -O2 -mexec-model=reactor -DSP_EXC_ABORT \
-    -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS \
-    -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN \
-    -I"$generated" -isystem "$lib" -isystem "$lib/wasi" \
-    "$generated/component.c" "$root/framework/browser/host.c" "$lib/wasm32-wasi/libspinel_rt_noexc.a" \
-    -lwasi-emulated-signal -lwasi-emulated-process-clocks \
-    -lwasi-emulated-getpid -lwasi-emulated-mman -Wl,-z,stack-size=1048576 \
-    -o "$output/assets/client/$name.wasm"
+  (
+    set --
+    sed -n 's@^/\* SPINEL_LINK_OBJ: \(packages/[^ ]*\)\.o \*/$@\1@p' \
+      "$generated/component.c" > "$generated/packages.list"
+    while IFS= read -r package; do
+      set -- "$@" "$SPINEL_DIR/${package}_wasi_noexc.o"
+    done < "$generated/packages.list"
+    "$WASI_SDK/bin/clang" -O2 -mexec-model=reactor -DSP_EXC_ABORT \
+      -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS \
+      -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN \
+      -I"$generated" -isystem "$lib" -isystem "$lib/wasi" \
+      "$generated/component.c" "$root/framework/browser/host.c" "$@" "$lib/wasm32-wasi/libspinel_rt_noexc.a" \
+      -lwasi-emulated-signal -lwasi-emulated-process-clocks \
+      -lwasi-emulated-getpid -lwasi-emulated-mman -Wl,-z,stack-size=1048576 \
+      -o "$output/assets/client/$name.wasm"
+  )
 done
 
 cp "$root/framework/browser/runtime.js" "$output/assets/ruby-jsx.js"
+cp "$root/node_modules/morphdom/dist/morphdom-esm.js" "$output/assets/morphdom.js"
 cp "$shim"/*.js "$output/assets/wasi/"

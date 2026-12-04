@@ -1,0 +1,93 @@
+# Ruby JSX framework notes
+
+## Build and request flow
+
+`bin/build [app_dir]` generates an application entry point and compiles it
+to a native executable with Spinel. It also compiles browser components to
+Wasm. See the [README](../README.md) for the pinned toolchain and commands.
+
+- [build_routes.rb](../framework/build_routes.rb) discovers routes and layouts
+  in `app/`. `page.rbx` renders GET, `action.rb` handles POST, and `route.rb`
+  can return a response for either method. Layouts wrap page HTML. Files such
+  as `app/posts/[id]/page.rbx` receive path parameters.
+- [rbx.rb](../framework/rbx.rb) lowers tags to Ruby. For example, `<PostForm />`
+  becomes a call to `PostForm.render`. HTML text and attribute values are
+  escaped. Literal `require_relative` paths are resolved from the source
+  view, and imported RBX files are compiled as needed.
+- [http.rb](../framework/http.rb) is a local HTTP adapter. It serves routes
+  and built assets. The example keeps validation and persistence in
+  operations and repositories.
+
+## State and initial HTML
+
+Ordinary `.rbx` views render on the server. Use arguments, fresh reads, and
+local variables for a render. Assigning a Ruby variable on the server leaves
+already delivered HTML alone. A variable stored on a module or class can
+survive a request and be visible to another request in the same process.
+Stateless server views are a convention today. Put durable data behind
+repositories or sessions.
+
+An imported `.client.rbx` file opts into the browser build. Use a class with
+an instance `render` method that ends with one HTML root tag. The server creates
+a temporary instance for the initial HTML. An optional `value:` prop goes to
+`initialize`, and other keyword props go to `render`. When `value:` is omitted
+or nil, the constructor is called without arguments.
+
+For a component with event bindings, the initial HTML carries the mount
+marker, the event bindings, and the starting props. The page's script loads
+one Wasm instance per component type in the document. Each mounted copy gets
+its own Ruby object. Props sent to the browser should contain only data the
+browser can see.
+
+## Browser events and lifecycle
+
+Declare an event on an HTML element with a Ruby method symbol. The compiler
+generates calls to the named methods. Handlers can take an event or no
+arguments.
+
+```ruby
+def change_text(event)
+  @text = event.value
+end
+
+def render
+  <p>
+    <input value={@text} on_input={:change_text} />
+    <output>{@text.length}</output>
+  </p>
+end
+```
+
+The [event object](../framework/browser/event.rb) exposes `type` (the browser
+event name), `value` (the target field's value or an empty string), `checked`
+(a boolean), and `key` (the key name or an empty string).
+
+- `mounted` is optional. It runs in the browser after the Ruby object is
+  created and before its first browser render.
+- `unmounted` is optional. It runs when a mounted component is removed or
+  replaced within the document, before the bridge releases the Ruby object.
+  Page navigation and tab closure can tear down the document directly.
+
+A declared handler can change instance variables directly. The browser calls
+`render` after the handler finishes. The [bridge](../framework/browser/runtime.js)
+compares the new HTML with the previous rendered HTML and skips patching
+when they match. For changed HTML, morphdom updates the existing DOM. The
+bridge can also skip individual subtrees when they match.
+
+Use `puts` in a client component to log to the browser console. The Wasm
+loader forwards standard output to `console.log` and standard error to
+`console.error`.
+
+```ruby
+puts "type=#{event.type} value=#{event.value.inspect} checked=#{event.checked} key=#{event.key.inspect}"
+```
+
+The older text-field adapter still supports components without declared
+events. It calls `update(text)` and displays the result of `label` or `value`.
+
+## Verification
+
+Run `bin/test` for framework tests. The suite exercises the compiler and
+routing through small fixtures. For browser behavior, build the posts app
+and check in Safari that initial HTML is correct, each field updates on its
+own, and typing keeps focus and the caret.

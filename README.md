@@ -2,7 +2,8 @@
 
 The framework lives in `framework/`. [The posts example](examples/posts) is
 the application a framework user would write. Spinel compiles its server to a
-native executable and its browser components to WebAssembly.
+native executable and its browser components to WebAssembly. See the
+[internal framework notes](docs/framework.md) for build and runtime details.
 
 ## A consumer app
 
@@ -61,10 +62,11 @@ props go to the component's instance `render`, which ends with one root tag.
 Both the input value and the initial count are in the server HTML.
 
 The compiler adds a mount marker to the root and builds the component to
-Wasm with its markup methods removed. The browser initializes each Ruby
-object from the text field inside its root. It calls `update(text)` on input
-and displays the string returned by `label`. Mounted instances of the same
-class share a Wasm instance per document and keep their own Ruby state.
+Wasm. The browser creates a Ruby object from the initial props and wires up
+the declared events. `CountedField` uses `on_input={:change_text}`. After the
+handler runs, Ruby renders the view and the bridge applies changes to the
+page. Mounted instances of the same class share a Wasm instance per document
+and keep their own Ruby state.
 
 Application authors work in Ruby and RBX. The C file in `framework/browser/`
 adapts Spinel's C interface to WebAssembly exports. The JavaScript file in

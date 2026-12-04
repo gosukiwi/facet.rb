@@ -2,6 +2,7 @@ require "minitest/autorun"
 require "json"
 require "open3"
 require "tmpdir"
+require_relative "../framework/rbx"
 
 class ClientTest < Minitest::Test
   BUILDER = File.expand_path("../framework/build_client.rb", __dir__)
@@ -72,6 +73,48 @@ class ClientTest < Minitest::Test
     RUBY
 
     assert_equal ["Rubí: 🙂", "Rubí: é"], result
+  end
+
+  def test_event_handler_updates_only_its_instance_and_renders_after_each_event
+    source = <<~'RBX'
+      class Counter
+        def initialize(value = 0)
+          @count = value
+        end
+
+        def mounted
+          @count += 1
+        end
+
+        def increment
+          @count += 1
+        end
+
+        def inspect_key(event)
+          @last_key = event.key
+        end
+
+        def render
+          <button on_click={:increment} on_keydown={:inspect_key}>{@count}</button>
+        end
+      end
+    RBX
+    Dir.mktmpdir("ruby-jsx-event") do |directory|
+      browser_output = File.join(directory, "counter.browser.rb")
+      RBX.new(source, "counter.client.rbx").compile(client: "counter", browser_output: browser_output)
+      result = run_client(File.read(browser_output), <<~RUBY, value_method: "label")
+        first = RubyJSXClient.mount(JSON.generate({"value" => 4}))
+        second = RubyJSXClient.mount(JSON.generate({"value" => nil}))
+        initial = RubyJSXClient.value(first)
+        payload = {"type" => "click", "handler" => "increment", "value" => "", "key" => "", "checked" => false}
+        updated = RubyJSXClient.update(first, JSON.generate(payload))
+        same = RubyJSXClient.update(first, JSON.generate(payload.merge("handler" => "inspect_key", "key" => "Tab")))
+        puts JSON.generate([initial.end_with?("5</button>"), updated.end_with?("6</button>"),
+                           same == updated, RubyJSXClient.value(second).end_with?("1</button>")])
+      RUBY
+
+      assert_equal [true, true, true, true], result
+    end
   end
 
   private

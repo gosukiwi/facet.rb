@@ -101,6 +101,45 @@ class RBXTest < Minitest::Test
     assert_includes error.message, "client render must end with one root HTML tag"
   end
 
+  def test_client_event_markup_only_emits_a_binding_and_serialized_props
+    source = <<~'RBX'
+      class Counter
+        def initialize(value = 0)
+          @count = value
+        end
+
+        def increment
+          @count += 1
+        end
+
+        def render(caption: "Count")
+          <button on_click={:increment}>{caption} {@count}</button>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(source, client: "counter"))
+    markup = namespace.const_get(:Counter).render(caption: "Score", value: 3).markup
+
+    assert_includes markup, 'data-ruby-props="{&quot;value&quot;:3,&quot;caption&quot;:&quot;Score&quot;}"'
+    assert_includes markup, 'data-ruby-events="click"'
+    assert_includes markup, 'data-ruby-on-click="increment">Score 3</button>'
+  end
+
+  def test_client_event_rejects_an_unknown_handler
+    source = <<~'RBX'
+      class Counter
+        def render
+          <button on_click={:missing}>Click</button>
+        end
+      end
+    RBX
+
+    error = assert_raises(RuntimeError) { compile(source, client: "counter") }
+
+    assert_includes error.message, "unknown event handler missing"
+  end
+
   private
 
   def compile(source, client: nil)
