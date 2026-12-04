@@ -52,7 +52,7 @@ class BuildRoutes
         usual_arity = method == :get ? 2 : 3
         parameters = definition.parameters
         if parameters && parameters.requireds.length + parameters.optionals.length + parameters.posts.length > usual_arity
-          args += ", Request.new(accept)"
+          args += ", Request.new(accept, cookies)"
         end
         register(routes, method.to_s.upcase, path, ["return #{name}.#{method}(#{args})"])
       end
@@ -60,7 +60,7 @@ class BuildRoutes
 
     route_lines = [
       "module Routes",
-      '  def self.dispatch(method, path, form, operations, accept = "")',
+      '  def self.dispatch(method, path, form, operations, accept = "", cookies = "")',
       '    parts = Request.path_segments(path)',
       '    return Response.text("Bad request", 400) if parts.nil?'
     ]

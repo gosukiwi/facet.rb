@@ -173,3 +173,19 @@ In development, `Application.operations(build, args)` receives the app’s
 stable `build/` directory so databases and other local data survive rebuilds.
 Use `Facet::BUILD_DIR` to read generated assets for the running server.
 In a regular build, both paths refer to the generated build directory.
+
+### Author accounts in the posts example
+
+After applying the migrations and starting the example, open `/account` and
+choose **Create account**. Enter an email and a password of at least eight
+characters. The app signs you in and returns to your account page. **Sign out**
+revokes that browser session. Use **Sign in** to return with the same email
+and password.
+
+Passwords use a unique random salt and PBKDF2-HMAC-SHA256 with 600,000
+iterations. The browser receives a 256-bit random token in a host-only,
+HttpOnly, SameSite=Lax cookie scoped to the app. The database stores its
+SHA-256 digest and a 14-day expiry. The example serves plain HTTP on loopback.
+Run the example's account checks with `ruby examples/posts/test/accounts_test.rb`.
+With the native app built, `ruby examples/posts/test/account_http_test.rb`
+also exercises authentication over HTTP against a temporary migrated database.
