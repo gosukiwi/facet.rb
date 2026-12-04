@@ -26,7 +26,7 @@ class HTTPTest < Minitest::Test
     response = Response.new(422, "text/html", "<body>Invalid</body>")
     page = HTTP.with_live_reload(response, "abc")
     assert_equal 422, page.code
-    assert_match %r{Invalid<script>.*abc.*</script></body>}, page.body
+    assert_includes page.body, response.body
     json = Response.json({"error" => "Invalid"}, 422)
     assert_same json, HTTP.with_live_reload(json, "abc")
   end
@@ -38,6 +38,20 @@ class HTTPTest < Minitest::Test
     post = HTTP.read_request(StringIO.new(request), ".", ORIGIN, "fixture", "abc")
     assert_includes get.body, "/__ruby_jsx/version"
     assert_equal "<body>Invalid</body>", post.body
+  end
+
+  def test_live_reload_preserves_inline_scripts_and_comments
+    html = <<~HTML
+      <!doctype html>
+      <html><body><script>const closingTag = "</body>";</script></body></html>
+      <!-- literal </body> in a trailing comment -->
+    HTML
+    response = Response.new(200, "text/html", html)
+
+    page = HTTP.with_live_reload(response, "abc")
+
+    assert page.body.start_with?(html), page.body
+    assert_includes page.body.delete_prefix(html), "/__ruby_jsx/version"
   end
 
   def test_strips_the_query_before_dispatching

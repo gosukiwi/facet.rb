@@ -96,9 +96,8 @@ module HTTP
     return response unless response.type.start_with?("text/html")
 
     script = "<script>setInterval(async()=>{try{const r=await fetch('/__ruby_jsx/version',{cache:'no-store'});if(r.ok && await r.text()!=='#{version}') location.reload()}catch{}},500)</script>"
-    body = response.body
-    markup = body.include?("</body>") ? body.sub("</body>", script + "</body>") : body + script
-    Response.new(response.code, response.type, markup, response.location)
+    # The HTML parser handles trailing scripts in the document body.
+    Response.new(response.code, response.type, response.body + script, response.location)
   end
 
   def self.asset(build, name)
