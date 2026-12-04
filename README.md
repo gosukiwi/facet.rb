@@ -15,7 +15,7 @@ examples/posts/
     page.rbx                        # GET /
     posts/
       page.rbx                      # GET /posts
-      action.rb                     # POST /posts
+      route.rb                      # POST /posts
       [id]/page.rbx                 # GET /posts/:id
     api/posts/route.rb              # GET and POST /api/posts
   components/
@@ -29,7 +29,7 @@ examples/posts/
 
 `app/` is the file router. Shared views, browser code, operations, and
 repositories live beside it. The framework discovers `page.rbx`, `layout.rbx`,
-`action.rb`, and `route.rb` under `app/`, and builds imported `.client.rbx`
+and `route.rb` under `app/`, and builds imported `.client.rbx`
 components for the browser. Each view declares dependencies with `require_relative`.
 Use a literal path and include `.rbx` for view imports. The compiler resolves
 relative paths from the source view and compiles imported RBX files as needed.
@@ -37,21 +37,21 @@ relative paths from the source view and compiles imported RBX files as needed.
 - Pages and components use RBX tags, quoted attributes, and Ruby expressions
   in braces. A markup expression starts on its own line. The framework
   escapes interpolated text and attribute values and lowers the markup to Ruby.
-- A sibling `action.rb` handles POST submissions. The posts action calls
+- A sibling `route.rb` handles POST submissions. The posts handler calls
   an operation to validate input, then a repository to persist it with
   bound SQL parameters. It sends a 303 to the new post or renders a 422.
 - A plain Ruby `route.rb` can define `self.get(operations, params)` or
   `self.post(operations, params, form)` in a named module. Both return a
   `Response`. `params` contains the dynamic path segments. POST requests
   use URL-encoded form data. `/api/posts` shows both methods with JSON
-  responses. At the same URL, a page supplies GET and an action supplies
+  responses. A page can supply GET at the same URL where `route.rb` supplies
   POST. The build rejects duplicate handlers for a method.
 
 ## Server and client state
 
 Server RBX views render from their arguments and fresh server reads. Render
 locals last for the request. Repositories and sessions hold state that needs
-to survive requests. The posts action persists completed submissions in SQLite
+to survive requests. The posts handler persists completed submissions in SQLite
 and sends draft values back in the HTML when validation fails.
 
 `PostForm` renders `<CountedField name="title" caption="Title" />` and

@@ -174,20 +174,21 @@ class RoutesTest < Minitest::Test
     assert_equal 404, dispatch("GET", "/items/42").first
   end
 
-  def test_page_and_action_share_a_path
-    page("app/page.rbx", "HomePage", "<p>Home</p>")
-    write("app/action.rb", <<~RUBY)
-      module HomeAction
-        def self.run(_operations, form)
-          Response.redirect("/items/" + form.fetch("id"))
+  def test_page_and_post_handler_share_a_dynamic_path
+    page("app/items/[id]/page.rbx", "ItemPage", '<p>{params.fetch("id")}</p>')
+    write("app/items/[id]/route.rb", <<~RUBY)
+      module ItemRoute
+        def self.post(_operations, params, form)
+          Response.redirect("/items/" + params.fetch("id") + "/" + form.fetch("tab"))
         end
       end
     RUBY
 
     build!
 
-    assert_equal 200, dispatch("GET", "/").first
-    assert_equal [303, "text/plain; charset=utf-8", "", "/items/42"], dispatch("POST", "/", {"id" => "42"})
+    assert_equal "<!doctype html>\n<p>42</p>", dispatch("GET", "/items/42")[2]
+    assert_equal [303, "text/plain; charset=utf-8", "", "/items/42/details"],
+                 dispatch("POST", "/items/42", {"tab" => "details"})
   end
 
   def test_rejects_competing_dynamic_routes_for_the_same_verb

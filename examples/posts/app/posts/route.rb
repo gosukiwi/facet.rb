@@ -1,5 +1,5 @@
-module PostsAction
-  def self.run(operations, form)
+module PostsFormRoute
+  def self.post(operations, _params, form)
     title = form.fetch("title", "")
     body = form.fetch("body", "")
     result = operations.create_post(title, body)

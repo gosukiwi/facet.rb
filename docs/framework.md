@@ -7,9 +7,9 @@ to a native executable with Spinel. It also compiles browser components to
 Wasm. See the [README](../README.md) for the pinned toolchain and commands.
 
 - [build_routes.rb](../framework/build_routes.rb) discovers routes and layouts
-  in `app/`. `page.rbx` renders GET, `action.rb` handles POST, and `route.rb`
-  can return a response for either method. Layouts wrap page HTML. Files such
-  as `app/posts/[id]/page.rbx` receive path parameters.
+  in `app/`. `page.rbx` renders GET, and `route.rb` can return a response for
+  GET or POST. Layouts wrap page HTML. Both pages and route handlers receive
+  path parameters from directories such as `app/posts/[id]/`.
 - [rbx.rb](../framework/rbx.rb) lowers tags to Ruby. For example, `<PostForm />`
   becomes a call to `PostForm.render`. HTML text and attribute values are
   escaped. Literal `require_relative` paths are resolved from the source
