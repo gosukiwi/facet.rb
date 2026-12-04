@@ -7,6 +7,7 @@ require_relative "../framework/response"
 
 module Routes
   def self.dispatch(method, path, form, operations, accept)
+    return Response.new(422, "text/html", "<body>Invalid</body>") if path == "/html"
     Response.json({"method" => method, "path" => path, "form" => form, "operations" => operations, "accept" => accept})
   end
 end
@@ -25,9 +26,33 @@ class HTTPTest < Minitest::Test
     response = Response.new(422, "text/html", "<body>Invalid</body>")
     page = HTTP.with_live_reload(response, "abc")
     assert_equal 422, page.code
-    assert_match %r{Invalid<script>.*abc.*</script></body>}, page.body
+    assert_includes page.body, response.body
     json = Response.json({"error" => "Invalid"}, 422)
     assert_same json, HTTP.with_live_reload(json, "abc")
+  end
+
+  def test_reload_is_added_to_get_html_but_never_post_html
+    get = HTTP.read_request(StringIO.new("GET /html HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"), ".", ORIGIN, "fixture", "abc")
+    body = "title=hello"
+    request = "POST /html HTTP/1.1\r\nHost: #{HOST}\r\nOrigin: #{ORIGIN}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+    post = HTTP.read_request(StringIO.new(request), ".", ORIGIN, "fixture", "abc")
+    assert_includes get.body, "/__facet/version"
+    assert_equal "<body>Invalid</body>", post.body
+  end
+
+  def test_live_reload_preserves_inline_scripts_and_comments
+    html = <<~HTML
+      <!doctype html>
+      <html><body><script>const closingTag = "</body>";</script></body></html>
+      <!-- literal </body> in a trailing comment -->
+    HTML
+    response = Response.new(200, "text/html", html)
+
+    page = HTTP.with_live_reload(response, "abc")
+
+    assert_includes page.body, '<script>const closingTag = "</body>";</script>'
+    assert_includes page.body, "<!-- literal </body> in a trailing comment -->"
+    assert_includes page.body, "/__facet/version"
   end
 
   def test_strips_the_query_before_dispatching

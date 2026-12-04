@@ -1,24 +1,35 @@
 require "find"
 require "fileutils"
+require "net/http"
 require "tmpdir"
 require "securerandom"
+require "timeout"
 
 module Facet
   class Dev
+    SERVER_START_TIMEOUT = 3
+    SERVER_STOP_TIMEOUT = 1
+
     def initialize(app, port, args)
       @app = File.realpath(app)
       @port = Integer(port)
+      raise ArgumentError, "port must be between 1 and 65535" unless (1..65_535).cover?(@port)
       @args = args
     end
 
     def snapshot
       files = {}
+      build = File.join(@app, "build")
       [@app, __dir__].each do |root|
         Find.find(root) do |path|
           if File.directory?(path)
-            Find.prune if path != root && (File.basename(path).start_with?(".") || %w[build node_modules].include?(File.basename(path)))
+            Find.prune if path != root && (path == build || %w[.git node_modules].include?(File.basename(path)))
           elsif %w[.rb .rbx .js .c].include?(File.extname(path))
-            files[path] = File.stat(path).mtime
+            begin
+              files[path] = File.stat(path).mtime
+            rescue Errno::ENOENT
+              # A source can disappear, or be a dangling symlink.
+            end
           end
         end
       end
@@ -56,7 +67,7 @@ module Facet
     private
 
     def rebuild(workspace)
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      started = monotonic_time
       version = SecureRandom.hex(8)
       candidate = File.join(workspace, version)
       # Load build tooling afresh so edits to the compiler apply on the next save.
@@ -68,16 +79,63 @@ module Facet
       end
       return if @stopping
       stop_server
-      @pid = Process.spawn(File.join(candidate, "server"), @port.to_s, *@args)
+      unless start_server(candidate)
+        FileUtils.rm_rf(candidate)
+        return if @stopping
+
+        if @active && start_server(@active)
+          warn "Server startup failed. Restored the previous build."
+        else
+          warn "Server startup failed. Watching for changes."
+        end
+        return
+      end
       FileUtils.rm_rf(@active) if @active
       @active = candidate
-      warn format("Rebuilt in %.2fs", Process.clock_gettime(Process::CLOCK_MONOTONIC) - started)
+      warn format("Rebuilt in %.2fs", monotonic_time - started)
+    end
+
+    def start_server(build)
+      @pid = Process.spawn(File.join(build, "server"), @port.to_s, *@args)
+      version = File.basename(build)
+      deadline = monotonic_time + SERVER_START_TIMEOUT
+      until @stopping || monotonic_time >= deadline
+        if Process.waitpid(@pid, Process::WNOHANG)
+          @pid = nil
+          return false
+        end
+        return true if server_ready?(version)
+        sleep 0.05
+      end
+      stop_server
+      false
+    rescue SystemCallError => error
+      warn error.message
+      stop_server
+      false
+    end
+
+    def server_ready?(version)
+      http = Net::HTTP.new("127.0.0.1", @port, nil)
+      response = Timeout.timeout(0.15) { http.get("/__facet/version") }
+      response.code == "200" && response.body == version
+    rescue SystemCallError, IOError, Net::HTTPBadResponse, Net::ProtocolError, Timeout::Error
+      false
+    end
+
+    def monotonic_time
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
 
     def stop_server
       return unless @pid
       Process.kill("TERM", @pid)
-      Process.wait(@pid)
+      begin
+        Timeout.timeout(SERVER_STOP_TIMEOUT) { Process.wait(@pid) }
+      rescue Timeout::Error
+        Process.kill("KILL", @pid)
+        Process.wait(@pid)
+      end
     rescue Errno::ESRCH, Errno::ECHILD
       # The child has already exited.
     ensure

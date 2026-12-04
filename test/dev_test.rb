@@ -1,7 +1,28 @@
 require "minitest/autorun"
+require "timeout"
+require "open3"
+require "net/http"
+require "socket"
 require_relative "../framework/dev"
 
 class DevTest < Minitest::Test
+  def test_dangling_source_symlink_does_not_stall_snapshot
+    Dir.mktmpdir do |app|
+      File.symlink("missing.rb", File.join(app, "broken.rb"))
+      dev = Facet::Dev.new(app, 3000, [])
+      snapshot = Timeout.timeout(2) { dev.snapshot }
+      refute_includes snapshot.keys, File.join(app, "broken.rb")
+    end
+  end
+
+  def test_dev_cli_rejects_port_zero_with_clear_error
+    Dir.mktmpdir do |app|
+      _out, err, status = Open3.capture3(RbConfig.ruby, File.expand_path("../bin/dev", __dir__), app, "0")
+      refute status.success?
+      assert_includes err, "port must be between 1 and 65535"
+    end
+  end
+
   def test_watches_app_sources_and_ignores_build_output_and_data
     Dir.mktmpdir do |app|
       dev = Facet::Dev.new(app, 3000, [])
@@ -16,5 +37,92 @@ class DevTest < Minitest::Test
       File.unlink(component)
       assert_equal initial, dev.snapshot
     end
+  end
+
+  def test_watches_imports_in_hidden_directories
+    Dir.mktmpdir do |app|
+      imported = File.join(app, ".components", "count.client.rbx")
+      FileUtils.mkdir_p(File.dirname(imported))
+      File.write(imported, "component")
+      dev = Facet::Dev.new(app, 3000, [])
+
+      assert_includes dev.snapshot.keys, File.realpath(imported)
+    end
+  end
+
+  def test_restores_the_previous_version_when_a_candidate_never_listens
+    Dir.mktmpdir do |root|
+      app = File.join(root, "app")
+      FileUtils.mkdir_p(app)
+      File.write(File.join(app, "application.rb"), <<~RUBY)
+        module Application
+          def self.operations(build, args)
+          end
+        end
+      RUBY
+      startup = File.join(app, "startup.rb")
+      File.write(startup, "# start normally\n")
+      write_stub_compiler(root)
+      port = available_port
+      env = {"SPINEL_DIR" => root, "FIXTURE_STARTUP" => startup}
+      command = [RbConfig.ruby, File.expand_path("../bin/dev", __dir__), app, port.to_s]
+
+      Open3.popen2e(env, *command) do |input, log, dev|
+        input.close
+        begin
+          assert_match(/Rebuilt in/, next_build_result(log))
+          original = reload_version(port)
+          File.write(startup, "Signal.trap('TERM', 'IGNORE')\nsleep 60\n")
+          assert_match(/Server startup failed/, next_build_result(log))
+          assert_equal original, reload_version(port)
+          File.write(startup, "# start normally again\n")
+          assert_match(/Rebuilt in/, next_build_result(log))
+          refute_equal original, reload_version(port)
+        ensure
+          Process.kill("TERM", dev.pid) if dev.alive?
+        end
+      end
+    end
+  end
+
+  private
+
+  def available_port
+    TCPServer.open("127.0.0.1", 0) { |socket| socket.addr[1] }
+  rescue Errno::EACCES, Errno::EPERM => error
+    skip error.message
+  end
+
+  def write_stub_compiler(root)
+    spinel = File.join(root, "spinel")
+    File.write(spinel, "#!#{RbConfig.ruby}\n" + <<~'RUBY')
+      if ARGV == ["--version"]
+        puts "spinel 2026.11.29 (355f03cb)"
+      else
+        executable = ARGV.last
+        startup = File.read(ENV.fetch("FIXTURE_STARTUP"))
+        File.write(executable, "#!#{RbConfig.ruby}\n#{startup}\nload File.join(__dir__, 'server.rb')\n")
+        File.chmod(0755, executable)
+      end
+    RUBY
+    File.chmod(0755, spinel)
+  end
+
+  def next_build_result(log)
+    Timeout.timeout(10) do
+      log.each_line.find { |line| line.match?(/Rebuilt in|Build failed|Server startup failed/) }
+    end
+  end
+
+  def reload_version(port)
+    response = Timeout.timeout(5) do
+      loop do
+        break Net::HTTP.new("127.0.0.1", port, nil).get("/__facet/version")
+      rescue Errno::ECONNREFUSED
+        sleep 0.03
+      end
+    end
+    assert_equal "200", response.code
+    response.body
   end
 end

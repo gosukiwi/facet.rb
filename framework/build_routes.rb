@@ -74,7 +74,7 @@ class BuildRoutes
 
       port = ARGV.fetch(0, "3000").to_i
       build = #{@runtime.dump}
-      operations = Application.operations(#{@dev_version ? File.join(@root, "build").dump : "build"}, ARGV.drop(1))
+      operations = Application.operations(build, ARGV.drop(1))
       HTTP.run(build, port, operations#{", #{@dev_version.dump}" if @dev_version})
     RUBY
     File.write(File.join(@build, "server.rb"), entry)

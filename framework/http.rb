@@ -16,7 +16,6 @@ module HTTP
       begin
         response = read_request(socket, build, origin, operations, dev_version)
         unless response.nil?
-          response = with_live_reload(response, dev_version) unless dev_version.empty?
           write_response(socket, response)
         end
       rescue IOError, SystemCallError
@@ -89,16 +88,16 @@ module HTTP
       return asset(build, path.delete_prefix("/assets/"))
     end
 
-    Routes.dispatch(method, path, {}, operations, headers.fetch("accept", ""))
+    response = Routes.dispatch(method, path, {}, operations, headers.fetch("accept", ""))
+    method == "GET" && !dev_version.empty? ? with_live_reload(response, dev_version) : response
   end
 
   def self.with_live_reload(response, version)
     return response unless response.type.start_with?("text/html")
 
     script = "<script>setInterval(async()=>{try{const r=await fetch('/__facet/version',{cache:'no-store'});if(r.ok && await r.text()!=='#{version}') location.reload()}catch{}},500)</script>"
-    body = response.body
-    markup = body.include?("</body>") ? body.sub("</body>", script + "</body>") : body + script
-    Response.new(response.code, response.type, markup, response.location)
+    # The HTML parser handles trailing scripts in the document body.
+    Response.new(response.code, response.type, response.body + script, response.location)
   end
 
   def self.asset(build, name)

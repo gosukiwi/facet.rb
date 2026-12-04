@@ -2,6 +2,10 @@
 require_relative "../framework/dev"
 
 app = ARGV.shift || File.expand_path("../examples/posts", __dir__)
-dev = Facet::Dev.new(app, ARGV.shift || 3000, ARGV)
+begin
+  dev = Facet::Dev.new(app, ARGV.shift || 3000, ARGV)
+rescue ArgumentError => error
+  abort error.message
+end
 %w[INT TERM].each { |signal| Signal.trap(signal) { dev.shutdown } }
 dev.run
