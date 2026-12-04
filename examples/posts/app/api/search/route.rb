@@ -4,6 +4,6 @@ module PostSearchRoute
     matches = operations.posts.search_posts(query, 10).map do |post|
       {"id" => post.id, "title" => post.title}
     end
-    Response.json(matches)
+    Response.json(matches).no_store
   end
 end

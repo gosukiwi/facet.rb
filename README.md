@@ -16,7 +16,8 @@ examples/posts/
     posts/
       page.rbx                      # GET /posts
       route.rb                      # POST /posts
-      [id]/page.rbx                 # GET /posts/:id
+      [id]/route.rb                # GET and POST /posts/:id
+      mine/route.rb                # GET /posts/mine
     api/posts/route.rb              # GET and POST /api/posts
   components/
     counted_field.client.rbx         # Text field, state, and browser label
@@ -113,8 +114,9 @@ bin/build examples/posts
 examples/posts/build/server
 ```
 
-Open [the posts page](http://127.0.0.1:3000/posts). Type in the title and body
-fields to see the independent Ruby counters, then submit to save the post.
+Open [the posts page](http://127.0.0.1:3000/posts). Create an author account
+from the navigation, then open **Your posts**. Type in the title and body fields
+to see the independent Ruby counters. Submit to create a private draft.
 The server takes an optional port and SQLite path, in that order. The default
 database is `examples/posts/build/app.sqlite3`.
 
@@ -137,8 +139,9 @@ bin/migrate examples/posts /path/to/posts.sqlite3
 examples/posts/build/server 3000 /path/to/posts.sqlite3
 ```
 
-For the initial posts migration, use a fresh database. Earlier prototypes
-used `build/prototype-posts.sqlite3`, which can be kept separately.
+Start the publishing example with a fresh database. Posts from earlier
+prototypes lack author IDs. Keep the previous database and select a new path
+if the migration reports existing posts.
 
 ### Build output
 
@@ -148,8 +151,6 @@ Wasm, and copies of browser runtime assets. The HTTP adapter binds to
 `127.0.0.1` and handles one connection at a time. Spinel emits warnings from
 the bundled SQLite package for dynamic method definitions and extension
 loading, outside the SQLite features used by the example.
-
-Run the posts search regression with `ruby examples/posts/test/post_search_test.rb`.
 
 ## Framework tests
 
@@ -188,6 +189,37 @@ Passwords use a unique random salt and PBKDF2-HMAC-SHA256 with 600,000
 iterations. The browser receives a 256-bit random token in a host-only,
 HttpOnly, SameSite=Lax cookie scoped to the app. The database stores its
 SHA-256 digest and a 14-day expiry. The example serves plain HTTP on loopback.
-Run the example's account checks with `ruby examples/posts/test/accounts_test.rb`.
-With the native app built, `ruby examples/posts/test/account_http_test.rb`
-also exercises authentication over HTTP against a temporary migrated database.
+### Drafts and published posts
+
+Create a draft from **Your posts**. Open the draft to edit, publish, or delete
+it. Once published, readers can open the same URL and find it through the
+public listing and title search. Editing updates that URL. Deleting removes
+the post.
+
+`GET /api/posts` and `GET /api/search?q=...` return published posts.
+`GET /api/posts/:id` also returns a draft to its author. Sign in to create
+a draft with `POST /api/posts`. To modify a post, send `action=edit`,
+`action=publish`, or `action=delete` to `POST /api/posts/:id`. Creation
+and editing accept the URL-encoded fields `title` and `body`. Mutations
+use the author's session cookie and the app's same-origin POST check.
+
+To try the workflow with sample content, create a disposable database:
+
+```sh
+demo=$(mktemp -d)
+examples/posts/bin/seed-demo "$demo/posts.sqlite3"
+examples/posts/build/server 3000 "$demo/posts.sqlite3"
+```
+
+The seed command creates one published post and one private draft. It prints
+the demo author's email and a randomly generated password for local sign-in.
+The target path must be new.
+
+Run the example checks after building the native server:
+
+```sh
+ruby -Iexamples/posts/test -e 'Dir["examples/posts/test/*_test.rb"].sort.each { |file| require_relative file }'
+```
+
+The HTTP test starts the compiled server against a fresh temporary database
+and drives the account and post forms without JavaScript.

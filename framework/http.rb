@@ -103,7 +103,7 @@ module HTTP
 
     script = "<script>setInterval(async()=>{try{const r=await fetch('/__facet/version',{cache:'no-store'});if(r.ok && await r.text()!=='#{version}') location.reload()}catch{}},500)</script>"
     # The HTML parser handles trailing scripts in the document body.
-    Response.new(response.code, response.type, response.body + script, response.location, response.set_cookie)
+    Response.new(response.code, response.type, response.body + script, response.location, response.set_cookie, response.cache_control)
   end
 
   def self.asset(build, name)
@@ -120,7 +120,7 @@ module HTTP
   end
 
   def self.write_response(socket, response)
-    reasons = {200 => "OK", 201 => "Created", 303 => "See Other", 400 => "Bad Request", 403 => "Forbidden",
+    reasons = {200 => "OK", 201 => "Created", 303 => "See Other", 400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden",
                404 => "Not Found", 413 => "Content Too Large", 415 => "Unsupported Media Type",
                422 => "Unprocessable Content", 500 => "Internal Server Error"}
     reason = reasons.fetch(response.code, "")
@@ -130,6 +130,7 @@ module HTTP
            "X-Content-Type-Options: nosniff\r\nConnection: close\r\n"
     head += "Location: #{response.location}\r\n" unless response.location.empty?
     head += "Set-Cookie: #{response.set_cookie}\r\n" unless response.set_cookie.empty?
+    head += "Cache-Control: #{response.cache_control}\r\n" unless response.cache_control.empty?
     socket.write(head + "\r\n")
     socket.write(response.body)
   end
