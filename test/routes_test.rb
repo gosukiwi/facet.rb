@@ -239,30 +239,33 @@ class RoutesTest < Minitest::Test
     assert_equal "<!doctype html>\n<p>Home</p>", dispatch("GET", "/", root: symlink)[2]
   end
 
-  def test_development_passes_the_generated_build_directory_to_application_operations
+  def test_development_exposes_generated_assets_with_a_stable_application_build_directory
     write("application.rb", <<~RUBY)
       module Application
         def self.operations(build, _args)
-          build
+          asset = File.read(File.join(RubyJSX::BUILD_DIR, "assets/sample.txt"))
+          {"build" => build, "asset" => asset}
         end
       end
     RUBY
     write("app/route.rb", <<~RUBY)
       module Index
         def self.get(operations, _params)
-          Response.text(operations)
+          Response.json(operations)
         end
       end
     RUBY
     stage = File.join(@root, "build", "stage")
     runtime = File.join(File.realpath(@root), "build", "runtime")
     FileUtils.mkdir_p(stage)
+    write("build/runtime/assets/sample.txt", "candidate asset")
     log, status = Open3.capture2e(RbConfig.ruby, File.join(FRAMEWORK, "build_routes.rb"), @root, stage, runtime, "abc")
     assert status.success?, log
     env = {"ROUTE_REQUEST" => JSON.generate(["GET", "/", {}, ""])}
     log, status = Open3.capture2e(env, RbConfig.ruby, "-e", DISPATCH, FRAMEWORK, File.join(stage, "server.rb"))
     assert status.success?, log
-    assert_equal runtime, JSON.parse(log)[2]
+    body = JSON.parse(JSON.parse(log)[2])
+    assert_equal({"build" => File.dirname(runtime), "asset" => "candidate asset"}, body)
   end
 
   private

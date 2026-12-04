@@ -85,10 +85,20 @@ class DevTest < Minitest::Test
   def test_restores_the_previous_version_when_a_candidate_never_listens
     Dir.mktmpdir do |root|
       app = File.join(root, "app")
-      FileUtils.mkdir_p(app)
+      FileUtils.mkdir_p(File.join(app, "app"))
       File.write(File.join(app, "application.rb"), <<~RUBY)
         module Application
-          def self.operations(build, args)
+          def self.operations(build, _args)
+            records = File.join(build, "records.txt")
+            File.write(records, "empty") unless File.exist?(records)
+            records
+          end
+        end
+      RUBY
+      File.write(File.join(app, "app", "route.rb"), <<~RUBY)
+        module Index
+          def self.get(operations, _params)
+            Response.text(File.read(operations))
           end
         end
       RUBY
@@ -103,13 +113,16 @@ class DevTest < Minitest::Test
         input.close
         begin
           assert_match(/Rebuilt in/, next_build_result(log))
-          original = reload_version(port)
+          original = get(port, "/__ruby_jsx/version")
+          assert_equal "empty", get(port, "/")
+          File.write(File.join(app, "build", "records.txt"), "persisted")
           File.write(startup, "Signal.trap('TERM', 'IGNORE')\nsleep 60\n")
           assert_match(/Server startup failed/, next_build_result(log))
-          assert_equal original, reload_version(port)
+          assert_equal original, get(port, "/__ruby_jsx/version")
           File.write(startup, "# start normally again\n")
           assert_match(/Rebuilt in/, next_build_result(log))
-          refute_equal original, reload_version(port)
+          refute_equal original, get(port, "/__ruby_jsx/version")
+          assert_equal "persisted", get(port, "/")
         ensure
           Process.kill("TERM", dev.pid) if dev.alive?
         end
@@ -146,10 +159,10 @@ class DevTest < Minitest::Test
     end
   end
 
-  def reload_version(port)
+  def get(port, path)
     response = Timeout.timeout(5) do
       loop do
-        break Net::HTTP.new("127.0.0.1", port, nil).get("/__ruby_jsx/version")
+        break Net::HTTP.new("127.0.0.1", port, nil).get(path)
       rescue Errno::ECONNREFUSED
         sleep 0.03
       end

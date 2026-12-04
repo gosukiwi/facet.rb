@@ -137,3 +137,8 @@ rebuilds the app and refreshes the page. Compilation errors appear in the
 terminal while the previous build continues serving. Refreshing resets browser
 component state. The example uses the same database across rebuilds.
 An optional port and application arguments follow the app directory.
+
+In development, `Application.operations(build, args)` receives the app’s
+stable `build/` directory so databases and other local data survive rebuilds.
+Use `RubyJSX::BUILD_DIR` to read generated assets for the running server.
+In a regular build, both paths refer to the generated build directory.
