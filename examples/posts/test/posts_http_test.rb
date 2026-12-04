@@ -1,0 +1,143 @@
+require "minitest/autorun"
+require "net/http"
+require "json"
+require "tmpdir"
+require "sqlite3"
+require_relative "../../../framework/migrate"
+
+class PostsHTTPTest < Minitest::Test
+  APP = File.expand_path("..", __dir__)
+
+  def test_account_workflow_across_independent_clients_and_restart
+    skip "Build the posts app first" unless File.executable?(File.join(APP, "build/server"))
+    Dir.mktmpdir do |dir|
+      @database = File.join(dir, "accounts.sqlite3")
+      Facet::Migrate.new(APP, @database).run
+      start_server
+      assert_includes get("/signup").body, 'autocomplete="new-password"'
+      assert_includes get("/login").body, 'autocomplete="current-password"'
+      assert_includes authenticate("/signup", "invalid", "nothing").body, "valid email"
+      signup = authenticate("/signup", "author@example.org", "correct horse")
+      assert_equal "303", signup.code
+      first = signup.fetch("Set-Cookie").split(";").first
+      assert_match(/HttpOnly/, signup.fetch("Set-Cookie"))
+      assert_includes get("/account", first).body, "signed in as author"
+      assert_includes get("/account").body, 'href="/signup"'
+      assert_includes authenticate("/signup", "AUTHOR@example.org", "correct horse").body, "already"
+      assert_includes authenticate("/login", "author@example.org", "wrong").body, "Invalid"
+      rotated = authenticate("/login", "author@example.org", "correct horse", first).fetch("Set-Cookie").split(";").first
+      refute_equal first, rotated
+      assert_includes get("/account", first).body, 'href="/signup"'
+      stop_server
+      start_server
+      assert_includes get("/account", rotated).body, "signed in as author"
+      assert_equal "403", post("/logout", {}, rotated, "http://other.invalid").code
+      assert_includes get("/account", rotated).body, "signed in as author"
+      assert_includes post("/logout", {}, rotated).fetch("Set-Cookie"), "Max-Age=0"
+      assert_includes get("/account", rotated).body, 'href="/signup"'
+      fresh = authenticate("/login", "author@example.org", "correct horse").fetch("Set-Cookie").split(";").first
+      SQLite3::Database.new(@database) { |db| db.execute("UPDATE sessions SET expires_at = 0") }
+      assert_includes get("/account", fresh).body, 'href="/signup"'
+    ensure
+      stop_server
+    end
+  end
+
+  def test_native_draft_workflow_and_public_read_boundaries
+    skip "Build the posts app first" unless File.executable?(File.join(APP, "build/server"))
+    Dir.mktmpdir do |dir|
+      @database = File.join(dir, "posts.sqlite3")
+      Facet::Migrate.new(APP, @database).run
+      start_server
+      owner = authenticate("/signup", "owner@example.org", "correct horse").fetch("Set-Cookie").split(";").first
+      other = authenticate("/signup", "other@example.org", "correct horse").fetch("Set-Cookie").split(";").first
+      assert_equal "/login", get("/posts/mine")["Location"]
+      assert_includes get("/posts/mine", owner).body, 'action="/posts"'
+      attributes = {"title" => "Private unique title", "body" => "Owner draft"}
+      assert_equal "401", post("/posts", attributes, "").code
+      assert_equal "401", post("/api/posts", attributes, "").code
+      assert_equal "422", post("/posts", {"title" => "Incomplete"}, owner).code
+      created = post("/posts", attributes.merge("author_id" => "2", "published" => "1"), owner)
+      assert_equal "303", created.code
+      detail = created.fetch("Location")
+      api_detail = "/api#{detail}"
+      assert_includes get("/posts/mine", owner).body, attributes.fetch("title")
+      refute_includes get("/posts/mine", other).body, attributes.fetch("title")
+      assert_includes get(detail, owner).body, attributes.fetch("body")
+      assert_equal "no-store", get(detail, owner).fetch("Cache-Control")
+      assert_equal "200", get(api_detail, owner).code
+      ["", other].each do |visitor|
+        assert_equal "404", get(detail, visitor).code
+        assert_equal "404", get(api_detail, visitor).code
+        %w[publish edit delete].each do |action|
+          assert_equal "404", post(detail, {"action" => action}, visitor).code
+          assert_equal "404", post(api_detail, {"action" => action}, visitor).code
+        end
+      end
+      assert_equal [], JSON.parse(get("/api/posts", owner).body)
+      assert_equal [], JSON.parse(get("/api/search?q=unique", owner).body)
+      refute_includes get("/posts?q=unique", owner).body, "Private unique title"
+
+      assert_equal detail, post(detail, {"action" => "publish"}, owner).fetch("Location")
+      assert_includes get(detail).body, "Owner draft"
+      assert_equal "200", get(api_detail).code
+      assert_includes get("/posts?q=unique").body, detail
+      assert_includes get("/api/search?q=unique").body, "Private unique title"
+      assert_equal "404", post(api_detail, {"action" => "delete"}, other).code
+      assert_equal "422", post(detail, {"action" => "edit", "title" => "", "body" => "Invalid"}, owner).code
+      assert_equal detail, post(detail, {"action" => "edit", "title" => "Public update", "body" => "Current body"}, owner).fetch("Location")
+      assert_includes get(detail).body, "Public update"
+      refute_includes get(detail, other).body, 'value="delete"'
+      assert_equal "Public update", JSON.parse(get(api_detail).body).fetch("title")
+      assert_equal [], JSON.parse(get("/api/search?q=unique").body)
+      assert_equal "/posts/mine", post(detail, {"action" => "delete"}, owner).fetch("Location")
+      assert_equal "404", get(detail).code
+      assert_equal "404", get(api_detail, owner).code
+      assert_equal [], JSON.parse(get("/api/posts").body)
+      assert_equal [], JSON.parse(get("/api/search?q=public").body)
+      created_by_api = post("/api/posts", {"title" => "API draft", "body" => "API content"}, other)
+      assert_equal "201", created_by_api.code
+      api_created = "/api/posts/#{JSON.parse(created_by_api.body).fetch('id')}"
+      assert_equal "404", get(api_created, owner).code
+      assert_equal "200", post(api_created, {"action" => "publish"}, other).code
+      assert_equal "200", post(api_created, {"action" => "edit", "title" => "API published", "body" => "API content"}, other).code
+      assert_equal "API published", JSON.parse(get(api_created).body).fetch("title")
+      assert_equal "200", post(api_created, {"action" => "delete"}, other).code
+      assert_equal "404", get(api_created).code
+    ensure
+      stop_server
+    end
+  end
+
+  private
+
+  def start_server
+    @server = IO.popen([File.join(APP, "build/server"), "0", @database])
+    @origin = @server.readline.split.last
+  end
+
+  def stop_server
+    return unless @server
+    Process.kill("TERM", @server.pid)
+    @server.close
+    @server = nil
+  end
+
+  def get(path, cookie = "")
+    uri = URI(@origin + path)
+    Net::HTTP.start(uri.host, uri.port) { |http| http.get(uri.request_uri, {"Cookie" => cookie}) }
+  end
+
+  def authenticate(path, email, password, cookie = "")
+    post(path, {"email" => email, "password" => password}, cookie)
+  end
+
+  def post(path, fields, cookie, origin = @origin)
+    uri = URI(@origin + path)
+    request = Net::HTTP::Post.new(uri)
+    request["Origin"] = origin
+    request["Cookie"] = cookie
+    request.set_form_data(fields)
+    Net::HTTP.start(uri.host, uri.port) { |http| http.request(request) }
+  end
+end

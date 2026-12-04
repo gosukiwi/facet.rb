@@ -1,18 +1,23 @@
 require "json"
 
 class Response
-  attr_reader :code, :type, :body, :location, :set_cookie
+  attr_reader :code, :type, :body, :location, :set_cookie, :cache_control
 
-  def initialize(code, type, body, location = "", set_cookie = "")
+  def initialize(code, type, body, location = "", set_cookie = "", cache_control = "")
     @code = code
     @type = header_value("Content-Type", type)
     @body = body
     @set_cookie = header_value("Set-Cookie", set_cookie)
+    @cache_control = header_value("Cache-Control", cache_control)
     @location = header_value("Location", location)
   end
 
   def with_cookie(cookie)
-    Response.new(@code, @type, @body, @location, cookie)
+    Response.new(@code, @type, @body, @location, cookie, @cache_control)
+  end
+
+  def no_store
+    Response.new(@code, @type, @body, @location, @set_cookie, "no-store")
   end
 
   def self.html(fragment, code = 200)

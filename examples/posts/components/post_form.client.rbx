@@ -23,7 +23,7 @@ class PostForm
       <p role="alert">{message}</p>
       <CountedField name="title" caption="Title" value={title} />
       <CountedField name="body" caption="Body" value={body} multiline={true} />
-      <button type="submit">Create post</button>
+      <button type="submit">Create draft</button>
     </form>
   end
 end
