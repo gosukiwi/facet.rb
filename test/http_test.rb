@@ -36,6 +36,13 @@ class HTTPTest < Minitest::Test
     assert_raises(ArgumentError) { Response.redirect("/").with_cookie("ok\r\nInjected: bad") }
   end
 
+  def test_private_response_keeps_no_store_after_live_reload
+    response = Response.new(200, "text/html", "<main>Draft</main>").no_store
+    socket = StringIO.new
+    HTTP.write_response(socket, HTTP.with_live_reload(response, "abc"))
+    assert_includes socket.string.lines, "Cache-Control: no-store\r\n"
+  end
+
   def test_reload_version_is_only_reserved_in_development
     request = "GET /__facet/version HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"
     assert_equal "abc", HTTP.read_request(StringIO.new(request), ".", ORIGIN, "fixture", "abc").body

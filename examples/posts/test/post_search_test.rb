@@ -6,11 +6,15 @@ require_relative "../repositories/posts"
 class PostSearchTest < Minitest::Test
   def test_search_matches_literal_titles_and_limits_the_newest_results
     SQLite3::Database.new(":memory:") do |db|
-      db.execute_batch(File.read(File.expand_path("../migrations/001_create_posts.sql", __dir__)))
+      Dir.glob("../migrations/*.sql", base: __dir__).sort.each do |path|
+        db.execute_batch2(File.read(File.expand_path(path, __dir__)))
+      end
+      db.execute("INSERT INTO authors (email, salt, password_hash) VALUES ('author@example.org', 'fixture', 'fixture')")
       posts = PostsRepository.new(db)
-      posts.insert("100%_Ruby", "first")
-      posts.insert("100zzRuby", "100%_Ruby")
-      posts.insert("My 100%_Ruby book", "second")
+      posts.publish(posts.insert(1, "100%_Ruby", "first"), 1)
+      posts.publish(posts.insert(1, "100zzRuby", "100%_Ruby"), 1)
+      posts.publish(posts.insert(1, "My 100%_Ruby book", "second"), 1)
+      posts.insert(1, "Hidden 100%_Ruby", "draft")
       operations = PostOperations.new(posts)
       assert_equal ["My 100%_Ruby book", "100%_Ruby"], operations.search_posts("  100%_rUBY ").map(&:title)
       assert_equal ["My 100%_Ruby book"], operations.search_posts("ruby", 1).map(&:title)
