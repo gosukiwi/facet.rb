@@ -32,32 +32,32 @@ module Facet
             end
           end
         end
+      rescue Errno::ENOENT
+        # Continue watching the other root and try this root on the next poll.
       end
       files
-    rescue Errno::ENOENT
-      retry
     end
 
     def run
       build = File.join(@app, "build")
       FileUtils.mkdir_p(build)
-      Dir.mktmpdir("dev-", build) do |workspace|
-        previous = nil
-        dirty = true
-        until @stopping
-          current = snapshot
-          if current != previous
-            previous = current
-            dirty = true
-          elsif dirty
-            rebuild(workspace)
-            dirty = false
-          end
-          sleep 0.15
+      workspace = Dir.mktmpdir("dev-", build)
+      previous = nil
+      dirty = true
+      until @stopping
+        current = snapshot
+        if current != previous
+          previous = current
+          dirty = true
+        elsif dirty
+          rebuild(workspace)
+          dirty = false
         end
-      ensure
-        stop_server
+        sleep 0.15
       end
+    ensure
+      stop_server
+      FileUtils.rm_rf(workspace) if workspace
     end
 
     def shutdown
