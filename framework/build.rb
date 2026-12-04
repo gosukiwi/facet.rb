@@ -84,6 +84,7 @@ module Facet
       assets = File.join(stage, "assets")
       FileUtils.mkdir_p([File.join(assets, "client"), File.join(assets, "wasi")])
       components.each { |component| compile_client(stage, component, cache) }
+      FileUtils.cp(File.join(__dir__, "browser/component_get.mjs"), assets)
       FileUtils.cp(File.join(__dir__, "browser/runtime.js"), File.join(assets, "facet.js"))
       FileUtils.cp(File.join(ROOT, "node_modules/morphdom/dist/morphdom-esm.js"), File.join(assets, "morphdom.js"))
       FileUtils.cp(Dir[File.join(shim, "*.js")], File.join(assets, "wasi"))

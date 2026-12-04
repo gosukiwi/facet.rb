@@ -1,3 +1,4 @@
+import { componentGet } from "./component_get.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
@@ -77,41 +78,12 @@ function mountEvents(root, signal) {
   let previous;
   let connection;
   const pendingForms = new WeakSet();
-  let pendingGet;
-  signal.addEventListener("abort", () => pendingGet?.abort(), { once: true });
+  const dispatchGet = componentGet(root, signal, deliver);
 
   function runRequestedGet() {
     const { ruby, handle } = connection;
     const command = readOutput(ruby, ruby.request(handle));
-    if (!command) return;
-    pendingGet?.abort();
-    const request = JSON.parse(command);
-    if (!request) return;
-    pendingGet = new AbortController();
-    get(request, pendingGet).catch(console.error);
-  }
-
-  async function get(request, controller) {
-    let status = 0;
-    let body = null;
-    try {
-      const url = new URL(request.url, document.baseURI);
-      for (const [key, value] of Object.entries(request.query)) url.searchParams.set(key, value);
-      if (url.origin === location.origin && /^https?:$/.test(url.protocol)) {
-        const response = await fetch(url, {
-          headers: { Accept: "application/json" }, redirect: "error", signal: controller.signal,
-        });
-        if (response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() === "application/json") {
-          body = await response.json();
-          status = response.status;
-        }
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) console.error(error);
-    }
-    if (controller.signal.aborted || !root.isConnected) return;
-    pendingGet = undefined;
-    deliver(request.handler, status, body);
+    if (command) dispatchGet(JSON.parse(command)).catch(console.error);
   }
 
   function deliver(handler, status, body) {
