@@ -58,11 +58,11 @@ class HTTPTest < Minitest::Test
     assert_includes page.body, "/__facet/version"
   end
 
-  def test_strips_the_query_before_dispatching
-    response = read("GET /items/23?sort=name HTTP/1.1\r\nHost: #{HOST}\r\n\r\n")
+  def test_dispatches_the_path_and_decoded_query_separately
+    response = read("GET /items/23?sort=post+title HTTP/1.1\r\nHost: #{HOST}\r\n\r\n")
 
     assert_equal 200, response.code
-    assert_equal({"method" => "GET", "path" => "/items/23", "form" => {}, "operations" => "fixture", "accept" => ""},
+    assert_equal({"method" => "GET", "path" => "/items/23", "form" => {"sort" => "post title"}, "operations" => "fixture", "accept" => ""},
                  JSON.parse(response.body))
   end
 

@@ -38,7 +38,7 @@ module HTTP
     request = line.strip.split(" ")
     return Response.text("Bad request", 400) unless request.length == 3 && request[2] == "HTTP/1.1"
     method, target = request
-    path = target.split("?", 2)[0]
+    path, query = target.split("?", 2)
     return Response.text("Bad request", 400) unless path.start_with?("/")
 
     headers = {}
@@ -89,7 +89,12 @@ module HTTP
       return asset(build, path.delete_prefix("/assets/"))
     end
 
-    response = Routes.dispatch(method, path, {}, operations, headers.fetch("accept", ""))
+    begin
+      fields = URI.decode_www_form(query.to_s).to_h
+    rescue ArgumentError
+      return Response.text("Invalid query", 400)
+    end
+    response = Routes.dispatch(method, path, fields, operations, headers.fetch("accept", ""))
     method == "GET" && !dev_version.empty? ? with_live_reload(response, dev_version) : response
   end
 

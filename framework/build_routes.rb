@@ -34,7 +34,7 @@ class BuildRoutes
     pages.each do |path|
       directory = File.dirname(path)
       _, params = match(directory)
-      body = ["content = #{views.fetch(path)}.render(operations, #{params})",
+      body = ["content = #{views.fetch(path)}.render(operations, form.merge(#{params}))",
               'return Response.text("Not found", 404) if content.nil?']
       layouts(directory).each do |layout|
         body << "content = #{views.fetch(layout)}.render(content)" if views.key?(layout)
@@ -48,7 +48,7 @@ class BuildRoutes
       _, params = match(File.dirname(path))
       methods.each do |definition|
         method = definition.name
-        args = method == :get ? "operations, #{params}" : "operations, #{params}, form"
+        args = method == :get ? "operations, form.merge(#{params})" : "operations, #{params}, form"
         usual_arity = method == :get ? 2 : 3
         parameters = definition.parameters
         if parameters && parameters.requireds.length + parameters.optionals.length + parameters.posts.length > usual_arity
