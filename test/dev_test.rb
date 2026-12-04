@@ -23,6 +23,38 @@ class DevTest < Minitest::Test
     end
   end
 
+  def test_snapshot_recovers_when_the_app_directory_disappears
+    Dir.mktmpdir do |root|
+      app = File.join(root, "app")
+      moved = File.join(root, "moved")
+      Dir.mkdir(app)
+      source = File.join(File.realpath(app), "application.rb")
+      File.write(source, "module Application; end")
+      dev = RubyJSX::Dev.new(app, 3000, [])
+      initial = dev.snapshot
+
+      File.rename(app, moved)
+      assert_equal initial.reject { |path, _mtime| path == source }, Timeout.timeout(1) { dev.snapshot }
+      File.rename(moved, app)
+      assert_equal initial, dev.snapshot
+    end
+  end
+
+  def test_shutdown_succeeds_when_the_app_directory_disappears
+    Dir.mktmpdir do |root|
+      app = File.join(root, "app")
+      Dir.mkdir(app)
+      dev = RubyJSX::Dev.new(app, 3000, [])
+      dev.define_singleton_method(:snapshot) do
+        File.rename(app, File.join(root, "moved"))
+        shutdown
+        super()
+      end
+
+      assert_nil Timeout.timeout(2) { dev.run }
+    end
+  end
+
   def test_watches_app_sources_and_ignores_build_output_and_data
     Dir.mktmpdir do |app|
       dev = RubyJSX::Dev.new(app, 3000, [])
