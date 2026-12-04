@@ -172,38 +172,9 @@ function mountEvents(root, signal) {
     return connection;
   });
   ready.catch(console.error);
-  for (const type of root.dataset.rubyEvents.split(" ")) {
+  for (const type of root.dataset.rubyEvents.split(" ").filter(Boolean)) {
     root.addEventListener(type, dispatch, { capture: type !== "submit", signal });
   }
-
-  return () => {
-    if (connection) connection.ruby.unmount(connection.handle);
-  };
-}
-
-function mountLegacy(root, signal) {
-  const output = root.matches("output") ? root : root.querySelector("output");
-  const inputId = output?.htmlFor.value;
-  const input = inputId ? document.getElementById(inputId) : root.querySelector("input, textarea");
-  if (!output || !input) return;
-
-  let connection;
-  componentFor(root).then((ruby) => {
-    if (signal.aborted) return;
-    const handle = ruby.mount(writeInput(ruby, input.value));
-    connection = { ruby, handle };
-    output.textContent = readOutput(ruby, ruby.value(handle));
-    input.addEventListener("input", () => {
-      try {
-        output.textContent = readOutput(ruby, ruby.update(handle, writeInput(ruby, input.value)));
-      } catch (error) {
-        output.textContent = error.message;
-      }
-    }, { signal });
-  }).catch((error) => {
-    output.textContent = "Live output unavailable.";
-    console.error(error);
-  });
 
   return () => {
     if (connection) connection.ruby.unmount(connection.handle);
@@ -213,9 +184,7 @@ function mountLegacy(root, signal) {
 function mount(root) {
   if (mounted.has(root) || !root.isConnected) return;
   const controller = new AbortController();
-  const release = root.hasAttribute("data-ruby-props")
-    ? mountEvents(root, controller.signal)
-    : mountLegacy(root, controller.signal);
+  const release = mountEvents(root, controller.signal);
   mounted.set(root, () => {
     controller.abort();
     release?.();

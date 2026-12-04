@@ -1,5 +1,7 @@
 require "prism"
+require "ripper"
 require "strscan"
+require_relative "browser_component"
 
 # RBX expressions begin at the start of a Ruby line, optionally after "return".
 # The rest of the file is ordinary Ruby. Tags may span several lines.
@@ -11,9 +13,13 @@ class RBX
     @source = source
     @path = path
     @input = StringScanner.new(source)
+    @line_number = 1
+    @line_offset = 0
     @handlers = []
     @events = []
   end
+
+  Compilation = Data.define(:server_source, :browser_component)
 
   def compile(client: nil, browser_output: nil, &resolve_import)
     @client = client
@@ -27,22 +33,10 @@ class RBX
     edits = resolve_import ? import_edits(parsed.value, &resolve_import) : []
     if client
       owner, render = client_render(parsed.value)
-      if @handlers.any?
-        event_view_edits(owner, render, roots, client, output, edits, browser_output)
-      else
-        if browser_output
-          view_methods = owner.body.body.grep(Prism::DefNode).select do |method|
-            roots.keys.any? { |offset| method.location.start_offset <= offset && offset < method.location.end_offset }
-          end
-          write_browser_view(browser_output, output, view_methods, edits, owner)
-        end
-        edits << mount_edit(render, roots, client)
-        if render.receiver.nil?
-          edits << [output.bytesize, 0, instance_render_entry(owner, render)]
-        end
-      end
+      component = Facet::BrowserComponent.new(client, browser_output, owner.constant_path.slice) if browser_output
+      client_view_edits(owner, render, roots, client, output, edits, browser_output)
     end
-    apply_edits(output, edits)
+    Compilation.new(apply_edits(output, edits), component)
   end
 
   private
@@ -55,51 +49,77 @@ class RBX
     bytes.force_encoding(output.encoding)
   end
 
-  def write_browser_view(path, output, view_methods, edits, owner)
-    locations = view_methods.map(&:location)
-    browser_edits = edits.reject do |offset, _, _|
-      locations.any? { |location| location.start_offset <= offset && offset < location.end_offset }
-    end
-    locations.each do |location|
-      browser_edits << [location.start_offset, location.length, "\n" * (location.end_line - location.start_line)]
-    end
-    write_browser_source(path, output, browser_edits, owner, "legacy")
-  end
-
-  def write_browser_source(path, output, edits, owner, mode)
-    declaration = owner.is_a?(Prism::ClassNode) ? "class" : "module"
-    metadata = "# facet-browser-view: #{mode} #{declaration} #{owner.constant_path.slice}"
-    File.write(path, "#{apply_edits(output, edits)}\n#{metadata}\n")
-  end
-
   def lower_markup
     output = +""
     roots = {}
-    until @input.eos?
-      prefix = @input.check(/[ \t]*(?:return[ \t]+)?(?=<[A-Za-z])/)
-      if prefix && ruby_markup_position?(output)
-        @input.pos += prefix.bytesize
-        start_line = line
-        output << prefix
-        roots[output.bytesize] = @input.check(/<[A-Za-z][\w-]*/)
-        markup = element
-        output << markup
-        output << "\n" * (line - start_line - markup.count("\n"))
-        tail = @input.scan(/[ \t]*(?:#[^\n]*)?(?:\n|\z)/)
-        error("expected end of line after markup") unless tail
-        output << tail
-      else
-        output << @input.scan(/[^\n]*\n|[^\n]+\z/)
+    # The lexer distinguishes Ruby code from literals and other non-code text.
+    lexer = MarkupLexer.new(@source) do |stream|
+      until @input.eos?
+        prefix = @input.check(/[ \t]*(?:return[ \t]+)?(?=<[A-Za-z])/)
+        if prefix && stream.markup?
+          @input.pos += prefix.bytesize
+          start_line = line
+          output << prefix
+          roots[output.bytesize] = @input.check(/<[A-Za-z][\w-]*/)
+          markup = element
+          output << markup
+          output << "\n" * (line - start_line - markup.count("\n"))
+          tail = @input.scan(/[ \t]*(?:#[^\n]*)?(?:\n|\z)/)
+          error("expected end of line after markup") unless tail
+          output << tail
+          stream.markup(markup)
+        else
+          source_line = @input.scan(/[^\n]*\n|[^\n]+\z/)
+          output << source_line
+          stream.source(source_line)
+        end
       end
     end
+    lexer.parse
+    output << @input.rest # Ripper stops reading at __END__.
     [output, roots]
   end
 
-  def ruby_markup_position?(output)
-    # The probe is a Ruby identifier only outside a string, heredoc, or comment.
-    tokens = Prism.lex(output + "facet_rbx_markup\n").value
-    tokens.any? { |token, _state| token.type == :IDENTIFIER && token.location.start_offset == output.bytesize }
+  class MarkupLexer < Ripper
+    def initialize(source, &input)
+      @lines = Enumerator.new do |lines|
+        @writer = lines
+        input.call(self)
+      end
+      # Pick a short identifier absent from the input, including heredoc delimiters.
+      taken = source.scan(/facetmarkupprobe[0-9]+z/).to_h { |token| [token, true] }
+      suffix = 0
+      suffix += 1 while taken.key?("facetmarkupprobe#{suffix}z")
+      @probe = "facetmarkupprobe#{suffix}z"
+      super(self)
+    end
+
+    def gets
+      @lines.next
+    rescue StopIteration
+      nil
+    end
+
+    def markup?
+      @in_code = false
+      @writer << @probe + "\n"
+      @in_code
+    end
+
+    def source(line)
+      @writer << line
+    end
+
+    def markup(markup)
+      # Continue the probe expression so Ripper sees locals introduced by it.
+      ".itself(#{markup})\n".each_line { |line| @writer << line }
+    end
+
+    def on_ident(token)
+      @in_code = true if token == @probe
+    end
   end
+  private_constant :MarkupLexer
 
   def import_edits(program)
     replacements = []
@@ -123,36 +143,18 @@ class RBX
   end
 
   def client_render(program)
-    renders = program.statements.body.flat_map do |declaration|
-      next [] unless declaration.is_a?(Prism::ModuleNode) || declaration.is_a?(Prism::ClassNode)
+    renders = program.statements.body.grep(Prism::ClassNode).flat_map do |owner|
+      next [] unless owner.body.is_a?(Prism::StatementsNode)
 
-      body = declaration.body
-      next [] unless body.is_a?(Prism::StatementsNode)
-
-      body.body.grep(Prism::DefNode).filter_map do |method|
-        next unless method.name == :render
-        next unless method.receiver.is_a?(Prism::SelfNode) || (method.receiver.nil? && declaration.is_a?(Prism::ClassNode))
-
-        [declaration, method]
+      owner.body.body.grep(Prism::DefNode).filter_map do |method|
+        [owner, method] if method.name == :render && method.receiver.nil?
       end
     end
     owner, render = renders.first
     unless renders.length == 1 && render.body.is_a?(Prism::StatementsNode)
-      raise "#{@path}: a client view needs one render method"
+      raise "#{@path}: a client view needs one class with an instance render method"
     end
     [owner, render]
-  end
-
-  def instance_render_entry(owner, render)
-    render_keywords(render)
-    <<~RUBY
-
-      class #{owner.constant_path.slice}
-        def self.render(value: nil, **props)
-          (value.nil? ? new : new(value)).render(**props)
-        end
-      end
-    RUBY
   end
 
   def render_keywords(render)
@@ -163,9 +165,7 @@ class RBX
     keywords
   end
 
-  def event_view_edits(owner, render, roots, client, output, edits, browser_output)
-    raise "#{@path}: event bindings require an instance render method" unless render.receiver.nil?
-
+  def client_view_edits(owner, render, roots, client, output, edits, browser_output)
     methods = owner.body.body.grep(Prism::DefNode).select { |method| method.receiver.nil? }.to_h { |method| [method.name, method] }
     @handlers.uniq.each do |handler|
       raise "#{@path}: unknown event handler #{handler}" unless methods.key?(handler.to_sym)
@@ -179,7 +179,7 @@ class RBX
     keywords = render_keywords(render)
     if browser_output
       browser_entry = event_browser_entry(owner, keywords, methods)
-      write_browser_source(browser_output, output, edits + [[output.bytesize, 0, browser_entry]], owner, "event")
+      File.write(browser_output, apply_edits(output, edits + [[output.bytesize, 0, browser_entry]]))
     end
 
     initial_value = "__facet_initial_value"
@@ -210,6 +210,7 @@ class RBX
       arg = parameters.empty? ? "" : "event"
       "    when #{handler.dump} then #{handler}(#{arg})"
     end.join("\n")
+    dispatch = "case handler\n#{calls}\n    end" unless calls.empty?
     mounted = "instance.mounted" if methods.key?(:mounted)
     unmounted = "unmounted" if methods.key?(:unmounted)
     <<~RUBY
@@ -230,9 +231,7 @@ class RBX
         end
 
         def facet_dispatch(handler, event)
-          case handler
-      #{calls}
-          end
+          #{dispatch}
         end
 
         def facet_html
@@ -345,17 +344,25 @@ class RBX
   def expression
     expect(/\{/)
     start = @input.pos
-    depth = 1
-    Prism.lex("{" + @input.rest).value.drop(1).each do |token, _state|
-      depth += 1 if %i[BRACE_LEFT LAMBDA_BEGIN].include?(token.type)
-      next unless token.type == :BRACE_RIGHT
+    # Ask Prism for just enough Ruby to find the matching brace. Grow the
+    # window for long expressions, keeping short interpolations local.
+    available = @source.bytesize - start
+    length = [128, available].min
+    loop do
+      depth = 1
+      snippet = @source.byteslice(start, length)
+      Prism.lex("{" + snippet).value.drop(1).each do |token, _state|
+        depth += 1 if %i[BRACE_LEFT LAMBDA_BEGIN].include?(token.type)
+        next unless token.type == :BRACE_RIGHT
+        depth -= 1
+        next unless depth.zero?
 
-      depth -= 1
-      next unless depth.zero?
-
-      finish = start + token.location.start_offset - 1
-      @input.pos = finish + 1
-      return "(" + @source.byteslice(start...finish) + ")"
+        finish = start + token.location.start_offset - 1
+        @input.pos = finish + 1
+        return "(" + @source.byteslice(start...finish) + ")"
+      end
+      break if length == available
+      length = [length * 2, available].min
     end
     error("missing } in Ruby expression")
   end
@@ -365,7 +372,9 @@ class RBX
   end
 
   def line
-    @source.byteslice(0, @input.pos).count("\n") + 1
+    @line_number += @source.byteslice(@line_offset...@input.pos).count("\n")
+    @line_offset = @input.pos
+    @line_number
   end
 
   def error(message)

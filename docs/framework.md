@@ -24,6 +24,10 @@ literal source. For example, `<script>if (ready) { boot(); }</script>` keeps
 the JavaScript braces. Pass dynamic values through escaped HTML attributes
 and read them from JavaScript.
 
+RBX compilation produces server source and an optional browser component
+descriptor. The descriptor carries the generated Ruby path, component name,
+and render owner directly to the WASM entry generator.
+
 ## State and initial HTML
 
 Ordinary `.rbx` views render on the server. Use arguments, fresh reads, and
@@ -39,7 +43,7 @@ a temporary instance for the initial HTML. An optional `value:` prop goes to
 `initialize`, and other keyword props go to `render`. When `value:` is omitted
 or nil, the constructor is called without arguments.
 
-For a component with event bindings, the initial HTML carries the mount
+For a client component, the initial HTML carries the mount
 marker, the event bindings, and the starting props. The page's script loads
 one Wasm instance per component type in the document. Each mounted copy gets
 its own Ruby object. Props sent to the browser should contain only data the
@@ -88,9 +92,6 @@ loader forwards standard output to `console.log` and standard error to
 puts "type=#{event.type} value=#{event.value.inspect} checked=#{event.checked} key=#{event.key.inspect}"
 ```
 
-The older text-field adapter still supports components without declared
-events. It calls `update(text)` and displays the result of `label` or `value`.
-
 ## Form responses
 
 Add `on_response={:submitted}` to a client component's `<form method="post">`
@@ -106,6 +107,11 @@ operation. The client handler receives `response.status` and `response.body`,
 including JSON bodies on `422`. Status `0` indicates the bridge could not
 obtain a JSON response. Call `response.navigate(path)` to navigate within
 the same site after handling the response.
+
+POST handlers receive a `Facet::FormData` hash. For a submission such as
+`tag=ruby&tag=wasm`, `form["tag"]` and `form.fetch("tag")` return `"wasm"`.
+Use `form.get_all("tag")` for all submitted values in order, including duplicates
+and empty strings. A missing name returns an empty array from `get_all`.
 
 ## Verification
 

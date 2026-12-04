@@ -1,6 +1,7 @@
 require "socket"
 require "uri"
 require_relative "request"
+require_relative "form_data"
 
 # Loopback HTTP adapter for the prototype. Serves one request per connection.
 module HTTP
@@ -77,7 +78,7 @@ module HTTP
       body = socket.read(size)
       return Response.text("Bad request", 400) if body.nil? || body.bytesize != size
       begin
-        form = URI.decode_www_form(body).to_h
+        form = Facet::FormData.new(URI.decode_www_form(body))
       rescue ArgumentError
         return Response.text("Invalid form data", 400)
       end
@@ -101,7 +102,6 @@ module HTTP
   end
 
   def self.asset(build, name)
-    name = "facet.js" if name == "ruby-jsx.js"
     allowed = ["facet.js", "morphdom.js", "wasi/index.js", "wasi/wasi.js", "wasi/wasi_defs.js",
                "wasi/fd.js", "wasi/fs_mem.js", "wasi/fs_opfs.js", "wasi/debug.js", "wasi/strace.js"]
     client_module = name.match?(%r{\Aclient/[a-z][a-z0-9_]*\.wasm\z})

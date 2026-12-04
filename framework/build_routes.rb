@@ -87,7 +87,7 @@ class BuildRoutes
       HTTP.run(Facet::BUILD_DIR, port, operations#{", #{@dev_version.dump}" if @dev_version})
     RUBY
     File.write(File.join(@build, "server.rb"), entry)
-    File.write(File.join(@build, "client_views.list"), @client_views.values.sort.map { |path| "#{path}\n" }.join)
+    @client_views.values.sort_by(&:name)
   end
 
   private
@@ -101,11 +101,12 @@ class BuildRoutes
     FileUtils.mkdir_p(File.dirname(output))
     client = client_component(source)
     browser_output = "#{output}.browser.rb" if client
-    @client_views[client] = browser_output if client
-    code = RBX.new(File.read(source), source).compile(client: client, browser_output: browser_output) do |requested, line|
+    @client_views[client] = nil if client # Reserve the name while resolving nested imports.
+    compiled = RBX.new(File.read(source), source).compile(client: client, browser_output: browser_output) do |requested, line|
       resolve_view_import(source, output, requested, line)
     end
-    File.write(output, code)
+    @client_views[client] = compiled.browser_component if client
+    File.write(output, compiled.server_source)
     output
   end
 
@@ -114,7 +115,7 @@ class BuildRoutes
 
     name = File.basename(source, ".client.rbx")
     raise "#{source}: invalid client component name" unless name.match?(/\A[a-z][a-z0-9_]*\z/)
-    if @client_views.key?(name) || File.file?(File.join(@root, "client", "#{name}.client.rb"))
+    if @client_views.key?(name)
       raise "#{source}: duplicate client component #{name}"
     end
     name

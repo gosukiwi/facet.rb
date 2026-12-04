@@ -2,14 +2,34 @@ require "minitest/autorun"
 require_relative "../framework/build"
 
 class BuildTest < Minitest::Test
+  def test_raw_client_files_are_not_discovered
+    Dir.mktmpdir do |app|
+      write(app, "client/counter.client.rb", "class Counter; end\n")
+      write(app, "spinel", <<~SCRIPT)
+        #!#{RbConfig.ruby}
+        if ARGV == ["--version"]
+          puts #{Facet::Build::VERSION.dump}
+        else
+          File.write(ARGV.last, "server")
+        end
+      SCRIPT
+      File.chmod(0755, File.join(app, "spinel"))
+
+      Facet::Build.new(app, {"SPINEL_DIR" => app}).run
+
+      refute File.exist?(File.join(app, "build/assets/client/counter.wasm"))
+    end
+  end
+
   def test_dev_keeps_only_the_latest_successful_wasm_for_a_component
     Dir.mktmpdir do |root|
       FileUtils.mkdir_p(File.join(root, "lib/wasm32-wasi"))
       File.write(File.join(root, "lib/wasm32-wasi/libspinel_rt_noexc.a"), "runtime")
       FileUtils.mkdir_p(File.join(root, "assets/client"))
       name = "a" * 240
-      source = File.join(root, "#{name}.client.rb")
-      File.write(source, "class Badge\nend")
+      source = File.join(root, "#{name}.browser.rb")
+      File.write(source, "class Badge; end")
+      component = Facet::BrowserComponent.new(name, source, "Badge")
       build = Facet::Build.new(root, {"SPINEL_DIR" => root, "WASI_SDK" => root})
       generated_c = "first"
       links = 0
@@ -27,27 +47,27 @@ class BuildTest < Minitest::Test
       end
       cache = File.join(root, "cache")
       wasm = File.join(root, "assets/client/#{name}.wasm")
-      build.send(:compile_client, root, source, cache)
+      build.send(:compile_client, root, component, cache)
       File.unlink(wasm)
-      build.send(:compile_client, root, source, cache)
+      build.send(:compile_client, root, component, cache)
       assert_equal 1, links
       assert_equal "first", File.read(wasm)
       generated_c = "second"
       link_fails = true
-      assert_raises(RuntimeError) { build.send(:compile_client, root, source, cache) }
+      assert_raises(RuntimeError) { build.send(:compile_client, root, component, cache) }
       link_fails = false
       generated_c = "first"
-      build.send(:compile_client, root, source, cache)
+      build.send(:compile_client, root, component, cache)
       assert_equal 2, links
       assert_equal "first", File.read(wasm)
 
       generated_c = "second"
-      build.send(:compile_client, root, source, cache)
+      build.send(:compile_client, root, component, cache)
       assert_equal 3, links
       assert_equal "second", File.read(wasm)
 
       generated_c = "first"
-      build.send(:compile_client, root, source, cache)
+      build.send(:compile_client, root, component, cache)
       assert_equal 4, links
       assert_equal "first", File.read(wasm)
     end
@@ -67,27 +87,22 @@ class BuildTest < Minitest::Test
       RUBY
       page = File.join(app, "app/page.rbx")
       File.write(page, <<~RBX)
+        require_relative "../client/badge.client.rbx"
         module Page
           def self.render(_operations, _params)
             <p>First</p>
           end
         end
       RBX
-      File.write(File.join(app, "client/badge.client.rb"), <<~RUBY)
+      File.write(File.join(app, "client/badge.client.rbx"), <<~RBX)
         require_relative "label"
 
         class Badge
-          attr_reader :value
-
-          def initialize(text)
-            update(text)
-          end
-
-          def update(text)
-            @value = Label.format(text)
+          def render
+            <p>{Label.format("text")}</p>
           end
         end
-      RUBY
+      RBX
       label = File.join(app, "client/label.rb")
       File.write(label, <<~RUBY)
         module Label
@@ -185,8 +200,8 @@ class BuildTest < Minitest::Test
       FileUtils.cp_r(File.expand_path("../framework", __dir__), root)
       write(root, "node_modules/@bjorn3/browser_wasi_shim/dist/index.js", "shim")
       write(root, "node_modules/morphdom/dist/morphdom-esm.js", "morphdom")
-      write(root, "app/client/counter.client.rb", "class Counter\nend\n")
-      write(root, "app/app/page.rbx", "module Page\n  def self.render(operations, params)\n    <p>First</p>\n  end\nend\n")
+      write(root, "app/client/counter.client.rbx", "class Counter\n  def render\n    <p>Counter</p>\n  end\nend\n")
+      write(root, "app/app/page.rbx", "require_relative \"../client/counter.client.rbx\"\nmodule Page\n  def self.render(operations, params)\n    <p>First</p>\n  end\nend\n")
       write(root, "toolchain/spinel", <<~SCRIPT)
         #!#{RbConfig.ruby}
         if ARGV == ["--version"]

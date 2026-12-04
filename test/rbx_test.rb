@@ -51,6 +51,44 @@ class RBXTest < Minitest::Test
     assert_equal "<p>&lt;p&gt;Example&lt;/p&gt;&lt;b&gt;Label&lt;/b&gt;</p>", fragment.markup
   end
 
+  def test_streaming_lexer_tracks_ruby_context_between_roots
+    source = <<~'RBX'
+      def self.view
+        label = <<~'<label>'
+          <b>literal</b>
+        <label>
+        <p>{number = 6}</p>
+        half = number /2
+        return <p>{label.chomp}{half}</p>
+      end
+      __END__
+      <invalid markup in data
+    RBX
+
+    assert_equal "<p>&lt;b&gt;literal&lt;/b&gt;3</p>", render(source).markup
+    assert compile(source).end_with?("__END__\n<invalid markup in data\n")
+  end
+
+  def test_probe_does_not_collide_with_source_or_heredoc_delimiters
+    marker = "facetmarkupprobe0z"
+    source = <<~RBX
+      def self.view
+        label = <<~'#{marker}'
+          <b>literal</b>
+        #{marker}
+        <p>{label.chomp}</p>
+      end
+    RBX
+
+    assert_equal "<p>&lt;b&gt;literal&lt;/b&gt;</p>", render(source).markup
+  end
+
+  def test_long_interpolation_keeps_braces_in_multibyte_strings
+    text = "é}" * 200
+    source = "def self.view\n  <p>{ {label: #{text.dump}}.fetch(:label) }</p>\nend\n"
+    assert_equal "<p>#{text}</p>", render(source).markup
+  end
+
   def test_omits_false_boolean_attributes_without_omitting_false_data
     fragment = render(<<~'RBX')
       def self.view
@@ -122,8 +160,8 @@ class RBXTest < Minitest::Test
 
   def test_client_mount_uses_the_rendered_root_tag
     source = <<~'RBX'
-      module Counter
-        def self.render
+      class Counter
+        def render
           text = "é"
           return <div class="count"><output>{text}</output></div>
         end
@@ -132,14 +170,15 @@ class RBXTest < Minitest::Test
     namespace = Module.new
     namespace.module_eval(compile(source, client: "counter"), "fixture.client.rbx", 1)
 
-    assert_equal '<div data-ruby-component="counter" class="count"><output>é</output></div>',
-                 namespace.const_get(:Counter).render.markup
+    markup = namespace.const_get(:Counter).render.markup
+    assert_match(/\A<div data-ruby-component="counter"/, markup)
+    assert_includes markup, 'class="count"><output>é</output></div>'
   end
 
   def test_client_render_rejects_multiple_root_tags
     source = <<~'RBX'
-      module Counter
-        def self.render
+      class Counter
+        def render
           <output>One</output>
           <output>Two</output>
         end
@@ -217,8 +256,7 @@ class RBXTest < Minitest::Test
     namespace = Module.new
     namespace.module_eval(compile(source, client: "badge"))
 
-    assert_equal '<output data-ruby-component="badge">Total</output>',
-                 namespace.const_get(:Badge).render(value: "Total").markup
+    assert_includes namespace.const_get(:Badge).render(value: "Total").markup, ">Total</output>"
   end
 
   def test_client_event_rejects_an_unknown_handler
@@ -257,7 +295,7 @@ class RBXTest < Minitest::Test
   private
 
   def compile(source, client: nil)
-    RBX.new(source, "fixture.rbx").compile(client: client)
+    RBX.new(source, "fixture.rbx").compile(client: client).server_source
   end
 
   def render(source)

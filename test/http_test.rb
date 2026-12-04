@@ -7,6 +7,9 @@ require_relative "../framework/response"
 
 module Routes
   def self.dispatch(method, path, form, operations, accept)
+    if path == "/tags"
+      return Response.json([form["tag"], form.fetch("missing", "fallback"), form.get_all("tag"), form.get_all("missing")])
+    end
     return Response.new(422, "text/html", "<body>Invalid</body>") if path == "/html"
     Response.json({"method" => method, "path" => path, "form" => form, "operations" => operations, "accept" => accept})
   end
@@ -72,6 +75,23 @@ class HTTPTest < Minitest::Test
     assert_equal "application/json", JSON.parse(response.body).fetch("accept")
   end
 
+  def test_get_all_reads_the_original_submission_after_a_scalar_edit
+    form = Facet::FormData.new([["tag", +" one "], ["tag", +" two "]])
+    form["tag"].strip!
+    form.get_all("tag").first.strip!
+    assert_equal "two", form["tag"]
+    assert_equal [" one ", " two "], form.get_all("tag")
+  end
+
+  def test_preserves_repeated_post_fields_in_submission_order
+    data = "tag=ruby&other=x&tag=&tag=web%2Bassembly&tag=ruby"
+    request = "POST /tags HTTP/1.1\r\nHost: #{HOST}\r\nOrigin: #{ORIGIN}\r\n" +
+              "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: #{data.bytesize}\r\n\r\n#{data}"
+    response = read(request)
+    assert_equal 200, response.code
+    assert_equal ["ruby", "fallback", ["ruby", "", "web+assembly", "ruby"], []], JSON.parse(response.body)
+  end
+
   def test_rejects_a_different_host_or_missing_or_foreign_origin
     assert_equal 403, post("title=hello", host: "localhost:3000").code
     assert_equal 403, post("title=hello", origin: nil).code
@@ -95,6 +115,15 @@ class HTTPTest < Minitest::Test
       wasm = "\x00asm\xFF".b
       File.binwrite(File.join(build, "assets", "client", "component.wasm"), wasm)
       File.write(File.join(build, "assets", "private.txt"), "fixture")
+      File.write(File.join(build, "assets", "facet.js"), "export const facet = true;\n")
+      File.write(File.join(build, "assets", "ruby-jsx.js"), "retired")
+
+      request = ->(path) { HTTP.read_request(StringIO.new("GET #{path} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"), build, ORIGIN, "fixture") }
+      script = request.call("/assets/facet.js")
+      assert_equal 200, script.code
+      assert_equal "text/javascript; charset=utf-8", script.type
+      assert_equal "export const facet = true;\n", script.body
+      assert_equal 404, request.call("/assets/ruby-jsx.js").code
 
       asset = HTTP.asset(build, "client/component.wasm")
       assert_equal 200, asset.code
@@ -102,22 +131,6 @@ class HTTPTest < Minitest::Test
       assert_equal wasm, asset.body
       %w[client/missing.wasm private.txt client/../private.txt].each do |name|
         assert_equal 404, HTTP.asset(build, name).code
-      end
-    end
-  end
-
-  def test_serves_the_browser_bridge_to_existing_layouts
-    Dir.mktmpdir("facet-assets") do |build|
-      assets = File.join(build, "assets")
-      FileUtils.mkdir_p(assets)
-      File.write(File.join(assets, "facet.js"), "import './wasi/index.js';")
-
-      %w[facet.js ruby-jsx.js].each do |name|
-        request = "GET /assets/#{name} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"
-        asset = HTTP.read_request(StringIO.new(request), build, ORIGIN, "fixture")
-        assert_equal 200, asset.code
-        assert_equal "text/javascript; charset=utf-8", asset.type
-        assert_equal "import './wasi/index.js';", asset.body
       end
     end
   end

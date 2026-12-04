@@ -3,78 +3,9 @@ require "json"
 require "open3"
 require "tmpdir"
 require_relative "../framework/rbx"
+require_relative "../framework/build_client"
 
 class ClientTest < Minitest::Test
-  BUILDER = File.expand_path("../framework/build_client.rb", __dir__)
-
-  def test_each_mount_initializes_and_retains_independent_ruby_state
-    component = <<~RUBY
-      class Counter
-        def initialize(text)
-          @total = text.length
-        end
-
-        def update(text)
-          @total += text.length
-        end
-
-        def value
-          @total
-        end
-      end
-    RUBY
-    result = run_client(component, <<~RUBY)
-      first = FacetClient.mount("é")
-      second = FacetClient.mount("second")
-      initial = [FacetClient.value(first), FacetClient.value(second)]
-      updated = FacetClient.update(first, "🙂é")
-      final = [FacetClient.value(first), FacetClient.value(second)]
-      puts JSON.generate([first != second, initial, updated, final])
-    RUBY
-
-    assert_equal [true, ["1", "6"], "3", ["3", "6"]], result
-  end
-
-  def test_stateless_modules_still_use_their_update_method
-    component = <<~RUBY
-      module Counter
-        def self.update(text)
-          text.length
-        end
-      end
-    RUBY
-    result = run_client(component, <<~RUBY)
-      handle = FacetClient.mount("one")
-      puts JSON.generate([FacetClient.value(handle), FacetClient.update(handle, "")])
-    RUBY
-
-    assert_equal ["3", "0"], result
-  end
-
-  def test_class_label_is_returned_as_text
-    component = <<~'RUBY'
-      class Label
-        def initialize(text)
-          @text = text
-        end
-
-        def update(text)
-          @text = text
-        end
-
-        def label
-          "Rubí: #{@text}"
-        end
-      end
-    RUBY
-    result = run_client(component, <<~RUBY, value_method: "label")
-      handle = FacetClient.mount("🙂")
-      puts JSON.generate([FacetClient.value(handle), FacetClient.update(handle, "é")])
-    RUBY
-
-    assert_equal ["Rubí: 🙂", "Rubí: é"], result
-  end
-
   def test_event_handler_updates_only_its_instance_and_renders_after_each_event
     source = <<~'RBX'
       module CounterDefaults
@@ -107,8 +38,8 @@ class ClientTest < Minitest::Test
     RBX
     Dir.mktmpdir("facet-event") do |directory|
       browser_output = File.join(directory, "counter.browser.rb")
-      RBX.new(source, "counter.client.rbx").compile(client: "counter", browser_output: browser_output)
-      result = run_client(File.read(browser_output), <<~RUBY, value_method: "label")
+      compiled = RBX.new(source, "counter.client.rbx").compile(client: "counter", browser_output: browser_output)
+      result = run_client(compiled.browser_component, <<~RUBY)
         first = FacetClient.mount(JSON.generate({"value" => 4}))
         second = FacetClient.mount(JSON.generate({"value" => nil}))
         initial = FacetClient.value(first)
@@ -132,12 +63,14 @@ class ClientTest < Minitest::Test
       end
 
       class Label
+        UNMOUNTED = []
+
         def initialize(text = "")
           @text = text
         end
 
-        def update(text)
-          @text = text
+        def unmounted
+          UNMOUNTED << @text
         end
 
         def label
@@ -151,13 +84,16 @@ class ClientTest < Minitest::Test
     RBX
     Dir.mktmpdir("facet-label") do |directory|
       browser_output = File.join(directory, "label.browser.rb")
-      RBX.new(source, "label.client.rbx").compile(client: "label", browser_output: browser_output)
-      result = run_client(File.read(browser_output), <<~RUBY, value_method: "label")
-        handle = FacetClient.mount("First")
-        puts JSON.generate([FacetClient.value(handle), FacetClient.update(handle, "Next")])
+      compiled = RBX.new(source, "label.client.rbx").compile(client: "label", browser_output: browser_output)
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount(JSON.generate({"value" => "First"}))
+        markup = FacetClient.value(handle)
+        FacetClient.unmount(handle)
+        puts JSON.generate([markup, Label::UNMOUNTED])
       RUBY
 
-      assert_equal ["Label: First", "Label: Next"], result
+      assert_includes result.first, "Label: First"
+      assert_equal ["First"], result.last
     end
   end
 
@@ -183,8 +119,8 @@ class ClientTest < Minitest::Test
     RBX
     Dir.mktmpdir("facet-response") do |directory|
       browser_output = File.join(directory, "form.browser.rb")
-      RBX.new(source, "form.client.rbx").compile(client: "form", browser_output: browser_output)
-      result = run_client(File.read(browser_output), <<~RUBY, value_method: "label")
+      compiled = RBX.new(source, "form.client.rbx").compile(client: "form", browser_output: browser_output)
+      result = run_client(compiled.browser_component, <<~RUBY)
         handle = FacetClient.mount(JSON.generate({"value" => nil}))
         payload = {"type" => "response", "handler" => "submitted"}
         rejected = payload.merge("status" => 422, "body" => ["Try again"])
@@ -200,13 +136,10 @@ class ClientTest < Minitest::Test
 
   private
 
-  def run_client(source, script, value_method: "value")
+  def run_client(descriptor, script)
     Dir.mktmpdir("facet-client") do |directory|
-      component = File.join(directory, "counter.client.rb")
       entry = File.join(directory, "entry.rb")
-      File.write(component, source)
-      output, status = Open3.capture2e(RbConfig.ruby, BUILDER, component, entry, value_method)
-      assert status.success?, output
+      Facet::BuildClient.write(descriptor, entry)
 
       output, status = Open3.capture2e(RbConfig.ruby, "-rjson", "-r", entry, "-e", script)
       assert status.success?, output

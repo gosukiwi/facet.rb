@@ -4,13 +4,14 @@ require "open3"
 require "tempfile"
 require "tmpdir"
 require_relative "build_routes"
+require_relative "build_client"
 
 module Facet
   class Build
     ROOT = File.expand_path("..", __dir__)
     VERSION = "spinel 2026.11.29 (355f03cb)"
     EXPORTS = %w[mount value update unmount].map { |name| "FacetClient.#{name}" }.join(",")
-    ARTIFACTS = %w[views generated assets server.rb client_views.list server].freeze
+    ARTIFACTS = %w[views generated assets server.rb server].freeze
 
     def initialize(app, env = ENV)
       @app = File.realpath(app)
@@ -69,37 +70,32 @@ module Facet
     end
 
     def compile(stage, output, dev_version, cache)
-      BuildRoutes.new(@app, stage, output, dev_version).run
+      views = BuildRoutes.new(@app, stage, output, dev_version).run
       flags = dev_version ? %w[--incremental --no-line-map -O0] : []
       environment = cache ? {"SPINEL_CACHE_DIR" => File.join(cache, "native")} : {}
       command(environment, @spinel, *flags, "--strict-require", File.join(stage, "server.rb"), "-o", File.join(stage, "server"))
       raise "Spinel did not write the server executable" unless File.file?(File.join(stage, "server"))
-      list = File.join(stage, "client_views.list")
-      views = File.readlines(list, chomp: true)
-      sources = Dir[File.join(@app, "client/*.client.rb")] + views
-      return if sources.empty?
+      components = views
+      return if components.empty?
 
       raise "Set WASI_SDK to the WASI SDK 34 directory" unless @sdk
       shim = File.join(ROOT, "node_modules/@bjorn3/browser_wasi_shim/dist")
       raise "Run npm ci to install the WASI shim" unless File.directory?(shim)
       assets = File.join(stage, "assets")
       FileUtils.mkdir_p([File.join(assets, "client"), File.join(assets, "wasi")])
-      sources.each { |source| compile_client(stage, source, cache) }
-      File.write(list, views.map { |path| path.sub(stage, output) + "\n" }.join)
+      components.each { |component| compile_client(stage, component, cache) }
       FileUtils.cp(File.join(__dir__, "browser/runtime.js"), File.join(assets, "facet.js"))
       FileUtils.cp(File.join(ROOT, "node_modules/morphdom/dist/morphdom-esm.js"), File.join(assets, "morphdom.js"))
       FileUtils.cp(Dir[File.join(shim, "*.js")], File.join(assets, "wasi"))
     end
 
-    def compile_client(stage, source, cache)
-      match = /\A([a-z][a-z0-9_]*)\.client\.rb(\.browser\.rb)?\z/.match(File.basename(source))
-      raise "Invalid client component filename: #{source}" unless match
-      name = match[1]
+    def compile_client(stage, browser_component, cache)
+      name = browser_component.name
       directory = File.join(stage, "generated/client", name)
       FileUtils.mkdir_p(directory)
       entry = File.join(directory, "entry.rb")
       component = File.join(directory, "component.c")
-      command(RbConfig.ruby, File.join(__dir__, "build_client.rb"), source, entry, match[2] ? "label" : "value")
+      BuildClient.write(browser_component, entry)
       flags = cache ? ["--no-line-map"] : []
       command(@spinel, *flags, "--strict-require", "--target=wasm32-wasi", "--exceptions=abort", "-c", "--ext-init",
               "facet_client", "--ext-entry", EXPORTS, entry, "-o", component)

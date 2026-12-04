@@ -1,5 +1,7 @@
 # Working on Facet.rb
 
+Facet.rb is a greenfield project. Breaking changes are welcome. Remove obsolete APIs and compatibility shims when replacing a design, and update the examples and tests in the same change.
+
 Read [the internal framework notes](docs/framework.md) before changing RBX,
 routing, or the browser bridge. The [README](README.md) has setup instructions.
 
