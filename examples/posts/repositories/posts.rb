@@ -12,8 +12,8 @@ class PostsRepository
   end
 
   def search(query, limit)
-    literal = query.gsub("!", "!!").gsub("%", "!%").gsub("_", "!_")
-    sql = "SELECT #{COLUMNS} FROM posts WHERE published = 1 AND lower(title) LIKE lower($1) ESCAPE '!' ORDER BY id DESC"
+    literal = query.tr("A-Z", "a-z").gsub("!", "!!").gsub("%", "!%").gsub("_", "!_")
+    sql = "SELECT #{COLUMNS} FROM posts WHERE published = 1 AND lower(title) LIKE $1 ESCAPE '!' ORDER BY id DESC"
     parameters = ["%#{literal}%"]
     if limit >= 0
       sql += " LIMIT $2"

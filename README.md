@@ -278,3 +278,7 @@ FACET_TEST_PG_URL=postgresql://postgres:localtest@127.0.0.1:5433/postgres \
 ```
 
 When finished with the disposable test container, run `podman rm -f facet-posts-pg`.
+
+Title search ignores case for ASCII letters A–Z. Accented and other Unicode
+characters match literally on both databases, so `Éclair` matches `ÉCLAIR`
+and `éclair` remains a distinct spelling.

@@ -14,6 +14,10 @@ module Application
     else
       args.fetch(0, File.join(build, "app.sqlite3"))
     end
+    operations_for_database(path)
+  end
+
+  def self.operations_for_database(path)
     raise "FACET_DATABASE must name a database" if path.empty?
     database = Infrastructure::Database.open(path)
     OpenStruct.new(accounts: AccountOperations.new(AccountsRepository.new(database)),

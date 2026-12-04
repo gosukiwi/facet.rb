@@ -12,6 +12,7 @@ module HTTP
     if production
       raise "Production requires a release build" unless dev_version.empty?
       bind = ENV.fetch("FACET_BIND")
+      raise "FACET_BIND must name a bind address" if bind.strip.empty?
       configured_origin = ENV.fetch("FACET_ORIGIN")
       unless configured_origin.match?(%r{\Ahttps?://[a-zA-Z0-9.\-]+(:[0-9]+)?\z})
         raise "FACET_ORIGIN must contain an HTTP(S) scheme and host with optional port"
@@ -80,8 +81,6 @@ module HTTP
     expected_host = origin.delete_prefix("https://").delete_prefix("http://")
     return Response.text("Forbidden", 403) unless headers["host"] == expected_host
     return Response.text("Bad request", 400) if headers.key?("transfer-encoding")
-
-    return Response.text("ok") if method == "GET" && path == "/health"
 
     if !dev_version.empty? && method == "GET" && path == "/__facet/version"
       return Response.text(dev_version)

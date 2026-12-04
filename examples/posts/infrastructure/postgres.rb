@@ -1,15 +1,19 @@
-require "pg"
 require "uri"
 
 module Infrastructure
   class Postgres
     def self.open(url)
+      require "pg"
       uri = URI.parse(url)
       raise "Invalid PostgreSQL database URL" if uri.host.to_s.empty? || uri.path.to_s.length < 2 || uri.user.to_s.empty? || uri.query || uri.fragment
       port = uri.port.to_i
-      connection = PG.connect(uri.host.to_s, port == 0 ? 5432 : port,
-                              URI.decode_uri_component(uri.path.delete_prefix("/")),
-                              URI.decode_uri_component(uri.user.to_s), URI.decode_uri_component(uri.password.to_s))
+      connection = if RUBY_ENGINE == "spinel"
+        PG.connect(uri.host.to_s, port == 0 ? 5432 : port,
+                   URI.decode_uri_component(uri.path.delete_prefix("/")),
+                   URI.decode_uri_component(uri.user.to_s), URI.decode_uri_component(uri.password.to_s))
+      else
+        PG.connect(url)
+      end
       Postgres.new(connection)
     rescue StandardError
       raise "Cannot open the configured PostgreSQL database"

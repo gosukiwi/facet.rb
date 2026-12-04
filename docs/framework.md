@@ -154,5 +154,7 @@ for this request. Missing and repeated names return an empty string.
 Attach a single Set-Cookie header with
 `Response.redirect("/account").with_cookie("name=value; Path=/; HttpOnly; SameSite=Lax")`.
 Applications set cookie attributes and validate the token before resolving
-identity. The HTTP adapter checks Host and requires the exact local Origin on
-every POST, including sign-in and sign-out.
+identity. The HTTP adapter checks Host and requires the configured public Origin on
+every POST, including sign-in and sign-out. In production, an HTTPS public
+origin adds Secure to response cookies even when the proxy reaches the app
+over HTTP.

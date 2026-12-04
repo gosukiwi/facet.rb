@@ -9,7 +9,7 @@ database = File.expand_path(ARGV.first)
 begin
   File.open(database, File::CREAT | File::EXCL | File::WRONLY, 0o600) {}
   Facet::Migrate.new(app, database).run
-  operations = Application.operations(File.join(app, "build"), [database])
+  operations = Application.operations_for_database(database)
 
   email = "demo@example.test"
   password = SecureRandom.hex(16)

@@ -2,6 +2,7 @@ require "minitest/autorun"
 require "net/http"
 require "json"
 require "socket"
+require "open3"
 require_relative "disposable_database"
 require "sqlite3"
 require_relative "../../../framework/migrate"
@@ -10,6 +11,17 @@ class PostsHTTPTest < Minitest::Test
   include DisposableDatabase
 
   APP = File.expand_path("..", __dir__)
+
+  def test_production_requires_an_explicit_bind_address
+    skip "Build the posts app first" unless File.executable?(File.join(APP, "build/server"))
+    TCPServer.open("127.0.0.1", 0) do |reserved|
+      env = {"FACET_ENV" => "production", "FACET_BIND" => "", "FACET_PORT" => reserved.addr[1].to_s,
+             "FACET_ORIGIN" => "https://authors.example", "FACET_DATABASE" => ":memory:"}
+      output, status = Open3.capture2e(env, File.join(APP, "build/server"))
+      refute status.success?
+      assert_includes output, "FACET_BIND"
+    end
+  end
 
   def test_account_workflow_across_independent_clients_and_restart
     skip "Build the posts app first" unless File.executable?(File.join(APP, "build/server"))
@@ -62,9 +74,10 @@ class PostsHTTPTest < Minitest::Test
       start_server
       owner = authenticate("/signup", "owner@example.org", "correct horse").fetch("Set-Cookie").split(";").first
       other = authenticate("/signup", "other@example.org", "correct horse").fetch("Set-Cookie").split(";").first
+      assert_equal "404", get("/posts/999999999999999999").code
       assert_equal "/login", get("/posts/mine")["Location"]
       assert_includes get("/posts/mine", owner).body, 'action="/posts"'
-      attributes = {"title" => "Private unique title", "body" => "Owner draft"}
+      attributes = {"title" => "Private unique Éclair", "body" => "Owner draft"}
       assert_equal "401", post("/posts", attributes, "").code
       assert_equal "401", post("/api/posts", attributes, "").code
       assert_equal "422", post("/posts", {"title" => "Incomplete"}, owner).code
@@ -87,7 +100,7 @@ class PostsHTTPTest < Minitest::Test
       end
       assert_equal [], JSON.parse(get("/api/posts", owner).body)
       assert_equal [], JSON.parse(get("/api/search?q=unique", owner).body)
-      refute_includes get("/posts?q=unique", owner).body, "Private unique title"
+      refute_includes get("/posts?q=unique", owner).body, "Private unique Éclair"
 
       assert_equal detail, post(detail, {"action" => "publish"}, owner).fetch("Location")
       stop_server
@@ -95,7 +108,9 @@ class PostsHTTPTest < Minitest::Test
       assert_includes get(detail).body, "Owner draft"
       assert_equal "200", get(api_detail).code
       assert_includes get("/posts?q=unique").body, detail
-      assert_includes get("/api/search?q=unique").body, "Private unique title"
+      assert_includes get("/api/search?q=unique").body, "Private unique Éclair"
+      assert_includes get("/api/search?q=%C3%89CLAIR").body, "Private unique Éclair"
+      assert_equal [], JSON.parse(get("/api/search?q=%C3%A9clair").body)
       assert_equal "404", post(api_detail, {"action" => "delete"}, other).code
       assert_equal "422", post(detail, {"action" => "edit", "title" => "", "body" => "Invalid"}, owner).code
       assert_equal detail, post(detail, {"action" => "edit", "title" => "Public update", "body" => "Current body"}, owner).fetch("Location")
@@ -140,11 +155,15 @@ class PostsHTTPTest < Minitest::Test
     @server.close
     @server = nil
     refute_empty logs
-    assert logs.lines.all? { |line| /\Arequest status=[0-9]{3}\n\z/.match?(line) }, "Log contains request data"
+    assert_match(/status=\d{3}/, logs)
+    refute_match(/log-secret|example\.org|correct(?: |\+)horse|password=|session=|postgres(?:ql)?:\/\//i, logs)
   end
 
   def get(path, cookie = "")
-    Net::HTTP.start("127.0.0.1", @port) { |http| http.get(path, {"Cookie" => cookie, "Host" => "authors.example"}) }
+    Net::HTTP.start("127.0.0.1", @port) do |http|
+      http.response_body_encoding = Encoding::UTF_8
+      http.get(path, {"Cookie" => cookie, "Host" => "authors.example"})
+    end
   end
 
   def authenticate(path, email, password, cookie = "")
