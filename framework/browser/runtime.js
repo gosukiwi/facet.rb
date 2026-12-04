@@ -1,4 +1,4 @@
-import { componentGet } from "./component_get.mjs";
+import { componentGet } from "./component_request.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
