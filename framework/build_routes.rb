@@ -17,12 +17,11 @@ class BuildRoutes
       compile_view(source)
       [path, module_name(source)]
     end
-    actions = Dir.glob("**/action.rb", base: @app)
     endpoints = Dir.glob("**/route.rb", base: @app)
     framework = Pathname.new(__dir__).realpath.relative_path_from(Pathname.new(@build).realpath).to_s
     imports = ["#{framework}/html", "#{framework}/response", "../application"]
     imports.concat(views.keys.map { |path| "./views/app/#{path.delete_suffix('.rbx')}" })
-    imports.concat((actions + endpoints).map { |path| "../app/#{path.delete_suffix('.rb')}" })
+    imports.concat(endpoints.map { |path| "../app/#{path.delete_suffix('.rb')}" })
     imports << "#{framework}/http"
 
     routes = {}
@@ -37,11 +36,6 @@ class BuildRoutes
       end
       body << "return Response.html(content)"
       register(routes, "GET", path, body)
-    end
-
-    actions.each do |path|
-      name = module_name(File.join(@app, path))
-      register(routes, "POST", path, ["return #{name}.run(operations, form)"])
     end
 
     endpoints.each do |path|
