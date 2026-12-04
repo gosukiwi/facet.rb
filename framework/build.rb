@@ -17,14 +17,14 @@ module RubyJSX
       @sdk = env["WASI_SDK"]
     end
 
-    def run(output = File.join(@app, "build"))
+    def run(output = File.join(@app, "build"), dev_version: nil)
       version, status = Open3.capture2(@spinel, "--version")
       raise "Expected #{VERSION}, got #{version.strip}" unless status.success? && version.start_with?(VERSION)
       FileUtils.mkdir_p(output)
       output = File.realpath(output)
       # A sibling directory keeps generated relative imports valid after publication.
       Dir.mktmpdir(".ruby-jsx-", File.dirname(output)) do |stage|
-        compile(stage, output)
+        compile(stage, output, dev_version)
         File.open(output) do |lock|
           raise "Could not lock build directory #{output}" unless lock.flock(File::LOCK_EX)
 
@@ -66,8 +66,8 @@ module RubyJSX
       raise "Failed running #{args.first}" unless system(*args)
     end
 
-    def compile(stage, output)
-      BuildRoutes.new(@app, stage, output).run
+    def compile(stage, output, dev_version)
+      BuildRoutes.new(@app, stage, output, dev_version).run
       server = File.join(stage, "server")
       command(@spinel, "--strict-require", File.join(stage, "server.rb"), "-o", server)
       raise "Spinel did not write the server executable" unless File.file?(server)

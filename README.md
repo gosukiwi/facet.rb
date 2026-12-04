@@ -128,3 +128,17 @@ Run `bin/test` with CRuby and Minitest installed (`gem install minitest`).
 The suite uses temporary app fixtures to exercise RBX compilation, route
 generation, HTTP request handling, and client instance state. It runs without building Spinel,
 installing the WASI SDK, or starting the example app.
+
+## Development server
+
+With the same toolchain configured, run `bin/dev examples/posts` and open
+`http://127.0.0.1:3000/posts`. Saving Ruby, RBX, JavaScript, or C source
+rebuilds the app and refreshes the page. Compilation errors appear in the
+terminal while the previous build continues serving. Refreshing resets browser
+component state. The example uses the same database across rebuilds.
+An optional port and application arguments follow the app directory.
+
+In development, `Application.operations(build, args)` receives the app’s
+stable `build/` directory so databases and other local data survive rebuilds.
+Use `RubyJSX::BUILD_DIR` to read generated assets for the running server.
+In a regular build, both paths refer to the generated build directory.

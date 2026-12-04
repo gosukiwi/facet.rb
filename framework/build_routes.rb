@@ -3,7 +3,8 @@ require "pathname"
 require_relative "rbx"
 
 class BuildRoutes
-  def initialize(root, build = File.join(root, "build"), runtime = build)
+  def initialize(root, build = File.join(root, "build"), runtime = build, dev_version = nil)
+    @dev_version = dev_version
     @root = File.realpath(root)
     @build = File.realpath(build)
     @runtime = File.expand_path(runtime)
@@ -67,14 +68,20 @@ class BuildRoutes
     end
     route_lines.concat(['    Response.text("Not found", 404)', "  end", "end", ""])
 
-    entry = imports.map { |path| "require_relative #{path.dump}" }.join("\n")
+    entry = <<~RUBY
+      module RubyJSX
+        BUILD_DIR = #{@runtime.dump}
+      end
+
+    RUBY
+    entry += imports.map { |path| "require_relative #{path.dump}" }.join("\n")
     entry += "\n\n" + route_lines.join("\n")
+    operations_build = @dev_version ? File.join(@root, "build").dump : "RubyJSX::BUILD_DIR"
     entry += <<~RUBY
 
       port = ARGV.fetch(0, "3000").to_i
-      build = #{@runtime.dump}
-      operations = Application.operations(build, ARGV.drop(1))
-      HTTP.run(build, port, operations)
+      operations = Application.operations(#{operations_build}, ARGV.drop(1))
+      HTTP.run(RubyJSX::BUILD_DIR, port, operations#{", #{@dev_version.dump}" if @dev_version})
     RUBY
     File.write(File.join(@build, "server.rb"), entry)
     File.write(File.join(@build, "client_views.list"), @client_views.values.sort.map { |path| "#{path}\n" }.join)

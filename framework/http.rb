@@ -4,7 +4,7 @@ require_relative "request"
 
 # Loopback HTTP adapter for the prototype. Serves one request per connection.
 module HTTP
-  def self.run(build, requested_port, operations)
+  def self.run(build, requested_port, operations, dev_version = "")
     server = TCPServer.new("127.0.0.1", requested_port)
     port = server.addr[1].to_i
     origin = "http://127.0.0.1:#{port}"
@@ -14,8 +14,10 @@ module HTTP
     while true
       socket = server.accept
       begin
-        response = read_request(socket, build, origin, operations)
-        write_response(socket, response) unless response.nil?
+        response = read_request(socket, build, origin, operations, dev_version)
+        unless response.nil?
+          write_response(socket, response)
+        end
       rescue IOError, SystemCallError
         # A client can close the connection before the response is written.
       rescue StandardError => error
@@ -27,7 +29,7 @@ module HTTP
     end
   end
 
-  def self.read_request(socket, build, origin, operations)
+  def self.read_request(socket, build, origin, operations, dev_version = "")
     line = socket.gets(8192)
     return nil if line.nil?
     return Response.text("Bad request", 400) unless line.end_with?("\r\n")
@@ -58,6 +60,10 @@ module HTTP
     return Response.text("Forbidden", 403) unless headers["host"] == expected_host
     return Response.text("Bad request", 400) if headers.key?("transfer-encoding")
 
+    if !dev_version.empty? && method == "GET" && path == "/__ruby_jsx/version"
+      return Response.text(dev_version)
+    end
+
     if method == "POST"
       return Response.text("Forbidden", 403) unless headers["origin"] == origin
       media_type = headers.fetch("content-type", "").split(";", 2).first.to_s.strip.downcase
@@ -82,7 +88,16 @@ module HTTP
       return asset(build, path.delete_prefix("/assets/"))
     end
 
-    Routes.dispatch(method, path, {}, operations, headers.fetch("accept", ""))
+    response = Routes.dispatch(method, path, {}, operations, headers.fetch("accept", ""))
+    method == "GET" && !dev_version.empty? ? with_live_reload(response, dev_version) : response
+  end
+
+  def self.with_live_reload(response, version)
+    return response unless response.type.start_with?("text/html")
+
+    script = "<script>setInterval(async()=>{try{const r=await fetch('/__ruby_jsx/version',{cache:'no-store'});if(r.ok && await r.text()!=='#{version}') location.reload()}catch{}},500)</script>"
+    # The HTML parser handles trailing scripts in the document body.
+    Response.new(response.code, response.type, response.body + script, response.location)
   end
 
   def self.asset(build, name)
