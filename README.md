@@ -189,6 +189,7 @@ Passwords use a unique random salt and PBKDF2-HMAC-SHA256 with 600,000
 iterations. The browser receives a 256-bit random token in a host-only,
 HttpOnly, SameSite=Lax cookie scoped to the app. The database stores its
 SHA-256 digest and a 14-day expiry. The example serves plain HTTP on loopback.
+
 ### Drafts and published posts
 
 Create a draft from **Your posts**. Open the draft to edit, publish, or delete
@@ -223,3 +224,61 @@ ruby -Iexamples/posts/test -e 'Dir["examples/posts/test/*_test.rb"].sort.each { 
 
 The HTTP test starts the compiled server against a fresh temporary database
 and drives the account and post forms without JavaScript.
+
+### Run the release locally
+
+The posts executable supports SQLite and PostgreSQL. The native PostgreSQL
+driver is vendored at its pinned revision in `examples/posts/vendor/spinel-pg/SOURCE`.
+Build the release with the Spinel and WASI environment described above.
+Install the pg gem alongside sqlite3 for the PostgreSQL migration command.
+
+```sh
+gem install sqlite3 pg
+bin/build examples/posts
+export FACET_ENV=production FACET_BIND=127.0.0.1 FACET_PORT=3000
+export FACET_ORIGIN=http://127.0.0.1:3000
+export FACET_DATABASE="$PWD/examples/posts/build/app.sqlite3"
+bin/migrate examples/posts "$FACET_DATABASE"
+examples/posts/build/server
+```
+
+Open `http://127.0.0.1:3000/health` for a liveness check. The release logs the
+status of each response and omits request targets, headers and bodies. Restart
+with the same database to keep author sessions and posts.
+
+For PostgreSQL, start a local disposable Podman container before the migration
+step. This example binds its database port only on loopback and uses a
+throwaway password.
+
+```sh
+podman run -d --name facet-posts-pg -p 127.0.0.1:5433:5432 \
+  -e POSTGRES_PASSWORD=localtest -e POSTGRES_DB=facet_posts postgres:17
+until podman exec facet-posts-pg pg_isready -U postgres; do sleep 1; done
+export FACET_DATABASE=postgresql://postgres:localtest@127.0.0.1:5433/facet_posts
+bin/migrate examples/posts "$FACET_DATABASE"
+examples/posts/build/server
+```
+
+For a TLS-terminating reverse proxy, set `FACET_ORIGIN` to its exact public
+HTTPS origin, including a nondefault port, and keep `FACET_BIND` on the
+private application interface. Forward the browser's Host and Origin to the
+HTTP backend. An HTTPS public origin enables Secure on cookies. Forwarded
+headers cannot select the public origin. The bundled database driver uses
+plain TCP and targets a trusted local PostgreSQL connection.
+
+Run the same HTTP workflow against each backend. The PostgreSQL test creates
+and removes a separate database per test and needs a role with CREATEDB.
+
+```sh
+ruby examples/posts/test/posts_http_test.rb
+FACET_TEST_PG_URL=postgresql://postgres:localtest@127.0.0.1:5433/postgres \
+  ruby examples/posts/test/posts_http_test.rb
+FACET_TEST_PG_URL=postgresql://postgres:localtest@127.0.0.1:5433/postgres \
+  ruby examples/posts/test/postgres_migrations_test.rb
+```
+
+When finished with the disposable test container, run `podman rm -f facet-posts-pg`.
+
+Title search ignores case for ASCII letters A–Z. Accented and other Unicode
+characters match literally on both databases, so `Éclair` matches `ÉCLAIR`
+and `éclair` remains a distinct spelling.

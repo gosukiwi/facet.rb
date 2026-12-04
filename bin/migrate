@@ -5,9 +5,9 @@ begin
   require_relative "../framework/migrate"
   Facet::Migrate.new(*ARGV).run
 rescue LoadError => error
-  raise unless error.path == "sqlite3"
+  raise unless %w[pg sqlite3].include?(error.path)
 
-  abort "Install the SQLite Ruby gem with gem install sqlite3"
+  abort "Install the database driver with gem install #{error.path}"
 rescue StandardError => error
   abort error.message
 end

@@ -3,26 +3,47 @@ require "uri"
 require_relative "request"
 require_relative "form_data"
 
-# Loopback HTTP adapter for the prototype. Serves one request per connection.
+# HTTP adapter. Serves one request per connection.
 module HTTP
   def self.run(build, requested_port, operations, dev_version = "")
-    server = TCPServer.new("127.0.0.1", requested_port)
+    production = ENV.fetch("FACET_ENV", "") == "production"
+    bind = "127.0.0.1"
+    configured_origin = ""
+    if production
+      raise "Production requires a release build" unless dev_version.empty?
+      bind = ENV.fetch("FACET_BIND")
+      raise "FACET_BIND must name a bind address" if bind.strip.empty?
+      configured_origin = ENV.fetch("FACET_ORIGIN")
+      unless configured_origin.match?(%r{\Ahttps?://[a-zA-Z0-9.\-]+(:[0-9]+)?\z})
+        raise "FACET_ORIGIN must contain an HTTP(S) scheme and host with optional port"
+      end
+      port_setting = ENV.fetch("FACET_PORT")
+      unless port_setting.match?(/\A[0-9]{1,5}\z/) && port_setting.to_i.between?(1, 65535)
+        raise "FACET_PORT must be between 1 and 65535"
+      end
+      requested_port = port_setting.to_i
+    end
+    server = TCPServer.new(bind, requested_port)
     port = server.addr[1].to_i
-    origin = "http://127.0.0.1:#{port}"
+    origin = configured_origin.empty? ? "http://127.0.0.1:#{port}" : configured_origin
     $stdout.sync = true
-    puts "Facet.rb prototype at #{origin}"
+    puts "Facet.rb at #{origin}"
 
     while true
       socket = server.accept
       begin
         response = read_request(socket, build, origin, operations, dev_version)
         unless response.nil?
+          puts "request status=#{response.code}" if production
+          if origin.start_with?("https://") && !response.set_cookie.empty?
+            response = response.with_cookie(response.set_cookie + "; Secure")
+          end
           write_response(socket, response)
         end
       rescue IOError, SystemCallError
         # A client can close the connection before the response is written.
       rescue StandardError => error
-        warn(error.message)
+        warn(production ? "request status=500" : error.message)
         write_response(socket, Response.text("Internal server error", 500))
       ensure
         socket.close
@@ -57,7 +78,7 @@ module HTTP
       headers[key.downcase] = value.strip
     end
 
-    expected_host = origin.delete_prefix("http://")
+    expected_host = origin.delete_prefix("https://").delete_prefix("http://")
     return Response.text("Forbidden", 403) unless headers["host"] == expected_host
     return Response.text("Bad request", 400) if headers.key?("transfer-encoding")
 

@@ -9,7 +9,12 @@ class DemoTest < Minitest::Test
   def test_seeding_creates_a_private_draft_and_a_published_post_in_a_new_database
     Dir.mktmpdir do |directory|
       path = File.join(directory, "demo.sqlite3")
-      output, error, status = Open3.capture3(RbConfig.ruby, SEED, path)
+      sentinel = File.join(directory, "production.sqlite3")
+      SQLite3::Database.new(sentinel) { |db| db.execute("CREATE TABLE existing_data (id INTEGER)") }
+      original = File.binread(sentinel)
+      production = {"FACET_ENV" => "production", "FACET_DATABASE" => sentinel}
+      output, error, status = Open3.capture3(production, RbConfig.ruby, SEED, path)
+      assert_equal original, File.binread(sentinel)
       assert status.success?, error
       email, password = output.lines.map { |line| line.split(": ", 2).last.strip }
       operations = Application.operations(directory, [path])
