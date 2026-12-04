@@ -115,6 +115,15 @@ class HTTPTest < Minitest::Test
       wasm = "\x00asm\xFF".b
       File.binwrite(File.join(build, "assets", "client", "component.wasm"), wasm)
       File.write(File.join(build, "assets", "private.txt"), "fixture")
+      File.write(File.join(build, "assets", "facet.js"), "export const facet = true;\n")
+      File.write(File.join(build, "assets", "ruby-jsx.js"), "retired")
+
+      request = ->(path) { HTTP.read_request(StringIO.new("GET #{path} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"), build, ORIGIN, "fixture") }
+      script = request.call("/assets/facet.js")
+      assert_equal 200, script.code
+      assert_equal "text/javascript; charset=utf-8", script.type
+      assert_equal "export const facet = true;\n", script.body
+      assert_equal 404, request.call("/assets/ruby-jsx.js").code
 
       asset = HTTP.asset(build, "client/component.wasm")
       assert_equal 200, asset.code
