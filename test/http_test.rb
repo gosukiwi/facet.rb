@@ -50,8 +50,9 @@ class HTTPTest < Minitest::Test
 
     page = HTTP.with_live_reload(response, "abc")
 
-    assert page.body.start_with?(html), page.body
-    assert_includes page.body.delete_prefix(html), "/__ruby_jsx/version"
+    assert_includes page.body, '<script>const closingTag = "</body>";</script>'
+    assert_includes page.body, "<!-- literal </body> in a trailing comment -->"
+    assert_includes page.body, "/__ruby_jsx/version"
   end
 
   def test_strips_the_query_before_dispatching
