@@ -153,7 +153,7 @@ Run the posts search regression with `ruby examples/posts/test/post_search_test.
 
 ## Framework tests
 
-Run `bin/test` with CRuby, Minitest, and the SQLite Ruby gem
+Run `bin/test` with Node.js 20+, CRuby, Minitest, and the SQLite Ruby gem
 (`gem install minitest sqlite3`).
 The suite uses temporary app fixtures to exercise RBX compilation, route
 generation, HTTP request handling, client instance state, and migrations. It runs without building Spinel,
