@@ -6,7 +6,7 @@ module Facet
       name = component.owner
       directory = Pathname.new(output).dirname.realpath
       import = Pathname.new(component.source).realpath.relative_path_from(directory).to_s
-      imports = %w[html browser/event browser/form_response].map { |path| Pathname.new(File.join(__dir__, path)).relative_path_from(directory).to_s }
+      imports = %w[html browser/event browser/form_response browser/client_request].map { |path| Pathname.new(File.join(__dir__, path)).relative_path_from(directory).to_s }
       imports << import
 
       File.write(output, <<~RUBY)
@@ -31,7 +31,7 @@ module Facet
 
           #: (Integer) -> String
           def self.request(handle)
-            INSTANCES.fetch(handle).facet_take_request
+            INSTANCES.fetch(handle).request.take_command
           end
 
           #: (Integer, String) -> String

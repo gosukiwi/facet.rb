@@ -10,9 +10,9 @@ class PostSearch
     @suggestions = []
     @message = ""
     if @query.strip.empty?
-      cancel_get
+      request.cancel
     else
-      get_json("/api/search", :received, {"q" => @query})
+      request.get("/api/search", query: {"q" => @query}, as: :json, on_response: :received)
     end
   end
 
