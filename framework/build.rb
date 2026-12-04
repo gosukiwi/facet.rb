@@ -72,6 +72,9 @@ module Facet
     def compile(stage, output, dev_version, cache)
       views = BuildRoutes.new(@app, stage, output, dev_version).run
       flags = dev_version ? %w[--incremental --no-line-map -O0] : []
+      Dir.glob(File.join(@app, "vendor", "*")).sort.each do |package|
+        flags += ["-I", package] if File.directory?(package)
+      end
       environment = cache ? {"SPINEL_CACHE_DIR" => File.join(cache, "native")} : {}
       command(environment, @spinel, *flags, "--strict-require", File.join(stage, "server.rb"), "-o", File.join(stage, "server"))
       raise "Spinel did not write the server executable" unless File.file?(File.join(stage, "server"))

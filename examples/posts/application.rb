@@ -9,7 +9,12 @@ require_relative "operations/session_cookie"
 
 module Application
   def self.operations(build, args)
-    path = args.fetch(0, File.join(build, "app.sqlite3"))
+    path = if ENV.fetch("FACET_ENV", "") == "production"
+      ENV.fetch("FACET_DATABASE")
+    else
+      args.fetch(0, File.join(build, "app.sqlite3"))
+    end
+    raise "FACET_DATABASE must name a database" if path.empty?
     database = Infrastructure::Database.open(path)
     OpenStruct.new(accounts: AccountOperations.new(AccountsRepository.new(database)),
                    posts: PostOperations.new(PostsRepository.new(database)))

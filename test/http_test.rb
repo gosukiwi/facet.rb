@@ -20,6 +20,12 @@ class HTTPTest < Minitest::Test
   HOST = "127.0.0.1:3000"
   ORIGIN = "http://#{HOST}"
 
+  def test_health_check_uses_configured_public_host
+    response = HTTP.read_request(StringIO.new("GET /health HTTP/1.1\r\nHost: blog.example\r\n\r\n"), ".", "https://blog.example", "fixture")
+    assert_equal 200, response.code
+    assert_equal "ok", response.body
+  end
+
   def test_cookie_boundary
     assert_equal "123", read("GET /cookie HTTP/1.1\r\nHost: #{HOST}\r\nCookie: theme=light; session=123\r\n\r\n").body
     assert_equal "", Request.new("", "session=123; session=456").cookie("session")

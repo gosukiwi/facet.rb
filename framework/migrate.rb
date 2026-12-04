@@ -3,17 +3,20 @@ require "sqlite3"
 
 module Facet
   class Migrate
-    # SQLite authorizer action codes for TRANSACTION, ATTACH, DETACH, and SAVEPOINT.
     # SQLite authorizer codes for transaction control, ATTACH, DETACH, and savepoints.
     DISALLOWED_ACTIONS = [22, 24, 25, 32].freeze
 
     def initialize(app, database = nil)
       @app = File.realpath(app)
-      @database = database && File.expand_path(database)
+      @database = database
     end
 
     def run
       migrations = migration_files
+      if @database&.start_with?("postgresql://", "postgres://")
+        require_relative "postgres_migrate"
+        return PostgresMigrate.run(@database, migrations)
+      end
       database = @database || File.join(@app, "build", "app.sqlite3")
       FileUtils.mkdir_p(File.dirname(database)) if @database.nil?
 

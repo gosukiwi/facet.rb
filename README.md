@@ -189,3 +189,44 @@ SHA-256 digest and a 14-day expiry. The example serves plain HTTP on loopback.
 Run the example's account checks with `ruby examples/posts/test/accounts_test.rb`.
 With the native app built, `ruby examples/posts/test/account_http_test.rb`
 also exercises authentication over HTTP against a temporary migrated database.
+
+### Run the release locally
+
+The posts executable supports SQLite and PostgreSQL. The native PostgreSQL
+driver is vendored at its pinned revision in `examples/posts/vendor/spinel-pg/SOURCE`.
+Build the release with the Spinel and WASI environment described above.
+Install the pg gem alongside sqlite3 for the PostgreSQL migration command.
+
+```sh
+gem install sqlite3 pg
+bin/build examples/posts
+export FACET_ENV=production FACET_BIND=127.0.0.1 FACET_PORT=3000
+export FACET_ORIGIN=http://127.0.0.1:3000
+export FACET_DATABASE="$PWD/examples/posts/build/app.sqlite3"
+bin/migrate examples/posts "$FACET_DATABASE"
+examples/posts/build/server
+```
+
+Open `http://127.0.0.1:3000/health` for a liveness check. The release logs the
+status of each response and omits request targets, headers and bodies. Restart
+with the same database to keep author sessions and posts.
+
+For PostgreSQL, start a local disposable Podman container before the migration
+step. This example binds its database port only on loopback and uses a
+throwaway password.
+
+```sh
+podman run -d --name facet-posts-pg -p 127.0.0.1:5433:5432 \
+  -e POSTGRES_PASSWORD=localtest -e POSTGRES_DB=facet_posts postgres:17
+until podman exec facet-posts-pg pg_isready -U postgres; do sleep 1; done
+export FACET_DATABASE=postgresql://postgres:localtest@127.0.0.1:5433/facet_posts
+bin/migrate examples/posts "$FACET_DATABASE"
+examples/posts/build/server
+```
+
+For a TLS-terminating reverse proxy, set `FACET_ORIGIN` to its exact public
+HTTPS origin, including a nondefault port, and keep `FACET_BIND` on the
+private application interface. Forward the browser's Host and Origin to the
+HTTP backend. An HTTPS public origin enables Secure on cookies. Forwarded
+headers cannot select the public origin. The bundled database driver uses
+plain TCP and targets a trusted local PostgreSQL connection.
