@@ -68,14 +68,20 @@ class BuildRoutes
     end
     route_lines.concat(['    Response.text("Not found", 404)', "  end", "end", ""])
 
-    entry = imports.map { |path| "require_relative #{path.dump}" }.join("\n")
+    entry = <<~RUBY
+      module Facet
+        BUILD_DIR = #{@runtime.dump}
+      end
+
+    RUBY
+    entry += imports.map { |path| "require_relative #{path.dump}" }.join("\n")
     entry += "\n\n" + route_lines.join("\n")
+    operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     entry += <<~RUBY
 
       port = ARGV.fetch(0, "3000").to_i
-      build = #{@runtime.dump}
-      operations = Application.operations(build, ARGV.drop(1))
-      HTTP.run(build, port, operations#{", #{@dev_version.dump}" if @dev_version})
+      operations = Application.operations(#{operations_build}, ARGV.drop(1))
+      HTTP.run(Facet::BUILD_DIR, port, operations#{", #{@dev_version.dump}" if @dev_version})
     RUBY
     File.write(File.join(@build, "server.rb"), entry)
     File.write(File.join(@build, "client_views.list"), @client_views.values.sort.map { |path| "#{path}\n" }.join)
