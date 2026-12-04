@@ -1,6 +1,7 @@
 require "digest"
 require "fileutils"
 require "open3"
+require "tempfile"
 require "tmpdir"
 require_relative "build_routes"
 
@@ -83,10 +84,14 @@ module Facet
         # Spinel has already resolved transitive Ruby imports into this C/header pair.
         inputs = [component, File.join(directory, "component.h"), host, __FILE__, runtime, *objects]
         key = Digest::SHA256.hexdigest(inputs.map { |path| Digest::SHA256.file(path).hexdigest }.join)
-        cached = File.join(cache, name, key)
+        cached = File.join(cache, "wasm", name)
         if File.file?(cached)
-          FileUtils.cp(cached, wasm)
-          return
+          File.open(cached, "rb") do |artifact|
+            if artifact.read(key.bytesize) == key
+              IO.copy_stream(artifact, wasm)
+              return
+            end
+          end
         end
       end
       command(File.join(@sdk, "bin/clang"), "-O2", "-mexec-model=reactor", "-DSP_EXC_ABORT",
@@ -96,8 +101,15 @@ module Facet
               *%w[signal process-clocks getpid mman].map { |flag| "-lwasi-emulated-#{flag}" },
               "-Wl,-z,stack-size=1048576", "-o", wasm)
       if cached
-        FileUtils.mkdir_p(File.dirname(cached))
-        FileUtils.cp(wasm, cached)
+        cache_directory = File.dirname(cached)
+        FileUtils.mkdir_p(cache_directory)
+        # Store the key and output together so readers see one complete artifact.
+        Tempfile.create(name, cache_directory, binmode: true) do |artifact|
+          artifact.write(key)
+          IO.copy_stream(wasm, artifact)
+          artifact.close
+          File.rename(artifact.path, cached)
+        end
       end
     end
   end

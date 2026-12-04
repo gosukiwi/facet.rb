@@ -114,5 +114,6 @@ own, and typing keeps focus and the caret.
 zero. Each running dev session has its own temporary compiler cache. For browser
 components, Spinel still generates C so changes to imported Ruby code are
 included. Facet.rb reuses the linked WASM when the C, header, host adapter, build
-recipe, runtime archive, and package objects match. Restart the dev server after
-replacing the toolchain. `bin/build` uses Spinel’s release defaults.
+recipe, runtime archive, and package objects match. The cache keeps the latest
+successful link for each component. Restart the dev server after replacing the
+toolchain. `bin/build` uses Spinel’s release defaults.

@@ -2,7 +2,7 @@ require "minitest/autorun"
 require_relative "../framework/build"
 
 class BuildTest < Minitest::Test
-  def test_dev_reuses_linked_wasm_until_compiler_output_changes
+  def test_dev_keeps_only_the_latest_successful_wasm_for_a_component
     Dir.mktmpdir do |root|
       FileUtils.mkdir_p(File.join(root, "lib/wasm32-wasi"))
       File.write(File.join(root, "lib/wasm32-wasi/libspinel_rt_noexc.a"), "runtime")
@@ -12,6 +12,7 @@ class BuildTest < Minitest::Test
       build = Facet::Build.new(root, {"SPINEL_DIR" => root, "WASI_SDK" => root})
       generated_c = "first"
       links = 0
+      link_fails = false
       build.define_singleton_method(:command) do |program, *args|
         case File.basename(program)
         when "spinel"
@@ -20,6 +21,7 @@ class BuildTest < Minitest::Test
         when "clang"
           links += 1
           File.write(args.last, generated_c)
+          raise "Link failed" if link_fails
         end
       end
       cache = File.join(root, "cache")
@@ -30,9 +32,23 @@ class BuildTest < Minitest::Test
       assert_equal 1, links
       assert_equal "first", File.read(wasm)
       generated_c = "second"
+      link_fails = true
+      assert_raises(RuntimeError) { build.send(:compile_client, root, source, cache) }
+      link_fails = false
+      generated_c = "first"
       build.send(:compile_client, root, source, cache)
       assert_equal 2, links
+      assert_equal "first", File.read(wasm)
+
+      generated_c = "second"
+      build.send(:compile_client, root, source, cache)
+      assert_equal 3, links
       assert_equal "second", File.read(wasm)
+
+      generated_c = "first"
+      build.send(:compile_client, root, source, cache)
+      assert_equal 4, links
+      assert_equal "first", File.read(wasm)
     end
   end
 
@@ -129,6 +145,37 @@ class BuildTest < Minitest::Test
       assert_raises(RuntimeError) { build.run }
       assert_equal "last good", File.read(server)
       assert_equal "data", File.read(database)
+    end
+  end
+
+  def test_native_build_uses_session_cache_and_incremental_flags_in_dev
+    Dir.mktmpdir do |app|
+      spinel = File.join(app, "spinel")
+      File.write(spinel, <<~SCRIPT)
+        #!#{RbConfig.ruby}
+        if ARGV == ["--version"]
+          puts #{Facet::Build::VERSION.dump}
+        else
+          File.write(ARGV.last, [ENV["SPINEL_CACHE_DIR"], *ARGV].join("\\n"))
+        end
+      SCRIPT
+      File.chmod(0755, spinel)
+      build = Facet::Build.new(app, {"SPINEL_DIR" => app})
+      cache = File.join(app, "session-cache")
+      development = File.join(app, "development")
+      release = File.join(app, "release")
+
+      build.run(development, dev_version: "dev", cache: cache)
+      build.run(release)
+
+      dev_cache, *dev_flags = File.readlines(File.join(development, "server"), chomp: true)
+      release_cache, *release_flags = File.readlines(File.join(release, "server"), chomp: true)
+      assert_equal File.join(cache, "native"), dev_cache
+      assert_equal ENV.fetch("SPINEL_CACHE_DIR", ""), release_cache
+      %w[--incremental --no-line-map -O0].each do |flag|
+        assert_includes dev_flags, flag
+        refute_includes release_flags, flag
+      end
     end
   end
 end
