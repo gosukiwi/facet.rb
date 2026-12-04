@@ -9,7 +9,7 @@ native executable and its browser components to WebAssembly. See the
 
 ```text
 examples/posts/
-  application.rb                    # Wire operations and repositories
+  application.rb                    # Wire database, repositories, and operations
   app/
     layout.rbx                      # Shared page layout
     page.rbx                        # GET /
@@ -22,6 +22,8 @@ examples/posts/
     counted_field.client.rbx         # Text field, state, and browser label
     post_form.client.rbx            # Form submission and inline validation
     post_link.rbx
+  infrastructure/database.rb       # Open the SQLite connection
+  models/post.shared.rb             # Plain Ruby data for server and browser use
   operations/posts.rb
   repositories/posts.rb
   build/                            # Generated and gitignored
@@ -33,6 +35,16 @@ and `route.rb` under `app/`, and builds imported `.client.rbx`
 components for the browser. Each view declares dependencies with `require_relative`.
 Use a literal path and include `.rbx` for view imports. The compiler resolves
 relative paths from the source view and compiles imported RBX files as needed.
+
+At startup, `application.rb` opens SQLite through `infrastructure/database.rb`
+and passes the connection to the posts repository. It returns an `OpenStruct`
+with a `posts` group, so pages and routes call methods such as
+`operations.posts.list_posts`. The repository owns the SQL and builds plain
+Ruby `Post` objects from the rows it reads.
+
+`models/post.shared.rb` can compile for the server and browser. When a client
+needs a post, send its field values as data and construct a new `Post` in the
+browser. The `.shared.rb` suffix is a convention today.
 
 - Pages and components use RBX tags, quoted attributes, and Ruby expressions
   in braces. A markup expression starts on its own line. The framework

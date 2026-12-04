@@ -1,18 +1,8 @@
-require "sqlite3"
-
-class Post
-  attr_reader :id, :title, :body
-
-  def initialize(id, title, body)
-    @id = id
-    @title = title
-    @body = body
-  end
-end
+require_relative "../models/post.shared"
 
 class PostsRepository
-  def initialize(path)
-    @db = SQLite3::Database.new(path)
+  def initialize(database)
+    @db = database
     @db.execute("CREATE TABLE IF NOT EXISTS posts (id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL)")
   end
 

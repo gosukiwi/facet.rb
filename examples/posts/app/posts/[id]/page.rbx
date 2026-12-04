@@ -1,6 +1,6 @@
 module PostPage
   def self.render(operations, params)
-    post = operations.find_post(params.fetch("id"))
+    post = operations.posts.find_post(params.fetch("id"))
     return nil if post.nil?
 
     <article>
