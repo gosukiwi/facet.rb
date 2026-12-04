@@ -3,7 +3,7 @@ require_relative "../framework/dev"
 
 app = ARGV.shift || File.expand_path("../examples/posts", __dir__)
 begin
-  dev = RubyJSX::Dev.new(app, ARGV.shift || 3000, ARGV)
+  dev = Facet::Dev.new(app, ARGV.shift || 3000, ARGV)
 rescue ArgumentError => error
   abort error.message
 end

@@ -23,7 +23,7 @@ class RoutesTest < Minitest::Test
   RUBY
 
   def setup
-    @root = Dir.mktmpdir("ruby-jsx-routes")
+    @root = Dir.mktmpdir("facet-routes")
     FileUtils.mkdir_p(File.join(@root, "build"))
     write("application.rb", <<~RUBY)
       module Application
@@ -243,7 +243,7 @@ class RoutesTest < Minitest::Test
     write("application.rb", <<~RUBY)
       module Application
         def self.operations(build, _args)
-          asset = File.read(File.join(RubyJSX::BUILD_DIR, "assets/sample.txt"))
+          asset = File.read(File.join(Facet::BUILD_DIR, "assets/sample.txt"))
           {"build" => build, "asset" => asset}
         end
       end

@@ -1,4 +1,4 @@
-# Working on Ruby JSX
+# Working on Facet.rb
 
 Read [the internal framework notes](docs/framework.md) before changing RBX,
 routing, or the browser bridge. The [README](README.md) has setup instructions.

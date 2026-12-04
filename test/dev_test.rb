@@ -9,7 +9,7 @@ class DevTest < Minitest::Test
   def test_dangling_source_symlink_does_not_stall_snapshot
     Dir.mktmpdir do |app|
       File.symlink("missing.rb", File.join(app, "broken.rb"))
-      dev = RubyJSX::Dev.new(app, 3000, [])
+      dev = Facet::Dev.new(app, 3000, [])
       snapshot = Timeout.timeout(2) { dev.snapshot }
       refute_includes snapshot.keys, File.join(app, "broken.rb")
     end
@@ -30,7 +30,7 @@ class DevTest < Minitest::Test
       Dir.mkdir(app)
       source = File.join(File.realpath(app), "application.rb")
       File.write(source, "module Application; end")
-      dev = RubyJSX::Dev.new(app, 3000, [])
+      dev = Facet::Dev.new(app, 3000, [])
       initial = dev.snapshot
 
       File.rename(app, moved)
@@ -44,7 +44,7 @@ class DevTest < Minitest::Test
     Dir.mktmpdir do |root|
       app = File.join(root, "app")
       Dir.mkdir(app)
-      dev = RubyJSX::Dev.new(app, 3000, [])
+      dev = Facet::Dev.new(app, 3000, [])
       dev.define_singleton_method(:snapshot) do
         File.rename(app, File.join(root, "moved"))
         shutdown
@@ -57,7 +57,7 @@ class DevTest < Minitest::Test
 
   def test_watches_app_sources_and_ignores_build_output_and_data
     Dir.mktmpdir do |app|
-      dev = RubyJSX::Dev.new(app, 3000, [])
+      dev = Facet::Dev.new(app, 3000, [])
       initial = dev.snapshot
       FileUtils.mkdir_p(File.join(app, "build"))
       File.write(File.join(app, "build/server.rb"), "generated")
@@ -76,7 +76,7 @@ class DevTest < Minitest::Test
       imported = File.join(app, ".components", "count.client.rbx")
       FileUtils.mkdir_p(File.dirname(imported))
       File.write(imported, "component")
-      dev = RubyJSX::Dev.new(app, 3000, [])
+      dev = Facet::Dev.new(app, 3000, [])
 
       assert_includes dev.snapshot.keys, File.realpath(imported)
     end
@@ -113,15 +113,15 @@ class DevTest < Minitest::Test
         input.close
         begin
           assert_match(/Rebuilt in/, next_build_result(log))
-          original = get(port, "/__ruby_jsx/version")
+          original = get(port, "/__facet/version")
           assert_equal "empty", get(port, "/")
           File.write(File.join(app, "build", "records.txt"), "persisted")
           File.write(startup, "Signal.trap('TERM', 'IGNORE')\nsleep 60\n")
           assert_match(/Server startup failed/, next_build_result(log))
-          assert_equal original, get(port, "/__ruby_jsx/version")
+          assert_equal original, get(port, "/__facet/version")
           File.write(startup, "# start normally again\n")
           assert_match(/Rebuilt in/, next_build_result(log))
-          refute_equal original, get(port, "/__ruby_jsx/version")
+          refute_equal original, get(port, "/__facet/version")
           assert_equal "persisted", get(port, "/")
         ensure
           Process.kill("TERM", dev.pid) if dev.alive?

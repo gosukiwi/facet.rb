@@ -5,7 +5,7 @@ require "tmpdir"
 require "securerandom"
 require "timeout"
 
-module RubyJSX
+module Facet
   class Dev
     SERVER_START_TIMEOUT = 3
     SERVER_STOP_TIMEOUT = 1
@@ -71,8 +71,8 @@ module RubyJSX
       version = SecureRandom.hex(8)
       candidate = File.join(workspace, version)
       # Load build tooling afresh so edits to the compiler apply on the next save.
-      program = 'RubyJSX::Build.new(ARGV[0]).run(ARGV[1], dev_version: ARGV[2])'
-      unless system(RbConfig.ruby, "-r", File.join(__dir__, "build"), "-e", program, @app, candidate, version)
+      program = 'Facet::Build.new(ARGV[0]).run(ARGV[1], dev_version: ARGV[2], cache: ARGV[3])'
+      unless system(RbConfig.ruby, "-r", File.join(__dir__, "build"), "-e", program, @app, candidate, version, File.join(workspace, "cache"))
         FileUtils.rm_rf(candidate)
         warn "Build failed. Watching for changes."
         return
@@ -117,7 +117,7 @@ module RubyJSX
 
     def server_ready?(version)
       http = Net::HTTP.new("127.0.0.1", @port, nil)
-      response = Timeout.timeout(0.15) { http.get("/__ruby_jsx/version") }
+      response = Timeout.timeout(0.15) { http.get("/__facet/version") }
       response.code == "200" && response.body == version
     rescue SystemCallError, IOError, Net::HTTPBadResponse, Net::ProtocolError, Timeout::Error
       false

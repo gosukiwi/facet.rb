@@ -1,4 +1,4 @@
-class RubyJSXFormResponse
+class FacetFormResponse
   attr_reader :status, :body, :location
 
   def initialize(status, body)

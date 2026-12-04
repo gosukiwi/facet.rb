@@ -1,4 +1,4 @@
-class RubyJSXEvent
+class FacetEvent
   attr_reader :type, :value, :checked, :key
 
   def initialize(payload)

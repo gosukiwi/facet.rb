@@ -24,11 +24,11 @@ class ClientTest < Minitest::Test
       end
     RUBY
     result = run_client(component, <<~RUBY)
-      first = RubyJSXClient.mount("é")
-      second = RubyJSXClient.mount("second")
-      initial = [RubyJSXClient.value(first), RubyJSXClient.value(second)]
-      updated = RubyJSXClient.update(first, "🙂é")
-      final = [RubyJSXClient.value(first), RubyJSXClient.value(second)]
+      first = FacetClient.mount("é")
+      second = FacetClient.mount("second")
+      initial = [FacetClient.value(first), FacetClient.value(second)]
+      updated = FacetClient.update(first, "🙂é")
+      final = [FacetClient.value(first), FacetClient.value(second)]
       puts JSON.generate([first != second, initial, updated, final])
     RUBY
 
@@ -44,8 +44,8 @@ class ClientTest < Minitest::Test
       end
     RUBY
     result = run_client(component, <<~RUBY)
-      handle = RubyJSXClient.mount("one")
-      puts JSON.generate([RubyJSXClient.value(handle), RubyJSXClient.update(handle, "")])
+      handle = FacetClient.mount("one")
+      puts JSON.generate([FacetClient.value(handle), FacetClient.update(handle, "")])
     RUBY
 
     assert_equal ["3", "0"], result
@@ -68,8 +68,8 @@ class ClientTest < Minitest::Test
       end
     RUBY
     result = run_client(component, <<~RUBY, value_method: "label")
-      handle = RubyJSXClient.mount("🙂")
-      puts JSON.generate([RubyJSXClient.value(handle), RubyJSXClient.update(handle, "é")])
+      handle = FacetClient.mount("🙂")
+      puts JSON.generate([FacetClient.value(handle), FacetClient.update(handle, "é")])
     RUBY
 
     assert_equal ["Rubí: 🙂", "Rubí: é"], result
@@ -99,18 +99,18 @@ class ClientTest < Minitest::Test
         end
       end
     RBX
-    Dir.mktmpdir("ruby-jsx-event") do |directory|
+    Dir.mktmpdir("facet-event") do |directory|
       browser_output = File.join(directory, "counter.browser.rb")
       RBX.new(source, "counter.client.rbx").compile(client: "counter", browser_output: browser_output)
       result = run_client(File.read(browser_output), <<~RUBY, value_method: "label")
-        first = RubyJSXClient.mount(JSON.generate({"value" => 4}))
-        second = RubyJSXClient.mount(JSON.generate({"value" => nil}))
-        initial = RubyJSXClient.value(first)
+        first = FacetClient.mount(JSON.generate({"value" => 4}))
+        second = FacetClient.mount(JSON.generate({"value" => nil}))
+        initial = FacetClient.value(first)
         payload = {"type" => "click", "handler" => "increment", "value" => "", "key" => "", "checked" => false}
-        updated = RubyJSXClient.update(first, JSON.generate(payload))
-        same = RubyJSXClient.update(first, JSON.generate(payload.merge("handler" => "inspect_key", "key" => "Tab")))
+        updated = FacetClient.update(first, JSON.generate(payload))
+        same = FacetClient.update(first, JSON.generate(payload.merge("handler" => "inspect_key", "key" => "Tab")))
         puts JSON.generate([initial.end_with?("5</button>"), updated.end_with?("6</button>"),
-                           same == updated, RubyJSXClient.value(second).end_with?("1</button>")])
+                           same == updated, FacetClient.value(second).end_with?("1</button>")])
       RUBY
 
       assert_equal [true, true, true, true], result
@@ -137,16 +137,16 @@ class ClientTest < Minitest::Test
         end
       end
     RBX
-    Dir.mktmpdir("ruby-jsx-response") do |directory|
+    Dir.mktmpdir("facet-response") do |directory|
       browser_output = File.join(directory, "form.browser.rb")
       RBX.new(source, "form.client.rbx").compile(client: "form", browser_output: browser_output)
       result = run_client(File.read(browser_output), <<~RUBY, value_method: "label")
-        handle = RubyJSXClient.mount(JSON.generate({"value" => nil}))
+        handle = FacetClient.mount(JSON.generate({"value" => nil}))
         payload = {"type" => "response", "handler" => "submitted"}
         rejected = payload.merge("status" => 422, "body" => ["Try again"])
         saved = payload.merge("status" => 201, "body" => {"id" => 42})
-        invalid = JSON.parse(RubyJSXClient.update(handle, JSON.generate(rejected)))
-        created = JSON.parse(RubyJSXClient.update(handle, JSON.generate(saved)))
+        invalid = JSON.parse(FacetClient.update(handle, JSON.generate(rejected)))
+        created = JSON.parse(FacetClient.update(handle, JSON.generate(saved)))
         puts JSON.generate([invalid.fetch("markup").include?("<p>Try again</p>"), invalid.fetch("location"), created.fetch("location")])
       RUBY
 
@@ -157,7 +157,7 @@ class ClientTest < Minitest::Test
   private
 
   def run_client(source, script, value_method: "value")
-    Dir.mktmpdir("ruby-jsx-client") do |directory|
+    Dir.mktmpdir("facet-client") do |directory|
       component = File.join(directory, "counter.client.rb")
       entry = File.join(directory, "entry.rb")
       File.write(component, source)

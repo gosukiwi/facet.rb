@@ -9,7 +9,7 @@ abort "Expected a top-level Ruby class or module in #{source}" unless name
 
 if declaration == "module"
   adapter = <<~RUBY
-    class RubyJSXLegacyComponent
+    class FacetLegacyComponent
       attr_reader :value
 
       def initialize(text)
@@ -21,28 +21,28 @@ if declaration == "module"
       end
     end
   RUBY
-  name = "RubyJSXLegacyComponent"
+  name = "FacetLegacyComponent"
   value_method = "value"
 end
 
 directory = Pathname.new(output).dirname.realpath
 import = Pathname.new(source).realpath.relative_path_from(directory).to_s
 imports = [import]
-if code.include?("def self.ruby_jsx_mount(data)")
+if code.include?("def self.facet_mount(data)")
   imports.unshift(*%w[html browser/event browser/form_response].map { |path| Pathname.new(File.join(__dir__, path)).relative_path_from(directory).to_s })
-  initialize_component = "#{name}.ruby_jsx_mount(text)"
-  display = "ruby_jsx_html"
+  initialize_component = "#{name}.facet_mount(text)"
+  display = "facet_html"
   update = <<~RUBY
     payload = JSON.parse(text)
     handler = payload.fetch("handler").to_s
     if payload.fetch("type").to_s == "response"
-      response = RubyJSXFormResponse.new(payload.fetch("status").to_i, payload.fetch("body"))
-      instance.ruby_jsx_dispatch(handler, response)
-      return JSON.generate({"markup" => instance.ruby_jsx_html, "location" => response.location})
+      response = FacetFormResponse.new(payload.fetch("status").to_i, payload.fetch("body"))
+      instance.facet_dispatch(handler, response)
+      return JSON.generate({"markup" => instance.facet_html, "location" => response.location})
     end
-    instance.ruby_jsx_dispatch(handler, RubyJSXEvent.new(payload))
+    instance.facet_dispatch(handler, FacetEvent.new(payload))
   RUBY
-  unmount = "instance.ruby_jsx_unmount"
+  unmount = "instance.facet_unmount"
 else
   initialize_component = "#{name}.new(text)"
   display = "#{value_method}.to_s"
@@ -53,7 +53,7 @@ File.write(output, <<~RUBY)
   #{imports.map { |path| "require_relative #{path.dump}" }.join("\n")}
 
   #{adapter}
-  module RubyJSXClient
+  module FacetClient
     INSTANCES = {}
     NEXT_HANDLE = [0]
 

@@ -2,20 +2,139 @@ require "minitest/autorun"
 require_relative "../framework/build"
 
 class BuildTest < Minitest::Test
+  def test_dev_keeps_only_the_latest_successful_wasm_for_a_component
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, "lib/wasm32-wasi"))
+      File.write(File.join(root, "lib/wasm32-wasi/libspinel_rt_noexc.a"), "runtime")
+      FileUtils.mkdir_p(File.join(root, "assets/client"))
+      source = File.join(root, "badge.client.rb")
+      File.write(source, "class Badge\nend")
+      build = Facet::Build.new(root, {"SPINEL_DIR" => root, "WASI_SDK" => root})
+      generated_c = "first"
+      links = 0
+      link_fails = false
+      build.define_singleton_method(:command) do |program, *args|
+        case File.basename(program)
+        when "spinel"
+          File.write(args.last, generated_c)
+          File.write(File.join(File.dirname(args.last), "component.h"), "header")
+        when "clang"
+          links += 1
+          File.write(args.last, generated_c)
+          raise "Link failed" if link_fails
+        end
+      end
+      cache = File.join(root, "cache")
+      wasm = File.join(root, "assets/client/badge.wasm")
+      build.send(:compile_client, root, source, cache)
+      File.unlink(wasm)
+      build.send(:compile_client, root, source, cache)
+      assert_equal 1, links
+      assert_equal "first", File.read(wasm)
+      generated_c = "second"
+      link_fails = true
+      assert_raises(RuntimeError) { build.send(:compile_client, root, source, cache) }
+      link_fails = false
+      generated_c = "first"
+      build.send(:compile_client, root, source, cache)
+      assert_equal 2, links
+      assert_equal "first", File.read(wasm)
+
+      generated_c = "second"
+      build.send(:compile_client, root, source, cache)
+      assert_equal 3, links
+      assert_equal "second", File.read(wasm)
+
+      generated_c = "first"
+      build.send(:compile_client, root, source, cache)
+      assert_equal 4, links
+      assert_equal "first", File.read(wasm)
+    end
+  end
+
+  def test_dev_build_reuses_wasm_across_stages_and_relinks_for_an_import_edit
+    skip "Set SPINEL_DIR and WASI_SDK to run the pinned build test" unless ENV["SPINEL_DIR"] && ENV["WASI_SDK"]
+
+    Dir.mktmpdir do |app|
+      FileUtils.mkdir_p([File.join(app, "app"), File.join(app, "client")])
+      File.write(File.join(app, "application.rb"), <<~RUBY)
+        module Application
+          def self.operations(_build, _args)
+            "fixture"
+          end
+        end
+      RUBY
+      page = File.join(app, "app/page.rbx")
+      File.write(page, <<~RBX)
+        module Page
+          def self.render(_operations, _params)
+            <p>First</p>
+          end
+        end
+      RBX
+      File.write(File.join(app, "client/badge.client.rb"), <<~RUBY)
+        require_relative "label"
+
+        class Badge
+          attr_reader :value
+
+          def initialize(text)
+            update(text)
+          end
+
+          def update(text)
+            @value = Label.format(text)
+          end
+        end
+      RUBY
+      label = File.join(app, "client/label.rb")
+      File.write(label, <<~RUBY)
+        module Label
+          def self.format(text)
+            "first " + text
+          end
+        end
+      RUBY
+
+      build = Facet::Build.new(app)
+      links = 0
+      clang = File.join(ENV.fetch("WASI_SDK"), "bin/clang")
+      build.define_singleton_method(:command) do |*args|
+        links += 1 if args.first == clang
+        super(*args)
+      end
+      cache = File.join(app, "cache")
+      rebuild = ->(version) do
+        output = File.join(app, version)
+        build.run(output, dev_version: version, cache: cache)
+        Digest::SHA256.file(File.join(output, "assets/client/badge.wasm")).hexdigest
+      end
+
+      initial = rebuild.call("initial")
+      assert_equal 1, links
+      File.write(page, File.read(page).sub("First", "Second"))
+      assert_equal initial, rebuild.call("server-edit")
+      assert_equal 1, links
+      File.write(label, File.read(label).sub("first", "second"))
+      refute_equal initial, rebuild.call("import-edit")
+      assert_equal 2, links
+    end
+  end
+
   def test_failed_recompile_preserves_the_server_and_database
     Dir.mktmpdir do |app|
       spinel = File.join(app, "spinel")
       File.write(spinel, <<~SCRIPT)
         #!#{RbConfig.ruby}
         if ARGV == ["--version"]
-          puts #{RubyJSX::Build::VERSION.dump}
+          puts #{Facet::Build::VERSION.dump}
         else
           File.write(ARGV.last, "compiled")
           exit 1 if File.exist?(File.join(__dir__, "fail"))
         end
       SCRIPT
       File.chmod(0755, spinel)
-      build = RubyJSX::Build.new(app, {"SPINEL_DIR" => app})
+      build = Facet::Build.new(app, {"SPINEL_DIR" => app})
       build.run
       server = File.join(app, "build/server")
       assert_equal "compiled", File.read(server)
@@ -29,6 +148,37 @@ class BuildTest < Minitest::Test
     end
   end
 
+  def test_native_build_uses_session_cache_and_incremental_flags_in_dev
+    Dir.mktmpdir do |app|
+      spinel = File.join(app, "spinel")
+      File.write(spinel, <<~SCRIPT)
+        #!#{RbConfig.ruby}
+        if ARGV == ["--version"]
+          puts #{Facet::Build::VERSION.dump}
+        else
+          File.write(ARGV.last, [ENV["SPINEL_CACHE_DIR"], *ARGV].join("\\n"))
+        end
+      SCRIPT
+      File.chmod(0755, spinel)
+      build = Facet::Build.new(app, {"SPINEL_DIR" => app})
+      cache = File.join(app, "session-cache")
+      development = File.join(app, "development")
+      release = File.join(app, "release")
+
+      build.run(development, dev_version: "dev", cache: cache)
+      build.run(release)
+
+      dev_cache, *dev_flags = File.readlines(File.join(development, "server"), chomp: true)
+      release_cache, *release_flags = File.readlines(File.join(release, "server"), chomp: true)
+      assert_equal File.join(cache, "native"), dev_cache
+      assert_equal ENV.fetch("SPINEL_CACHE_DIR", ""), release_cache
+      %w[--incremental --no-line-map -O0].each do |flag|
+        assert_includes dev_flags, flag
+        refute_includes release_flags, flag
+      end
+    end
+  end
+
   def test_publication_keeps_a_complete_browser_build_after_rename_failure_or_sigterm
     Dir.mktmpdir do |root|
       FileUtils.cp_r(File.expand_path("../framework", __dir__), root)
@@ -39,7 +189,7 @@ class BuildTest < Minitest::Test
       write(root, "toolchain/spinel", <<~SCRIPT)
         #!#{RbConfig.ruby}
         if ARGV == ["--version"]
-          puts #{RubyJSX::Build::VERSION.dump}
+          puts #{Facet::Build::VERSION.dump}
         elsif ARGV.include?("--target=wasm32-wasi")
           File.write(ARGV.last, "/* SPINEL_LINK_OBJ: packages/sample.o */\n")
         else
@@ -103,7 +253,7 @@ class BuildTest < Minitest::Test
           end
         end)
       end
-      RubyJSX::Build.new(File.join(root, "app")).run
+      Facet::Build.new(File.join(root, "app")).run
     RUBY
     Open3.capture2e(env, RbConfig.ruby, "-e", script, root, publish_failure.to_s)
   end

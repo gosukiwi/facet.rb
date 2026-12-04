@@ -1,4 +1,4 @@
-# Ruby JSX framework prototype
+# Facet.rb framework prototype
 
 The framework lives in `framework/`. [The posts example](examples/posts) is
 the application a framework user would write. Spinel compiles its server to a
@@ -128,6 +128,8 @@ Run `bin/test` with CRuby and Minitest installed (`gem install minitest`).
 The suite uses temporary app fixtures to exercise RBX compilation, route
 generation, HTTP request handling, and client instance state. It runs without building Spinel,
 installing the WASI SDK, or starting the example app.
+With `SPINEL_DIR` and `WASI_SDK` set and npm dependencies installed, the suite
+also checks WASM reuse and invalidation with the pinned toolchain.
 
 ## Development server
 
@@ -140,5 +142,5 @@ An optional port and application arguments follow the app directory.
 
 In development, `Application.operations(build, args)` receives the app’s
 stable `build/` directory so databases and other local data survive rebuilds.
-Use `RubyJSX::BUILD_DIR` to read generated assets for the running server.
+Use `Facet::BUILD_DIR` to read generated assets for the running server.
 In a regular build, both paths refer to the generated build directory.

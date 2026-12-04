@@ -17,9 +17,9 @@ class HTTPTest < Minitest::Test
   ORIGIN = "http://#{HOST}"
 
   def test_reload_version_is_only_reserved_in_development
-    request = "GET /__ruby_jsx/version HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"
+    request = "GET /__facet/version HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"
     assert_equal "abc", HTTP.read_request(StringIO.new(request), ".", ORIGIN, "fixture", "abc").body
-    assert_equal "/__ruby_jsx/version", JSON.parse(read(request).body).fetch("path")
+    assert_equal "/__facet/version", JSON.parse(read(request).body).fetch("path")
   end
 
   def test_live_reload_preserves_html_errors_and_leaves_json_alone
@@ -36,7 +36,7 @@ class HTTPTest < Minitest::Test
     body = "title=hello"
     request = "POST /html HTTP/1.1\r\nHost: #{HOST}\r\nOrigin: #{ORIGIN}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
     post = HTTP.read_request(StringIO.new(request), ".", ORIGIN, "fixture", "abc")
-    assert_includes get.body, "/__ruby_jsx/version"
+    assert_includes get.body, "/__facet/version"
     assert_equal "<body>Invalid</body>", post.body
   end
 
@@ -52,7 +52,7 @@ class HTTPTest < Minitest::Test
 
     assert_includes page.body, '<script>const closingTag = "</body>";</script>'
     assert_includes page.body, "<!-- literal </body> in a trailing comment -->"
-    assert_includes page.body, "/__ruby_jsx/version"
+    assert_includes page.body, "/__facet/version"
   end
 
   def test_strips_the_query_before_dispatching
@@ -90,7 +90,7 @@ class HTTPTest < Minitest::Test
   end
 
   def test_serves_only_framework_and_compiled_client_assets
-    Dir.mktmpdir("ruby-jsx-assets") do |build|
+    Dir.mktmpdir("facet-assets") do |build|
       FileUtils.mkdir_p(File.join(build, "assets", "client"))
       wasm = "\x00asm\xFF".b
       File.binwrite(File.join(build, "assets", "client", "component.wasm"), wasm)
@@ -102,6 +102,22 @@ class HTTPTest < Minitest::Test
       assert_equal wasm, asset.body
       %w[client/missing.wasm private.txt client/../private.txt].each do |name|
         assert_equal 404, HTTP.asset(build, name).code
+      end
+    end
+  end
+
+  def test_serves_the_browser_bridge_to_existing_layouts
+    Dir.mktmpdir("facet-assets") do |build|
+      assets = File.join(build, "assets")
+      FileUtils.mkdir_p(assets)
+      File.write(File.join(assets, "facet.js"), "import './wasi/index.js';")
+
+      %w[facet.js ruby-jsx.js].each do |name|
+        request = "GET /assets/#{name} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"
+        asset = HTTP.read_request(StringIO.new(request), build, ORIGIN, "fixture")
+        assert_equal 200, asset.code
+        assert_equal "text/javascript; charset=utf-8", asset.type
+        assert_equal "import './wasi/index.js';", asset.body
       end
     end
   end

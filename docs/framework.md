@@ -1,4 +1,4 @@
-# Ruby JSX framework notes
+# Facet.rb framework notes
 
 ## Build and request flow
 
@@ -107,3 +107,13 @@ Run `bin/test` for framework tests. The suite exercises the compiler and
 routing through small fixtures. For browser behavior, build the posts app
 and check in Safari that initial HTML is correct, each field updates on its
 own, and typing keeps focus and the caret.
+
+## Development builds
+
+`bin/dev` uses Spinel’s incremental native compilation at optimization level
+zero. Each running dev session has its own temporary compiler cache. For browser
+components, Spinel still generates C so changes to imported Ruby code are
+included. Facet.rb reuses the linked WASM when the C, header, host adapter, build
+recipe, runtime archive, and package objects match. The cache keeps the latest
+successful link for each component. Restart the dev server after replacing the
+toolchain. `bin/build` uses Spinel’s release defaults.
