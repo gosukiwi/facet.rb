@@ -1,77 +1,8 @@
-#!/bin/sh
-set -eu
+#!/usr/bin/env ruby
+require_relative "../framework/build"
 
-: "${SPINEL_DIR:?Set SPINEL_DIR to the built Spinel 2026.11.29 checkout}"
-
-root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
-app_root=$(CDPATH='' cd "${1:-$root/examples/posts}" && pwd)
-output="$app_root/build"
-spinel="$SPINEL_DIR/spinel"
-version=$("$spinel" --version)
-case "$version" in
-  "spinel 2026.11.29 (355f03cb)"*) ;;
-  *) echo "Expected Spinel 2026.11.29 (355f03cb), got $version" >&2; exit 1 ;;
-esac
-
-mkdir -p "$output"
-ruby "$root/framework/build_routes.rb" "$app_root"
-"$spinel" --strict-require "$output/server.rb" -o "$output/server"
-
-set -- "$app_root"/client/*.client.rb
-[ -f "$1" ] || set --
-while IFS= read -r client_view; do
-  set -- "$@" "$client_view"
-done < "$output/client_views.list"
-[ "$#" -gt 0 ] || exit 0
-: "${WASI_SDK:?Set WASI_SDK to your WASI SDK 34 installation}"
-export WASI_SDK
-
-shim="$root/node_modules/@bjorn3/browser_wasi_shim/dist"
-if [ ! -d "$shim" ]; then
-  echo "Run npm ci in the framework checkout to install the WASI shim." >&2
-  exit 1
-fi
-
-lib="$SPINEL_DIR/lib"
-mkdir -p "$output/assets/client" "$output/assets/wasi"
-for source do
-  case "$source" in
-    *.client.rb.browser.rb) name=$(basename "$source" .client.rb.browser.rb); value_method=label ;;
-    *) name=$(basename "$source" .client.rb); value_method=value ;;
-  esac
-  case "$name" in
-    [!a-z]*|*[!a-z0-9_]*)
-      echo "Invalid client component filename: $source" >&2
-      exit 1
-      ;;
-  esac
-
-  generated="$output/generated/client/$name"
-  mkdir -p "$generated"
-  ruby "$root/framework/build_client.rb" "$source" "$generated/entry.rb" "$value_method"
-  "$spinel" --strict-require --target=wasm32-wasi --exceptions=abort -c --ext-init ruby_jsx_client \
-    --ext-entry RubyJSXClient.mount,RubyJSXClient.value,RubyJSXClient.update,RubyJSXClient.unmount \
-    "$generated/entry.rb" -o "$generated/component.c"
-
-  # Link the generated Ruby entry as a WASI reactor with the shared browser ABI.
-  (
-    set --
-    sed -n 's@^/\* SPINEL_LINK_OBJ: \(packages/[^ ]*\)\.o \*/$@\1@p' \
-      "$generated/component.c" > "$generated/packages.list"
-    while IFS= read -r package; do
-      set -- "$@" "$SPINEL_DIR/${package}_wasi_noexc.o"
-    done < "$generated/packages.list"
-    "$WASI_SDK/bin/clang" -O2 -mexec-model=reactor -DSP_EXC_ABORT \
-      -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS \
-      -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN \
-      -I"$generated" -isystem "$lib" -isystem "$lib/wasi" \
-      "$generated/component.c" "$root/framework/browser/host.c" "$@" "$lib/wasm32-wasi/libspinel_rt_noexc.a" \
-      -lwasi-emulated-signal -lwasi-emulated-process-clocks \
-      -lwasi-emulated-getpid -lwasi-emulated-mman -Wl,-z,stack-size=1048576 \
-      -o "$output/assets/client/$name.wasm"
-  )
-done
-
-cp "$root/framework/browser/runtime.js" "$output/assets/ruby-jsx.js"
-cp "$root/node_modules/morphdom/dist/morphdom-esm.js" "$output/assets/morphdom.js"
-cp "$shim"/*.js "$output/assets/wasi/"
+begin
+  RubyJSX::Build.new(ARGV.fetch(0, File.expand_path("../examples/posts", __dir__))).run
+rescue StandardError => error
+  abort error.message
+end
