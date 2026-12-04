@@ -3,9 +3,10 @@ require "pathname"
 require_relative "rbx"
 
 class BuildRoutes
-  def initialize(root)
+  def initialize(root, build = File.join(root, "build"), runtime = build)
     @root = File.realpath(root)
-    @build = File.join(@root, "build")
+    @build = File.realpath(build)
+    @runtime = File.expand_path(runtime)
     @app = File.join(@root, "app")
     @compiled_views = {}
     @client_views = {}
@@ -19,9 +20,10 @@ class BuildRoutes
     end
     endpoints = Dir.glob("**/route.rb", base: @app)
     framework = Pathname.new(__dir__).realpath.relative_path_from(Pathname.new(@build).realpath).to_s
-    imports = ["#{framework}/html", "#{framework}/response", "../application"]
+    app = Pathname.new(@root).relative_path_from(Pathname.new(@build).realpath).to_s
+    imports = ["#{framework}/html", "#{framework}/response", "#{app}/application"]
     imports.concat(views.keys.map { |path| "./views/app/#{path.delete_suffix('.rbx')}" })
-    imports.concat(endpoints.map { |path| "../app/#{path.delete_suffix('.rb')}" })
+    imports.concat(endpoints.map { |path| "#{app}/app/#{path.delete_suffix('.rb')}" })
     imports << "#{framework}/http"
 
     routes = {}
@@ -70,8 +72,9 @@ class BuildRoutes
     entry += <<~RUBY
 
       port = ARGV.fetch(0, "3000").to_i
-      operations = Application.operations(__dir__, ARGV.drop(1))
-      HTTP.run(__dir__, port, operations)
+      build = #{@runtime.dump}
+      operations = Application.operations(build, ARGV.drop(1))
+      HTTP.run(build, port, operations)
     RUBY
     File.write(File.join(@build, "server.rb"), entry)
     File.write(File.join(@build, "client_views.list"), @client_views.values.sort.map { |path| "#{path}\n" }.join)
@@ -184,4 +187,4 @@ class BuildRoutes
   end
 end
 
-BuildRoutes.new(File.expand_path(ARGV.fetch(0))).run
+BuildRoutes.new(*ARGV).run if $PROGRAM_NAME == __FILE__
