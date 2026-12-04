@@ -117,6 +117,43 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_on_response_passes_status_and_json_to_the_component
+    source = <<~'RBX'
+      class Form
+        def initialize(_value = nil)
+          @error = ""
+        end
+
+        def submitted(response)
+          if response.status == 422
+            @error = response.body.first
+          else
+            response.navigate("/posts/#{response.body.fetch('id')}")
+          end
+        end
+
+        def render
+          <form method="post" action="/posts" on_response={:submitted}><p>{@error}</p></form>
+        end
+      end
+    RBX
+    Dir.mktmpdir("ruby-jsx-response") do |directory|
+      browser_output = File.join(directory, "form.browser.rb")
+      RBX.new(source, "form.client.rbx").compile(client: "form", browser_output: browser_output)
+      result = run_client(File.read(browser_output), <<~RUBY, value_method: "label")
+        handle = RubyJSXClient.mount(JSON.generate({"value" => nil}))
+        payload = {"type" => "response", "handler" => "submitted"}
+        rejected = payload.merge("status" => 422, "body" => ["Try again"])
+        saved = payload.merge("status" => 201, "body" => {"id" => 42})
+        invalid = JSON.parse(RubyJSXClient.update(handle, JSON.generate(rejected)))
+        created = JSON.parse(RubyJSXClient.update(handle, JSON.generate(saved)))
+        puts JSON.generate([invalid.fetch("markup").include?("<p>Try again</p>"), invalid.fetch("location"), created.fetch("location")])
+      RUBY
+
+      assert_equal [true, "", "/posts/42"], result
+    end
+  end
+
   private
 
   def run_client(source, script, value_method: "value")

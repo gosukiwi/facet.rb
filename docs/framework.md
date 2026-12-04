@@ -85,6 +85,22 @@ puts "type=#{event.type} value=#{event.value.inspect} checked=#{event.checked} k
 The older text-field adapter still supports components without declared
 events. It calls `update(text)` and displays the result of `label` or `value`.
 
+## Form responses
+
+Add `on_response={:submitted}` to a client component's `<form method="post">`
+to enhance its submission. Once that component is ready, the browser bridge
+sends the URL-encoded fields to the form's same-origin action URL with
+`Accept: application/json`. A form without the binding or with an unavailable
+client component submits normally.
+
+A `route.rb` POST handler can accept `request` as its fourth argument and
+check `request.accepts_json?`. Return `Response.json` for the enhanced form
+and a native response for the ordinary form. Both paths can use the same
+operation. The client handler receives `response.status` and `response.body`,
+including JSON bodies on `422`. Status `0` indicates the bridge could not
+obtain a JSON response. Call `response.navigate(path)` to navigate within
+the same site after handling the response.
+
 ## Verification
 
 Run `bin/test` for framework tests. The suite exercises the compiler and

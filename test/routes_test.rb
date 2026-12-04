@@ -13,8 +13,8 @@ class RoutesTest < Minitest::Test
     # Let the generated entry point call into the route table without opening a socket.
     module HTTP
       def self.run(_build, _port, operations)
-        method, path, form = JSON.parse(ENV.fetch("ROUTE_REQUEST"))
-        response = Routes.dispatch(method, path, form, operations)
+        method, path, form, accept = JSON.parse(ENV.fetch("ROUTE_REQUEST"))
+        response = Routes.dispatch(method, path, form, operations, accept)
         puts JSON.generate([response.code, response.type, response.body, response.location])
       end
     end
@@ -207,6 +207,26 @@ class RoutesTest < Minitest::Test
     assert_includes output, "Duplicate GET route in items/[id]/page.rbx and items/[slug]/route.rb"
   end
 
+  def test_route_can_choose_json_or_native_navigation_for_the_same_post
+    write("app/items/[id]/route.rb", <<~RUBY)
+      module ItemRoute
+        def self.post(_operations, params, form, request)
+          if request.accepts_json?
+            Response.json({"id" => params.fetch("id"), "title" => form.fetch("title")}, 201)
+          else
+            Response.redirect("/items/" + params.fetch("id"))
+          end
+        end
+      end
+    RUBY
+
+    build!
+    status, type, body, = dispatch("POST", "/items/42", {"title" => "Draft"}, accept: "application/json")
+    assert_equal [201, "application/json", {"id" => "42", "title" => "Draft"}], [status, type, JSON.parse(body)]
+    assert_equal 303, dispatch("POST", "/items/42").first
+    assert_equal 303, dispatch("POST", "/items/42", accept: "text/html, application/json;q=0").first
+  end
+
   def test_generated_imports_work_through_an_app_directory_symlink
     page("app/page.rbx", "HomePage", "<p>Home</p>")
     link_directory = File.join(@root, "aliases", "nested")
@@ -256,8 +276,8 @@ class RoutesTest < Minitest::Test
     assert status.success?, output
   end
 
-  def dispatch(method, path, form = {}, root: @root)
-    env = {"ROUTE_REQUEST" => JSON.generate([method, path, form])}
+  def dispatch(method, path, form = {}, root: @root, accept: "")
+    env = {"ROUTE_REQUEST" => JSON.generate([method, path, form, accept])}
     output, status = Open3.capture2e(env, RbConfig.ruby, "-e", DISPATCH, FRAMEWORK, File.join(root, "build", "server.rb"))
     assert status.success?, output
     JSON.parse(output)

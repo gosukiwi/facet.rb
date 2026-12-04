@@ -140,6 +140,25 @@ class RBXTest < Minitest::Test
     assert_includes error.message, "unknown event handler missing"
   end
 
+  def test_on_response_listens_for_submit_and_keeps_the_native_form_action
+    source = <<~'RBX'
+      class PostForm
+        def render
+          <form method="post" action="/posts" on_response={:submitted}></form>
+        end
+
+        def submitted(_response)
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(source, client: "post_form"))
+    markup = namespace.const_get(:PostForm).render.markup
+
+    assert_includes markup, 'data-ruby-events="submit"'
+    assert_includes markup, 'method="post" action="/posts" data-ruby-on-response="submitted"'
+  end
+
   private
 
   def compile(source, client: nil)

@@ -1,5 +1,6 @@
 require "socket"
 require "uri"
+require_relative "request"
 
 # Loopback HTTP adapter for the prototype. Serves one request per connection.
 module HTTP
@@ -74,14 +75,14 @@ module HTTP
       rescue ArgumentError
         return Response.text("Invalid form data", 400)
       end
-      return Routes.dispatch(method, path, form, operations)
+      return Routes.dispatch(method, path, form, operations, headers.fetch("accept", ""))
     end
 
     if method == "GET" && path.start_with?("/assets/")
       return asset(build, path.delete_prefix("/assets/"))
     end
 
-    Routes.dispatch(method, path, {}, operations)
+    Routes.dispatch(method, path, {}, operations, headers.fetch("accept", ""))
   end
 
   def self.asset(build, name)
