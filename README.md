@@ -23,6 +23,7 @@ examples/posts/
     post_form.client.rbx            # Form submission and inline validation
     post_link.rbx
   infrastructure/database.rb       # Open the SQLite connection
+  migrations/001_create_posts.sql   # Create the posts table
   models/post.shared.rb             # Plain Ruby data for server and browser use
   operations/posts.rb
   repositories/posts.rb
@@ -88,7 +89,8 @@ and updates the page. Both are shared framework source.
 
 ## Build and run the example
 
-You need CRuby 3.4+ for the build step, Node.js with npm, a C toolchain,
+You need CRuby 3.4+ for the build and migration steps, the SQLite Ruby gem,
+Node.js with npm, a C toolchain,
 SQLite development headers, and [WASI SDK 34](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-34).
 Build the pinned Spinel release once:
 
@@ -104,7 +106,9 @@ make -C "$SPINEL_DIR" -j4 wasm-rt
 From the framework checkout:
 
 ```sh
+gem install sqlite3
 npm ci
+bin/migrate examples/posts
 bin/build examples/posts
 examples/posts/build/server
 ```
@@ -112,8 +116,31 @@ examples/posts/build/server
 Open [the posts page](http://127.0.0.1:3000/posts). Type in the title and body
 fields to see the independent Ruby counters, then submit to save the post.
 The server takes an optional port and SQLite path, in that order. The default
-database is `examples/posts/build/prototype-posts.sqlite3`. Pass a path
-outside `build/` to keep data independently of generated files.
+database is `examples/posts/build/app.sqlite3`.
+
+### Database migrations
+
+Run `bin/migrate APP [database]` before starting an app. The command applies
+the app's `migrations/NUMBER_name.sql` files in numeric order to a SQLite
+database. Each file has a unique version number. The runner records a
+successful file's version in `facet_schema_migrations` in the same transaction
+as its SQL. Running the command again skips recorded versions. If a file fails,
+the runner rolls back that file and stops. Fix that file and rerun the command
+to continue. Add a new numbered file for each subsequent schema change.
+The runner manages transactions for migration SQL.
+
+The database defaults to `APP/build/app.sqlite3`. To keep data outside
+`build/`, pass the same SQLite path to the migration command and the server.
+
+```sh
+bin/migrate examples/posts /path/to/posts.sqlite3
+examples/posts/build/server 3000 /path/to/posts.sqlite3
+```
+
+For the initial posts migration, use a fresh database. Earlier prototypes
+used `build/prototype-posts.sqlite3`, which can be kept separately.
+
+### Build output
 
 `bin/build` accepts an application directory and defaults to the posts example.
 Each app's `build/` contains generated Ruby and C, compiled executables and
@@ -124,16 +151,18 @@ loading, outside the SQLite features used by the example.
 
 ## Framework tests
 
-Run `bin/test` with CRuby and Minitest installed (`gem install minitest`).
+Run `bin/test` with CRuby, Minitest, and the SQLite Ruby gem
+(`gem install minitest sqlite3`).
 The suite uses temporary app fixtures to exercise RBX compilation, route
-generation, HTTP request handling, and client instance state. It runs without building Spinel,
+generation, HTTP request handling, client instance state, and migrations. It runs without building Spinel,
 installing the WASI SDK, or starting the example app.
 With `SPINEL_DIR` and `WASI_SDK` set and npm dependencies installed, the suite
 also checks WASM reuse and invalidation with the pinned toolchain.
 
 ## Development server
 
-With the same toolchain configured, run `bin/dev examples/posts` and open
+With the same toolchain configured, run `bin/migrate examples/posts` followed by
+`bin/dev examples/posts` and open
 `http://127.0.0.1:3000/posts`. Saving Ruby, RBX, JavaScript, or C source
 rebuilds the app and refreshes the page. Compilation errors appear in the
 terminal while the previous build continues serving. Refreshing resets browser

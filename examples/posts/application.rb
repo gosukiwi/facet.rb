@@ -5,7 +5,7 @@ require_relative "operations/posts"
 
 module Application
   def self.operations(build, args)
-    path = args.fetch(0, File.join(build, "prototype-posts.sqlite3"))
+    path = args.fetch(0, File.join(build, "app.sqlite3"))
     database = Infrastructure::Database.open(path)
     OpenStruct.new(posts: PostOperations.new(PostsRepository.new(database)))
   end

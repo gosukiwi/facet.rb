@@ -3,7 +3,6 @@ require_relative "../models/post.shared"
 class PostsRepository
   def initialize(database)
     @db = database
-    @db.execute("CREATE TABLE IF NOT EXISTS posts (id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL)")
   end
 
   def all
