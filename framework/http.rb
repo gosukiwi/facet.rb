@@ -16,7 +16,6 @@ module HTTP
       begin
         response = read_request(socket, build, origin, operations, dev_version)
         unless response.nil?
-          response = with_live_reload(response, dev_version) unless dev_version.empty?
           write_response(socket, response)
         end
       rescue IOError, SystemCallError
@@ -89,7 +88,8 @@ module HTTP
       return asset(build, path.delete_prefix("/assets/"))
     end
 
-    Routes.dispatch(method, path, {}, operations, headers.fetch("accept", ""))
+    response = Routes.dispatch(method, path, {}, operations, headers.fetch("accept", ""))
+    method == "GET" && !dev_version.empty? ? with_live_reload(response, dev_version) : response
   end
 
   def self.with_live_reload(response, version)

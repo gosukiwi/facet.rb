@@ -8,6 +8,7 @@ module RubyJSX
     def initialize(app, port, args)
       @app = File.realpath(app)
       @port = Integer(port)
+      raise ArgumentError, "port must be between 1 and 65535" unless (1..65_535).cover?(@port)
       @args = args
     end
 
@@ -18,7 +19,11 @@ module RubyJSX
           if File.directory?(path)
             Find.prune if path != root && (File.basename(path).start_with?(".") || %w[build node_modules].include?(File.basename(path)))
           elsif %w[.rb .rbx .js .c].include?(File.extname(path))
-            files[path] = File.stat(path).mtime
+            begin
+              files[path] = File.stat(path).mtime
+            rescue Errno::ENOENT
+              # A source can disappear, or be a dangling symlink.
+            end
           end
         end
       end

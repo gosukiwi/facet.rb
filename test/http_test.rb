@@ -7,6 +7,7 @@ require_relative "../framework/response"
 
 module Routes
   def self.dispatch(method, path, form, operations, accept)
+    return Response.new(422, "text/html", "<body>Invalid</body>") if path == "/html"
     Response.json({"method" => method, "path" => path, "form" => form, "operations" => operations, "accept" => accept})
   end
 end
@@ -28,6 +29,15 @@ class HTTPTest < Minitest::Test
     assert_match %r{Invalid<script>.*abc.*</script></body>}, page.body
     json = Response.json({"error" => "Invalid"}, 422)
     assert_same json, HTTP.with_live_reload(json, "abc")
+  end
+
+  def test_reload_is_added_to_get_html_but_never_post_html
+    get = HTTP.read_request(StringIO.new("GET /html HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"), ".", ORIGIN, "fixture", "abc")
+    body = "title=hello"
+    request = "POST /html HTTP/1.1\r\nHost: #{HOST}\r\nOrigin: #{ORIGIN}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+    post = HTTP.read_request(StringIO.new(request), ".", ORIGIN, "fixture", "abc")
+    assert_includes get.body, "/__ruby_jsx/version"
+    assert_equal "<body>Invalid</body>", post.body
   end
 
   def test_strips_the_query_before_dispatching
