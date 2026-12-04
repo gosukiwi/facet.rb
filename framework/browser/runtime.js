@@ -1,4 +1,4 @@
-import { componentGet } from "./component_request.mjs";
+import { componentRequest } from "./component_request.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
@@ -78,7 +78,7 @@ function mountEvents(root, signal) {
   let previous;
   let connection;
   const pendingForms = new WeakSet();
-  const dispatchGet = componentGet(root, signal, deliver);
+  const dispatchGet = componentRequest(root, signal, deliver);
 
   function runRequestedGet() {
     const { ruby, handle } = connection;
