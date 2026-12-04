@@ -172,13 +172,30 @@ class RBX
       until pending.empty?
         node = pending.pop
         pending.concat(node.compact_child_nodes)
-        next unless node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == :get_json
+        next unless node.is_a?(Prism::CallNode) && node.name == :get
+        receiver = node.receiver
+        next unless receiver.is_a?(Prism::CallNode) && receiver.name == :request &&
+          receiver.arguments.nil? && (receiver.receiver.nil? || receiver.receiver.is_a?(Prism::SelfNode))
 
         args = node.arguments&.arguments || []
-        unless (2..3).cover?(args.size) && args[1].is_a?(Prism::SymbolNode)
-          raise "#{@path}:#{node.location.start_line}: get_json needs a path and a literal callback symbol"
+        options = args.last
+        unless args.size == 2 && options.is_a?(Prism::KeywordHashNode)
+          raise "#{@path}:#{node.location.start_line}: request.get expects a URL, as: :json and on_response: :callback"
         end
-        @handlers << args[1].unescaped
+        values = {}
+        options.elements.each do |option|
+          unless option.is_a?(Prism::AssocNode) && option.key.is_a?(Prism::SymbolNode) &&
+              %w[as query on_response].include?(option.key.unescaped)
+            raise "#{@path}:#{node.location.start_line}: supported request.get keywords are query, as and on_response"
+          end
+          values[option.key.unescaped] = option.value
+        end
+        format = values["as"]
+        callback = values["on_response"]
+        unless format.is_a?(Prism::SymbolNode) && format.unescaped == "json" && callback.is_a?(Prism::SymbolNode)
+          raise "#{@path}:#{node.location.start_line}: request.get requires as: :json and a literal on_response: callback symbol"
+        end
+        @handlers << callback.unescaped
       end
     end
     @handlers.uniq.each do |handler|
@@ -240,23 +257,13 @@ class RBX
         end
 
         def facet_attach(props, data)
-          @facet_request = ""
+          @facet_request = FacetClientRequest.new
           @facet_props = props
           @facet_data = data
         end
 
-        def get_json(url, handler, query = {})
-          @facet_request = JSON.generate({"url" => url, "handler" => handler.to_s, "query" => query})
-        end
-
-        def cancel_get
-          @facet_request = "null"
-        end
-
-        def facet_take_request
-          command = @facet_request
-          @facet_request = ""
-          command
+        def request
+          @facet_request
         end
 
         def facet_dispatch(handler, event)
