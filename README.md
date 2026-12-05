@@ -140,6 +140,12 @@ Use `?sslmode=disable` only for a trusted local server without TLS.
 When running Facet from an MRI tool with `PGSERVICE` set, unset it and supply the
 PostgreSQL URL in `FACET_DATABASE`.
 
+## Background jobs
+
+Apps can enqueue database-backed jobs from an operation and run them in a
+separate process with `./build/server worker`. See the [background jobs
+guide](docs/jobs.md) for schema setup, transaction usage, and operating workers.
+
 ## App tests
 
 Put named tests in `*_test.rb` files under `test/operations/`, `test/routes/`,
@@ -198,7 +204,9 @@ and x86-64 Linux.
 The suite uses temporary app fixtures to exercise RBX compilation, route
 generation, HTTP request handling, and client instance state without starting
 the example app. Set `SPINEL_DIR` to enable native integration tests for
-migrations, `facet test`, and the production server. Set `WASI_SDK` as well to
-check WASM reuse and invalidation with the pinned toolchain.
+migrations, background jobs, `facet test`, and the production server. Set
+`FACET_TEST_PG_URL` to a disposable PostgreSQL server. Use a role that can
+create databases for the background job fixture. Set `WASI_SDK` to check WASM
+reuse and invalidation with the pinned toolchain.
 
 The [internal framework notes](docs/framework.md) cover the compiler, router, and browser bridge. The [distribution guide](docs/distribution.md) covers developing from a checkout and packaging the CLI.

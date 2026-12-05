@@ -103,6 +103,7 @@ class BuildRoutes
     entry += imports.map { |path| "require_relative #{path.dump}" }.join("\n")
     entry += "\n"
     entry += migration
+    entry += jobs_entry(operations_build)
     entry += route_lines.join("\n")
     entry += <<~RUBY
 
@@ -149,6 +150,24 @@ class BuildRoutes
           raise "SQLite migrations require Application.database(build, args). For PostgreSQL, run facet migrate with a PostgreSQL URL."
         end
         exit
+      end
+
+    RUBY
+  end
+
+  def jobs_entry(operations_build)
+    <<~RUBY
+      if ARGV.first == "worker" || ARGV.first == "jobs"
+        if defined?(Facet::Jobs) && Application.respond_to?(:jobs)
+          if Application.respond_to?(:database)
+            database = ->(args) { Application.public_send(:database, #{operations_build}, args) }
+            handlers = -> { Application.public_send(:jobs) }
+            operations = ->(args) { Application.operations(#{operations_build}, args) }
+            Facet::Jobs.run_command(ARGV, database, handlers, operations)
+            exit
+          end
+        end
+        abort 'Job commands require Application.jobs and Application.database(build, args), plus require "facet/jobs" in the application.'
       end
 
     RUBY
