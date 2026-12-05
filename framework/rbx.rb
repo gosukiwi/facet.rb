@@ -23,9 +23,10 @@ class RBX
 
   Compilation = Data.define(:server_source, :browser_component)
 
-  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: "", &resolve_import)
+  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: "", on_component_tag: nil, &resolve_import)
     @client = client
     @javascript_import_map = javascript_import_map
+    @on_component_tag = on_component_tag
     output, roots = lower_markup
     parsed = Prism.parse(output)
     unless parsed.success?
@@ -325,6 +326,7 @@ class RBX
     expect(/</)
     name = expect(/[A-Za-z][\w-]*/)
     component = name.match?(/\A[A-Z]/)
+    @on_component_tag&.call(name, line) if component && name != "JavaScriptImportMap"
     attributes = []
     until @input.check(%r{\s*/?>})
       expect(/\s+/)

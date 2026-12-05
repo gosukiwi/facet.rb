@@ -12,6 +12,7 @@ class BuildViews
     @build = File.realpath(build)
     @compiled_views = {}
     @client_views = {}
+    @mail_component_tags = []
     @styles = CSSModules.new(@root, @build)
     @javascript_import_map = Facet::JavaScriptPins.new(@root).import_map_html unless mail_only
   end
@@ -23,6 +24,17 @@ class BuildViews
 
       output = compile(File.realpath(source), mail: true)
       output.delete_prefix("#{@build}/")
+    end
+  end
+
+  def validate_mail_components
+    return if @mail_component_tags.empty?
+
+    client_owners = browser_components.map { |component| component.owner.delete_prefix("::") }
+    @mail_component_tags.each do |source, line, name|
+      if client_owners.include?(name)
+        raise "#{source}:#{line}: client component <#{name}> is not allowed in mail views"
+      end
     end
   end
 
@@ -55,8 +67,10 @@ class BuildViews
       @styles.import(source, line, requested)
     end
     import_map = @javascript_import_map unless mail
+    track_tag = ->(name, line) { @mail_component_tags << [source, line, name] } if mail
     compiled = RBX.new(File.read(source), source).compile(client: client, browser_output: browser_output,
-                                                         resolve_css: resolve_css, javascript_import_map: import_map) do |requested, line|
+                                                         resolve_css: resolve_css, javascript_import_map: import_map,
+                                                         on_component_tag: track_tag) do |requested, line|
       resolve_view_import(source, output, requested, line, mail: mail)
     end
     @client_views[client] = compiled.browser_component if client

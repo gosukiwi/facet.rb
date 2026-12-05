@@ -39,6 +39,40 @@ class RoutesTest < Minitest::Test
     FileUtils.remove_entry(@root)
   end
 
+  def test_mail_view_rejects_a_client_tag_loaded_by_a_page
+    write("client/tally.client.rbx", <<~RBX)
+      class Counter
+        def render(label:)
+          <button>{label}</button>
+        end
+      end
+    RBX
+    write("app/page.rbx", <<~RBX)
+      require_relative "../client/tally.client.rbx"
+
+      module HomePage
+        def self.render(_operations, _params)
+          <Counter label="Count" />
+        end
+      end
+    RBX
+    write("mailers/welcome.rbx", <<~RBX)
+      module WelcomeMail
+        def self.render
+          <main>
+            <Counter
+              label="Count"
+            />
+          </main>
+        end
+      end
+    RBX
+
+    output, status = build
+    refute status.success?, output
+    assert_match(%r{mailers/welcome.rbx:4: .*<Counter>.*not allowed in mail views}, output)
+  end
+
   def test_layout_embeds_the_recorded_import_map_before_the_module_script
     page("app/page.rbx", "HomePage", "<p>Home</p>")
     write("app/layout.rbx", <<~RBX)
