@@ -38,6 +38,20 @@ class HTTPTest < Minitest::Test
     assert_raises(ArgumentError) { Response.redirect("/").with_cookie("ok\r\nInjected: bad") }
   end
 
+  def test_multiple_cookies_survive_response_copies_reload_and_https
+    response = Response.new(200, 'text/html', '<p>ok</p>')
+      .with_cookie('theme=dark; Path=/')
+      .with_session_cookie('session=abc; Path=/')
+      .no_store
+    response = HTTP.with_live_reload(response, 'abc')
+    connection = HTTP::Connection.new(nil, '.', 'https://example.test', nil, '', nil, 0)
+    connection.finish(response)
+    output = connection.instance_variable_get(:@output)
+    assert_includes output, "Set-Cookie: theme=dark; Path=/; Secure\r\n"
+    assert_includes output, "Set-Cookie: session=abc; Path=/; Secure\r\n"
+    assert_includes output, "Cache-Control: no-store\r\n"
+  end
+
   def test_private_response_keeps_no_store_after_live_reload
     response = Response.new(200, "text/html", "<main>Draft</main>").no_store
     socket = StringIO.new
@@ -158,12 +172,17 @@ class HTTPTest < Minitest::Test
       File.write(File.join(build, "assets", "private.txt"), "fixture")
       File.write(File.join(build, "assets", "facet.js"), "export const facet = true;\n")
       File.write(File.join(build, "assets", "ruby-jsx.js"), "retired")
+      File.write(File.join(build, "assets", "focus_ref.mjs"), "export const focus = true;\n")
 
       request = ->(path) { HTTP.read_request(StringIO.new("GET #{path} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"), build, ORIGIN, "fixture") }
       script = request.call("/assets/facet.js")
       assert_equal 200, script.code
       assert_equal "text/javascript; charset=utf-8", script.type
       assert_equal "export const facet = true;\n", script.body
+      focus = request.call("/assets/focus_ref.mjs")
+      assert_equal 200, focus.code
+      assert_equal "text/javascript; charset=utf-8", focus.type
+      assert_equal "export const focus = true;\n", focus.body
       assert_equal 404, request.call("/assets/ruby-jsx.js").code
 
       asset = HTTP.asset(build, "client/component.wasm")
@@ -173,6 +192,23 @@ class HTTPTest < Minitest::Test
       %w[client/missing.wasm private.txt client/../private.txt].each do |name|
         assert_equal 404, HTTP.asset(build, name).code
       end
+    end
+  end
+
+  def test_serves_built_app_adapters_as_javascript
+    Dir.mktmpdir("facet-adapters") do |build|
+      FileUtils.mkdir_p(File.join(build, "assets/adapters"))
+      script = "export function mount() {}"
+      File.write(File.join(build, "assets/adapters/markdown_preview.js"), script)
+      File.write(File.join(build, "assets/adapters/internal.txt"), "fixture")
+
+      response = HTTP.asset(build, "adapters/markdown_preview.js")
+      assert_equal 200, response.code
+      assert_equal "text/javascript; charset=utf-8", response.type
+      assert_equal script, response.body
+      assert_equal 404, HTTP.asset(build, "adapters/missing.js").code
+      assert_equal 404, HTTP.asset(build, "adapters/../facet.js").code
+      assert_equal 404, HTTP.asset(build, "adapters/internal.txt").code
     end
   end
 

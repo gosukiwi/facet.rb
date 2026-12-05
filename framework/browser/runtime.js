@@ -1,4 +1,6 @@
-import { componentRequest } from "./component_request.mjs";
+import { componentRequest, componentTurn, jsonResponse } from "./component_request.mjs";
+import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript_adapters.mjs";
+import { commitWithFocus } from "./focus_ref.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
@@ -41,10 +43,14 @@ function readOutput(ruby, pointer) {
   return decoder.decode(new Uint8Array(ruby.memory.buffer, pointer, ruby.output_length()));
 }
 
+function ownsNativeElement(root, element) {
+  return element.closest(componentSelector) === root && !element.closest(adapterSelector);
+}
+
 function bindingFor(root, event) {
   const attribute = eventPrefix + event.type;
   for (const node of event.composedPath()) {
-    if (node instanceof Element && node.closest(componentSelector) === root) {
+    if (node instanceof Element && ownsNativeElement(root, node)) {
       const handler = node.getAttribute(attribute);
       if (handler) return handler;
     }
@@ -54,7 +60,7 @@ function bindingFor(root, event) {
 
 function formSubmission(root, event) {
   const form = event.target;
-  if (!(form instanceof HTMLFormElement) || form.closest(componentSelector) !== root) return;
+  if (!(form instanceof HTMLFormElement) || !ownsNativeElement(root, form)) return;
 
   const handler = form.getAttribute("data-ruby-on-response");
   if (!handler) return;
@@ -78,34 +84,57 @@ function mountEvents(root, signal) {
   let previous;
   let connection;
   const pendingForms = new WeakSet();
-  const dispatchGet = componentRequest(root, signal, deliver);
+  const dispatchRequest = componentRequest(root, signal, deliver);
+  const adapters = javascriptAdapters(root, componentSelector, signal, dispatchPayload);
 
-  function runRequestedGet() {
+  function drainCommands() {
     const { ruby, handle } = connection;
-    const command = readOutput(ruby, ruby.request(handle));
-    if (command) dispatchGet(JSON.parse(command)).catch(console.error);
+    return readOutput(ruby, ruby.request(handle));
+  }
+
+  function dispatchCommands(command) {
+    for (const request of JSON.parse(command)) dispatchRequest(request).catch(console.error);
+  }
+
+  function runRequestedCommands() {
+    const command = drainCommands();
+    if (command) dispatchCommands(command);
   }
 
   function deliver(handler, status, body) {
+    if (signal.aborted || !root.isConnected) return;
     const { ruby, handle, morphdom } = connection;
-    let payload = JSON.stringify({ type: "response", handler, status, body });
+    let payload = JSON.stringify({ kind: "response", handler, status, body });
     if (encoder.encode(payload).length > ruby.input_capacity()) {
-      payload = JSON.stringify({ type: "response", handler, status: 0, body: null });
+      payload = JSON.stringify({ kind: "response", handler, status: 0, body: null });
     }
-    const pointer = ruby.update(handle, writeInput(ruby, payload));
-    const result = JSON.parse(readOutput(ruby, pointer));
-    patch(result.markup, morphdom);
-    runRequestedGet();
+    const result = componentTurn(() => {
+      const pointer = ruby.update(handle, writeInput(ruby, payload));
+      const result = JSON.parse(readOutput(ruby, pointer));
+      commit(result.markup, ruby, handle, morphdom);
+      return result;
+    }, drainCommands, dispatchCommands);
     if (result.location) {
       const destination = new URL(result.location, location.href);
       if (destination.origin === location.origin) location.assign(destination);
     }
   }
 
+  function commit(markup, ruby, handle, morphdom) {
+    commitWithFocus(root, signal, () => readOutput(ruby, ruby.focus(handle)), () => patch(markup, morphdom));
+  }
+
   function patch(markup, morphdom) {
     if (markup === previous) return;
+    const ownershipChanges = [];
     morphdom(root, markup, {
+      getNodeKey(node) {
+        const key = node.getAttribute?.("id") || node.id;
+        if (key && !insideAdapter(node)) return key;
+      },
       onBeforeElUpdated(current, next) {
+        adapters.prepare(current, next);
+        if (current.matches(adapterSelector) !== next.matches(adapterSelector)) ownershipChanges.push(current);
         if (current !== root && (current.matches(componentSelector) || next.matches(componentSelector))) {
           if (current.dataset.rubyComponent === next.dataset.rubyComponent &&
               current.dataset.rubyProps === next.dataset.rubyProps) return false;
@@ -115,8 +144,24 @@ function mountEvents(root, signal) {
         }
         return !current.isEqualNode(next);
       },
+      onBeforeElChildrenUpdated(current, next) {
+        return !adapters.preservesChildren(current, next);
+      },
+      onNodeDiscarded(node) {
+        adapters.remove(node);
+      },
     });
     previous = markup;
+    ownershipChanges.forEach(discover);
+    adapters.sync();
+  }
+
+  function dispatchPayload(payload) {
+    const { ruby, handle, morphdom } = connection;
+    componentTurn(() => {
+      const pointer = ruby.update(handle, writeInput(ruby, payload));
+      commit(readOutput(ruby, pointer), ruby, handle, morphdom);
+    }, drainCommands, dispatchCommands);
   }
 
   function dispatch(event) {
@@ -142,34 +187,19 @@ function mountEvents(root, signal) {
     });
 
     ready.then((state) => {
-      if (!state || signal.aborted) return;
-      const { ruby, handle, morphdom } = state;
-      const pointer = ruby.update(handle, writeInput(ruby, payload));
-      patch(readOutput(ruby, pointer), morphdom);
-      runRequestedGet();
+      if (!state || signal.aborted || !root.isConnected) return;
+      dispatchPayload(payload);
     }).catch(console.error);
   }
 
   async function submit({ form, handler, url, body }) {
     pendingForms.add(form);
     try {
-      let status = 0;
-      let responseBody = null;
-      try {
-        const response = await fetch(url, {
-          method: "POST", body, headers: { Accept: "application/json" }, redirect: "error", signal,
-        });
-        const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
-        if (type === "application/json") {
-          responseBody = await response.json();
-          status = response.status;
-        }
-      } catch (error) {
-        if (signal.aborted) return;
-        console.error(error);
-      }
+      const [status, responseBody] = await jsonResponse(
+        () => ({ url, options: { method: "POST", body } }), signal,
+      );
 
-      if (signal.aborted || !form.isConnected || form.closest(componentSelector) !== root) return;
+      if (signal.aborted || !form.isConnected || !ownsNativeElement(root, form)) return;
       deliver(handler, status, responseBody);
     } finally {
       pendingForms.delete(form);
@@ -177,16 +207,17 @@ function mountEvents(root, signal) {
   }
 
   const ready = Promise.all([componentFor(root), import("./morphdom.js")]).then(([ruby, library]) => {
-    if (signal.aborted) return;
+    if (signal.aborted || !root.isConnected) return;
     const handle = ruby.mount(writeInput(ruby, root.dataset.rubyProps));
+    connection = { ruby, handle, morphdom: library.default };
     try {
-      patch(readOutput(ruby, ruby.value(handle)), library.default);
+      commit(readOutput(ruby, ruby.value(handle)), ruby, handle, library.default);
     } catch (error) {
+      connection = undefined;
       ruby.unmount(handle);
       throw error;
     }
-    connection = { ruby, handle, morphdom: library.default };
-    runRequestedGet();
+    runRequestedCommands();
     return connection;
   });
   ready.catch(console.error);
@@ -196,6 +227,7 @@ function mountEvents(root, signal) {
 
   return {
     ready,
+    sweepAdapters: adapters.sweep,
     release() {
       if (connection) connection.ruby.unmount(connection.handle);
     },
@@ -205,9 +237,10 @@ function mountEvents(root, signal) {
 function mount(root) {
   if (mounted.has(root) || !root.isConnected) return;
   const controller = new AbortController();
-  const { ready, release } = mountEvents(root, controller.signal);
+  const { ready, sweepAdapters, release } = mountEvents(root, controller.signal);
   mounted.set(root, {
     ready,
+    sweepAdapters,
     detach() {
       controller.abort();
       release();
@@ -222,25 +255,37 @@ function detach(root) {
   state.detach();
 }
 
-export async function componentReady(root) {
-  const state = mounted.get(root);
-  if (!state) throw new Error("No browser component was discovered at this element");
-  await state.ready;
-}
-
 function componentRoots(node) {
   if (!(node instanceof Element)) return [];
   const descendants = [...node.querySelectorAll(componentSelector)];
   return node.matches(componentSelector) ? [node, ...descendants] : descendants;
 }
 
+export async function componentsReady(container) {
+  // Let the observer discover any component roots added with this container.
+  await Promise.resolve();
+  const roots = componentRoots(container).filter(root => !insideAdapter(root));
+  await Promise.all(roots.map(root => {
+    const state = mounted.get(root);
+    if (!state) throw new Error("No browser component was discovered at this element");
+    return state.ready;
+  }));
+}
+
 function discover(node) {
-  componentRoots(node).forEach(mount);
+  for (const root of componentRoots(node)) {
+    if (insideAdapter(root)) detach(root);
+    else mount(root);
+  }
 }
 
 discover(document.documentElement);
 new MutationObserver((mutations) => {
   for (const mutation of mutations) {
+    if (mutation.removedNodes.length) {
+      const owner = mutation.target.closest(componentSelector);
+      mounted.get(owner)?.sweepAdapters();
+    }
     for (const node of mutation.removedNodes) {
       for (const root of componentRoots(node)) {
         if (!root.isConnected) detach(root);

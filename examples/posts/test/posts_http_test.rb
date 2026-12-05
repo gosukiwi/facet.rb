@@ -5,6 +5,7 @@ require "socket"
 require "open3"
 require_relative "disposable_database"
 require "sqlite3"
+require_relative "../../../framework/test_web_driver"
 
 class PostsHTTPTest < Minitest::Test
   include DisposableDatabase
@@ -137,7 +138,55 @@ class PostsHTTPTest < Minitest::Test
     end
   end
 
+  def test_browser_validation_preserves_values_and_focuses_invalid_field
+    skip "Set FACET_BROWSER to run browser checks" unless ENV["FACET_BROWSER"]
+    skip "Build the posts app first" unless File.executable?(SERVER)
+    with_database do |database|
+      @database = database
+      migrate_database
+      start_server(loopback: true)
+      driver = Facet::TestWebDriver.new(File.dirname(database)).start
+      driver.navigate("#{@origin}/signup")
+      driver.fill_in(driver.elements('[name="email"]').first, "browser@example.org")
+      driver.fill_in(driver.elements('[name="password"]').first, "correct horse")
+      driver.evaluate('document.querySelector("form button").click()')
+      assert browser_wait(driver, 'location.pathname === "/account"'), "Signup did not complete"
+
+      [[" ", "Draft body", "title"], ["Draft title", " ", "body"]].each do |title, body, field|
+        driver.navigate("#{@origin}/posts/mine")
+        driver.fill_in(driver.elements('[name="title"]').first, title)
+        driver.fill_in(driver.elements('[name="body"]').first, body)
+        assert browser_wait(driver, %q{document.querySelector('[aria-label="Body character count"]').textContent.startsWith(arguments[0] + " ")}, body.length), "Form did not mount"
+        driver.evaluate(%q{document.querySelector('[name="title"]').focus()}) if field == "body"
+        driver.evaluate(%q{document.querySelector('form[action="/posts"] button').click()})
+        assert browser_wait(driver, %q{document.querySelector('form[action="/posts"] [role="alert"]').textContent.includes("Enter a title and body.")}), "Validation error did not appear"
+        assert_equal [title, body, field], driver.evaluate(<<~JS)
+          return [document.querySelector('[name="title"]').value,
+                  document.querySelector('[name="body"]').value,
+                  document.activeElement.name];
+        JS
+      end
+    ensure
+      driver&.close
+      stop_server
+    end
+  end
+
   private
+
+  def browser_wait(driver, condition, *args)
+    driver.evaluate(<<~JS, *args, async: true)
+      const args = arguments;
+      const done = args[args.length - 1];
+      const deadline = Date.now() + 5000;
+      function poll() {
+        if ((function() { return #{condition}; }).apply(null, args)) return done(true);
+        if (Date.now() >= deadline) return done(false);
+        setTimeout(poll, 25);
+      }
+      poll();
+    JS
+  end
 
   def migrate_database
     command = ENV["FACET_TEST_PG_URL"] ? "facet" : SERVER
@@ -145,9 +194,9 @@ class PostsHTTPTest < Minitest::Test
     assert status.success?, output
   end
 
-  def start_server
+  def start_server(loopback: false)
     @port = TCPServer.open("127.0.0.1", 0) { |socket| socket.addr[1] }
-    @origin = "https://authors.example"
+    @origin = loopback ? "http://127.0.0.1:#{@port}" : "https://authors.example"
     env = {"FACET_ENV" => "production", "FACET_BIND" => "127.0.0.1", "FACET_PORT" => @port.to_s,
            "FACET_ORIGIN" => @origin, "FACET_DATABASE" => @database}
     @server = IO.popen([env, [SERVER, SERVER]], err: [:child, :out])

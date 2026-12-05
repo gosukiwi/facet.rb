@@ -77,15 +77,16 @@ module HTTP
 
     script = "<script>setInterval(async()=>{try{const r=await fetch('/__facet/version',{cache:'no-store'});if(r.ok && await r.text()!=='#{version}') location.reload()}catch{}},500)</script>"
     # The HTML parser handles trailing scripts in the document body.
-    Response.new(response.code, response.type, response.body + script, response.location, response.set_cookie, response.cache_control)
+    Response.new(response.code, response.type, response.body + script, response.location, response.set_cookie, response.cache_control, response.session_cookie)
   end
 
   def self.asset(build, name)
-    allowed = ["facet.js", "component_request.mjs", "morphdom.js", "wasi/index.js", "wasi/wasi.js", "wasi/wasi_defs.js",
+    allowed = ["facet.js", "component_request.mjs", "focus_ref.mjs", "javascript_adapters.mjs", "morphdom.js", "wasi/index.js", "wasi/wasi.js", "wasi/wasi_defs.js",
                "wasi/fd.js", "wasi/fs_mem.js", "wasi/fs_opfs.js", "wasi/debug.js", "wasi/strace.js"]
     client_module = name.match?(%r{\Aclient/[a-z][a-z0-9_]*\.wasm\z})
+    adapter = name.match?(%r{\Aadapters/[a-z][a-z0-9_]*\.js\z})
     stylesheet = name == "global.css" || name == "modules.css"
-    return Response.text("Not found", 404) unless allowed.include?(name) || client_module || stylesheet
+    return Response.text("Not found", 404) unless allowed.include?(name) || client_module || adapter || stylesheet
 
     file = File.join(build, "assets", name)
     return Response.text("Not found", 404) unless File.file?(file)
@@ -114,15 +115,25 @@ module HTTP
                417 => "Expectation Failed", 422 => "Unprocessable Content", 500 => "Internal Server Error",
                503 => "Service Unavailable"}.freeze
 
-  def self.response_head(response, keep_alive)
+  def self.response_head(response, keep_alive, secure_cookies = false)
     reason = REASONS.fetch(response.code, "")
     head = "HTTP/1.1 #{response.code} #{reason}\r\nContent-Type: ".b
     head << response.type.b << "\r\n"
     head << "Content-Length: #{response.body.bytesize}\r\n" if response_has_body?(response)
     head << "X-Content-Type-Options: nosniff\r\nConnection: #{keep_alive ? 'keep-alive' : 'close'}\r\n"
     head << "Location: ".b << response.location.b << "\r\n" unless response.location.empty?
-    head << "Set-Cookie: ".b << response.set_cookie.b << "\r\n" unless response.set_cookie.empty?
+    append_cookie(head, response.set_cookie, secure_cookies)
+    append_cookie(head, response.session_cookie, secure_cookies)
     head << "Cache-Control: ".b << response.cache_control.b << "\r\n" unless response.cache_control.empty?
     head << "\r\n"
   end
+
+  def self.append_cookie(head, cookie, secure_cookies)
+    return if cookie.empty?
+
+    head << "Set-Cookie: ".b << cookie.b
+    head << "; Secure" if secure_cookies
+    head << "\r\n"
+  end
+  private_class_method :append_cookie
 end

@@ -11,7 +11,7 @@ module Facet
   class Build
     ROOT = File.expand_path("..", __dir__)
     VERSION = "spinel 2026.11.29 (355f03cb)"
-    EXPORTS = %w[mount value request update unmount].map { |name| "FacetClient.#{name}" }.join(",")
+    EXPORTS = %w[mount value request focus update unmount].map { |name| "FacetClient.#{name}" }.join(",")
     ARTIFACTS = %w[views generated assets server.rb server].freeze
 
     def initialize(app, env = ENV)
@@ -130,6 +130,8 @@ module Facet
     end
 
     def compile_browser(stage, components, packages, cache = nil)
+      assets = File.join(stage, "assets")
+      copy_app_adapters(assets)
       return if components.empty?
 
       # Spin's link flags contain native objects. WASI only shares the Ruby load paths.
@@ -138,12 +140,23 @@ module Facet
       raise "The app's Facet package must provide facet/browser" unless runtime
 
       browser = File.join(runtime, "browser")
-      assets = File.join(stage, "assets")
       copy_browser_assets(browser, assets)
       raise "Set WASI_SDK to the WASI SDK 34 directory" unless File.executable?(File.join(@sdk, "bin/clang"))
 
       host = File.join(browser, "host.c")
       components.each { |component| compile_client(stage, component, includes, host, cache) }
+    end
+
+    def copy_app_adapters(assets)
+      directory = File.join(@app, "assets/adapters")
+      files = Dir.glob("*.js", base: directory).select do |name|
+        name.match?(/\A[a-z][a-z0-9_]*\.js\z/) && File.file?(File.join(directory, name))
+      end
+      return if files.empty?
+
+      target = File.join(assets, "adapters")
+      FileUtils.mkdir_p(target)
+      files.each { |name| FileUtils.cp(File.join(directory, name), target) }
     end
 
     def copy_browser_assets(browser, assets)
@@ -158,7 +171,9 @@ module Facet
       raise "Missing browser assets in the declared Facet package. Run npm ci for a source checkout." unless File.file?(File.join(shim, "index.js")) && File.file?(morphdom)
 
       FileUtils.mkdir_p([File.join(assets, "client"), File.join(assets, "wasi")])
-      FileUtils.cp(File.join(browser, "component_request.mjs"), assets)
+      %w[component_request.mjs focus_ref.mjs javascript_adapters.mjs].each do |script|
+        FileUtils.cp(File.join(browser, script), assets)
+      end
       FileUtils.cp(File.join(browser, "runtime.js"), File.join(assets, "facet.js"))
       FileUtils.cp(morphdom, File.join(assets, "morphdom.js"))
       FileUtils.cp(Dir[File.join(shim, "*.js")], File.join(assets, "wasi"))

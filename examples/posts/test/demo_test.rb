@@ -18,8 +18,7 @@ class DemoTest < Minitest::Test
       assert status.success?, error
       email, password = output.lines.map { |line| line.split(": ", 2).last.strip }
       operations = Application.operations(directory, [path])
-      token = operations.accounts.login(email, password, "").token
-      author_id = operations.accounts.author_id(token)
+      author_id = operations.accounts.login(email, password).author_id
       assert_operator author_id, :>, 0
       public_posts = operations.posts.list_posts
       assert_equal 1, public_posts.size
