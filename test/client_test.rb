@@ -107,13 +107,14 @@ class ClientTest < Minitest::Test
         def submitted(response)
           if response.status == 422
             @error = response.body.first
+            ref(:error).focus
           else
             response.navigate("/posts/#{response.body.fetch('id')}")
           end
         end
 
         def render
-          <form method="post" action="/posts" on_response={:submitted}><p>{@error}</p></form>
+          <form method="post" action="/posts" on_response={:submitted}><p ref={:error}>{@error}</p></form>
         end
       end
     RBX
@@ -126,11 +127,17 @@ class ClientTest < Minitest::Test
         rejected = payload.merge("status" => 422, "body" => ["Try again"])
         saved = payload.merge("status" => 201, "body" => {"id" => 42})
         invalid = JSON.parse(FacetClient.update(handle, JSON.generate(rejected)))
+        first_focus = FacetClient.focus(handle)
+        repeated = JSON.parse(FacetClient.update(handle, JSON.generate(rejected)))
+        repeated_focus = FacetClient.focus(handle)
         created = JSON.parse(FacetClient.update(handle, JSON.generate(saved)))
-        puts JSON.generate([invalid.fetch("markup").include?("<p>Try again</p>"), invalid.fetch("location"), created.fetch("location")])
+        puts JSON.generate([invalid.fetch("markup").include?('data-ruby-ref="error">Try again</p>'),
+                            repeated.fetch("markup") == invalid.fetch("markup"),
+                            first_focus, repeated_focus, FacetClient.focus(handle),
+                            invalid.fetch("location"), created.fetch("location")])
       RUBY
 
-      assert_equal [true, "", "/posts/42"], result
+      assert_equal [true, true, "error", "error", "", "", "/posts/42"], result
     end
   end
 
