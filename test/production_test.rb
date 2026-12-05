@@ -21,6 +21,7 @@ class ProductionTest < Minitest::Test
 
       with_server(app, build, workers: "1", shutdown_timeout: "2") do |_pid, port|
         check_request_reporting(app, port, keep_alive_after_error: true)
+        refute File.exist?(File.join(app, "supervisor-reporting")), "the supervisor ran the reporting hook"
       end
 
       log = File.join(app, "server.log")
@@ -34,6 +35,37 @@ class ProductionTest < Minitest::Test
         end
       ensure
         stop_server(pid)
+      end
+    end
+  end
+
+  def test_compiled_reporter_can_wait_while_another_handler_responds
+    skip "Set SPINEL_DIR for the compiled reporting test" unless ENV["SPINEL_DIR"]
+
+    Dir.mktmpdir("facet-reporting-slots") do |app|
+      write_app(app)
+      write_reporting_routes(app)
+      Facet::Build.new(app).run
+
+      release = File.join(app, "release-reporter")
+      env = {"FACET_HANDLERS_PER_WORKER" => "2", "SPINEL_WORKERS" => "1", "WAIT_IN_REPORTER" => "1"}
+      with_server(app, File.join(app, "build"), workers: "1", shutdown_timeout: "2", extra_env: env) do |_pid, port|
+        failing = request(port, "/items/exception")
+        wait_until { File.exist?(File.join(app, "reporter-waiting")) }
+        healthy = request(port, "/")
+        assert IO.select([healthy], nil, nil, 2), "a blocked reporter stalled an unrelated request"
+        assert_equal [200, "ready"], response(healthy)
+        assert_nil IO.select([failing], nil, nil, 0)
+
+        File.write(release, "")
+        status, body, headers = response_with_headers(failing)
+        assert_equal [500, "Internal server error"], [status, body]
+        events = request_events(app).select { |event| event["request_id"] == headers.fetch("x-request-id") }
+        assert_equal [500], events.map { |event| event.fetch("status") }
+      ensure
+        File.write(release, "")
+        failing&.close
+        healthy&.close
       end
     end
   end
@@ -240,7 +272,16 @@ class ProductionTest < Minitest::Test
 
         module Application
           def self.reporting
+            if ENV["FACET_ENV"] == "production" && ENV["FACET_WORKER"] != "1"
+              File.write(File.join(ENV.fetch("FIXTURE_DIRECTORY"), "supervisor-reporting"), "")
+            end
             reporter = ->(error, context) do
+              if ENV["WAIT_IN_REPORTER"] == "1"
+                directory = ENV.fetch("FIXTURE_DIRECTORY")
+                File.write(File.join(directory, "reporter-waiting"), "")
+                release = File.join(directory, "release-reporter")
+                sleep(0.01) until File.exist?(release)
+              end
               fields = context.merge("event" => "fixture_report", "exception_class" => error.class.name)
               puts JSON.generate(fields)
               raise "private-reporter-failure"

@@ -117,13 +117,13 @@ class BuildRoutes
 
     RUBY
     entry += jobs_entry(operations_build)
-    entry += "Facet::Reporting.configure(reporting.call) if defined?(Facet::Reporting)\n\n"
     entry += route_lines.join("\n")
     entry += <<~RUBY
 
       if ENV["FACET_ENV"] == "production"
         #{"raise \"Production requires a release build\"" if @dev_version}
         if ENV["FACET_WORKER"] == "1"
+          Facet::Reporting.configure(reporting.call) if defined?(Facet::Reporting)
           operations_slots = Array.new(ENV.fetch("FACET_HANDLERS_PER_WORKER").to_i) do
             Routes.handler_slot(#{operations_build}, ARGV.drop(1))
           end
@@ -132,6 +132,7 @@ class BuildRoutes
           HTTP::Production.new(Facet::EXECUTABLE, ARGV).run
         end
       else
+        Facet::Reporting.configure(reporting.call) if defined?(Facet::Reporting)
         port = ARGV.fetch(0, "3000").to_i
         slot = Routes.handler_slot(#{operations_build}, ARGV.drop(1))
         HTTP.run(Facet::BUILD_DIR, port, slot#{", #{@dev_version.dump}" if @dev_version})

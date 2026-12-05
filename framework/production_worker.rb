@@ -9,7 +9,6 @@ module HTTP
       @deadline = deadline
       @response = nil
       @report = connection.report
-      @error = nil
     end
 
     def run(build, operations)
@@ -20,14 +19,15 @@ module HTTP
 
       @response = response
     rescue StandardError, ScriptError => error
-      @error = error
       @response = Response.text("Internal server error", 500)
+      # Keep the reporter on the handler slot so it can wait without stalling the socket loop.
+      @report&.complete(@response.code, error)
     end
 
     def deliver(stopping)
       return if @connection.socket.closed?
 
-      @connection.finish(@response, stopping, @error)
+      @connection.finish(@response, stopping)
       @connection.write
     end
 
