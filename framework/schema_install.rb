@@ -7,7 +7,7 @@ module Facet
   class SchemaInstall
     SCHEMAS = {
       jobs: { name: "background_jobs", label: "Background jobs", path: "jobs", next: "Next: facet build, facet migrate, ./build/server worker" },
-      cache: { name: "cache", label: "Cache", path: "cache", next: "Next: facet migrate" }
+      cache: { name: "facet_cache", label: "Cache", path: "cache", next: "Next: facet build, facet migrate" }
     }.freeze
 
     def initialize(app, schema)
