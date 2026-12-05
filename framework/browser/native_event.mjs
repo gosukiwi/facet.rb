@@ -28,7 +28,7 @@ export function effectQueue(isActive) {
   };
 }
 
-export function scheduleTurn(update, event, takeFocus, drainCommands, enqueue, apply) {
+export function scheduleTurn(update, event, takeFocus, drainCommands, enqueue, apply, prepare = commands => commands) {
   let result;
   let focus;
   let commands;
@@ -39,5 +39,6 @@ export function scheduleTurn(update, event, takeFocus, drainCommands, enqueue, a
     focus = takeFocus();
     commands = drainCommands();
   }
+  commands = prepare(commands);
   enqueue(() => apply(result, focus, commands));
 }

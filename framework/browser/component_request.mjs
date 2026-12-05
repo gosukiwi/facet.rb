@@ -22,17 +22,26 @@ export function componentRequest(root, lifetime, deliver) {
     pendingPost?.abort();
   }, { once: true });
 
-  return async function dispatch(request) {
+  function prepare(request) {
     const isPost = request.type === "post";
+    let reservation;
+    if (!isPost) {
+      pendingGet?.abort();
+      pendingGet = undefined;
+      if (request.type !== "cancel" && !lifetime.aborted) {
+        reservation = new AbortController();
+        pendingGet = reservation;
+      }
+    }
+    return () => launch(request, isPost, reservation);
+  }
+
+  async function launch(request, isPost, reservation) {
     if (isPost) {
       if (pendingPost || lifetime.aborted) return;
-    } else {
-      pendingGet?.abort();
-      if (request.type === "cancel" || lifetime.aborted) return;
-    }
-    const controller = new AbortController();
+    } else if (!reservation || reservation.signal.aborted || pendingGet !== reservation || lifetime.aborted) return;
+    const controller = isPost ? new AbortController() : reservation;
     if (isPost) pendingPost = controller;
-    else pendingGet = controller;
     const [status, body] = await jsonResponse(() => {
       const url = new URL(request.url, root.baseURI);
       if (!isPost) for (const [key, value] of Object.entries(request.query)) url.searchParams.set(key, value);
@@ -45,5 +54,9 @@ export function componentRequest(root, lifetime, deliver) {
     } else if (pendingGet === controller) pendingGet = undefined;
     if (controller.signal.aborted || !root.isConnected) return;
     deliver(request.handler, status, body);
-  };
+  }
+
+  function dispatch(request) { return prepare(request)(); }
+  dispatch.prepare = prepare;
+  return dispatch;
 }

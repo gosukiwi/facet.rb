@@ -117,9 +117,10 @@ function mountEvents(root, signal) {
       enqueue,
       (result, focus, commands) => {
         commitWithFocus(root, signal, () => focus, () => patch(result.markup, morphdom));
-        if (commands) dispatchCommands(commands);
+        for (const launch of commands) launch().catch(console.error);
         if (result.destination && result.destination.origin === location.origin) location.assign(result.destination);
       },
+      commands => commands ? JSON.parse(commands).map(request => dispatchRequest.prepare(request)) : [],
     );
   }
 
@@ -227,15 +228,15 @@ function mountEvents(root, signal) {
   const ready = Promise.all([componentFor(root), import("./morphdom.js")]).then(([ruby, library]) => {
     if (signal.aborted || !root.isConnected) return;
     const handle = ruby.mount(writeInput(ruby, root.dataset.rubyProps));
-    connection = { ruby, handle, morphdom: library.default };
     try {
       commit(readOutput(ruby, ruby.value(handle)), ruby, handle, library.default);
+      connection = { ruby, handle, morphdom: library.default };
+      runRequestedCommands();
     } catch (error) {
       connection = undefined;
       ruby.unmount(handle);
       throw error;
     }
-    runRequestedCommands();
     return connection;
   });
   ready.catch(console.error);

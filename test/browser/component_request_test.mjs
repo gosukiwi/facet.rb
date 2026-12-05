@@ -147,3 +147,42 @@ test("non-JSON and malformed JSON POST responses report failure", async t => {
   await dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
   assert.deepEqual(deliveries, [["saved", 0, null], ["saved", 0, null]]);
 });
+
+test("scheduled GET turns invalidate old replies before committing and launch only the newest", async t => {
+  const { effectQueue, scheduleTurn } = await import("../../framework/browser/native_event.mjs");
+  const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
+  const pending = [];
+  const deliveries = [];
+  t.mock.method(globalThis, "fetch", (url, options) => new Promise(resolve => pending.push({ url, signal: options.signal, resolve })));
+  const dispatch = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
+  const get = q => ({ type: "get", url: "/search", query: { q }, handler: "received" });
+  const old = dispatch(get("old"));
+  const queue = effectQueue(() => true);
+  const turn = request => scheduleTurn(() => ({}), null, () => "", () => request, queue,
+    (_result, _focus, launch) => launch(), command => dispatch.prepare(command));
+  turn(get("middle"));
+  turn(get("new"));
+  pending[0].resolve(Response.json({ text: "old" }));
+  await old;
+  assert.deepEqual(deliveries, []);
+  assert.equal(pending.length, 1);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(pending.length, 2);
+  assert.equal(pending[1].url.searchParams.get("q"), "new");
+  pending[1].resolve(Response.json({ text: "new" }));
+});
+
+test("a scheduled cancel suppresses an old response before its patch", async t => {
+  const { effectQueue, scheduleTurn } = await import("../../framework/browser/native_event.mjs");
+  const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
+  let finish;
+  const deliveries = [];
+  t.mock.method(globalThis, "fetch", () => new Promise(resolve => { finish = resolve; }));
+  const dispatch = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
+  const old = dispatch({ type: "get", url: "/search", query: {}, handler: "received" });
+  scheduleTurn(() => ({}), null, () => "", () => ({ type: "cancel" }), effectQueue(() => true),
+    (_result, _focus, launch) => launch(), command => dispatch.prepare(command));
+  finish(Response.json({ text: "old" }));
+  await old;
+  assert.deepEqual(deliveries, []);
+});
