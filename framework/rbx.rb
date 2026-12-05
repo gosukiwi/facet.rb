@@ -171,6 +171,16 @@ class RBX
       # Preserve any rescue or ensure clauses already in the render body.
       start = "; #{previous} = ::Fiber[:facet_mail_render]; ::Fiber[:facet_mail_render] = true; begin; "
       finish = "; end; ensure; ::Fiber[:facet_mail_render] = #{previous}; "
+      # Default arguments run before the method body establishes the mail scope.
+      if (parameters = node.parameters)
+        defaults = parameters.optionals + parameters.keywords.grep(Prism::OptionalKeywordParameterNode)
+        defaults.each do |parameter|
+          location = parameter.value.location
+          edits << [location.start_offset, 0, "(begin#{start}"]
+          edits << [location.end_offset, 0, finish + "end)"]
+        end
+      end
+
       if node.equal_loc
         edits << [node.equal_loc.start_offset, node.equal_loc.length, start]
         edits << [node.location.end_offset, 0, finish + "end"]

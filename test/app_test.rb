@@ -117,6 +117,14 @@ class AppTest < Minitest::Test
               </div>
             end
           end
+
+          module DefaultMail
+            def self.render(content: (
+              <SharedCounter interactive={true} />
+            ))
+              content
+            end
+          end
         end
 
         module PreviewScope
@@ -138,6 +146,8 @@ class AppTest < Minitest::Test
           def self.get(_operations, params)
             if params["shared"]
               Response.text(EmailScope::WelcomeMail.render(interactive: params["shared"] == "client").markup)
+            elsif params["default"]
+              Response.text(EmailScope::DefaultMail.render.markup)
             else
               Response.text(PreviewScope::WelcomeMail.render.markup)
             end
@@ -159,6 +169,10 @@ class AppTest < Minitest::Test
           assert_includes client.body, "shared/counter.rbx:5: client component <Counter> is not allowed in mail views"
           assert_equal 422, client.status
           assert_includes browser.get("/home").body, 'data-ruby-component="tally"'
+
+          default = browser.get("/?default=1")
+          assert_equal 422, default.status
+          assert_includes default.body, "shared/counter.rbx:5: client component <Counter> is not allowed in mail views"
 
           preview = browser.get("/")
           assert_equal 200, preview.status
