@@ -1,6 +1,6 @@
 import { componentRequest, componentTurn, jsonResponse } from "./component_request.mjs";
 import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript_adapters.mjs";
-import { dispatchNativeEvent } from "./native_event.mjs";
+import { commitNativeEvent, dispatchNativeEvent } from "./native_event.mjs";
 import { commitWithFocus } from "./focus_ref.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
@@ -157,15 +157,21 @@ function mountEvents(root, signal) {
     adapters.sync();
   }
 
-  function dispatchPayload(payload, onNativeResult) {
+  function dispatchPayload(payload) {
     const { ruby, handle, morphdom } = connection;
-    return componentTurn(() => {
+    componentTurn(() => {
       const pointer = ruby.update(handle, writeInput(ruby, payload));
-      const output = readOutput(ruby, pointer);
-      const result = onNativeResult ? JSON.parse(output) : { markup: output };
-      if (onNativeResult) onNativeResult(result);
-      commit(result.markup, ruby, handle, morphdom);
-      return result;
+      commit(readOutput(ruby, pointer), ruby, handle, morphdom);
+    }, drainCommands, dispatchCommands);
+  }
+
+  function dispatchNativePayload(payload, event) {
+    const { ruby, handle, morphdom } = connection;
+    componentTurn(() => {
+      commitNativeEvent(event, () => {
+        const pointer = ruby.update(handle, writeInput(ruby, payload));
+        return JSON.parse(readOutput(ruby, pointer));
+      }, markup => commit(markup, ruby, handle, morphdom));
     }, drainCommands, dispatchCommands);
   }
 
@@ -193,9 +199,9 @@ function mountEvents(root, signal) {
     });
 
     try {
-      dispatchNativeEvent(event, !!connection, onNativeResult => {
+      dispatchNativeEvent(event, !!connection, nativeEvent => {
         if (signal.aborted || !root.isConnected) return;
-        return dispatchPayload(payload, onNativeResult);
+        dispatchNativePayload(payload, nativeEvent);
       }, ready);
     } catch (error) {
       console.error(error);

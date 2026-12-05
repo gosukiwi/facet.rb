@@ -1,9 +1,13 @@
+export function commitNativeEvent(event, update, commit) {
+  const result = update();
+  if (event && result.prevent_default && event.cancelable) event.preventDefault();
+  commit(result.markup);
+}
+
 export function dispatchNativeEvent(event, isReady, deliver, ready) {
   if (isReady) {
-    deliver(result => {
-      if (result.prevent_default && event.cancelable) event.preventDefault();
-    });
+    deliver(event);
   } else {
-    ready.then(state => { if (state) deliver(() => {}); }).catch(console.error);
+    ready.then(state => { if (state) deliver(null); }).catch(console.error);
   }
 }
