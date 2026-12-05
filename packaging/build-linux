@@ -34,7 +34,9 @@ curl -fsSL --retry 3 https://raw.githubusercontent.com/besser82/libxcrypt/v4.5.2
 curl -fsSL --retry 3 https://raw.githubusercontent.com/madler/zlib/v1.3.2/LICENSE \
   -o notices/zlib-1.3.2-LICENSE
 
-FACET_RUBY_PREFIX="$inputs/portable-ruby/4.0.7" FACET_WASI_SDK="$inputs/wasi" \
+/source/packaging/build-sqlite "$inputs/sqlite"
+
+FACET_SQLITE_LIBDIR="$inputs/sqlite" FACET_RUBY_PREFIX="$inputs/portable-ruby/4.0.7" FACET_WASI_SDK="$inputs/wasi" \
 FACET_GEM_CACHE="$inputs/gems" FACET_NOTICES="$inputs/notices" FACET_PACKAGE_DIR=/output \
 FACET_NODE=/usr/local/bin/node FACET_NPM=/usr/local/lib/node_modules/npm/bin/npm-cli.js /source/bin/package-facet
 

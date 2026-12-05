@@ -64,6 +64,12 @@ glibc 2.39 or newer, as used by Ubuntu 24.04. When building on Apple Silicon,
 the Podman machine needs x86_64 emulation enabled. A native Linux x86_64 machine
 can run the same recipe.
 
+The Linux recipe downloads SQLite 3.54.1, checks its SHA-256, and builds a
+position-independent static archive with serialized threading support and
+column metadata. It disables loading SQLite extensions. The CLI stores the
+archive at `libexec/sqlite/libsqlite3.a`. Native servers and operation tests
+that use SQLite link the archive into their executable.
+
 ## Assemble a release
 
 With the macOS build inputs configured as above and Podman running, run
@@ -94,3 +100,17 @@ absolute path to the SDK. Run the same commands from the app directory with
 `bundle exec facet`, for example `bundle exec facet build` followed by
 `bundle exec facet migrate`.
 The posts example in the checkout already declares the local runtime.
+
+On Linux x86_64, a source checkout can build the same archive with a C
+compiler, `ar`, `curl`, `sha256sum`, and `unzip`.
+
+```sh
+packaging/build-sqlite "$PWD/build/sqlite"
+export FACET_SQLITE_LIBDIR="$PWD/build/sqlite"
+```
+
+`FACET_SQLITE_LIBDIR` takes precedence over the packaged archive. Point it at a
+directory containing a target-compatible `libsqlite3.a`. Keep the SQLite
+shared library and linker stubs out of that directory so the native linker
+selects the archive. Without an override or packaged archive, Spinel uses
+its normal SQLite library resolution, including on macOS.

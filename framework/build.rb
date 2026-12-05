@@ -27,6 +27,8 @@ module Facet
         @spinel_dir = File.dirname(File.realpath(@spinel))
       end
       @sdk = File.expand_path(env.fetch("WASI_SDK", File.join(ROOT, "libexec/wasi-sdk")))
+      packaged_sqlite = File.join(ROOT, "libexec/sqlite")
+      @sqlite_libdir = env["FACET_SQLITE_LIBDIR"] || (packaged_sqlite if File.directory?(packaged_sqlite))
     end
 
     def run(output = File.join(@app, "build"), dev_version: nil, cache: nil)
@@ -47,7 +49,7 @@ module Facet
 
     def compile_operation_test(source, executable)
       verify_toolchain
-      command(@spinel, "-O1", *package_flags, "-I", @app, source, "-o", executable)
+      command(@spinel, "-O1", *sqlite_link_flags, *package_flags, "-I", @app, source, "-o", executable)
     end
 
     def build_browser(output, components)
@@ -119,12 +121,30 @@ module Facet
       end
     end
 
+    def sqlite_link_flags
+      return [] unless @sqlite_libdir
+
+      raise "FACET_SQLITE_LIBDIR must name a directory containing libsqlite3.a" if @sqlite_libdir.empty?
+
+      directory = File.expand_path(@sqlite_libdir)
+      archive = File.join(directory, "libsqlite3.a")
+      raise "SQLite archive missing at #{archive}" unless File.file?(archive)
+
+      %w[libsqlite3.so libsqlite3.dylib libsqlite3.tbd].each do |name|
+        path = File.join(directory, name)
+        raise "SQLite archive would be shadowed by #{path}" if File.exist?(path)
+      end
+
+      # Spinel adds -lsqlite3 after the compiled SQLite package object.
+      ["--link", "-L#{directory}"]
+    end
+
     def compile(stage, output, dev_version, cache)
       components = BuildRoutes.new(@app, stage, output, dev_version).run
       packages = package_flags
       flags = dev_version ? %w[--incremental --no-line-map -O0] : []
       environment = cache ? {"SPINEL_CACHE_DIR" => File.join(cache, "native")} : {}
-      command(environment, @spinel, *flags, *packages, File.join(stage, "server.rb"), "-o", File.join(stage, "server"))
+      command(environment, @spinel, *flags, *sqlite_link_flags, *packages, File.join(stage, "server.rb"), "-o", File.join(stage, "server"))
       raise "Spinel did not write the server executable" unless File.file?(File.join(stage, "server"))
       compile_browser(stage, components, packages, cache)
     end

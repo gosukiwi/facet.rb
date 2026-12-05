@@ -22,6 +22,10 @@ yourself. See [packaging the CLI](docs/distribution.md) for source builds.
 To compile an app, install a native C toolchain and
 [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29)
 with its WASI runtime. Put both `spinel` and `spin` on your PATH.
+The Linux x86_64 CLI includes a static SQLite 3.54.1 archive. Native builds
+that use SQLite link it into the executable. See the
+[distribution guide](docs/distribution.md#develop-from-a-checkout) for the
+source-build override.
 
 ## Work in an app
 

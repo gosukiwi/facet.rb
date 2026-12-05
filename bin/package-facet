@@ -18,6 +18,7 @@ case "$(uname -s):$(uname -m)" in
     gems="nokolexbor-0.8.0-arm64-darwin pg-1.7.0-arm64-darwin"
     ;;
   Linux:x86_64)
+    : "${FACET_SQLITE_LIBDIR:?Set FACET_SQLITE_LIBDIR to the directory produced by packaging/build-sqlite}"
     platform=x86_64-linux
     css_package=lightningcss-cli-linux-x64-gnu
     gems="nokolexbor-0.8.0-x86_64-linux pg-1.7.0-x86_64-linux"
@@ -42,6 +43,10 @@ prefix="$stage/$name"
 mkdir -p "$prefix/bin" "$prefix/libexec/ruby/bin" "$prefix/libexec/ruby/lib" "$prefix/licenses" "$stage/npm"
 cp "$root/bin/facet" "$prefix/bin/"
 cp -R "$root/framework" "$prefix/"
+if [ "$platform" = x86_64-linux ]; then
+  mkdir -p "$prefix/libexec/sqlite"
+  cp "$FACET_SQLITE_LIBDIR/libsqlite3.a" "$prefix/libexec/sqlite/"
+fi
 
 cp "$ruby" "$FACET_RUBY_PREFIX/bin/gem" "$prefix/libexec/ruby/bin/"
 cp -R "$FACET_RUBY_PREFIX/lib/ruby" "$prefix/libexec/ruby/lib/"

@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+[ "$#" -eq 1 ] || { echo "Usage: packaging/build-sqlite OUTPUT_DIRECTORY" >&2; exit 1; }
+
+inputs=$(mktemp -d)
+trap 'rm -rf "$inputs"' EXIT
+zip="$inputs/sqlite-amalgamation-3540100.zip"
+curl -fsSL --retry 3 https://sqlite.org/2026/sqlite-amalgamation-3540100.zip -o "$zip"
+printf '%s  %s\n' 0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9 "$zip" | sha256sum --check
+unzip -q "$zip" -d "$inputs"
+cc -O2 -fPIC -DSQLITE_THREADSAFE=1 -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_OMIT_LOAD_EXTENSION \
+  -c "$inputs/sqlite-amalgamation-3540100/sqlite3.c" -o "$inputs/sqlite3.o"
+ar rcs "$inputs/libsqlite3.a" "$inputs/sqlite3.o"
+mkdir -p "$1"
+cp "$inputs/libsqlite3.a" "$1/libsqlite3.a"

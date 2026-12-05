@@ -289,12 +289,47 @@ class BuildTest < Minitest::Test
     end
   end
 
+  def test_operation_build_uses_configured_sqlite_archive_directory_before_package_paths
+    Dir.mktmpdir do |root|
+      write_stub_spin(root, root, "--strict-require --link -L/vendor")
+      write(root, "sqlite archive/libsqlite3.a", "")
+      write(root, "spinel", <<~SCRIPT)
+        #!#{RbConfig.ruby}
+        if ARGV == ["--version"]
+          puts #{Facet::Build::VERSION.dump}
+        else
+          File.write(ARGV.last, ARGV.join("\\n"))
+        end
+      SCRIPT
+      File.chmod(0755, File.join(root, "spinel"))
+
+      libdir = File.join(root, "sqlite archive")
+      build = Facet::Build.new(root, {"SPINEL_DIR" => root, "FACET_SQLITE_LIBDIR" => libdir})
+      output = File.join(root, "operation")
+      build.compile_operation_test(File.join(root, "test.rb"), output)
+
+      links = File.readlines(output, chomp: true).each_cons(2).filter_map do |flag, value|
+        value if flag == "--link"
+      end
+      assert_equal ["-L#{libdir}", "-L/vendor"], links
+
+      write(libdir, "libsqlite3.so", "")
+      error = assert_raises(RuntimeError) { build.compile_operation_test(File.join(root, "test.rb"), output) }
+      assert_includes error.message, "libsqlite3.so"
+      File.unlink(File.join(libdir, "libsqlite3.so"))
+      File.unlink(File.join(libdir, "libsqlite3.a"))
+      error = assert_raises(RuntimeError) { build.compile_operation_test(File.join(root, "test.rb"), output) }
+      assert_includes error.message, "libsqlite3.a"
+    end
+  end
+
   def test_publication_keeps_a_complete_browser_build_after_rename_failure_or_sigterm
     Dir.mktmpdir do |root|
       FileUtils.cp_r(File.expand_path("../framework", __dir__), root)
       runtime = File.join(root, "declared runtime")
       FileUtils.cp_r(File.expand_path("../framework", __dir__), runtime)
-      write_stub_spin(File.join(root, "app"), File.join(root, "toolchain"), "--strict-require -I #{runtime} --link native.o")
+      write_stub_spin(File.join(root, "app"), File.join(root, "toolchain"), "--strict-require -I #{runtime} --link -L/vendor --link native.o")
+      write(root, "libexec/sqlite/libsqlite3.a", "")
       write(runtime, "browser/vendor/wasi/index.js", "shim")
       write(runtime, "browser/vendor/morphdom.js", "morphdom")
       write(runtime, "browser/runtime.js", "// Declared runtime")
@@ -308,7 +343,9 @@ class BuildTest < Minitest::Test
           abort "native link flag leaked into browser build" if ARGV.include?("--link")
           File.write(ARGV.last, "/* SPINEL_LINK_OBJ: packages/sample.o */\n")
         else
-          abort "missing native link flag" unless ARGV.include?("native.o")
+          sqlite = "-L#{File.join(File.realpath(root), "libexec/sqlite")}"
+          links = ARGV.each_cons(2).filter_map { |flag, value| value if flag == "--link" }
+          abort "unexpected native link flags: " + links.inspect unless links == [sqlite, "-L/vendor", "native.o"]
           File.write(ARGV.last, "server " + ENV.fetch("REVISION"))
         end
       SCRIPT
@@ -356,7 +393,7 @@ class BuildTest < Minitest::Test
 
   def run_browser_build(root, revision, publish_failure: nil)
     toolchain = File.join(root, "toolchain")
-    env = {"SPINEL_DIR" => toolchain, "WASI_SDK" => toolchain, "REVISION" => revision}
+    env = {"SPINEL_DIR" => toolchain, "WASI_SDK" => toolchain, "REVISION" => revision, "FACET_SQLITE_LIBDIR" => nil}
     script = <<~'RUBY'
       root, publish_failure = ARGV
       require File.join(root, "framework/build")

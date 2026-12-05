@@ -12,7 +12,10 @@ Native Ruby code can `require "facet"` to load the runtime, including
 `Response`, `Request`, and `Facet::FormData`. Browser entry points load
 `facet/browser` and use the resolved Ruby include paths for WASI. The build
 copies browser assets and compiles the C host adapter from the app's
-declared Facet runtime.
+declared Facet runtime. When SQLite's static archive is configured or
+bundled, native server and operation test builds pass its search path to
+Spinel before package search paths. Browser builds use the Ruby include
+paths alone.
 
 - [build_routes.rb](../framework/build_routes.rb) discovers routes and layouts
   in `app/`. `page.rbx` renders GET, and `route.rb` can return a response for
