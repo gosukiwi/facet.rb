@@ -45,3 +45,15 @@ export function componentRequest(root, lifetime, deliver) {
     deliver(request.handler, status, body);
   };
 }
+
+export function componentTurn(render, drain, dispatch) {
+  let result;
+  let command;
+  try {
+    result = render();
+  } finally {
+    command = drain();
+  }
+  if (command) dispatch(command);
+  return result;
+}

@@ -1,4 +1,4 @@
-import { componentRequest } from "./component_request.mjs";
+import { componentRequest, componentTurn } from "./component_request.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
@@ -80,10 +80,18 @@ function mountEvents(root, signal) {
   const pendingForms = new WeakSet();
   const dispatchRequest = componentRequest(root, signal, deliver);
 
-  function runRequestedCommands() {
+  function drainCommands() {
     const { ruby, handle } = connection;
-    const command = readOutput(ruby, ruby.request(handle));
-    if (command) for (const request of JSON.parse(command)) dispatchRequest(request).catch(console.error);
+    return readOutput(ruby, ruby.request(handle));
+  }
+
+  function dispatchCommands(command) {
+    for (const request of JSON.parse(command)) dispatchRequest(request).catch(console.error);
+  }
+
+  function runRequestedCommands() {
+    const command = drainCommands();
+    if (command) dispatchCommands(command);
   }
 
   function deliver(handler, status, body) {
@@ -92,10 +100,12 @@ function mountEvents(root, signal) {
     if (encoder.encode(payload).length > ruby.input_capacity()) {
       payload = JSON.stringify({ type: "response", handler, status: 0, body: null });
     }
-    const pointer = ruby.update(handle, writeInput(ruby, payload));
-    const result = JSON.parse(readOutput(ruby, pointer));
-    patch(result.markup, morphdom);
-    runRequestedCommands();
+    const result = componentTurn(() => {
+      const pointer = ruby.update(handle, writeInput(ruby, payload));
+      const result = JSON.parse(readOutput(ruby, pointer));
+      patch(result.markup, morphdom);
+      return result;
+    }, drainCommands, dispatchCommands);
     if (result.location) {
       const destination = new URL(result.location, location.href);
       if (destination.origin === location.origin) location.assign(destination);
@@ -144,9 +154,10 @@ function mountEvents(root, signal) {
     ready.then((state) => {
       if (!state || signal.aborted) return;
       const { ruby, handle, morphdom } = state;
-      const pointer = ruby.update(handle, writeInput(ruby, payload));
-      patch(readOutput(ruby, pointer), morphdom);
-      runRequestedCommands();
+      componentTurn(() => {
+        const pointer = ruby.update(handle, writeInput(ruby, payload));
+        patch(readOutput(ruby, pointer), morphdom);
+      }, drainCommands, dispatchCommands);
     }).catch(console.error);
   }
 

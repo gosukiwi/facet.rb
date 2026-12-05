@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { componentRequest } from "../../framework/browser/component_request.mjs";
+import * as bridge from "../../framework/browser/component_request.mjs";
+const { componentRequest } = bridge;
 
 function mount(t) {
   const page = new URL("http://localhost/posts");
@@ -77,12 +78,14 @@ test("POST failures deliver status zero, and unmount suppresses a pending respon
   const lifetime = new AbortController();
   const deliveries = [];
   let finish;
-  t.mock.method(globalThis, "fetch", () => new Promise(resolve => { finish = resolve; }));
+  let postSignal;
+  t.mock.method(globalThis, "fetch", (_url, options) => new Promise(resolve => { postSignal = options.signal; finish = resolve; }));
   const dispatch = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
   await dispatch({ type: "post", url: "https://other.example/", fields: {}, handler: "saved" });
   assert.deepEqual(deliveries, [["saved", 0, null]]);
   const post = dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
   lifetime.abort();
+  assert.equal(postSignal.aborted, true);
   finish(Response.json({ ok: true }));
   await post;
   assert.equal(deliveries.length, 1);
@@ -131,4 +134,31 @@ test("a synchronous GET failure cannot replace a POST queued in the same turn", 
   const post = dispatch({ type: "post", url: "/original", fields: {}, handler: "saved" });
   await Promise.all([get, post]);
   assert.deepEqual(sent, ["/original"]);
+});
+
+test("a failed render discards commands before the next turn", () => {
+  let staged = "";
+  const dispatched = [];
+  const drain = () => { const result = staged; staged = ""; return result; };
+  const dispatch = command => dispatched.push(command);
+  assert.throws(() => bridge.componentTurn(() => {
+    staged = "post from failed turn";
+    throw new Error("render failed");
+  }, drain, dispatch), /render failed/);
+  bridge.componentTurn(() => {}, drain, dispatch);
+  assert.deepEqual(dispatched, []);
+  bridge.componentTurn(() => { staged = "post from successful turn"; }, drain, dispatch);
+  assert.deepEqual(dispatched, ["post from successful turn"]);
+});
+
+test("non-JSON and malformed JSON POST responses report failure", async t => {
+  const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
+  const responses = [new Response("not JSON", { status: 422 }), new Response("{", { headers: { "Content-Type": "application/json" } })];
+  const deliveries = [];
+  t.mock.method(console, "error", () => {});
+  t.mock.method(globalThis, "fetch", async () => responses.shift());
+  const dispatch = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
+  await dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
+  await dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
+  assert.deepEqual(deliveries, [["saved", 0, null], ["saved", 0, null]]);
 });
