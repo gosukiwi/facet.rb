@@ -116,12 +116,16 @@ lease timestamps. On SIGTERM or SIGINT, a worker stops claiming new jobs and
 lets its current attempt finish. A forced exit leaves the job for lease
 recovery.
 
-Delivery is at least once. Make the operation idempotent so running it again
-after a crash or expired lease is safe. For example, store a unique report
-ID with the generated result and update it atomically. Deploy workers that
-understand a new job name or argument shape before deploying servers that
-enqueue it. Keep support for earlier names and arguments until the queued
-jobs that use them have drained.
+Delivery is at least once. Lease expiry cannot stop a handler that's already
+running. A native call that blocks the scheduler can delay lease renewal,
+and side effects from the earlier attempt can overlap a retry. Make the
+operation idempotent so running it again after a crash or expired lease is safe.
+For example, store a unique report ID with the generated result and update it
+atomically.
+
+Deploy workers that understand a new job name or argument shape before
+deploying servers that enqueue it. Keep support for earlier names and
+arguments until the queued jobs that use them have drained.
 
 ## Inspect and prune completed jobs
 

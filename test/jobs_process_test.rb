@@ -35,9 +35,13 @@ class JobsProcessTest < Minitest::Test
     PG.connect(url) do |db|
       db.exec("CREATE SCHEMA #{schema}")
       db.exec("SET search_path TO #{schema}")
+      connection = db.conninfo_hash
+      migration_url = migration_database_url(url, connection[:options], schema)
+      PG.connect(migration_url) do |migration|
+        assert_equal schema, migration.exec("SELECT current_schema()").getvalue(0, 0)
+      end
       with_app("postgresql") do
-        connection = db.conninfo_hash
-        @env.merge!("FACET_DATABASE" => url, "PGOPTIONS" => "-c search_path=#{schema}",
+        @env.merge!("FACET_DATABASE" => migration_url,
                     "TEST_PG_SCHEMA" => schema, "TEST_PG_HOST" => connection.fetch(:host),
                     "TEST_PG_PORT" => connection.fetch(:port), "TEST_PG_DATABASE" => connection.fetch(:dbname),
                     "TEST_PG_USER" => connection.fetch(:user), "TEST_PG_PASSWORD" => connection.fetch(:password, ""))
@@ -51,6 +55,17 @@ class JobsProcessTest < Minitest::Test
   end
 
   private
+
+  def migration_database_url(url, options, schema)
+    uri = URI.parse(url)
+    query = uri.query.to_s.split("&").reject do |field|
+      URI.decode_uri_component(field.split("=", 2).first.to_s) == "options"
+    end
+    options = [options, "-csearch_path=#{schema}"].compact.join(" ").strip
+    query << "options=#{URI.encode_uri_component(options)}"
+    uri.query = query.join("&")
+    uri.to_s
+  end
 
   def with_app(backend)
     @env = {
@@ -93,12 +108,10 @@ class JobsProcessTest < Minitest::Test
     launch("0") do |server, log|
       origin = wait_until { File.read(log)[%r{http://127[.]0[.]0[.]1:[0-9]+}] }
       TCPServer.open("127.0.0.1", 0) do |listener|
-        port = listener.addr[1]
-        hold = enqueue(origin, "held", port: port)
         assert_equal 0, enqueue(origin, "rolled-back", rollback: "yes")
-        assert_equal [["held"]], @query.call("SELECT name FROM requests")
-        assert_equal [[hold.to_s, "queued", "0"]], @query.call("SELECT id, status, attempt FROM facet_jobs").map { |row| row.map(&:to_s) }
-        verify_renewal_and_shutdown(listener, hold)
+        assert_empty @query.call("SELECT name FROM requests")
+        assert_empty @query.call("SELECT id FROM facet_jobs")
+        verify_renewal_and_shutdown(origin, listener)
         verify_restart(origin, listener)
       end
       stop(server)
@@ -106,29 +119,61 @@ class JobsProcessTest < Minitest::Test
     verify_history
   end
 
-  def verify_renewal_and_shutdown(listener, id)
-    launch("worker") do |first, log|
-      connect(listener) do |job|
-        deadline = job_row(id)[2].to_i
-        launch("worker") do |second, rival_log|
-          wait_until { job_row(id)[2].to_i > deadline + 600 }
-          refute IO.select([listener], nil, nil, 0), "another worker started the held job"
-          signal(first, "TERM")
-          job.write("y")
-          assert stop(first, nil).success?, File.read(log)
-          assert_equal ["succeeded", "1", "", ""], job_row(id)
-          assert stop(second).success?, File.read(rival_log)
+  def verify_renewal_and_shutdown(origin, listener)
+    port = listener.addr[1]
+    enqueue(origin, "ready-first", port: port)
+    enqueue(origin, "ready-second", port: port)
+    launch("worker") do |first, first_log|
+      launch("worker") do |second, second_log|
+        connect(listener) do |one|
+          connect(listener) do |two|
+            # Each worker must be inside a job before both are released to claim the target.
+            assert_equal [first, second].sort, [worker_pid(one), worker_pid(two)].sort
+            id = enqueue(origin, "held", port: port)
+            assert_equal ["queued", "0"], job_row(id).first(2)
+            one.write("y")
+            two.write("y")
+            verify_claim(origin, listener, id, {first => first_log, second => second_log})
+          end
         end
       end
-      assert_empty File.read(log)
     end
-    assert_equal [["held", '[true,{"count":42}]']], @query.call("SELECT name, data FROM deliveries")
+    assert_equal [["held", '[true,{"count":42}]']], @query.call("SELECT name, data FROM deliveries WHERE name = 'held'")
+  end
+
+  def verify_claim(origin, listener, id, workers)
+    connect(listener) do |job|
+      owner = worker_pid(job)
+      rival = (workers.keys - [owner]).fetch(0)
+      original_deadline = job_row(id)[2].to_i
+      wait_until do
+        now = (Time.now.to_f * 1_000).to_i
+        now >= original_deadline && job_row(id)[2].to_i > now
+      end
+      refute IO.select([listener], nil, nil, 0), "another worker started the held job"
+      probe = enqueue(origin, "rival-probe", port: listener.addr[1])
+      connect(listener) do |rival_job|
+        assert_equal rival, worker_pid(rival_job)
+        rival_job.write("y")
+      end
+      wait_until { job_row(probe)[0] == "succeeded" }
+      refute IO.select([listener], nil, nil, 0), "another worker started the held job"
+      signal(owner, "TERM")
+      job.write("y")
+      assert stop(owner, nil).success?, File.read(workers.fetch(owner))
+      assert_equal ["succeeded", "1", "", ""], job_row(id)
+      assert stop(rival).success?, File.read(workers.fetch(rival))
+      workers.each_value { |log| assert_empty File.read(log) }
+    end
   end
 
   def verify_restart(origin, listener)
     crashed = enqueue(origin, "crashed", port: listener.addr[1])
     launch("worker") do |worker, _log|
-      connect(listener) { assert stop(worker, "KILL").signaled? }
+      connect(listener) do |job|
+        assert_equal worker, worker_pid(job)
+        assert stop(worker, "KILL").signaled?
+      end
     end
     assert_equal ["running", "1"], job_row(crashed).first(2)
     delayed = enqueue(origin, "delayed", delay: 3)
@@ -136,7 +181,10 @@ class JobsProcessTest < Minitest::Test
       wait_until { job_row(crashed)[0] == "queued" }
       assert_equal ["queued", "1", "", "Job lease expired"], job_row(crashed)
       assert_equal ["queued", "0"], job_row(delayed).first(2)
-      connect(listener, timeout: 16) { |job| job.write("y") }
+      connect(listener, timeout: 16) do |job|
+        assert_equal replacement, worker_pid(job)
+        job.write("y")
+      end
       wait_until { job_row(crashed)[0] == "succeeded" }
       assert_equal ["succeeded", "2"], job_row(crashed).first(2)
       assert_equal ["succeeded", "1"], job_row(delayed).first(2)
@@ -153,12 +201,12 @@ class JobsProcessTest < Minitest::Test
     end
     list = JSON.parse(command("./build/server", "jobs", "list"))
     failed = JSON.parse(command("./build/server", "jobs", "list", "--failed"))
-    assert_equal %w[failed succeeded succeeded succeeded], list.map { |job| job.fetch("status") }
+    assert_equal ["failed"] + ["succeeded"] * 6, list.map { |job| job.fetch("status") }
     assert_equal [["removed", "Job handler is not registered"]], failed.map { |job| job.values_at("name", "last_error") }
     refute list.any? { |job| job.key?("arguments_json") }
     assert_empty @query.call("SELECT id FROM facet_jobs WHERE arguments_json IS NOT NULL")
     @query.call("UPDATE facet_jobs SET finished_at = 0 WHERE status = 'succeeded'")
-    assert_equal({"pruned" => 3}, JSON.parse(command("./build/server", "jobs", "prune")))
+    assert_equal({"pruned" => 6}, JSON.parse(command("./build/server", "jobs", "prune")))
     assert_equal ["removed"], JSON.parse(command("./build/server", "jobs", "list")).map { |job| job.fetch("name") }
   end
 
@@ -212,6 +260,10 @@ class JobsProcessTest < Minitest::Test
     yield socket
   ensure
     socket&.close
+  end
+
+  def worker_pid(socket)
+    Timeout.timeout(5) { Integer(socket.gets) }
   end
 
   def wait_until

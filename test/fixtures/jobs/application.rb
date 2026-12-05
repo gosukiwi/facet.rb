@@ -47,6 +47,7 @@ class DeliveryOperations
     if port > 0
       socket = TCPSocket.new("127.0.0.1", port)
       begin
+        socket.write(Process.pid.to_s + "\n")
         raise "Fixture failure for #{args.fetch("key")}" unless socket.read(1) == "y"
       ensure
         socket.close
