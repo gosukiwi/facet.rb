@@ -3,4 +3,5 @@
 .field p, .field ul { flex-basis: 100%; margin: 0; }
 .field ul { list-style: none; padding: 0; }
 .field li a { display: block; padding: .5rem 0; }
-.field p:empty, .field ul:empty { display: none; }
+.field p:empty { margin: 0; }
+.field ul:empty { display: none; }

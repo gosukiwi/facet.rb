@@ -38,11 +38,11 @@ h2 { font-size: 1.8rem; line-height: 1.1; margin-bottom: .7rem; }
 .stack { display: grid; gap: 1.2rem; }
 .stack button { justify-self: start; }
 label { display: block; font-size: .83rem; font-weight: 700; }
-input, textarea { display: block; width: 100%; margin-top: .5rem; border: 1px solid #aeb9ad; border-radius: 2px; background: var(--paper); color: var(--ink); padding: .8rem; font: 1rem/1.5 var(--sans); }
+input, textarea { display: block; width: 100%; margin-top: .5rem; border: 1px solid #788579; border-radius: 2px; background: var(--paper); color: var(--ink); padding: .8rem; font: 1rem/1.5 var(--sans); }
 textarea { min-height: 14rem; resize: vertical; }
 .muted { color: var(--muted); line-height: 1.5; font-size: .9rem; }
 .error { color: #983d2d; line-height: 1.5; }
-.error:empty { display: none; }
+.error:empty { margin: 0; }
 .editor { border-top: 1px solid var(--ink); padding-top: 2.5rem; }
 .editor_actions { margin: 1rem 0 2rem; }
 @media (max-width: 600px) { .nav { align-items: flex-start; flex-direction: column; } .nav_links { gap: .75rem 1.1rem; } .page_heading { align-items: flex-start; flex-direction: column; gap: 1rem; } .site_footer { align-items: flex-start; flex-direction: column; } }

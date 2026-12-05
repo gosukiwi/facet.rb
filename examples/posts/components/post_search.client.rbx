@@ -36,7 +36,7 @@ class PostSearch
       <label>Search titles <input type="search" name="q" value={@query} on_input={:changed} /></label>
       <button type="submit">Search</button>
       <p role="status">{@message}</p>
-      <ul aria-label="Suggestions">{links}</ul>
+      <ul aria-label="Suggestions" role="list">{links}</ul>
     </form>
   end
 end

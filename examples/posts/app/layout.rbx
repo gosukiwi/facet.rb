@@ -14,9 +14,20 @@ module RootLayout
         <script type="module" src="/assets/facet.js"></script>
       </head>
       <body>
-        <header class="site_header"><nav class="nav" aria-label="Main navigation"><a class="brand" href="/">Facet<span> / </span>Posts</a><div class="nav_links"><a href="/posts">Browse posts</a><a href="/posts/mine">Your posts</a><a href="/account">Author account</a></div></nav></header>
+        <header class="site_header">
+          <nav class="nav" aria-label="Main navigation">
+            <a class="brand" href="/">Facet<span> / </span>Posts</a>
+            <div class="nav_links">
+              <a href="/posts">Browse posts</a>
+              <a href="/posts/mine">Your posts</a>
+              <a href="/account">Author account</a>
+            </div>
+          </nav>
+        </header>
         <main class="site_main">{content}</main>
-        <footer class="site_footer"><span>Facet.rb Posts</span><span>A place to read and write.</span></footer>
+        <footer class="site_footer">
+          <span>Facet.rb Posts</span>
+        </footer>
       </body>
     </html>
   end
