@@ -2,6 +2,21 @@ require_relative "worker"
 
 module Facet
   module Jobs
+    def self.run_command(argv, database_for, handlers_for, operations_for)
+      if argv.first == "worker"
+        args = argv.drop(1)
+        run_worker(database_for.call(args), handlers_for.call, operations_for.call(args))
+      elsif argv[1] == "list"
+        failed_only = argv[2] == "--failed"
+        args = argv.drop(failed_only ? 3 : 2)
+        list(database_for.call(args), failed_only)
+      elsif argv[1] == "prune"
+        prune(database_for.call(argv.drop(2)))
+      else
+        abort "Usage: server jobs list [--failed] or server jobs prune"
+      end
+    end
+
     def self.seconds(key, default_value)
       value = Float(ENV.fetch(key, default_value))
       if !value.finite? || value <= 0 || value > 9_000_000_000_000_000

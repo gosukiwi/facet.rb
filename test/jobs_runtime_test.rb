@@ -356,6 +356,43 @@ class JobsRuntimeTest < Minitest::Test
     assert_includes output, 'require "facet/jobs"'
   end
 
+  def test_generated_admin_commands_open_only_the_database_for_valid_commands
+    require_relative "../framework/build_routes"
+    FileUtils.mkdir_p(File.join(@directory, "build"))
+    File.write(File.join(@directory, "application.rb"), <<~APP)
+      require "facet/jobs"
+      require "sqlite3"
+
+      module Application
+        def self.jobs
+          raise "An admin command must not read the registry"
+        end
+
+        def self.database(_build, arguments)
+          raise "Admin arguments reached the database hook incorrectly" unless arguments == [#{@database.filename.dump}]
+
+          SQLite3::Database.new(arguments.first)
+        end
+
+        def self.operations(_build, _arguments)
+          raise "An admin command must not initialize operations"
+        end
+      end
+    APP
+    BuildRoutes.new(@directory).run
+    command = [RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), File.join(@directory, "build", "server.rb"), "jobs"]
+
+    {["list"] => [], ["list", "--failed"] => [], ["prune"] => {"pruned" => 0}}.each do |arguments, expected|
+      output, status = Open3.capture2e(*command, *arguments, @database.filename)
+      assert status.success?, output
+      assert_equal expected, JSON.parse(output)
+    end
+
+    output, status = Open3.capture2e(*command, "unknown")
+    refute status.success?
+    assert_equal "Usage: server jobs list [--failed] or server jobs prune\n", output
+  end
+
   private
 
   def async

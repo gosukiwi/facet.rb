@@ -160,19 +160,10 @@ class BuildRoutes
       if ARGV.first == "worker" || ARGV.first == "jobs"
         if defined?(Facet::Jobs) && Application.respond_to?(:jobs)
           if Application.respond_to?(:database)
-            if ARGV.first == "worker"
-              args = ARGV.drop(1)
-              Facet::Jobs.run_worker(Application.public_send(:database, #{operations_build}, args),
-                                     Application.public_send(:jobs), Application.operations(#{operations_build}, args))
-            elsif ARGV[1] == "list"
-              failed_only = ARGV[2] == "--failed"
-              args = ARGV.drop(failed_only ? 3 : 2)
-              Facet::Jobs.list(Application.public_send(:database, #{operations_build}, args), failed_only)
-            elsif ARGV[1] == "prune"
-              Facet::Jobs.prune(Application.public_send(:database, #{operations_build}, ARGV.drop(2)))
-            else
-              abort "Usage: server jobs list [--failed] or server jobs prune"
-            end
+            database = ->(args) { Application.public_send(:database, #{operations_build}, args) }
+            handlers = -> { Application.public_send(:jobs) }
+            operations = ->(args) { Application.operations(#{operations_build}, args) }
+            Facet::Jobs.run_command(ARGV, database, handlers, operations)
             exit
           end
         end
