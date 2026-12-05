@@ -2,12 +2,14 @@ require "minitest/autorun"
 require "fileutils"
 require "stringio"
 require "tmpdir"
+require "timeout"
 require_relative "../framework/http"
 require_relative "../framework/response"
 
 module Routes
   def self.dispatch(method, path, form, operations, accept, cookies)
     return Response.text(Request.new(accept, cookies).cookie("session")) if path == "/cookie"
+    return Response.text("ignored", 204) if path == "/no-content"
     if path == "/tags"
       return Response.json([form["tag"], form.fetch("missing", "fallback"), form.get_all("tag"), form.get_all("missing")])
     end
@@ -133,6 +135,13 @@ class HTTPTest < Minitest::Test
     assert_equal 400, read("POST / HTTP/1.1\r\nHost: #{HOST}\r\nTransfer-Encoding: chunked\r\n\r\n").code
   end
 
+  def test_rejects_ambiguous_request_and_header_separators
+    assert_equal 400, read("GET\t/ HTTP/1.1\r\nHost: #{HOST}\r\n\r\n").code
+    assert_equal 400, read("GET / HTTP/1.1\r\nHost : #{HOST}\r\n\r\n").code
+    assert_equal 400, read("GET / HTTP/1.1\r\nHost: #{HOST}\x00\r\n\r\n").code
+    assert_equal 400, read("GET / HTTP/1.1\r\nHost: #{HOST}\r\nContent-Length: 1\r\n\r\na").code
+  end
+
   def test_serves_only_framework_and_compiled_client_assets
     Dir.mktmpdir("facet-assets") do |build|
       FileUtils.mkdir_p(File.join(build, "assets", "client"))
@@ -220,7 +229,77 @@ class HTTPTest < Minitest::Test
     assert_predicate response.location, :frozen?
   end
 
+  def test_persistent_connections_handle_idle_clients_and_partial_requests
+    with_server do |port|
+      host = "127.0.0.1:#{port}"
+      TCPSocket.open("127.0.0.1", port) do |held|
+        held.write("GET /held HTTP/1.1\r\nHost: #{host}\r\n")
+
+        TCPSocket.open("127.0.0.1", port) do |active|
+          active.write("GET /first HTTP/1.1\r\nHost: #{host}\r\n\r\n")
+          headers, body = socket_response(active)
+          assert_equal "keep-alive", headers.fetch("connection")
+          assert_equal "/first", JSON.parse(body).fetch("path")
+
+          held.write("\r\n")
+          _headers, body = socket_response(held)
+          assert_equal "/held", JSON.parse(body).fetch("path")
+
+          active.write("POST /tags HTTP/1.1\r\nHost: #{host}\r\nOrigin: http://#{host}\r\n" \
+                       "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 8\r\n\r\n" \
+                       "tag=rubyGET /last HTTP/1.1\r\nHost: #{host}\r\nConnection: keep-alive, CLOSE\r\n\r\n")
+          headers, body = socket_response(active)
+          assert_equal "keep-alive", headers.fetch("connection")
+          assert_equal "ruby", JSON.parse(body).first
+
+          headers, body = socket_response(active)
+          assert_equal "/last", JSON.parse(body).fetch("path")
+          assert_equal "close", headers.fetch("connection")
+          assert_nil active.read(1)
+        end
+      end
+    end
+  end
+
+  def test_no_content_response_can_precede_another_response_on_the_same_socket
+    with_server do |port|
+      host = "127.0.0.1:#{port}"
+      TCPSocket.open("127.0.0.1", port) do |client|
+        client.write("GET /no-content HTTP/1.1\r\nHost: #{host}\r\n\r\n" \
+                     "GET /next HTTP/1.1\r\nHost: #{host}\r\nConnection: close\r\n\r\n")
+        headers, body = socket_response(client)
+        assert_equal "HTTP/1.1 204 No Content\r\n", headers.fetch("status")
+        refute headers.key?("content-length")
+        assert_empty body
+
+        _headers, body = socket_response(client)
+        assert_equal "/next", JSON.parse(body).fetch("path")
+      end
+    end
+  end
+
   private
+
+  def with_server
+    listener = TCPServer.new("127.0.0.1", 0)
+    port = listener.addr[1]
+    thread = Thread.new { HTTP.serve(listener, ".", "http://127.0.0.1:#{port}", "fixture", "", false) }
+    Timeout.timeout(3) { yield port }
+  ensure
+    thread&.kill
+    thread&.join
+    listener&.close
+  end
+
+  def socket_response(socket)
+    headers = {"status" => socket.gets}
+    while (line = socket.gets) && line != "\r\n"
+      key, value = line.split(":", 2)
+      headers[key.downcase] = value.strip
+    end
+    [headers, socket.read(headers.fetch("content-length", "0").to_i)]
+  end
+
 
   def read(request)
     HTTP.read_request(StringIO.new(request), ".", ORIGIN, "fixture")

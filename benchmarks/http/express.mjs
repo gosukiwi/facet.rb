@@ -37,3 +37,4 @@ const server = app.listen(0, "127.0.0.1", () => {
   console.log(`SQLite ${version}`);
   console.log(`Express at http://127.0.0.1:${server.address().port}`);
 });
+server.maxRequestsPerSocket = 1000;
