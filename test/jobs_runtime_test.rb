@@ -281,7 +281,11 @@ class JobsRuntimeTest < Minitest::Test
     worker = Facet::Jobs::Worker.new(store, handlers, outcomes, poll_seconds: 1, lease_seconds: 60, renew_seconds: 15)
 
     reports = []
-    with_reporting(->(error, context) { reports << [error, context]; raise "reporter private payload" }) do
+    reporter = ->(error, context) do
+      reports << [error, context]
+      raise NotImplementedError, "reporter private payload"
+    end
+    with_reporting(reporter) do
       output, errors = capture_io { 3.times { assert worker.work_once } }
       assert_empty errors
       records = output.lines.map { |line| JSON.parse(line) }
@@ -443,6 +447,10 @@ class JobsRuntimeTest < Minitest::Test
       require "sqlite3"
 
       module Application
+        def self.reporting
+          raise "private-reporting-startup"
+        end
+
         def self.jobs
           raise "An admin command must not read the registry"
         end

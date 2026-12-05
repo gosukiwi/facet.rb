@@ -45,7 +45,7 @@ module Facet
 
       def report(exception, context)
         @reporter.call(exception, context) if @reporter
-      rescue StandardError
+      rescue StandardError, ScriptError
         emit(:error, "reporter_failed", {})
         nil
       end

@@ -61,7 +61,7 @@ class JobsProcessTest < Minitest::Test
       "FACET_JOBS_POLL_SECONDS" => "0.02", "FACET_JOBS_LEASE_SECONDS" => "0.6",
       "FACET_JOBS_RENEW_SECONDS" => "0.12", "FACET_JOBS_SUCCESS_RETENTION_SECONDS" => nil,
       "FACET_JOBS_FAILURE_RETENTION_SECONDS" => nil, "FACET_TEST_REPORTING_LEVEL" => nil,
-      "FACET_TEST_WORKER_FAILURE" => nil
+      "FACET_TEST_WORKER_FAILURE" => nil, "FACET_TEST_REPORTER_FAILURE" => nil
     }
     @children = {}
     Dir.mktmpdir("facet-jobs") do |directory|
@@ -102,10 +102,10 @@ class JobsProcessTest < Minitest::Test
       end
       stop(server)
     end
+    verify_fatal_worker_reporting
     verify_history
     verify_attempt_reporting
     verify_expired_attempt_reporting
-    verify_fatal_worker_reporting
   end
 
   def verify_renewal_and_shutdown(origin, listener)
@@ -189,14 +189,17 @@ class JobsProcessTest < Minitest::Test
   def verify_history
     # A job left by a producer from an older release.
     @query.call("INSERT INTO facet_jobs (name, arguments_json, status, enqueued_at, available_at) VALUES ('removed', '{\"data\":\"private\"}', 'queued', 0, 0)")
-    launch("worker") do |worker, log|
+    launch("worker", "FACET_TEST_REPORTER_FAILURE" => "1") do |worker, log|
       wait_until { @query.call("SELECT status FROM facet_jobs WHERE name = 'removed'") == [["failed"]] }
       assert stop(worker).success?, File.read(log)
-      event, reported = records(log)
+      entries = records(log)
+      assert_equal 3, entries.size
+      event, reported, reporter_failed = entries
       assert_equal ["error", "job", "removed", 1, "failed", "unknown_handler"],
         event.values_at("level", "event", "job_name", "attempt", "outcome", "failure_reason")
       assert_equal event.reject { |key, _| key == "level" }, reported.fetch("context")
       assert_nil reported.fetch("exception_class")
+      assert_equal({"event" => "reporter_failed", "level" => "error"}, reporter_failed)
       refute_includes File.read(log), "private"
     end
     list = JSON.parse(command("./build/server", "jobs", "list"))
@@ -267,6 +270,14 @@ class JobsProcessTest < Minitest::Test
   end
 
   def verify_fatal_worker_reporting
+    launch("worker", "FACET_TEST_WORKER_FAILURE" => "reporting") do |worker, log|
+      assert_equal 1, stop(worker, nil).exitstatus
+      refute_includes File.read(log), "private-reporting-startup"
+      assert_equal [
+        {"event" => "worker_error", "level" => "error", "phase" => "startup", "exception_class" => "RuntimeError"}
+      ], records(log)
+    end
+
     launch("worker", "FACET_TEST_WORKER_FAILURE" => "1") do |worker, log|
       refute stop(worker, nil).success?
       entries = records(log)

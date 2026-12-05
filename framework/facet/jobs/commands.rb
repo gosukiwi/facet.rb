@@ -2,9 +2,9 @@ require_relative "worker"
 
 module Facet
   module Jobs
-    def self.run_command(argv, database_for, handlers_for, operations_for)
+    def self.run_command(argv, database_for, handlers_for, operations_for, reporting_for = nil)
       if argv.first == "worker"
-        run_worker(argv.drop(1), database_for, handlers_for, operations_for)
+        run_worker(argv.drop(1), database_for, handlers_for, operations_for, reporting_for)
       elsif argv[1] == "list"
         failed_only = argv[2] == "--failed"
         args = argv.drop(failed_only ? 3 : 2)
@@ -27,8 +27,10 @@ module Facet
       abort "#{key} must be a positive number of seconds"
     end
 
-    def self.run_worker(args, database_for, handlers_for, operations_for)
+    def self.run_worker(args, database_for, handlers_for, operations_for, reporting_for)
       phase = "startup"
+      Reporting.configure(reporting_for.call) if reporting_for
+      reporting = Reporting.config
       database = database_for.call(args)
       handlers = handlers_for.call
       operations = operations_for.call(args)
@@ -42,9 +44,9 @@ module Facet
       Signal.trap("INT") { worker.stop }
       phase = "run"
       worker.run
-    rescue StandardError => error
+    rescue StandardError, ScriptError => error
       fields = {"phase" => phase, "exception_class" => Reporting.exception_class(error)}
-      reporting = Reporting.config
+      reporting ||= Reporting::Config.new
       reporting.emit(:error, "worker_error", fields)
       reporting.report(error, fields.merge("event" => "worker_error"))
       exit 1

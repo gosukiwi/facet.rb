@@ -113,12 +113,11 @@ class BuildRoutes
     entry += migration
     entry += <<~RUBY
 
-      if defined?(Facet::Reporting)
-        Facet::Reporting.configure(Application.respond_to?(:reporting) ? Application.public_send(:reporting) : nil)
-      end
+      reporting = -> { Application.public_send(:reporting) if Application.respond_to?(:reporting) }
 
     RUBY
     entry += jobs_entry(operations_build)
+    entry += "Facet::Reporting.configure(reporting.call) if defined?(Facet::Reporting)\n\n"
     entry += route_lines.join("\n")
     entry += <<~RUBY
 
@@ -178,7 +177,7 @@ class BuildRoutes
             database = ->(args) { Application.public_send(:database, #{operations_build}, args) }
             handlers = -> { Application.public_send(:jobs) }
             operations = ->(args) { Application.operations(#{operations_build}, args) }
-            Facet::Jobs.run_command(ARGV, database, handlers, operations)
+            Facet::Jobs.run_command(ARGV, database, handlers, operations, reporting)
             exit
           end
         end

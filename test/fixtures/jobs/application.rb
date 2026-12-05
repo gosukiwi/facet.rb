@@ -19,6 +19,8 @@ module Application
   end
 
   def self.reporting
+    raise "private-reporting-startup" if ENV["FACET_TEST_WORKER_FAILURE"] == "reporting"
+
     Facet::Reporting::Config.new(level: ENV.fetch("FACET_TEST_REPORTING_LEVEL", "info"), reporter: ->(error, context) {
       klass = nil
       original = false
@@ -27,6 +29,7 @@ module Application
         original = ["Fixture failure for private-attempt", "private-startup"].include?(error.message)
       end
       puts JSON.generate({"context" => context, "exception_class" => klass, "original_error" => original})
+      raise NotImplementedError, "private-reporter" if ENV["FACET_TEST_REPORTER_FAILURE"] == "1"
     })
   end
 end

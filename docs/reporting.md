@@ -61,8 +61,9 @@ with string keys, including `event` and the safe request, job, or worker
 metadata. A terminal job failure with a fixed reason passes `nil` as the
 exception. Facet invokes the reporter for uncaught HTTP exceptions,
 terminal job failures, and fatal worker exceptions, independently of the
-stdout level filter. If the callback raises, Facet emits a `reporter_failed`
-event and preserves the application's response, queue transition, or exit.
+stdout level filter. If the callback raises a `StandardError` or `ScriptError`,
+Facet emits a `reporter_failed` event and preserves the application's response,
+queue transition, or exit.
 
 Default logs and reporter context omit cookies, request bodies, job arguments,
 and exception messages. The original exception passed to the callback may
