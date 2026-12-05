@@ -13,6 +13,11 @@ class PostgresConfigTest < Minitest::Test
     assert_equal "/tmp/ca.pem", Facet::PostgresConfig.parse("postgres://u@h/d?sslrootcert=%2Ftmp%2Fca.pem").sslrootcert
   end
 
+  def test_invalid_uri_error_does_not_expose_credentials_in_full_message
+    error = assert_raises(ArgumentError) { Facet::PostgresConfig.parse("postgres://u:secret@h/db with space") }
+    refute_includes error.full_message, "secret"
+  end
+
   def test_rejects_ambiguous_or_insecure_urls_without_exposing_secrets
     ["postgres://u:secret@h/d?sslmode=require", "postgres://u:secret@h/d?sslmode=disable&sslmode=verify-full", "postgres://u:secret@h/d?host=other", "postgres://u:secret@h/d#fragment", "postgres://u:secret@h/", "postgres://u:secret@h/d?sslrootcert=system", "postgres://u:secret@h/d?sslrootcert=%00", "postgres://u:secret@host%2Cother/d", "postgres://u:secret@h/db%3Dother"].each do |url|
       error = assert_raises(ArgumentError) { Facet::PostgresConfig.parse(url) }

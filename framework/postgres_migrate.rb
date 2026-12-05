@@ -5,13 +5,18 @@ module Facet
   module PostgresMigrate
     def self.run(url, migrations)
       config = PostgresConfig.parse(url)
-      service = ENV.delete("PGSERVICE")
+      environment = {}
+      PG::Connection.conndefaults.each do |option|
+        name = option[:envvar]
+        environment[name] = ENV.delete(name) if name && ENV.key?(name)
+      end
       begin
         db = PG.connect(host: config.host, port: config.port, dbname: config.database,
         user: config.user, password: config.password, sslmode: config.sslmode,
-        sslrootcert: config.sslrootcert || (config.sslmode == "disable" ? "" : "system"), gssencmode: "disable")
+        sslrootcert: config.sslrootcert || (config.sslmode == "disable" ? "" : "system"),
+        gssencmode: "disable", passfile: "", sslcert: "", sslkey: "")
       ensure
-        ENV["PGSERVICE"] = service if service
+        environment.each { |name, value| ENV[name] = value }
       end
       begin
         migrations.each do |version, path|
