@@ -54,6 +54,29 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_adapter_event_delivers_json_detail_and_renders
+    source = <<~'RBX'
+      class Preview
+        def copied(event)
+          @message = event.type + ": " + event.detail.fetch("text").to_s
+        end
+
+        def render
+          <div><div js_adapter="preview" on_response={:copied}></div><output>{@message}</output></div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "preview.client.rbx").compile(client: "preview", browser_output: File.join(directory, "preview.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":null}')
+        puts JSON.generate(FacetClient.update(handle, '{"kind":"adapter","type":"response","handler":"copied","detail":{"text":"Copied"}}'))
+      RUBY
+
+      assert_includes result, "<output>response: Copied</output>"
+    end
+  end
+
   def test_eventless_browser_view_uses_the_class_that_owns_render
     source = <<~'RBX'
       module LabelText

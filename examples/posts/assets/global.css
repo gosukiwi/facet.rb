@@ -40,6 +40,9 @@ h2 { font-size: 1.8rem; line-height: 1.1; margin-bottom: .7rem; }
 label { display: block; font-size: .83rem; font-weight: 700; }
 input, textarea { display: block; width: 100%; margin-top: .5rem; border: 1px solid #788579; border-radius: 2px; background: var(--paper); color: var(--ink); padding: .8rem; font: 1rem/1.5 var(--sans); }
 textarea { min-height: 14rem; resize: vertical; }
+.draft_preview { padding: 1rem; border: 1px solid var(--line); background: var(--paper); overflow-wrap: anywhere; }
+.draft_preview img { max-width: 100%; }
+.draft_preview pre { overflow: auto; }
 .muted { color: var(--muted); line-height: 1.5; font-size: .9rem; }
 .error { color: #983d2d; line-height: 1.5; }
 .error:empty { margin: 0; }

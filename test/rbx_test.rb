@@ -306,6 +306,40 @@ class RBXTest < Minitest::Test
     assert_includes markup, 'method="post" action="/posts" data-ruby-on-response="submitted"'
   end
 
+  def test_client_adapter_serializes_options_and_uses_local_event_bindings
+    source = <<~'RBX'
+      class Preview
+        def copied(event)
+        end
+
+        def render
+          <div>
+            <section on_copied={:copied} js_adapter="markdown_preview" options={{"source" => '<" &>'}}></section>
+            <button on_click={:copied}>Copy</button>
+          </div>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(source, client: "preview"))
+    markup = namespace.const_get(:Preview).render.markup
+
+    assert_includes markup, 'data-ruby-adapter="markdown_preview"'
+    assert_includes markup, 'data-ruby-adapter-options="{&quot;source&quot;:&quot;&lt;\&quot; &amp;&gt;&quot;}"'
+    assert_includes markup, 'data-ruby-adapter-on-copied="copied"'
+    assert_includes markup, 'data-ruby-events="click"'
+    assert_includes markup, 'data-ruby-on-click="copied"'
+  end
+
+  def test_client_adapter_name_must_be_a_safe_literal
+    ['"../preview"', '{name}', '"UpperCase"'].each do |name|
+      source = "class Preview\n def render\n  <div js_adapter=#{name}></div>\n end\nend"
+      error = assert_raises(RuntimeError) { compile(source, client: "preview") }
+
+      assert_includes error.message, "js_adapter expects a literal adapter name"
+    end
+  end
+
   private
 
   def compile(source, client: nil)

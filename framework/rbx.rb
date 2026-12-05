@@ -336,20 +336,38 @@ class RBX
       return "#{name}.render(#{args.join(', ')})"
     end
 
+    adapter = attributes.find { |key, _, _| key == "js_adapter" }
+    if adapter
+      error("js_adapter requires a client component HTML container") unless @client && !VOID.include?(name) && !RAW_TEXT.include?(name)
+      unless adapter.last&.match?(/\A[a-z][a-z0-9_]*\z/)
+        error("js_adapter expects a literal adapter name using lowercase letters, digits, or underscores")
+      end
+    end
+
     opening = [("<" + name).dump]
     attributes.each do |key, value, literal|
-      if @client && key.start_with?("on_")
+      if adapter && key == "js_adapter"
+        key = "data-ruby-adapter"
+      elsif adapter && key == "options"
+        key = "data-ruby-adapter-options"
+        value = "JSON.generate(#{value})"
+        literal = nil
+      elsif @client && key.start_with?("on_")
         handler = value[/\A\(\s*:([a-z_][a-z0-9_]*)\s*\)\z/, 1]
         error("#{key} expects a method symbol") unless handler
 
         @handlers << handler
         type = key.delete_prefix("on_").tr("_", "-")
         error("invalid event name #{key}") unless type.match?(/\A[a-z][a-z0-9-]*\z/)
-        if type == "response" && name != "form"
-          error("on_response can only be used on a form")
+        if adapter
+          key = "data-ruby-adapter-on-#{type}"
+        else
+          if type == "response" && name != "form"
+            error("on_response can only be used on a form")
+          end
+          @events << (type == "response" ? "submit" : type)
+          key = "data-ruby-on-#{type}"
         end
-        @events << (type == "response" ? "submit" : type)
-        key = "data-ruby-on-#{type}"
         value = handler.dump + "\n" * value.count("\n")
       end
       opening << if literal

@@ -54,9 +54,11 @@ At startup, [application.rb](application.rb) opens the selected database and wir
 needs a post, send its field values as data and construct a new `Post` in the
 browser. The `.shared.rb` suffix is a convention today.
 
-The draft form renders a `CountedField` for the title and another for the body.
-The server includes both values and character counts in the initial HTML.
-After the form mounts in the browser, editing either field updates its own count.
+The server includes the draft title, body and character counts in the initial
+HTML. After the form mounts, editing either field updates its own count.
+Choose **Show Markdown preview** to preview the draft body or **Copy preview**
+to copy the rendered text. The preview loads a version-pinned Markdown-it
+module in the browser with raw HTML disabled.
 
 Shared styles live in `assets/global.css`; component-specific styles live in colocated `.module.css` files. The root layout links both generated stylesheets.
 

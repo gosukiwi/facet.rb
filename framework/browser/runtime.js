@@ -1,4 +1,5 @@
 import { componentRequest } from "./component_request.mjs";
+import { adapterSelector, javascriptAdapters } from "./javascript_adapters.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
@@ -79,6 +80,7 @@ function mountEvents(root, signal) {
   let connection;
   const pendingForms = new WeakSet();
   const dispatchGet = componentRequest(root, signal, deliver);
+  const adapters = javascriptAdapters(root, componentSelector, signal, dispatchPayload);
 
   function runRequestedGet() {
     const { ruby, handle } = connection;
@@ -105,7 +107,12 @@ function mountEvents(root, signal) {
   function patch(markup, morphdom) {
     if (markup === previous) return;
     morphdom(root, markup, {
+      getNodeKey(node) {
+        const key = node.getAttribute?.("id") || node.id;
+        if (key && !node.parentElement?.closest(adapterSelector)) return key;
+      },
       onBeforeElUpdated(current, next) {
+        adapters.prepare(current, next);
         if (current !== root && (current.matches(componentSelector) || next.matches(componentSelector))) {
           if (current.dataset.rubyComponent === next.dataset.rubyComponent &&
               current.dataset.rubyProps === next.dataset.rubyProps) return false;
@@ -115,8 +122,22 @@ function mountEvents(root, signal) {
         }
         return !current.isEqualNode(next);
       },
+      onBeforeElChildrenUpdated(current, next) {
+        return !adapters.preservesChildren(current, next);
+      },
+      onNodeDiscarded(node) {
+        adapters.remove(node);
+      },
     });
     previous = markup;
+    adapters.sync();
+  }
+
+  function dispatchPayload(payload) {
+    const { ruby, handle, morphdom } = connection;
+    const pointer = ruby.update(handle, writeInput(ruby, payload));
+    patch(readOutput(ruby, pointer), morphdom);
+    runRequestedGet();
   }
 
   function dispatch(event) {
@@ -143,10 +164,7 @@ function mountEvents(root, signal) {
 
     ready.then((state) => {
       if (!state || signal.aborted) return;
-      const { ruby, handle, morphdom } = state;
-      const pointer = ruby.update(handle, writeInput(ruby, payload));
-      patch(readOutput(ruby, pointer), morphdom);
-      runRequestedGet();
+      dispatchPayload(payload);
     }).catch(console.error);
   }
 
@@ -179,13 +197,14 @@ function mountEvents(root, signal) {
   const ready = Promise.all([componentFor(root), import("./morphdom.js")]).then(([ruby, library]) => {
     if (signal.aborted) return;
     const handle = ruby.mount(writeInput(ruby, root.dataset.rubyProps));
+    connection = { ruby, handle, morphdom: library.default };
     try {
       patch(readOutput(ruby, ruby.value(handle)), library.default);
     } catch (error) {
+      connection = undefined;
       ruby.unmount(handle);
       throw error;
     }
-    connection = { ruby, handle, morphdom: library.default };
     runRequestedGet();
     return connection;
   });
@@ -196,6 +215,7 @@ function mountEvents(root, signal) {
 
   return {
     ready,
+    sweepAdapters: adapters.sweep,
     release() {
       if (connection) connection.ruby.unmount(connection.handle);
     },
@@ -205,9 +225,10 @@ function mountEvents(root, signal) {
 function mount(root) {
   if (mounted.has(root) || !root.isConnected) return;
   const controller = new AbortController();
-  const { ready, release } = mountEvents(root, controller.signal);
+  const { ready, sweepAdapters, release } = mountEvents(root, controller.signal);
   mounted.set(root, {
     ready,
+    sweepAdapters,
     detach() {
       controller.abort();
       release();
@@ -235,12 +256,18 @@ function componentRoots(node) {
 }
 
 function discover(node) {
-  componentRoots(node).forEach(mount);
+  for (const root of componentRoots(node)) {
+    if (!root.parentElement?.closest(adapterSelector)) mount(root);
+  }
 }
 
 discover(document.documentElement);
 new MutationObserver((mutations) => {
   for (const mutation of mutations) {
+    if (mutation.removedNodes.length) {
+      const owner = mutation.target.closest(componentSelector);
+      mounted.get(owner)?.sweepAdapters();
+    }
     for (const node of mutation.removedNodes) {
       for (const root of componentRoots(node)) {
         if (!root.isConnected) detach(root);

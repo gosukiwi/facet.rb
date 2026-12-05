@@ -272,11 +272,18 @@ class BuildTest < Minitest::Test
       File.chmod(0755, spinel)
       build = Facet::Build.new(app, {"SPINEL_DIR" => app})
       cache = File.join(app, "session-cache")
+      write(app, "assets/adapters/markdown_preview.js", "export function mount() {}")
+      write(app, "assets/adapters/internal.txt", "fixture")
       development = File.join(app, "development")
       release = File.join(app, "release")
 
       build.run(development, dev_version: "dev", cache: cache)
       build.run(release)
+
+      [development, release].each do |output|
+        assert_equal "export function mount() {}", File.read(File.join(output, "assets/adapters/markdown_preview.js"))
+        refute File.exist?(File.join(output, "assets/adapters/internal.txt"))
+      end
 
       dev_cache, *dev_flags = File.readlines(File.join(development, "server"), chomp: true)
       release_cache, *release_flags = File.readlines(File.join(release, "server"), chomp: true)
