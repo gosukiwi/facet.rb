@@ -10,7 +10,10 @@
 | Client component | A class declared in a `.client.rbx` file. It renders initial HTML on the server and handles browser events through compiled WebAssembly. Each mounted instance has its own Ruby state. |
 | Operations | The app-defined object returned by `Application.operations` and passed into pages and handlers. The app chooses its structure. |
 | Runtime | The Spinel package named `facet` that provides types such as `Request` and `Response` to compiled applications. |
-| CLI | The `facet` executable that builds, serves during development, and migrates the app in the current directory. |
+| CLI | The `facet` executable that builds, tests, serves during development, and migrates the app in the current directory. |
+| Operation test | An app test that calls an operation directly in a native Spinel program. |
+| Route test | An app test that makes HTTP requests to the compiled app. |
+| Browser session | An HTTP client with its own cookies in a route test. |
 | Migration | An app-owned, numbered SQL file. The CLI records its version when the transaction succeeds. |
 
 See the [framework README](README.md) for setup and usage.

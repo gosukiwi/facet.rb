@@ -1,6 +1,6 @@
 module Facet
   module CLI
-    USAGE = "Usage: facet migrate [database] | facet build | facet dev [port] | facet runtime-path"
+    USAGE = "Usage: facet migrate [database] | facet build | facet dev [port] | facet test [path] | facet runtime-path"
 
     def self.run(argv)
       case argv
@@ -10,6 +10,9 @@ module Facet
       in ["build"]
         require_relative "build"
         Build.new(Dir.pwd).run
+      in ["test", *args] if args.size <= 1
+        require_relative "app_test"
+        exit 1 unless AppTest.new(Dir.pwd).run(args.first)
       in ["dev", *args] if args.size <= 1
         require_relative "dev"
         dev = Dev.new(Dir.pwd, args.first || 3000)
