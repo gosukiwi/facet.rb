@@ -107,13 +107,14 @@ class ClientTest < Minitest::Test
         def submitted(response)
           if response.status == 422
             @error = response.body.first
+            ref(:error).focus
           else
             response.navigate("/posts/#{response.body.fetch('id')}")
           end
         end
 
         def render
-          <form method="post" action="/posts" on_response={:submitted}><p>{@error}</p></form>
+          <form method="post" action="/posts" on_response={:submitted}><p ref={:error}>{@error}</p></form>
         end
       end
     RBX
@@ -126,11 +127,17 @@ class ClientTest < Minitest::Test
         rejected = payload.merge("status" => 422, "body" => ["Try again"])
         saved = payload.merge("status" => 201, "body" => {"id" => 42})
         invalid = JSON.parse(FacetClient.update(handle, JSON.generate(rejected)))
+        first_focus = FacetClient.focus(handle)
+        repeated = JSON.parse(FacetClient.update(handle, JSON.generate(rejected)))
+        repeated_focus = FacetClient.focus(handle)
         created = JSON.parse(FacetClient.update(handle, JSON.generate(saved)))
-        puts JSON.generate([invalid.fetch("markup").include?("<p>Try again</p>"), invalid.fetch("location"), created.fetch("location")])
+        puts JSON.generate([invalid.fetch("markup").include?('data-ruby-ref="error">Try again</p>'),
+                            repeated.fetch("markup") == invalid.fetch("markup"),
+                            first_focus, repeated_focus, FacetClient.focus(handle),
+                            invalid.fetch("location"), created.fetch("location")])
       RUBY
 
-      assert_equal [true, "", "/posts/42"], result
+      assert_equal [true, true, "error", "error", "", "", "/posts/42"], result
     end
   end
 
@@ -212,6 +219,66 @@ class ClientTest < Minitest::Test
         puts JSON.generate([FacetClient.request(first), JSON.parse(FacetClient.request(second))["url"], FacetClient.request(first)])
       RUBY
       assert_equal ["null", "/initial", ""], result
+    end
+  end
+
+  def test_refs_are_owned_one_shot_commands
+    source = <<~'RBX'
+      class RefForm
+        def mounted
+          ref(:first).focus
+          ref(:title).focus
+        end
+        def clicked
+          ref(:title).focus
+        end
+        def render
+          <form on_click={:clicked}><input ref={:title} /></form>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "ref_form.client.rbx").compile(client: "ref_form", browser_output: File.join(directory, "ref_form.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        first = FacetClient.mount('{"value":null}')
+        second = FacetClient.mount('{"value":null}')
+        markup = FacetClient.value(first)
+        commands = [FacetClient.focus(first), FacetClient.focus(first), FacetClient.focus(second)]
+        FacetClient.update(first, '{"type":"click","handler":"clicked","value":"","checked":false,"key":""}')
+        puts JSON.generate([markup.include?('data-ruby-ref="title"'), commands, FacetClient.focus(first)])
+      RUBY
+      assert_equal [true, ["title", "", "title"], "title"], result
+    end
+  end
+
+  def test_retained_ref_handles_keep_their_own_name
+    source = <<~'RBX'
+      class RefForm
+        def clicked
+          title = ref(:title)
+          body = ref(:body)
+          title.focus
+        end
+        def render
+          <button on_click={:clicked}>Focus</button>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "ref_form.client.rbx").compile(client: "ref_form", browser_output: File.join(directory, "ref_form.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":null}')
+        FacetClient.update(handle, '{"type":"click","handler":"clicked","value":"","checked":false,"key":""}')
+        puts JSON.generate(FacetClient.focus(handle))
+      RUBY
+      assert_equal "title", result
+    end
+  end
+
+  def test_native_refs_require_literal_name_symbols
+    [ '"title"', '{name}', '{:"bad-name"}', '{:Title}' ].each do |value|
+      source = "class Form\n def render\n <input ref=#{value} />\n end\nend"
+      assert_raises(RuntimeError, value) { RBX.new(source, "form.client.rbx").compile(client: "form") }
     end
   end
 

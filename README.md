@@ -94,17 +94,16 @@ Mirror component paths under `test/components/`. For example,
 Put render checks in `test("name")` and browser checks in `browser_test("name")`
 in the same file. Facet starts the browser when a test first calls `mount`.
 
-Use `require_component "components/counted_field.client.rbx"` to import an
+Use `require_component "components/post_form.client.rbx"` to import an
 RBX file relative to the app directory. In a render test, call
-`render(CountedField, name: "title", caption: "Title", value: "asd")` to inspect
+`render(PostForm, value: {"title" => "asd", "body" => ""})` to inspect
 the initial HTML. `view.html` returns the markup. `view.field("Title").value`
 reads the value associated with a wrapping label, a label with `for`, or an
-`aria-label`. `view.output.text` reads the component's single output element.
-Pass a label to `output` when the component has more than one output.
+`aria-label`. `view.output("Title character count").text` reads the labeled output.
 
-Use `mount(CountedField, name: "title", caption: "Title")` in a mount test.
+Use `mount(PostForm)` in a mount test.
 Each call within a test adds an instance to the same browser page. A handle
-scopes lookups to that instance. `title.field("Title").fill_in("Ruby")` uses
+scopes lookups to that instance. `form.field("Title").fill_in("Ruby")` uses
 browser keyboard input. Pass `wait_for: "4 characters"` to `output.text` to wait
 for that text for up to five seconds before comparing the result.
 

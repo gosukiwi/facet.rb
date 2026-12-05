@@ -189,6 +189,21 @@ class RBXTest < Minitest::Test
     assert_includes markup, 'class="count"><output>é</output></div>'
   end
 
+  def test_client_refs_render_on_root_and_descendants_in_initial_html
+    source = <<~'RBX'
+      class RefForm
+        def render
+          <form ref={:form}><input ref={:title} /></form>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(source, client: "ref_form"))
+    markup = namespace.const_get(:RefForm).render.markup
+    assert_includes markup, 'data-ruby-ref="form"'
+    assert_includes markup, 'data-ruby-ref="title"'
+  end
+
   def test_client_render_rejects_multiple_root_tags
     source = <<~'RBX'
       class Counter

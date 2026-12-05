@@ -81,7 +81,7 @@ module HTTP
   end
 
   def self.asset(build, name)
-    allowed = ["facet.js", "component_request.mjs", "morphdom.js", "wasi/index.js", "wasi/wasi.js", "wasi/wasi_defs.js",
+    allowed = ["facet.js", "component_request.mjs", "focus_ref.mjs", "morphdom.js", "wasi/index.js", "wasi/wasi.js", "wasi/wasi_defs.js",
                "wasi/fd.js", "wasi/fs_mem.js", "wasi/fs_opfs.js", "wasi/debug.js", "wasi/strace.js"]
     client_module = name.match?(%r{\Aclient/[a-z][a-z0-9_]*\.wasm\z})
     stylesheet = name == "global.css" || name == "modules.css"
