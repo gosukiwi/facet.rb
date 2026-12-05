@@ -7,7 +7,7 @@ module HTTP
     MAX_HEADERS = 16_384
     MAX_BODY = 65_536
 
-    def initialize(text, origin)
+    def initialize(text, origin, host)
       @method = ""
       @target = ""
       @headers = {}
@@ -16,12 +16,11 @@ module HTTP
 
       lines = text.split("\r\n")
       line = lines.shift.to_s
-      request = line.split(" ")
       unless valid_line?(line) && line.match?(%r{\A[!-~]+ /[!-~]* HTTP/1\.1\z})
         @error = Response.text("Bad request", 400)
         return
       end
-      @method, @target = request
+      @method, @target = line.split(" ")
 
       header_bytes = 0
       lines.each do |header|
@@ -40,13 +39,17 @@ module HTTP
         @headers[key] = value.strip
       end
 
-      @error = validate_headers(origin)
+      @error = validate_headers(origin, host)
     end
 
     def keep_alive?
       return false if @error || (@method != "GET" && @method != "POST")
 
-      !@headers.fetch("connection", "").downcase.split(",").any? { |token| token.strip == "close" }
+      connection = @headers.fetch("connection", "")
+      return true if connection.empty? || connection == "keep-alive"
+      return false if connection == "close"
+
+      !connection.downcase.split(",").any? { |token| token.strip == "close" }
     end
 
     private
@@ -55,22 +58,27 @@ module HTTP
       line.bytesize + 2 <= MAX_LINE && !line.match?(/[\x00-\x08\x0a-\x1f\x7f]/)
     end
 
-    def validate_headers(origin)
-      host = origin.delete_prefix("https://").delete_prefix("http://")
+    def validate_headers(origin, host)
       return Response.text("Forbidden", 403) unless @headers["host"] == host
       return Response.text("Bad request", 400) if @headers.key?("transfer-encoding")
 
-      length = @headers.fetch("content-length", @method == "POST" ? "" : "0")
+      length = @headers["content-length"]
       if @method == "POST"
         return Response.text("Forbidden", 403) unless @headers["origin"] == origin
-        media_type = @headers.fetch("content-type", "").split(";", 2).first.to_s.strip.downcase
-        return Response.text("Unsupported media type", 415) unless media_type == "application/x-www-form-urlencoded"
+        media_type = @headers.fetch("content-type", "")
+        if media_type != "application/x-www-form-urlencoded"
+          media_type = media_type.split(";", 2).first.to_s.strip.downcase
+          return Response.text("Unsupported media type", 415) unless media_type == "application/x-www-form-urlencoded"
+        end
+        return Response.text("Bad request", 400) unless length
       end
-      return Response.text("Bad request", 400) unless length.match?(/\A[0-9]{1,6}\z/)
+      if length
+        return Response.text("Bad request", 400) unless length.match?(/\A[0-9]{1,6}\z/)
 
-      @body_size = length.to_i
-      return Response.text("Request too large", 413) if @body_size > MAX_BODY
-      return Response.text("Bad request", 400) if @method != "POST" && @body_size > 0
+        @body_size = length.to_i
+        return Response.text("Request too large", 413) if @body_size > MAX_BODY
+        return Response.text("Bad request", 400) if @method != "POST" && @body_size > 0
+      end
       return Response.text("Expectation failed", 417) if @headers.key?("expect")
 
       nil
@@ -80,12 +88,17 @@ module HTTP
   class RequestBuffer
     def initialize(origin)
       @origin = origin
+      @host = origin.delete_prefix("https://").delete_prefix("http://")
       @bytes = "".b
       @head = nil
     end
 
     def append(bytes)
-      @bytes += bytes.b
+      if @bytes.empty?
+        @bytes = bytes.b
+      else
+        @bytes << bytes.b
+      end
     end
 
     def empty?
@@ -99,10 +112,10 @@ module HTTP
 
       boundary = @bytes.index("\r\n\r\n")
       if boundary
-        @head = RequestHead.new(@bytes.byteslice(0, boundary), @origin)
+        @head = RequestHead.new(@bytes.byteslice(0, boundary), @origin, @host)
         @bytes = @bytes.byteslice(boundary + 4, @bytes.bytesize)
       elsif @bytes.bytesize > RequestHead::MAX_LINE + RequestHead::MAX_HEADERS + 2
-        @head = RequestHead.new("", @origin)
+        @head = RequestHead.new("", @origin, @host)
       end
       @head
     end
@@ -112,9 +125,11 @@ module HTTP
     end
 
     def take_body(head)
+      @head = nil
+      return "".b if head.body_size.zero?
+
       body = @bytes.byteslice(0, head.body_size)
       @bytes = @bytes.byteslice(head.body_size, @bytes.bytesize)
-      @head = nil
       body
     end
   end
