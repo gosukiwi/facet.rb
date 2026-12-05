@@ -15,24 +15,47 @@ export async function jsonResponse(prepare, signal) {
 }
 
 export function componentRequest(root, lifetime, deliver) {
-  let pendingGet;
-  let pendingPost;
+  const pending = { get: new Map(), post: new Map() };
   lifetime.addEventListener("abort", () => {
-    pendingGet?.abort();
-    pendingPost?.abort();
+    for (const slots of Object.values(pending)) {
+      for (const controller of slots.values()) controller.abort();
+      slots.clear();
+    }
   }, { once: true });
 
-  return async function dispatch(request) {
-    const isPost = request.type === "post";
-    if (isPost) {
-      if (pendingPost || lifetime.aborted) return;
-    } else {
-      pendingGet?.abort();
-      if (request.type === "cancel" || lifetime.aborted) return;
+  function prepare(request) {
+    const method = request.type === "cancel" ? request.method : request.type;
+    const slots = pending[method];
+    const slot = request.slot ?? null;
+    const current = slots.get(slot);
+    if (request.type === "cancel") {
+      current?.abort();
+      slots.delete(slot);
+      return;
     }
-    const controller = new AbortController();
-    if (isPost) pendingPost = controller;
-    else pendingGet = controller;
+    if (lifetime.aborted) return;
+    if (method === "post" && current) {
+      console.warn(`Component POST skipped for ${slot === null ? "unnamed default slot" : `slot :${slot}`}`);
+      return;
+    }
+    current?.abort();
+    const reservation = new AbortController();
+    slots.set(slot, reservation);
+    return {
+      launch: () => launch(request, method, slot, reservation),
+      discard: () => {
+        if (slots.get(slot) === reservation) {
+          slots.delete(slot);
+          reservation.abort();
+        }
+      },
+    };
+  }
+
+  async function launch(request, method, slot, controller) {
+    const slots = pending[method];
+    if (controller.signal.aborted || slots.get(slot) !== controller || lifetime.aborted) return;
+    const isPost = method === "post";
     const [status, body] = await jsonResponse(() => {
       const url = new URL(request.url, root.baseURI);
       if (!isPost) for (const [key, value] of Object.entries(request.query)) url.searchParams.set(key, value);
@@ -40,22 +63,24 @@ export function componentRequest(root, lifetime, deliver) {
       const options = isPost ? { method: "POST", body: new URLSearchParams(request.fields) } : {};
       return { url, options };
     }, controller.signal);
-    if (isPost) {
-      if (pendingPost === controller) pendingPost = undefined;
-    } else if (pendingGet === controller) pendingGet = undefined;
+    if (slots.get(slot) === controller) slots.delete(slot);
     if (controller.signal.aborted || !root.isConnected) return;
     deliver(request.handler, status, body);
-  };
+  }
+
+  return prepare;
 }
 
-export function componentTurn(render, drain, dispatch) {
-  let result;
-  let command;
+export function launchCommands(commands) {
+  for (const command of commands) command.launch().catch(console.error);
+}
+
+export function commitRequests(commit, commands) {
   try {
-    result = render();
-  } finally {
-    command = drain();
+    commit();
+  } catch (error) {
+    for (const command of commands) command.discard();
+    throw error;
   }
-  if (command) dispatch(command);
-  return result;
+  launchCommands(commands);
 }

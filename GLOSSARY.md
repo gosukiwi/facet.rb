@@ -8,7 +8,9 @@
 | Route handler | A GET, POST, PUT, PATCH, or DELETE method in a `route.rb` module. It returns a `Response`. |
 | Dynamic segment | A directory such as `[id]` that captures part of the URL in the route parameters. |
 | Client component | A class declared in a `.client.rbx` file. It renders initial HTML on the server and handles browser events through compiled WebAssembly. Each mounted instance has its own Ruby state. |
+| Enhanced form | A native form in a client component whose submission is sent by the browser bridge and whose response is delivered to a named Ruby method. |
 | Component request | A mounted client component sending a same-origin HTTP request with the response delivered to a named Ruby method. |
+| Request slot | A place for one active component request, scoped to a mounted client component and HTTP method, named or unnamed. |
 | JavaScript adapter | An app-owned integration that lets a client component use a JavaScript library for part of its interface. |
 | JavaScript pin | An app's association between an import name and an exact version of a browser JavaScript dependency. |
 | Element ref | A name for an HTML element within one mounted instance of a **client component**. |

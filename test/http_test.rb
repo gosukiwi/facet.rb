@@ -193,6 +193,7 @@ class HTTPTest < Minitest::Test
       File.write(File.join(build, "assets", "private.txt"), "fixture")
       File.write(File.join(build, "assets", "facet.js"), "export const facet = true;\n")
       File.write(File.join(build, "assets", "ruby-jsx.js"), "retired")
+      File.write(File.join(build, "assets", "enhanced_form.mjs"), "export const form = true;\n")
       File.write(File.join(build, "assets", "focus_ref.mjs"), "export const focus = true;\n")
 
       request = ->(path) { HTTP.read_request(StringIO.new("GET #{path} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"), build, ORIGIN, "fixture") }
@@ -204,6 +205,10 @@ class HTTPTest < Minitest::Test
       assert_equal 200, focus.code
       assert_equal "text/javascript; charset=utf-8", focus.type
       assert_equal "export const focus = true;\n", focus.body
+      form = request.call("/assets/enhanced_form.mjs")
+      assert_equal 200, form.code
+      assert_equal "text/javascript; charset=utf-8", form.type
+      assert_equal "export const form = true;\n", form.body
       assert_equal 404, request.call("/assets/ruby-jsx.js").code
 
       asset = HTTP.asset(build, "client/component.wasm")

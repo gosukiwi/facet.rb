@@ -18,14 +18,16 @@ class RBX
     @line_number = 1
     @line_offset = 0
     @handlers = []
+    @request_start_handlers = []
     @events = []
   end
 
   Compilation = Data.define(:server_source, :browser_component)
 
-  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: "", &resolve_import)
+  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: "", mail: nil, &resolve_import)
     @client = client
     @javascript_import_map = javascript_import_map
+    @mail = mail
     output, roots = lower_markup
     parsed = Prism.parse(output)
     unless parsed.success?
@@ -35,6 +37,7 @@ class RBX
 
     edits = Styles.new(@path, resolve_css).edits(parsed.value)
     edits.concat(import_edits(parsed.value, &resolve_import)) if resolve_import
+    edits.concat(mail_render_edits(parsed.value)) if mail == :template
     if client
       owner, render = client_render(parsed.value)
       component = Facet::BrowserComponent.new(client, browser_output, owner.constant_path.slice) if browser_output
@@ -155,6 +158,41 @@ class RBX
     replacements
   end
 
+  def mail_render_edits(program)
+    edits = []
+    pending = [program]
+    until pending.empty?
+      node = pending.pop
+      pending.concat(node.compact_child_nodes)
+      next unless node.is_a?(Prism::DefNode) && node.name == :render
+
+      previous = "__facet_previous_mail_render"
+      previous += "_" while node.locals.include?(previous.to_sym)
+      # Preserve any rescue or ensure clauses already in the render body.
+      start = "; #{previous} = ::Fiber[:facet_mail_render]; ::Fiber[:facet_mail_render] = true; begin; "
+      finish = "; end; ensure; ::Fiber[:facet_mail_render] = #{previous}; "
+      # Default arguments run before the method body establishes the mail scope.
+      if (parameters = node.parameters)
+        defaults = parameters.optionals + parameters.keywords.grep(Prism::OptionalKeywordParameterNode)
+        defaults.each do |parameter|
+          location = parameter.value.location
+          edits << [location.start_offset, 0, "(begin#{start}"]
+          edits << [location.end_offset, 0, finish + "end)"]
+        end
+      end
+
+      if node.equal_loc
+        edits << [node.equal_loc.start_offset, node.equal_loc.length, start]
+        edits << [node.location.end_offset, 0, finish + "end"]
+      else
+        header = node.rparen_loc || node.parameters&.location || node.name_loc
+        edits << [header.end_offset, 0, start]
+        edits << [node.end_keyword_loc.start_offset, 0, finish]
+      end
+    end
+    edits
+  end
+
   def client_render(program)
     renders = program.statements.body.grep(Prism::ClassNode).flat_map do |owner|
       next [] unless owner.body.is_a?(Prism::StatementsNode)
@@ -199,7 +237,7 @@ class RBX
         values = {}
         options.elements.each do |option|
           unless option.is_a?(Prism::AssocNode) && option.key.is_a?(Prism::SymbolNode) &&
-              (verb == "get" ? %w[as query on_response] : %w[fields on_response]).include?(option.key.unescaped)
+              (verb == "get" ? %w[as query on_response slot] : %w[fields on_response slot]).include?(option.key.unescaped)
             raise "#{@path}:#{node.location.start_line}: unsupported request.#{verb} keyword"
           end
           values[option.key.unescaped] = option.value
@@ -214,6 +252,11 @@ class RBX
     end
     @handlers.uniq.each do |handler|
       raise "#{@path}: unknown event handler #{handler}" unless methods.key?(handler.to_sym)
+    end
+
+    @request_start_handlers.each do |handler|
+      parameters = methods.fetch(handler.to_sym).parameters
+      raise "#{@path}: on_request_start handler #{handler} must take no parameters" if parameters && !parameters.compact_child_nodes.empty?
     end
 
     mount = mount_edit(render, roots, client)
@@ -235,6 +278,10 @@ class RBX
     edits << [output.bytesize, 0, <<~RUBY]
 
       class #{owner.constant_path.slice}
+        def self.facet_client_component?
+          true
+        end
+
         def self.render(value: nil, **props)
           instance = value.nil? ? new : new(value)
           instance.facet_initial_render(value, **props)
@@ -325,6 +372,7 @@ class RBX
     expect(/</)
     name = expect(/[A-Za-z][\w-]*/)
     component = name.match?(/\A[A-Z]/)
+    tag_line = line if @mail && component
     attributes = []
     until @input.check(%r{\s*/?>})
       expect(/\s+/)
@@ -339,6 +387,7 @@ class RBX
 
     closed = expect(%r{\s*/?>}).end_with?("/>")
     if name == "JavaScriptImportMap"
+      error("JavaScriptImportMap is not allowed in mail views") if @mail
       error("JavaScriptImportMap requires a server view") if @client
       error("JavaScriptImportMap must be self-closing with no props") unless closed && attributes.empty?
       return "HTML::Fragment.new(#{@javascript_import_map.dump})"
@@ -350,7 +399,11 @@ class RBX
         error("invalid component prop #{key}") unless key.match?(/\A[a-z_]\w*\z/)
         "#{key}: #{value}"
       end
-      return "#{name}.render(#{args.join(', ')})"
+      render = "#{name}.render(#{args.join(', ')})"
+      return render unless @mail
+
+      diagnostic = "#{@path}:#{tag_line}: client component <#{name}> is not allowed in mail views"
+      return "(if #{name}.respond_to?(:facet_client_component?) && ::Fiber[:facet_mail_render] then raise #{diagnostic.dump} else #{render} end)"
     end
 
     adapter = attributes.find { |key, _, _| key == "js_adapter" }
@@ -359,6 +412,10 @@ class RBX
       unless adapter.last&.match?(/\A[a-z][a-z0-9_]*\z/)
         error("js_adapter expects a literal adapter name using lowercase letters, digits, or underscores")
       end
+    end
+
+    if @client && !adapter && attributes.any? { |key, _, _| key == "on_request_start" }
+      error("on_request_start requires a form with on_response") unless name == "form" && attributes.any? { |key, _, _| key == "on_response" }
     end
 
     opening = [("<" + name).dump]
@@ -387,8 +444,13 @@ class RBX
           if type == "response" && name != "form"
             error("on_response can only be used on a form")
           end
-          @events << (type == "response" ? "submit" : type)
-          key = "data-ruby-on-#{type}"
+          if key == "on_request_start"
+            @request_start_handlers << handler
+            key = "data-ruby-form-request-start"
+          else
+            @events << (type == "response" ? "submit" : type)
+            key = "data-ruby-on-#{type}"
+          end
         end
         value = handler.dump + "\n" * value.count("\n")
       end

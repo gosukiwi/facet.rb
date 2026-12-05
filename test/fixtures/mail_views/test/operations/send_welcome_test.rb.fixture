@@ -1,0 +1,10 @@
+require_relative "../../operations/send_welcome"
+
+test "operation captures escaped mail HTML" do
+  delivery = Facet::Mail::MemoryDelivery.new
+  SendWelcome.new(delivery).call("<new>")
+
+  assert_equal 1, delivery.messages.length
+  assert_equal "Hello <new>", delivery.messages.first.text
+  assert_equal '<div><p title="&lt;new&gt;">Hello &lt;new&gt;</p></div>', delivery.messages.first.html
+end

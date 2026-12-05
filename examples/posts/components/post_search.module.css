@@ -5,3 +5,5 @@
 .field li a { display: block; padding: .5rem 0; }
 .field p:empty { margin: 0; }
 .field ul:empty { display: none; }
+
+.field a[aria-selected="true"] { background: #e7eef8; outline: 2px solid #496c9a; }

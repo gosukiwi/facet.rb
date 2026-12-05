@@ -4,6 +4,7 @@ require "open3"
 require "tmpdir"
 require_relative "../framework/rbx"
 require_relative "../framework/build_client"
+require_relative "../framework/browser/client_request"
 
 class ClientTest < Minitest::Test
   def test_event_handler_updates_only_its_instance_and_renders_after_each_event
@@ -44,8 +45,8 @@ class ClientTest < Minitest::Test
         second = FacetClient.mount(JSON.generate({"value" => nil}))
         initial = FacetClient.value(first)
         payload = {"type" => "click", "handler" => "increment", "value" => "", "key" => "", "checked" => false}
-        updated = FacetClient.update(first, JSON.generate(payload))
-        same = FacetClient.update(first, JSON.generate(payload.merge("handler" => "inspect_key", "key" => "Tab")))
+        updated = JSON.parse(FacetClient.update(first, JSON.generate(payload))).fetch("markup")
+        same = JSON.parse(FacetClient.update(first, JSON.generate(payload.merge("handler" => "inspect_key", "key" => "Tab")))).fetch("markup")
         puts JSON.generate([initial.end_with?("5</button>"), updated.end_with?("6</button>"),
                            same == updated, FacetClient.value(second).end_with?("1</button>")])
       RUBY
@@ -54,10 +55,36 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_native_event_prevent_default_is_local_to_each_dispatch
+    source = <<~'RBX'
+      class CancelEvent
+        def clicked(event)
+          event.prevent_default if event.key == "Escape"
+          @key = event.key
+        end
+        def render
+          <button on_click={:clicked}>{@key}</button>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "cancel.client.rbx").compile(client: "cancel", browser_output: File.join(directory, "cancel.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":null}')
+        payload = {"type" => "click", "handler" => "clicked", "key" => "Escape"}
+        cancelled = JSON.parse(FacetClient.update(handle, JSON.generate(payload)))
+        ordinary = JSON.parse(FacetClient.update(handle, JSON.generate(payload.merge("key" => "Enter"))))
+        puts JSON.generate([cancelled.fetch("prevent_default"), cancelled.fetch("markup").include?("Escape"), ordinary.fetch("prevent_default"), ordinary.fetch("markup").include?("Enter")])
+      RUBY
+      assert_equal [true, true, false, true], result
+    end
+  end
+
   def test_adapter_event_delivers_json_detail_and_renders
     source = <<~'RBX'
       class Preview
         def copied(event)
+          event.prevent_default
           @message = event.type + ": " + event.detail.fetch("text").to_s
         end
 
@@ -70,7 +97,7 @@ class ClientTest < Minitest::Test
       compiled = RBX.new(source, "preview.client.rbx").compile(client: "preview", browser_output: File.join(directory, "preview.rb"))
       result = run_client(compiled.browser_component, <<~RUBY)
         handle = FacetClient.mount('{"value":null}')
-        puts JSON.generate(FacetClient.update(handle, '{"type":"response","handler":"copied","detail":{"text":"Copied"}}'))
+        puts JSON.generate(JSON.parse(FacetClient.update(handle, '{"type":"response","handler":"copied","detail":{"text":"Copied"}}')).fetch("markup"))
       RUBY
 
       assert_includes result, "<output>response: Copied</output>"
@@ -117,6 +144,41 @@ class ClientTest < Minitest::Test
 
       assert_includes result.first, "Label: First"
       assert_equal ["First"], result.last
+    end
+  end
+
+  def test_form_request_start_and_response_update_only_the_submitting_instance
+    source = <<~'RBX'
+      class Form
+        def initialize
+          @pending = false
+          @message = ""
+        end
+        def saving
+          @pending = true
+        end
+        def submitted(response)
+          @pending = false
+          @message = response.status.to_s
+        end
+        def render
+          <form method="post" on_request_start={:saving} on_response={:submitted}><button disabled={@pending}>{@pending ? "Saving" : "Save"}</button><p>{@message}</p></form>
+        end
+      end
+    RBX
+    Dir.mktmpdir("facet-form-start") do |directory|
+      compiled = RBX.new(source, "form.client.rbx").compile(client: "form", browser_output: File.join(directory, "form.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        first = FacetClient.mount(JSON.generate({"value" => nil}))
+        second = FacetClient.mount(JSON.generate({"value" => nil}))
+        started = JSON.parse(FacetClient.update(first, '{"handler":"saving","type":"request-start"}'))
+        untouched = FacetClient.value(second)
+        finished = JSON.parse(FacetClient.update(first, '{"kind":"response","handler":"submitted","status":422,"body":null}'))
+        puts JSON.generate([started.fetch("markup"), untouched, finished.fetch("markup")])
+      RUBY
+      assert_includes result[0], '<button disabled>Saving</button>'
+      assert_includes result[1], '<button>Save</button>'
+      assert_includes result[2], '<button>Save</button><p>422</p>'
     end
   end
 
@@ -241,7 +303,7 @@ class ClientTest < Minitest::Test
           request.get("/initial", as: :json, on_response: :loaded)
         end
         def stop
-          request.cancel
+          request.cancel(method: :get)
         end
         def loaded(response); end
         def render
@@ -255,18 +317,19 @@ class ClientTest < Minitest::Test
         first = FacetClient.mount('{"value":null}')
         second = FacetClient.mount('{"value":null}')
         FacetClient.update(first, '{"type":"click","handler":"stop","value":"","checked":false,"key":""}')
-        puts JSON.generate([JSON.generate(JSON.parse(FacetClient.request(first))[0]), JSON.parse(FacetClient.request(second))[0]["url"], FacetClient.request(first)])
+        puts JSON.generate([JSON.parse(FacetClient.request(first)).map { |command| command["type"] }, JSON.parse(FacetClient.request(second))[0]["url"], FacetClient.request(first)])
       RUBY
-      assert_equal ['{"type":"cancel"}', "/initial", ""], result
+      assert_equal [["get", "cancel"], "/initial", ""], result
     end
   end
 
-  def test_post_and_get_are_drained_together_with_first_post_winning
+  def test_requests_are_drained_in_call_order_with_named_slots
     source = <<~'RBX'
       class Lookup
         def mounted
-          request.post("/save", fields: {"name" => "ruby"}, on_response: :saved)
-          request.post("/again", fields: {}, on_response: :saved)
+          request.post("/save", fields: {"name" => "ruby"}, on_response: :saved, slot: :save)
+          request.post("/again", fields: {}, on_response: :saved, slot: :save)
+          request.post("/third", fields: {}, on_response: :saved, slot: :save)
           request.get("/search", as: :json, on_response: :saved)
         end
         def saved(response); end
@@ -281,8 +344,24 @@ class ClientTest < Minitest::Test
         handle = FacetClient.mount('{"value":null}')
         puts JSON.generate([JSON.parse(FacetClient.request(handle)), FacetClient.request(handle)])
       RUBY
-      assert_equal [[{"type" => "get", "url" => "/search", "handler" => "saved", "query" => {}}, {"type" => "post", "url" => "/save", "handler" => "saved", "fields" => {"name" => "ruby"}}], ""], result
+      assert_equal [[{"type" => "post", "url" => "/save", "handler" => "saved", "fields" => {"name" => "ruby"}, "slot" => "save"}, {"type" => "post", "url" => "/again", "handler" => "saved", "fields" => {}, "slot" => "save"}, {"type" => "post", "url" => "/third", "handler" => "saved", "fields" => {}, "slot" => "save"}, {"type" => "get", "url" => "/search", "handler" => "saved", "query" => {}}], ""], result
     end
+  end
+
+  def test_request_slots_validate_runtime_values_and_distinguish_default
+    request = FacetClientRequest.new
+    request.get("/", as: :json, on_response: :done, slot: :default)
+    request.get("/", as: :json, on_response: :done, slot: nil)
+    request.cancel(method: :post, slot: :default)
+    commands = JSON.parse(request.take_command)
+    assert_equal ["default", nil, "default"], commands.map { |command| command["slot"] }
+    assert_equal "post", commands.last["method"]
+    ["save", 1, false].each do |slot|
+      assert_raises(ArgumentError) { request.get("/", as: :json, on_response: :done, slot: slot) }
+      assert_raises(ArgumentError) { request.post("/", fields: {}, on_response: :done, slot: slot) }
+      assert_raises(ArgumentError) { request.cancel(method: :get, slot: slot) }
+    end
+    [nil, :put, "get"].each { |method| assert_raises(ArgumentError) { request.cancel(method: method) } }
   end
 
   def test_publish_post_preserves_fallback_and_handles_pending_and_responses
@@ -300,7 +379,7 @@ class ClientTest < Minitest::Test
         handle = FacetClient.mount('{"value":42}')
         mounted = FacetClient.value(handle)
         click = '{"type":"click","handler":"publish","value":"","checked":false,"key":""}'
-        pending = FacetClient.update(handle, click)
+        pending = JSON.parse(FacetClient.update(handle, click)).fetch("markup")
         first = JSON.parse(FacetClient.request(handle))
         FacetClient.update(handle, click)
         duplicate = FacetClient.request(handle)
