@@ -142,20 +142,42 @@ The posts executable supports SQLite and PostgreSQL. The native PostgreSQL
 driver is the published Spinel `pg` package declared in
 [spin.toml](spin.toml) and pinned in
 [spin.lock](spin.lock).
-Run these commands from the posts app directory.
+Apply migrations and build the app from the posts app directory.
 
 ```sh
-export FACET_ENV=production FACET_BIND=127.0.0.1 FACET_PORT=3000
-export FACET_ORIGIN=http://127.0.0.1:3000
 export FACET_DATABASE="$PWD/posts.sqlite3"
 facet migrate
 facet build
-./build/server
+```
+
+Keep the generated `build/` directory together when deploying. On the server,
+set `FACET_DATABASE` to the migrated database and run the executable.
+
+```sh
+export FACET_BIND=127.0.0.1 FACET_PORT=3000
+export FACET_ORIGIN=http://127.0.0.1:3000
+FACET_ENV=production ./build/server
 ```
 
 Open `http://127.0.0.1:3000/health` for a liveness check. The release logs the
 status of each response and omits request targets, headers and bodies. Restart
 with the same database to keep author sessions and posts.
+
+The executable supervises four worker processes. Each worker handles one request
+at a time and opens its own database connection. When all workers are busy,
+the supervisor queues complete requests. It returns HTTP 503 when the queue
+is full or a queued request expires.
+
+| Environment variable | Default | Purpose |
+| --- | --- | --- |
+| `FACET_WORKERS` | 4 | Number of worker processes |
+| `FACET_QUEUE_LIMIT` | 128 | Maximum number of queued requests |
+| `FACET_QUEUE_TIMEOUT` | 2 | Seconds a request can wait in the queue |
+| `FACET_SHUTDOWN_TIMEOUT` | 15 | Seconds to let active requests finish after shutdown starts |
+
+On SIGTERM or Ctrl-C the server stops accepting new requests and gives active
+requests time to finish before it stops the workers. If a worker exits
+unexpectedly, the server exits with an error so a service manager can restart it.
 
 For PostgreSQL, start a local disposable Podman container before the migration
 step. This example binds its database port only on loopback and uses a
@@ -167,14 +189,16 @@ podman run -d --name facet-posts-pg -p 127.0.0.1:5433:5432 \
 until podman exec facet-posts-pg pg_isready -U postgres; do sleep 1; done
 export FACET_DATABASE=postgresql://postgres:localtest@127.0.0.1:5433/facet_posts
 facet migrate
-./build/server
+FACET_ENV=production ./build/server
 ```
 
-For a TLS-terminating reverse proxy, set `FACET_ORIGIN` to its exact public
-HTTPS origin, including a nondefault port, and keep `FACET_BIND` on the
-private application interface. Forward the browser's Host and Origin to the
-HTTP backend. An HTTPS public origin enables Secure on cookies. Forwarded
-headers cannot select the public origin. The bundled database driver uses
+With an optional TLS-terminating reverse proxy such as Nginx, set `FACET_ORIGIN`
+to the exact public HTTPS origin, including a nondefault port, and keep
+`FACET_BIND` on the private application interface. Forward the browser's Host
+and Origin to the HTTP backend. With Nginx, use
+`proxy_set_header Host $http_host;` to preserve the Host header and its port.
+An HTTPS public origin enables Secure on cookies. Forwarded headers cannot
+select the public origin. The bundled database driver uses
 plain TCP and targets a trusted local PostgreSQL connection.
 
 Run the same HTTP workflow against each backend. The PostgreSQL tests use the

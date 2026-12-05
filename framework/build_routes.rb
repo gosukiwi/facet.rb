@@ -70,7 +70,7 @@ class BuildRoutes
 
     entry = <<~RUBY
       module Facet
-        BUILD_DIR = #{@runtime.dump}
+        BUILD_DIR = ENV["FACET_ENV"] == "production" ? File.dirname(File.realpath($PROGRAM_NAME)) : #{@runtime.dump}
       end
 
       require "facet"
@@ -81,9 +81,19 @@ class BuildRoutes
     operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     entry += <<~RUBY
 
-      port = ARGV.fetch(0, "3000").to_i
-      operations = Application.operations(#{operations_build}, ARGV.drop(1))
-      HTTP.run(Facet::BUILD_DIR, port, operations#{", #{@dev_version.dump}" if @dev_version})
+      if ENV["FACET_ENV"] == "production"
+        #{"raise \"Production requires a release build\"" if @dev_version}
+        if ENV["FACET_WORKER_FD"]
+          operations = Application.operations(#{operations_build}, ARGV.drop(1))
+          HTTP::ProductionWorker.run(Facet::BUILD_DIR, operations)
+        else
+          HTTP::Production.new(File.realpath($PROGRAM_NAME), ARGV).run
+        end
+      else
+        port = ARGV.fetch(0, "3000").to_i
+        operations = Application.operations(#{operations_build}, ARGV.drop(1))
+        HTTP.run(Facet::BUILD_DIR, port, operations#{", #{@dev_version.dump}" if @dev_version})
+      end
     RUBY
     File.write(File.join(@build, "server.rb"), entry)
     @views.browser_components

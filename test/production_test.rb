@@ -1,0 +1,236 @@
+require "minitest/autorun"
+require "socket"
+require "timeout"
+require_relative "../framework/build"
+
+class ProductionTest < Minitest::Test
+  HOST = "127.0.0.1"
+
+  def test_compiled_release_serves_from_new_location_and_supervises_workers
+    skip "Set SPINEL_DIR for the compiled production test" unless ENV["SPINEL_DIR"]
+
+    Dir.mktmpdir("facet-production") do |directory|
+      app = File.join(directory, "source")
+      FileUtils.mkdir_p(app)
+      write_app(app)
+      Facet::Build.new(app).run
+
+      build = File.join(directory, "release")
+      File.rename(File.join(app, "build"), build)
+      asset = (0..255).to_a.pack("C*") * 1024
+      FileUtils.mkdir_p(File.join(build, "assets/client"))
+      File.binwrite(File.join(build, "assets/client/sample.wasm"), asset)
+
+      with_server(directory, build, workers: nil, shutdown_timeout: "5") do |pid, port|
+        check_pipelined_asset(port, asset)
+        check_queue_and_graceful_shutdown(directory, pid, port)
+      end
+
+      Dir.glob(File.join(directory, "held-*")).each { |path| File.unlink(path) }
+      File.unlink(File.join(directory, "release-holds"))
+      with_server(directory, build, workers: "1", shutdown_timeout: "1") do |pid, port|
+        check_shutdown_deadline(directory, pid, port)
+      end
+    end
+  end
+
+  private
+
+  def check_pipelined_asset(port, asset)
+    host = "#{HOST}:#{port}"
+    payload = "abcd" * 15_000
+    form = "payload=#{payload}"
+    TCPSocket.open(HOST, port) do |client|
+      client.write("GET /assets/client/sample.wasm HTTP/1.1\r\nHost: #{host}\r\n\r\n" \
+                   "POST / HTTP/1.1\r\nHost: #{host}\r\nOrigin: http://#{host}\r\nConnection: close\r\n" \
+                   "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: #{form.bytesize}\r\n\r\n#{form}")
+
+      assert_equal [200, asset], response(client)
+      assert_equal [200, payload], response(client)
+      assert_nil client.read(1)
+    end
+  end
+
+  def check_queue_and_graceful_shutdown(directory, pid, port)
+    held = []
+    4.times { held << request(port, "/hold") }
+    wait_until { held_pids(directory).length == 4 }
+
+    # A canceled client must not free a worker while its handler is still running.
+    disconnected = held.pop
+    disconnected.setsockopt(Socket::SOL_SOCKET, Socket::SO_LINGER, [1, 0].pack("ii"))
+    disconnected.close
+
+    check_queue(port)
+
+    Process.kill("TERM", pid)
+    wait_until { !listening?(port) }
+    File.write(File.join(directory, "release-holds"), "")
+    assert_equal [[200, "complete"]] * 3, held.map { |client| response(client) }
+    assert Process.wait2(pid).last.success?
+    assert_workers_stopped(directory)
+  ensure
+    disconnected&.close unless disconnected&.closed?
+    held&.each(&:close)
+  end
+
+  def check_queue(port)
+    started = monotonic
+    pending = []
+    2.times { pending << request(port, "/") }
+
+    ready = IO.select(pending, nil, nil, 1)
+    refute_nil ready, "the full queue should reject a request before the queue timeout"
+    assert_equal 1, ready.first.length, "only the overflow request should be ready"
+    rejected = ready.first.first
+    assert_equal 503, response(rejected).first
+
+    waiting = (pending - [rejected]).first
+    assert_equal 503, response(waiting).first
+    assert_operator monotonic - started, :>=, 1.75, "one request should wait for the two-second queue timeout"
+  ensure
+    pending&.each(&:close)
+  end
+
+  def check_shutdown_deadline(directory, pid, port)
+    client = request(port, "/hold")
+    wait_until { held_pids(directory).length == 1 }
+    started = monotonic
+    Process.kill("TERM", pid)
+    Timeout.timeout(4) { Process.wait2(pid) }
+
+    assert_operator monotonic - started, :>=, 0.8, "active requests should get a chance to finish"
+    assert_workers_stopped(directory)
+  ensure
+    client&.close
+  end
+
+  def with_server(directory, build, workers:, shutdown_timeout:)
+    port = TCPServer.open(HOST, 0) { |listener| listener.addr[1] }
+    origin = "http://#{HOST}:#{port}"
+    env = {
+      "FACET_ENV" => "production", "FACET_BIND" => HOST, "FACET_PORT" => port.to_s,
+      "FACET_ORIGIN" => origin, "FACET_WORKERS" => workers, "FACET_QUEUE_LIMIT" => "1",
+      "FACET_QUEUE_TIMEOUT" => "2", "FACET_SHUTDOWN_TIMEOUT" => shutdown_timeout,
+      "FIXTURE_DIRECTORY" => directory
+    }
+    log = File.join(directory, "server.log")
+    executable = File.join(File.basename(build), "server")
+    pid = Process.spawn(env, executable, chdir: directory, out: log, err: [:child, :out], pgroup: true)
+    begin
+      Timeout.timeout(15) do
+        banner = "Facet.rb at #{origin} (#{workers || 4} workers)"
+        wait_until { File.read(log).include?(banner) || Process.waitpid(pid, Process::WNOHANG) }
+        assert_includes File.read(log), banner
+        yield pid, port
+      end
+    rescue Timeout::Error
+      flunk "Production server timed out: #{File.read(log)}"
+    ensure
+      File.write(File.join(directory, "release-holds"), "")
+      stop_server(pid)
+    end
+  end
+
+  def stop_server(pid)
+    return if Process.waitpid(pid, Process::WNOHANG)
+
+    Process.kill("TERM", pid)
+    Timeout.timeout(5) { Process.waitpid(pid) }
+  rescue Timeout::Error
+    Process.kill("KILL", -pid)
+    Process.waitpid(pid)
+  rescue Errno::ESRCH, Errno::ECHILD
+    nil
+  ensure
+    begin
+      Process.kill("KILL", -pid)
+    rescue Errno::ESRCH
+      nil
+    end
+  end
+
+  def request(port, path)
+    client = TCPSocket.new(HOST, port)
+    client.write("GET #{path} HTTP/1.1\r\nHost: #{HOST}:#{port}\r\nConnection: close\r\n\r\n")
+    client
+  rescue
+    client&.close
+    raise
+  end
+
+  def response(socket)
+    status = socket.gets
+    refute_nil status, "connection closed before a response"
+    length = 0
+    while (line = socket.gets) && line != "\r\n"
+      name, value = line.split(":", 2)
+      length = value.to_i if name.downcase == "content-length"
+    end
+    [status.split.fetch(1).to_i, socket.read(length).b]
+  end
+
+  def listening?(port)
+    TCPSocket.open(HOST, port) {}
+    true
+  rescue Errno::ECONNREFUSED, Errno::ECONNRESET
+    false
+  end
+
+  def held_pids(directory)
+    Dir.glob(File.join(directory, "held-*")).map { |path| File.basename(path).delete_prefix("held-").to_i }
+  end
+
+  def assert_workers_stopped(directory)
+    held_pids(directory).each do |pid|
+      assert_raises(Errno::ESRCH) { Process.kill(0, pid) }
+    end
+  end
+
+  def wait_until
+    sleep(0.01) until yield
+  end
+
+  def monotonic
+    Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  end
+
+  def write_app(app)
+    framework = File.expand_path("../framework", __dir__)
+    File.write(File.join(app, "spin.toml"), <<~TOML)
+      [package]
+      name = "facet-production-test"
+      [dependencies]
+      facet = { path = #{framework.dump} }
+    TOML
+    File.write(File.join(app, "application.rb"), <<~RUBY)
+      module Application
+        def self.operations(_build, _args)
+          ENV.fetch("FIXTURE_DIRECTORY")
+        end
+      end
+    RUBY
+    FileUtils.mkdir_p(File.join(app, "app", "hold"))
+    File.write(File.join(app, "app", "route.rb"), <<~RUBY)
+      module IndexRoute
+        def self.get(_directory, _params)
+          Response.text("ready")
+        end
+
+        def self.post(_directory, _params, form)
+          Response.text(form.fetch("payload"))
+        end
+      end
+    RUBY
+    File.write(File.join(app, "app", "hold", "route.rb"), <<~'FIXTURE')
+      module HoldRoute
+        def self.get(directory, _params)
+          File.write(File.join(directory, "held-#{Process.pid}"), "")
+          release = File.join(directory, "release-holds")
+          sleep(0.01) until File.file?(release)
+          Response.text("complete")
+        end
+      end
+    FIXTURE
+  end
+end

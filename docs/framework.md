@@ -24,12 +24,16 @@ declared Facet runtime.
   view, and imported RBX files are compiled as needed.
 - [http.rb](../framework/http.rb) serves routes and built assets over HTTP/1.1.
   Its [connection loop](../framework/http_server.rb) waits for sockets
-  concurrently and preserves request order on each connection. Dispatch runs
-  on a single worker, so applications can share an operations object and a
-  database connection. A blocking route or database call still occupies that
-  worker. The adapter accepts up to 128 active connections, closes idle or
-  incomplete exchanges after five seconds, and closes a connection after
-  1,000 requests or when the client requests closure.
+  concurrently and preserves request order on each connection. During local
+  development, requests run in a single process with one operations object.
+
+In production the compiled executable supervises separate worker processes.
+The supervisor owns public HTTP connections and sends each complete request
+to an available worker. Each worker initializes its own operations object
+and runs one handler at a time. A client disconnect leaves the worker occupied
+until the handler finishes. The supervisor bounds the queue of complete requests,
+returns HTTP 503 on overflow or expiry, and gives active requests a deadline
+to finish on SIGTERM or Ctrl-C.
 
 RBX preserves whitespace inside `<pre>` and escapes Ruby expressions there
 as it does in ordinary HTML. The bodies of `<script>` and `<style>` are

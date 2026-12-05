@@ -34,7 +34,13 @@ facet dev          # serve on 127.0.0.1:3000 and rebuild on edits
 facet test         # run the app tests
 ```
 
-For a release build, run `facet build` and start `./build/server`. The generated executable, views, and browser assets live in the app's ignored `build/` directory.
+Run `facet build` to produce the native server and browser assets in the app's
+ignored `build/` directory. Build for the deployment machine's OS and
+architecture, then deploy the directory together. Run
+`FACET_ENV=production ./build/server` with the app's production configuration
+to start the supervisor and its four workers. Install the CLI and Spinel on
+the build machine. See the [posts demo](examples/posts/README.md#run-the-release-locally)
+for the production settings.
 
 ## Routing and rendering
 
@@ -122,6 +128,6 @@ generation, HTTP request handling, client instance state, and migrations. It run
 installing the WASI SDK, or starting the example app.
 With `SPINEL_DIR` and `WASI_SDK` set, the suite
 also checks WASM reuse and invalidation with the pinned toolchain. Setting
-`SPINEL_DIR` enables integration tests for `facet test`.
+`SPINEL_DIR` enables native integration tests for `facet test` and the production server.
 
 The [internal framework notes](docs/framework.md) cover the compiler, router, and browser bridge. The [distribution guide](docs/distribution.md) covers developing from a checkout and packaging the CLI.

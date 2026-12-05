@@ -381,6 +381,7 @@ class HTTPTest < Minitest::Test
         connection = Object.new
         connection.define_singleton_method(:socket) { socket }
         connection.define_singleton_method(:deadline) { 5.0 }
+        connection.define_singleton_method(:waiting?) { false }
         connection.define_singleton_method(:writing?) { action == :write }
         connection.define_singleton_method(:read) do |*|
           if selected
