@@ -6,17 +6,11 @@ module Facet
     attr_reader :store, :lifetime_seconds
 
     def initialize(store, lifetime_seconds)
-      raise ArgumentError, 'session lifetime must be positive' unless lifetime_seconds > 0
+      unless lifetime_seconds.is_a?(Integer) && lifetime_seconds.positive?
+        raise ArgumentError, 'session lifetime must be a positive integer in seconds'
+      end
       @store = store
       @lifetime_seconds = lifetime_seconds
-    end
-  end
-
-  class SessionSlot
-    attr_reader :operations, :config
-    def initialize(operations, config)
-      @operations = operations
-      @config = config
     end
   end
 

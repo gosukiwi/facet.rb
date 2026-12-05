@@ -48,27 +48,35 @@ class AppTest < Minitest::Test
       write(app, "application.rb", <<~RUBY)
         module Application
           class Store
-            def initialize; @records = {}; end
+            attr_reader :writes
+            def initialize; @records = {}; @writes = 0; end
             def load(key); @records[key]; end
             def replace(old_key, key, data, expires_at)
+              @writes += 1
               @records.delete(old_key) if old_key
               @records[key] = {"data" => data, "expires_at" => expires_at}
             end
             def update_if_active(key, changes, now)
+              @writes += 1
               record = @records[key]
               return unless record && record["expires_at"] > now
               changes.each { |name, change| change[0] ? record["data"][name] = change[1] : record["data"].delete(name) }
             end
-            def delete(key); @records.delete(key); end
+            def delete(key); @writes += 1; @records.delete(key); end
           end
           def self.operations(_build, _args); Store.new; end
-          def self.session_config(operations); Facet::SessionConfig.new(operations, 300); end
+        end
+        module Application
+          class << self
+            def session_config(operations); Facet::SessionConfig.new(operations, 300); end
+          end
         end
       RUBY
       write(app, "app/route.rb", <<~RUBY)
         module Index
-          def self.get(_operations, _params, request)
-            Response.text((request.session["user"] || "guest") + ":" + request.cookie("theme"))
+          def self.get(operations, _params, request)
+            user = request.session["user"] || "guest"
+            Response.text(user + ":" + request.cookie("theme") + ":" + operations.writes.to_s)
           end
           def self.post(_operations, _params, form, request)
             request.session["user"] = form["user"]
@@ -79,10 +87,13 @@ class AppTest < Minitest::Test
       write(app, "test/routes/session_test.rb", <<~RUBY)
         test "session persists across requests" do
           author = browser_session
-          assert_equal "guest:", author.get("/").body
+          assert_equal "guest::0", author.get("/").body
           assert_equal 303, author.post("/", form: {"user" => "Ada"}).status
-          assert_equal "Ada:dark", author.get("/").body
-          assert_equal "guest:", browser_session.get("/").body
+          assert_equal "Ada:dark:1", author.get("/").body
+          assert_equal "Ada:dark:1", author.get("/").body
+          assert_equal "guest::1", browser_session.get("/").body
+          assert_equal 303, author.post("/", form: {"user" => "Bea"}).status
+          assert_equal "Bea:dark:2", author.get("/").body
         end
       RUBY
       output, status = facet_test(app, "test/routes/session_test.rb")

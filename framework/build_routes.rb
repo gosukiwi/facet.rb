@@ -26,11 +26,6 @@ class BuildRoutes
     imports.concat(views.keys.map { |path| "./views/app/#{path.delete_suffix('.rbx')}" })
     imports.concat(endpoints.map { |path| "#{app}/app/#{path.delete_suffix('.rb')}" })
 
-    application_path = File.join(@root, "application.rb")
-    application = Prism.parse_file(application_path) if File.file?(application_path)
-    app_module = application&.value&.statements&.body&.grep(Prism::ModuleNode)&.find { |node| node.constant_path.slice == "Application" }
-    session_enabled = (app_module&.body&.body || []).grep(Prism::DefNode).any? { |node| node.receiver.is_a?(Prism::SelfNode) && node.name == :session_config }
-
     routes = {}
     pages = views.keys.select { |path| File.basename(path) == "page.rbx" }
     pages.each do |path|
@@ -53,15 +48,8 @@ class BuildRoutes
         args = method == :get ? "operations, form.merge(#{params})" : "operations, #{params}, form"
         usual_arity = method == :get ? 2 : 3
         parameters = definition.parameters
-        if parameters && parameters.requireds.length + parameters.optionals.length + parameters.posts.length > usual_arity
-          if session_enabled
-            args += ", request"
-          else
-            args += ", Request.new(accept, cookies)"
-          end
-        end
-        body = if session_enabled && args.end_with?(", request")
-          ["request = Request.new(accept, cookies, session_config)", "return request.commit_session(#{name}.#{method}(#{args}))"]
+        body = if parameters && parameters.requireds.length + parameters.optionals.length + parameters.posts.length > usual_arity
+          ["request = Request.new(accept, cookies, slot.session_config)", "return request.commit_session(#{name}.#{method}(#{args}, request))"]
         else
           ["return #{name}.#{method}(#{args})"]
         end
@@ -69,16 +57,28 @@ class BuildRoutes
       end
     end
 
-    route_lines = [
-      "module Routes",
-      '  def self.dispatch(method, path, form, operations, accept = "", cookies = "")',
-      '    parts = Request.path_segments(path)',
-      '    return Response.text("Bad request", 400) if parts.nil?'
-    ]
-    if session_enabled
-      route_lines << '    session_config = operations.config'
-      route_lines << '    operations = operations.operations'
-    end
+    route_lines = <<~'RUBY'.lines(chomp: true)
+      module Routes
+        class HandlerSlot
+          attr_reader :operations, :session_config
+
+          def initialize(operations, session_config)
+            @operations = operations
+            @session_config = session_config
+          end
+        end
+
+        def self.handler_slot(build, args)
+          operations = Application.operations(build, args)
+          config = Application.session_config(operations) if Application.respond_to?(:session_config)
+          HandlerSlot.new(operations, config)
+        end
+
+        def self.dispatch(method, path, form, slot, accept = "", cookies = "")
+          parts = Request.path_segments(path)
+          return Response.text("Bad request", 400) if parts.nil?
+          operations = slot.operations
+    RUBY
     ordered(routes).each do |(method, condition), (_, body)|
       route_lines << "    if method == #{method.dump} && #{condition}"
       route_lines.concat(body.map { |line| "      #{line}" })
@@ -104,8 +104,7 @@ class BuildRoutes
         #{"raise \"Production requires a release build\"" if @dev_version}
         if ENV["FACET_WORKER"] == "1"
           operations_slots = Array.new(ENV.fetch("FACET_HANDLERS_PER_WORKER").to_i) do
-            operations = Application.operations(#{operations_build}, ARGV.drop(1))
-            #{session_enabled ? "Facet::SessionSlot.new(operations, Application.session_config(operations))" : "operations"}
+            Routes.handler_slot(#{operations_build}, ARGV.drop(1))
           end
           HTTP::ProductionWorker.run(Facet::BUILD_DIR, operations_slots)
         else
@@ -113,9 +112,8 @@ class BuildRoutes
         end
       else
         port = ARGV.fetch(0, "3000").to_i
-        operations = Application.operations(#{operations_build}, ARGV.drop(1))
-        #{session_enabled ? "operations = Facet::SessionSlot.new(operations, Application.session_config(operations))" : ""}
-        HTTP.run(Facet::BUILD_DIR, port, operations#{", #{@dev_version.dump}" if @dev_version})
+        slot = Routes.handler_slot(#{operations_build}, ARGV.drop(1))
+        HTTP.run(Facet::BUILD_DIR, port, slot#{", #{@dev_version.dump}" if @dev_version})
       end
     RUBY
     File.write(File.join(@build, "server.rb"), entry)

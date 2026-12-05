@@ -399,27 +399,43 @@ class RoutesTest < Minitest::Test
   end
 
   def test_opted_in_handler_commits_session_before_redirect
-    write("application.rb", <<~RUBY)
+    assert_session_hook(<<~RUBY)
       module Application
-        class Store
-          def replace(old_digest, new_digest, data, expires_at); end
-        end
         def self.operations(_build, _args); Store.new; end
         def self.session_config(operations); Facet::SessionConfig.new(operations, 300); end
       end
     RUBY
-    write("app/route.rb", <<~RUBY)
-      module Index
-        def self.post(operations, params, form, request)
-          request.session["user"] = "42"
-          Response.redirect("/")
+  end
+
+  def test_session_hook_in_a_reopened_module
+    assert_session_hook(<<~RUBY)
+      module Application
+        def self.operations(_build, _args); Store.new; end
+      end
+      module Application
+        def self.session_config(operations); Facet::SessionConfig.new(operations, 300); end
+      end
+    RUBY
+  end
+
+  def test_session_hook_in_a_class
+    assert_session_hook(<<~RUBY)
+      class Application
+        def self.operations(_build, _args); Store.new; end
+        def self.session_config(operations); Facet::SessionConfig.new(operations, 300); end
+      end
+    RUBY
+  end
+
+  def test_session_hook_in_a_singleton_class
+    assert_session_hook(<<~RUBY)
+      module Application
+        def self.operations(_build, _args); Store.new; end
+        class << self
+          def session_config(operations); Facet::SessionConfig.new(operations, 300); end
         end
       end
     RUBY
-    build!
-    result = dispatch("POST", "/")
-    assert_equal 303, result[0]
-    assert_match(/\Asession=[0-9a-f]{64};/, result[4])
   end
 
   def test_generated_imports_work_through_an_app_directory_symlink
@@ -464,6 +480,28 @@ class RoutesTest < Minitest::Test
   end
 
   private
+
+  def assert_session_hook(application)
+    store = <<~RUBY
+      class Store
+        def replace(old_digest, new_digest, data, expires_at); end
+      end
+    RUBY
+    write("application.rb", store + application)
+    write("app/route.rb", <<~RUBY)
+      module Index
+        def self.post(_operations, _params, _form, request)
+          request.session["user"] = "42"
+          Response.redirect("/")
+        end
+      end
+    RUBY
+
+    build!
+    status, _, _, _, cookie = dispatch("POST", "/")
+    assert_equal 303, status
+    assert_match(/\Asession=[0-9a-f]{64};/, cookie)
+  end
 
   def write(relative_path, source)
     path = File.join(@root, relative_path)

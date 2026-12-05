@@ -29,6 +29,42 @@ class SessionStoreTest < Minitest::Test
     assert_equal 1, @store.load("new")["data"]["a"]
   end
 
+  def test_normally_opened_sqlite_connection_waits_for_a_competing_writer
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "sessions.sqlite3")
+      guard = Infrastructure::Database.open(path)
+      writer = Infrastructure::Database.open(path)
+      store = PostsSessionStore.new(writer)
+      guard.execute("CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, data TEXT NOT NULL, expires_at INTEGER NOT NULL)")
+      guard.execute("INSERT INTO sessions VALUES (?, ?, ?)", ["old", '{"author_id":1}', 100])
+      guard.execute("BEGIN IMMEDIATE")
+
+      update = Thread.new do
+        Thread.current.report_on_exception = false
+        store.update_if_active("old", {"extra" => [true, 2]}, 50)
+      end
+      Timeout.timeout(10) do
+        # The writer can only sleep here when SQLite is waiting to retry.
+        Thread.pass while (status = update.status) && status != "sleep"
+        update.value unless status
+        assert_equal "sleep", status
+        guard.execute("COMMIT")
+        update.value
+      end
+
+      assert_equal({"data" => {"author_id" => 1, "extra" => 2}, "expires_at" => 100},
+                   PostsSessionStore.new(guard).load("old"))
+    ensure
+      guard&.execute("ROLLBACK") if guard&.transaction_active?
+      if update&.alive?
+        update.kill
+        update.join
+      end
+      writer&.close
+      guard&.close
+    end
+  end
+
   def test_overlapping_updates_merge_independent_keys
     Dir.mktmpdir do |directory|
       path = File.join(directory, "sessions.sqlite3")

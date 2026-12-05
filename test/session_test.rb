@@ -3,24 +3,34 @@ require_relative '../framework/facet'
 
 class SessionTest < Minitest::Test
   class Store
-    attr_reader :records
+    attr_reader :records, :writes
     def initialize
       @records = {}
+      @writes = 0
     end
     def load(digest)
       @records[digest]
     end
     def replace(old_digest, new_digest, data, expires_at)
+      @writes += 1
       @records.delete(old_digest) if old_digest
       @records[new_digest] = { 'data' => data, 'expires_at' => expires_at }
     end
     def update_if_active(digest, changes, now)
+      @writes += 1
       record = @records[digest]
       return unless record && record['expires_at'] > now
       changes.each { |key, change| change[0] ? record['data'][key] = change[1] : record['data'].delete(key) }
     end
     def delete(digest)
+      @writes += 1
       @records.delete(digest)
+    end
+  end
+
+  def test_lifetime_must_be_positive_integer_seconds
+    [0, -1, 0.5, 60.0, "60", nil].each do |lifetime|
+      assert_raises(ArgumentError) { Facet::SessionConfig.new(Store.new, lifetime) }
     end
   end
 
@@ -115,10 +125,12 @@ class SessionTest < Minitest::Test
     read = Request.new('', cookie, config)
     assert_equal 1, read.session['old']
     assert_empty read.commit_session(Response.text('')).session_cookie
+    assert_equal 1, store.writes
     store.records.values.first['expires_at'] = Time.now.to_i - 1
     expired = Request.new('', cookie, config)
     assert_nil expired.session['old']
     assert_empty expired.commit_session(Response.text('')).session_cookie
+    assert_equal 1, store.writes
   end
 
   def test_delete_removes_existing_key_and_keeps_other_values

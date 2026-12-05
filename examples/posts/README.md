@@ -73,6 +73,11 @@ iterations. The browser receives a 256-bit random token in a host-only,
 HttpOnly, SameSite=Lax cookie scoped to the app. The database stores its
 SHA-256 digest and a 14-day expiry. The example serves plain HTTP on loopback.
 
+The app stores Facet sessions in SQLite or PostgreSQL. Routes use
+`request.session` for author identity and rotate the token on sign-in. Apply
+migration 004 before deploying the updated app. It preserves existing sessions.
+See the [session API and store contract](../../docs/framework.md#sessions).
+
 ## Drafts and published posts
 
 Create a draft from **Your posts**. Open the draft to edit, publish, or delete
@@ -216,7 +221,3 @@ FACET_TEST_PG_URL=postgresql://postgres:localtest@127.0.0.1:5433/postgres \
 ```
 
 When finished with the disposable test container, run `podman rm -f facet-posts-pg`.
-
-The app configures Facet sessions with its SQLite or PostgreSQL database. Routes
-use `request.session` for identity, rotating it on sign-in and destroying it on
-sign-out. See the [session API and store contract](../../docs/framework.md#sessions).
