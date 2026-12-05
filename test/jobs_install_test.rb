@@ -68,7 +68,7 @@ class JobsInstallTest < Minitest::Test
       FileUtils.mkdir_p(File.join(app, "migrations"))
       File.write(File.join(app, "migrations/001_existing.sql"), "keep")
       script = <<~RUBY
-        require #{File.join(ROOT, "framework/jobs_install").dump}
+        require #{File.join(ROOT, "framework/schema_install").dump}
         class << File
           alias original_link link
           def link(source, target)
@@ -77,7 +77,7 @@ class JobsInstallTest < Minitest::Test
             original_link(source, target)
           end
         end
-        Facet::JobsInstall.new(Dir.pwd).run
+        Facet::SchemaInstall.new(Dir.pwd, :jobs).run
       RUBY
       output, status = Open3.capture2e(RbConfig.ruby, "-e", script, chdir: app)
       refute status.success?, output
@@ -114,7 +114,7 @@ class JobsInstallTest < Minitest::Test
     Dir.mktmpdir do |app|
       File.write(File.join(app, "spin.toml"), "[package]\nname = \"jobs-interrupt\"\n[dependencies]\nfacet = { path = #{File.join(ROOT, 'framework').dump} }\n")
       script = <<~RUBY
-        require #{File.join(ROOT, "framework/jobs_install").dump}
+        require #{File.join(ROOT, "framework/schema_install").dump}
         class << File
           alias original_link link
           def link(source, target)
@@ -122,7 +122,7 @@ class JobsInstallTest < Minitest::Test
             Process.kill("KILL", Process.pid)
           end
         end
-        Facet::JobsInstall.new(Dir.pwd).run
+        Facet::SchemaInstall.new(Dir.pwd, :jobs).run
       RUBY
       _, status = Open3.capture2e(RbConfig.ruby, "-e", script, chdir: app)
       refute status.success?

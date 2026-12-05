@@ -4,9 +4,15 @@ require_relative "build"
 require_relative "migrate"
 
 module Facet
-  class JobsInstall
-    def initialize(app)
+  class SchemaInstall
+    SCHEMAS = {
+      jobs: { name: "background_jobs", label: "Background jobs", path: "jobs", next: "Next: facet build, facet migrate, ./build/server worker" },
+      cache: { name: "facet_cache", label: "Cache", path: "cache", next: "Next: facet build, facet migrate" }
+    }.freeze
+
+    def initialize(app, schema)
       @app = File.realpath(app)
+      @schema = SCHEMAS.fetch(schema)
     end
 
     def run
@@ -22,24 +28,24 @@ module Facet
     def install
       directory = File.join(@app, "migrations")
       overrides = File.join(directory, "postgresql")
-      bases = Dir.glob("[0-9]*_background_jobs.sql", base: directory).map { |name| File.join(directory, name) }
-      existing_overrides = Dir.glob("*_background_jobs.sql", base: overrides).map { |name| File.join(overrides, name) }
+      bases = Dir.glob("[0-9]*_#{@schema[:name]}.sql", base: directory).map { |name| File.join(directory, name) }
+      existing_overrides = Dir.glob("*_#{@schema[:name]}.sql", base: overrides).map { |name| File.join(overrides, name) }
       (bases + existing_overrides).each do |path|
-        raise "Background jobs migration is not a regular file: #{path}" unless File.file?(path)
-        raise "Background jobs migration is empty: #{path}; repair or remove it before installing" if File.zero?(path)
+        raise "#{@schema[:label]} migration is not a regular file: #{path}" unless File.file?(path)
+        raise "#{@schema[:label]} migration is empty: #{path}; repair or remove it before installing" if File.zero?(path)
       end
       migrations = Migrate.files(@app)
       if bases.size > 1 || existing_overrides.size > 1 || (bases.empty? && !existing_overrides.empty?) ||
           (!bases.empty? && existing_overrides.any? { |path| File.basename(path) != File.basename(bases.first) })
-        raise "Conflicting background jobs migrations; reconcile migrations and migrations/postgresql before running facet jobs install"
+        raise "Conflicting #{@schema[:label].downcase} migrations; reconcile migrations and migrations/postgresql before running facet #{@schema[:path]} install"
       end
 
-      name = bases.empty? ? format("%03d_background_jobs.sql", (migrations.last&.first || 0) + 1) : File.basename(bases.first)
+      name = bases.empty? ? format("%03d_#{@schema[:name]}.sql", (migrations.last&.first || 0) + 1) : File.basename(bases.first)
       targets = [File.join(directory, name), File.join(overrides, name)]
       runtime = Build.new(@app).facet_runtime
-      templates = %w[sqlite postgresql].map { |dialect| File.join(runtime, "facet/jobs/schema/#{dialect}.sql") }
+      templates = %w[sqlite postgresql].map { |dialect| File.join(runtime, "facet/#{@schema[:path]}/schema/#{dialect}.sql") }
       missing = templates.reject { |path| File.file?(path) }
-      raise "Missing background jobs schema in resolved Facet runtime: #{missing.join(', ')}" unless missing.empty?
+      raise "Missing #{@schema[:label].downcase} schema in resolved Facet runtime: #{missing.join(', ')}" unless missing.empty?
       contents = templates.map { |path| File.binread(path) }
       created = []
       begin
@@ -47,7 +53,7 @@ module Facet
         targets.zip(contents).each do |path, content|
           next if File.exist?(path)
 
-          Tempfile.create(".facet-jobs-", File.dirname(path)) do |file|
+          Tempfile.create(".facet-#{@schema[:path]}-", File.dirname(path)) do |file|
             file.binmode
             file.chmod(0o666 & ~File.umask)
             file.write(content)
@@ -66,7 +72,7 @@ module Facet
         raise
       end
       targets.each { |path| puts path.delete_prefix("#{@app}/") }
-      puts "Next: facet build, facet migrate, ./build/server worker"
+      puts @schema[:next]
     end
   end
 end
