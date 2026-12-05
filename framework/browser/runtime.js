@@ -194,26 +194,38 @@ function mountEvents(root, signal) {
     root.addEventListener(type, dispatch, { capture: type !== "submit", signal });
   }
 
-  return () => {
-    if (connection) connection.ruby.unmount(connection.handle);
+  return {
+    ready,
+    release() {
+      if (connection) connection.ruby.unmount(connection.handle);
+    },
   };
 }
 
 function mount(root) {
   if (mounted.has(root) || !root.isConnected) return;
   const controller = new AbortController();
-  const release = mountEvents(root, controller.signal);
-  mounted.set(root, () => {
-    controller.abort();
-    release?.();
+  const { ready, release } = mountEvents(root, controller.signal);
+  mounted.set(root, {
+    ready,
+    detach() {
+      controller.abort();
+      release();
+    },
   });
 }
 
 function detach(root) {
-  const release = mounted.get(root);
-  if (!release) return;
+  const state = mounted.get(root);
+  if (!state) return;
   mounted.delete(root);
-  release();
+  state.detach();
+}
+
+export async function componentReady(root) {
+  const state = mounted.get(root);
+  if (!state) throw new Error("No browser component was discovered at this element");
+  await state.ready;
 }
 
 function componentRoots(node) {

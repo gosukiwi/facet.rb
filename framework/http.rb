@@ -51,7 +51,7 @@ module HTTP
     end
   end
 
-  def self.read_request(socket, build, origin, operations, dev_version = "")
+  def self.read_request(socket, build, origin, operations, dev_version = "", routes = Routes)
     line = socket.gets(8192)
     return nil if line.nil?
     return Response.text("Bad request", 400) unless line.end_with?("\r\n")
@@ -103,7 +103,7 @@ module HTTP
       rescue ArgumentError
         return Response.text("Invalid form data", 400)
       end
-      return Routes.dispatch(method, path, form, operations, headers.fetch("accept", ""), headers.fetch("cookie", ""))
+      return routes.dispatch(method, path, form, operations, headers.fetch("accept", ""), headers.fetch("cookie", ""))
     end
 
     if method == "GET" && path.start_with?("/assets/")
@@ -115,7 +115,7 @@ module HTTP
     rescue ArgumentError
       return Response.text("Invalid query", 400)
     end
-    response = Routes.dispatch(method, path, fields, operations, headers.fetch("accept", ""), headers.fetch("cookie", ""))
+    response = routes.dispatch(method, path, fields, operations, headers.fetch("accept", ""), headers.fetch("cookie", ""))
     method == "GET" && !dev_version.empty? ? with_live_reload(response, dev_version) : response
   end
 

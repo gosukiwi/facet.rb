@@ -8,6 +8,8 @@ under `framework/browser/vendor/`.
 - [WASI SDK 34](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-34)
   includes [LLVM](https://github.com/llvm/llvm-project/tree/895aa2c896ad)
   and [wasi-libc](https://github.com/WebAssembly/wasi-libc/tree/2e6fb9d8ee0c).
+- [Nokolexbor 0.8.0](https://rubygems.org/gems/nokolexbor/versions/0.8.0-arm64-darwin)
+  is distributed under the MIT license and includes Lexbor.
 - [pg 1.7.0](https://rubygems.org/gems/pg/versions/1.7.0-arm64-darwin)
   includes PostgreSQL's libpq and OpenSSL in its binary gem.
 - [sqlite3 2.10.2](https://rubygems.org/gems/sqlite3/versions/2.10.2-arm64-darwin)

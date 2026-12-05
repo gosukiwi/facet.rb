@@ -43,6 +43,8 @@ examples/posts/
   repositories/posts.rb
   test/operations/posts_test.rb     # Call operations directly
   test/routes/drafts_test.rb        # Exercise drafts over HTTP
+  test/components/
+    counted_field_test.rb          # Check initial HTML and browser behavior
   build/                            # Generated and gitignored
 ```
 
@@ -95,12 +97,17 @@ Run these commands from the app directory with the installed Facet CLI.
 facet test
 facet test test/operations/posts_test.rb
 facet test test/routes/drafts_test.rb
+facet test test/components/counted_field_test.rb
 ```
 
 The operation test calls draft creation in a native Spinel program. The route
 test registers an author, creates a draft, and checks access as both the
 author and a guest. Facet builds and starts the HTTP server with a disposable
 SQLite database for the route test.
+The component tests check the initial title and character count, then use
+browser input to verify that editing a mounted title leaves the second field
+unchanged. See [component tests](../../README.md#component-tests) to set up
+the browser driver.
 
 ## Seed the example and run checkout checks
 

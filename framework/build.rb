@@ -50,6 +50,11 @@ module Facet
       command(@spinel, "-O1", *package_flags, "-I", @app, source, "-o", executable)
     end
 
+    def build_browser(output, components)
+      verify_toolchain
+      compile_browser(output, components, package_flags)
+    end
+
     private
 
     def verify_toolchain
@@ -121,6 +126,10 @@ module Facet
       environment = cache ? {"SPINEL_CACHE_DIR" => File.join(cache, "native")} : {}
       command(environment, @spinel, *flags, *packages, File.join(stage, "server.rb"), "-o", File.join(stage, "server"))
       raise "Spinel did not write the server executable" unless File.file?(File.join(stage, "server"))
+      compile_browser(stage, components, packages, cache)
+    end
+
+    def compile_browser(stage, components, packages, cache = nil)
       return if components.empty?
 
       # Spin's link flags contain native objects. WASI only shares the Ruby load paths.

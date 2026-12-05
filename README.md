@@ -28,7 +28,7 @@ The app declares the Facet runtime in `spin.toml` and commits its resolved depen
 spin lock          # after changing the manifest
 facet migrate      # apply pending SQL migrations
 facet dev          # serve on 127.0.0.1:3000 and rebuild on edits
-facet test         # run the app's operation and route tests
+facet test         # run the app tests
 ```
 
 For a release build, run `facet build` and start `./build/server`. The generated executable, views, and browser assets live in the app's ignored `build/` directory.
@@ -61,9 +61,10 @@ Select a database with `facet migrate [database]` or `FACET_DATABASE`. The defau
 
 ## App tests
 
-Put named tests in `*_test.rb` files under `test/operations/` or `test/routes/`.
+Put named tests in `*_test.rb` files under `test/operations/`, `test/routes/`,
+`test/components/`.
 Run `facet test` from the app directory, or pass a path such as
-`facet test test/operations/posts_test.rb` to run a single file. Both suites use
+`facet test test/operations/posts_test.rb` to run a single file. All suites use
 `test("name") { ... }`, `assert_equal(expected, actual)`, and
 `assert_includes(collection, value)`. An assertion failure names the test and
 assertion and exits with a failure status.
@@ -76,6 +77,36 @@ Both methods accept `accept: :json`. Inspect the response's integer
 `status`, text `body`, or parsed `json`.
 Facet gives the server a temporary SQLite database through `FACET_DATABASE`,
 applies the app's SQLite migrations, and cleans up after the suite.
+
+### Component tests
+
+Mirror component paths under `test/components/`. For example,
+`components/forms/search_field.rbx` maps to `test/components/forms/search_field_test.rb`.
+Put render checks in `test("name")` and browser checks in `browser_test("name")`
+in the same file. Facet starts the browser when a test first calls `mount`.
+
+Use `require_component "components/counted_field.client.rbx"` to import an
+RBX file relative to the app directory. In a render test, call
+`render(CountedField, name: "title", caption: "Title", value: "asd")` to inspect
+the initial HTML. `view.html` returns the markup. `view.field("Title").value`
+reads the value associated with a wrapping label, a label with `for`, or an
+`aria-label`. `view.output.text` reads the component's single output element.
+Pass a label to `output` when the component has more than one output.
+
+Use `mount(CountedField, name: "title", caption: "Title")` in a mount test.
+Each call within a test adds an instance to the same browser page. A handle
+scopes lookups to that instance. `title.field("Title").fill_in("Ruby")` uses
+browser keyboard input. Pass `wait_for: "4 characters"` to `output.text` to wait
+for that text for up to five seconds before comparing the result.
+
+Mount tests use Safari WebDriver by default. Enable Safari's **Allow Remote
+Automation** setting before running them. To use Safari Technology Preview, set
+`FACET_WEBDRIVER` to its `safaridriver` executable. In CI, install matching
+versions of Chrome or Chromium and ChromeDriver. Put `chromedriver` on `PATH`
+and run `FACET_BROWSER=chrome facet test` for headless execution. Facet starts
+and stops the driver and the browser session. To use an already running local
+driver, set `FACET_WEBDRIVER_URL` to its `http://127.0.0.1:PORT` address.
+Render and operation tests run without a browser or driver.
 
 ## Framework development
 

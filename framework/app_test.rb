@@ -3,7 +3,7 @@ require "tmpdir"
 
 module Facet
   class AppTest
-    SUITES = %w[operations routes].freeze
+    TEST_DIRECTORIES = %w[operations routes components].freeze
 
     def initialize(app)
       @app = File.realpath(app)
@@ -22,16 +22,16 @@ module Facet
     private
 
     def test_files(path)
-      suites = SUITES.to_h do |suite|
-        directory = File.join(@app, "test", suite)
+      suites = TEST_DIRECTORIES.to_h do |name|
+        directory = File.join(@app, "test", name)
         files = Dir.glob("**/*_test.rb", base: directory).map { |file| File.join(directory, file) }
-        [suite, files.select { |file| File.file?(file) }]
+        [name, files.select { |file| File.file?(file) }]
       end
       return suites.reject { |_, files| files.empty? } unless path
 
       selected = File.expand_path(path, @app)
       suite = suites.find { |_, files| files.include?(selected) }&.first
-      raise "No app test at #{path}. Pass a *_test.rb file under #{SUITES.map { |name| "test/#{name}/" }.join(' or ')}." unless suite
+      raise "No app test at #{path}. Pass a *_test.rb file under #{TEST_DIRECTORIES.map { |name| "test/#{name}/" }.join(' or ')}." unless suite
 
       {suite => [selected]}
     end
@@ -51,6 +51,12 @@ module Facet
         build.compile_operation_test(entry, executable)
         system({"FACET_ENV" => "test", "FACET_DATABASE" => nil}, [executable, executable], chdir: @app)
       end.all?
+    end
+
+    def run_components(files, workspace)
+      require_relative "test_components"
+
+      TestComponents.new(@app, workspace).run(files)
     end
 
     def run_routes(files, workspace)
