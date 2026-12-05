@@ -1,3 +1,5 @@
+require "nokolexbor"
+
 test "a draft is visible to its author" do
   author = browser_session
   guest = browser_session
@@ -27,4 +29,32 @@ test "enhanced draft validation identifies the first invalid field" do
     assert_equal field, response.json.fetch("field")
     assert_equal error, response.json.fetch("error")
   end
+end
+
+test "native draft validation retains submitted values" do
+  author = browser_session
+  author.post("/signup", form: {"email" => "native@example.org", "password" => "correct horse"})
+  title = "x" * 121
+  body = "Retained body"
+
+  response = author.post("/posts", form: {"title" => title, "body" => body})
+  assert_equal 422, response.status
+  assert_includes response.body, "Use at most 120 characters"
+  document = Nokolexbor::HTML(response.body)
+  assert_equal title, document.at_css('input[name="title"]')["value"]
+  assert_equal body, document.at_css('textarea[name="body"]').text
+end
+
+test "anonymous enhanced draft creation returns its existing error response" do
+  response = browser_session.post("/posts", form: {"title" => "Title", "body" => "Body"}, accept: :json)
+  assert_equal 401, response.status
+  assert_equal({"error" => "Sign in to create a draft."}, response.json)
+end
+
+test "API draft validation keeps its error response shape" do
+  author = browser_session
+  author.post("/signup", form: {"email" => "api@example.org", "password" => "correct horse"})
+  response = author.post("/api/posts", form: {"title" => " ", "body" => "Body"}, accept: :json)
+  assert_equal 422, response.status
+  assert_equal({"error" => "Enter a title and body."}, response.json)
 end
