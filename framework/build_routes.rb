@@ -52,7 +52,10 @@ class BuildRoutes
         usual_arity = method == :get ? 2 : 3
         parameters = definition.parameters
         body = if parameters && parameters.requireds.length + parameters.optionals.length + parameters.posts.length > usual_arity
-          ["request = Request.new(accept, cookies, slot.session_config)", "return request.commit_session(#{name}.#{method}(#{args}, request))"]
+          [
+            "request = report ? Request.new(accept, cookies, slot.session_config, report.id) : Request.new(accept, cookies, slot.session_config)",
+            "return request.commit_session(#{name}.#{method}(#{args}, request))"
+          ]
         else
           ["return #{name}.#{method}(#{args})"]
         end
@@ -77,13 +80,18 @@ class BuildRoutes
           HandlerSlot.new(operations, config)
         end
 
-        def self.dispatch(method, path, form, slot, accept = "", cookies = "")
+        def self.dispatch(method, path, form, slot, accept = "", cookies = "", report = nil)
           parts = Request.path_segments(path)
-          return Response.text("Bad request", 400) if parts.nil?
+          if parts.nil?
+            report.route = "rejected" if report
+            return Response.text("Bad request", 400)
+          end
           operations = slot.operations
     RUBY
-    ordered(routes).each do |(method, condition), (_, body)|
+    ordered(routes).each do |(method, condition), (path, body)|
+      route = "/" + segments(File.dirname(path)).join("/")
       route_lines << "    if method == #{method.dump} && #{condition}"
+      route_lines << "      report.match(#{route.dump}) if report"
       route_lines.concat(body.map { |line| "      #{line}" })
       route_lines << "    end"
     end
@@ -103,6 +111,11 @@ class BuildRoutes
     entry += imports.map { |path| "require_relative #{path.dump}" }.join("\n")
     entry += "\n"
     entry += migration
+    entry += <<~RUBY
+
+      reporting = -> { Application.public_send(:reporting) if Application.respond_to?(:reporting) }
+
+    RUBY
     entry += jobs_entry(operations_build)
     entry += route_lines.join("\n")
     entry += <<~RUBY
@@ -110,6 +123,7 @@ class BuildRoutes
       if ENV["FACET_ENV"] == "production"
         #{"raise \"Production requires a release build\"" if @dev_version}
         if ENV["FACET_WORKER"] == "1"
+          Facet::Reporting.configure(reporting.call) if defined?(Facet::Reporting)
           operations_slots = Array.new(ENV.fetch("FACET_HANDLERS_PER_WORKER").to_i) do
             Routes.handler_slot(#{operations_build}, ARGV.drop(1))
           end
@@ -118,6 +132,7 @@ class BuildRoutes
           HTTP::Production.new(Facet::EXECUTABLE, ARGV).run
         end
       else
+        Facet::Reporting.configure(reporting.call) if defined?(Facet::Reporting)
         port = ARGV.fetch(0, "3000").to_i
         slot = Routes.handler_slot(#{operations_build}, ARGV.drop(1))
         HTTP.run(Facet::BUILD_DIR, port, slot#{", #{@dev_version.dump}" if @dev_version})
@@ -163,7 +178,7 @@ class BuildRoutes
             database = ->(args) { Application.public_send(:database, #{operations_build}, args) }
             handlers = -> { Application.public_send(:jobs) }
             operations = ->(args) { Application.operations(#{operations_build}, args) }
-            Facet::Jobs.run_command(ARGV, database, handlers, operations)
+            Facet::Jobs.run_command(ARGV, database, handlers, operations, reporting)
             exit
           end
         end

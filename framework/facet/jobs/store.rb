@@ -36,8 +36,8 @@ module Facet
         SQL
       end
 
-      def claim(now: nil, lease_ms:, stopping: nil)
-        recover_expired(timestamp(now), stopping)
+      def claim(now: nil, lease_ms:, stopping: nil, on_recovery: nil)
+        recover_expired(timestamp(now), stopping, on_recovery)
 
         loop do
           return nil if stopping && stopping.call
@@ -167,19 +167,22 @@ module Facet
         end
       end
 
-      def recover_expired(now, stopping)
+      def recover_expired(now, stopping, on_recovery)
         loop do
           return if stopping && stopping.call
 
           row = @db.execute(<<~SQL, [now]).first
-            SELECT id, token, attempt, lease_expires_at FROM facet_jobs
+            SELECT id, token, attempt, lease_expires_at, name FROM facet_jobs
             WHERE status = 'running' AND lease_expires_at <= $1
             ORDER BY lease_expires_at, id
             LIMIT 1
           SQL
           return unless row
 
-          record_failure(row[0], row[1], row[2].to_i, "Job lease expired", now: row[3].to_i, terminal: false, expired: true)
+          id = row[0].to_i
+          attempt = row[2].to_i
+          outcome = record_failure(id, row[1], attempt, "Job lease expired", now: row[3].to_i, terminal: false, expired: true)
+          on_recovery.call(id, row[4], attempt, outcome) if outcome && on_recovery
         end
       end
 
@@ -188,20 +191,22 @@ module Facet
         lease_test = expired ? "=" : ">"
         delay = RETRY_DELAYS_MS[attempt - 1]
         if terminal || !delay
-          !@db.execute(<<~SQL, [now, summary, id, token, now]).empty?
+          rows = @db.execute(<<~SQL, [now, summary, id, token, now])
             UPDATE facet_jobs
             SET status = 'failed', finished_at = $1, last_error = $2,
                 arguments_json = NULL, token = NULL, lease_expires_at = NULL
             WHERE id = $3 AND token = $4 AND status = 'running' AND lease_expires_at #{lease_test} $5
             RETURNING id
           SQL
+          "failed" unless rows.empty?
         else
-          !@db.execute(<<~SQL, [now + delay, summary, id, token, now]).empty?
+          rows = @db.execute(<<~SQL, [now + delay, summary, id, token, now])
             UPDATE facet_jobs
             SET status = 'queued', available_at = $1, last_error = $2, token = NULL, lease_expires_at = NULL
             WHERE id = $3 AND token = $4 AND status = 'running' AND lease_expires_at #{lease_test} $5
             RETURNING id
           SQL
+          "retry" unless rows.empty?
         end
       end
     end

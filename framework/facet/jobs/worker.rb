@@ -1,11 +1,13 @@
 require "json"
 require_relative "store"
+require_relative "../reporting"
 
 module Facet
   module Jobs
     class Worker
       BUSY_RETRY_SECONDS = 0.05
       IDLE_SLEEP_SLICE_SECONDS = 0.05
+      OUTCOME_LEVELS = {"succeeded" => :debug, "retry" => :warn, "failed" => :error}.freeze
 
       def initialize(store, handlers, operations, poll_seconds:, lease_seconds:, renew_seconds:)
         @store = store
@@ -35,9 +37,10 @@ module Facet
         deadline = claim.lease_expires_at
         return true if @store.expired?(deadline)
 
+        started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         handler = @handlers[claim.name]
         unless handler
-          acknowledge(deadline) { @store.fail(claim, "Job handler is not registered", terminal: true) }
+          reject(claim, deadline, started_at, "unknown_handler", "Job handler is not registered")
           return true
         end
 
@@ -48,7 +51,7 @@ module Facet
           nil
         end
         unless arguments.is_a?(Hash)
-          acknowledge(deadline) { @store.fail(claim, "Job arguments are not a JSON object", terminal: true) }
+          reject(claim, deadline, started_at, "invalid_arguments", "Job arguments are not a JSON object")
           return true
         end
 
@@ -58,6 +61,7 @@ module Facet
         return true if @store.expired?(deadline)
 
         renewal = Thread.new do
+          Thread.current.report_on_exception = false
           renewed_until = claim.lease_expires_at
           interval = @renew_seconds
           loop do
@@ -83,9 +87,11 @@ module Facet
         begin
           return true if @store.expired?(deadline)
 
-          handler.call(@operations, arguments)
-        rescue StandardError => error
-          failure = "Handler raised #{error.class}"
+          begin
+            handler.call(@operations, arguments)
+          rescue StandardError, ScriptError => error
+            failure = error
+          end
         ensure
           mutex.synchronize do
             finished = true
@@ -94,20 +100,37 @@ module Facet
           deadline = renewal.value
         end
 
-        acknowledge(deadline) do
-          if failure
-            @store.fail(claim, failure)
-          else
-            @store.succeed(claim)
-          end
+        if failure
+          summary = "Handler raised #{Reporting.exception_class(failure)}"
+          outcome = acknowledge(deadline) { @store.fail(claim, summary) }
+        else
+          outcome = "succeeded" if acknowledge(deadline) { @store.succeed(claim) }
         end
+        report_attempt(claim.id, claim.name, claim.attempt, outcome, started_at: started_at, error: failure) if outcome
         true
       end
 
       private
 
+      def reject(claim, deadline, started_at, reason, summary)
+        outcome = acknowledge(deadline) { @store.fail(claim, summary, terminal: true) }
+        report_attempt(claim.id, claim.name, claim.attempt, outcome, started_at: started_at, reason: reason) if outcome
+      end
+
+      def report_attempt(id, name, attempt, outcome, started_at: nil, error: nil, reason: nil)
+        duration = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000 if started_at
+        fields = {"job_id" => id, "job_name" => name, "attempt" => attempt,
+                  "outcome" => outcome, "duration_ms" => duration}
+        fields["exception_class"] = Reporting.exception_class(error) if error
+        fields["failure_reason"] = reason if reason
+        reporting = Reporting.config
+        reporting.emit(OUTCOME_LEVELS.fetch(outcome), "job", fields)
+        reporting.report(error, fields.merge("event" => "job")) if outcome == "failed"
+      end
+
       def claim_next
-        @store.claim(lease_ms: @lease_ms, stopping: -> { @stopping })
+        on_recovery = ->(id, name, attempt, outcome) { report_attempt(id, name, attempt, outcome, reason: "lease_expired") }
+        @store.claim(lease_ms: @lease_ms, stopping: -> { @stopping }, on_recovery: on_recovery)
       rescue StandardError => error
         raise unless sqlite_busy?(error)
 
