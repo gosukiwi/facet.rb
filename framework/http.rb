@@ -43,7 +43,7 @@ module HTTP
       return Response.text(dev_version)
     end
 
-    if method == "POST"
+    if RequestHead::WRITE_METHODS.include?(method)
       begin
         form = Facet::FormData.new(form_pairs(body))
       rescue ArgumentError

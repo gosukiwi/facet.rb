@@ -1,0 +1,5 @@
+[package]
+name = "write_routes"
+
+[dependencies]
+facet = { path = "../../../framework" }

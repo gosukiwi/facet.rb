@@ -19,7 +19,7 @@ paths alone.
 
 - [build_routes.rb](../framework/build_routes.rb) discovers routes and layouts
   in `app/`. `page.rbx` renders GET, and `route.rb` can return a response for
-  GET or POST. Layouts wrap page HTML. Both pages and route handlers receive
+  GET, POST, PUT, PATCH, or DELETE. Layouts wrap page HTML. Both pages and route handlers receive
   path parameters from directories such as `app/posts/[id]/`.
 - [rbx.rb](../framework/rbx.rb) lowers tags to Ruby. For example, `<PostForm />`
   becomes a call to `PostForm.render`. HTML text and attribute values are
@@ -259,7 +259,12 @@ including JSON bodies on `422`. Status `0` indicates the bridge could not
 obtain a JSON response. Call `response.navigate(path)` to navigate within
 the same site after handling the response.
 
-POST handlers receive a `Facet::FormData` hash. For a submission such as
+POST, PUT, PATCH, and DELETE handlers receive a `Facet::FormData` hash after
+their path parameters. PUT and PATCH require an explicit Content-Length and
+URL-encoded Content-Type even for an empty body. DELETE accepts an absent or
+zero Content-Length without a Content-Type and passes an empty `Facet::FormData`.
+A body follows the same form rules. Every write requires the configured Origin.
+For a submission such as
 `tag=ruby&tag=wasm`, `form["tag"]` and `form.fetch("tag")` return `"wasm"`.
 Use `form.get_all("tag")` for all submitted values in order, including duplicates
 and empty strings. A missing name returns an empty array from `get_all`.
@@ -314,13 +319,13 @@ hash. A path parameter takes precedence over a query field with the same name.
 ## Request and response cookies
 
 A route handler can accept a request as its last argument (third for GET,
-fourth for POST). `request.cookie("name")` reads the unescaped cookie value
+fourth for POST, PUT, PATCH, and DELETE). `request.cookie("name")` reads the unescaped cookie value
 for this request. Missing and repeated names return an empty string.
 Attach a single Set-Cookie header with
 `Response.redirect("/account").with_cookie("name=value; Path=/; HttpOnly; SameSite=Lax")`.
 Applications set cookie attributes and validate the token before resolving
 identity. The HTTP adapter checks Host and requires the configured public Origin on
-every POST, including sign-in and sign-out. In production, an HTTPS public
+every POST, PUT, PATCH, and DELETE, including sign-in and sign-out. In production, an HTTPS public
 origin adds Secure to response cookies even when the proxy reaches the app
 over HTTP.
 

@@ -165,9 +165,9 @@ class BuildRoutes
 
     route = parsed.value.statements.body.grep(Prism::ModuleNode).find { |node| node.constant_path.slice == name }
     methods = (route&.body&.body || []).grep(Prism::DefNode).filter_map do |definition|
-      definition if definition.receiver.is_a?(Prism::SelfNode) && %i[get post].include?(definition.name)
+      definition if definition.receiver.is_a?(Prism::SelfNode) && %i[get post put patch delete].include?(definition.name)
     end
-    raise "#{path}: define self.get or self.post in #{name}" if methods.empty?
+    raise "#{path}: define self.get, self.post, self.put, self.patch, or self.delete in #{name}" if methods.empty?
 
     [name, methods]
   end

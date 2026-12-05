@@ -22,6 +22,27 @@ class HTTPTest < Minitest::Test
   HOST = "127.0.0.1:3000"
   ORIGIN = "http://#{HOST}"
 
+  def test_write_method_framing_and_origin
+    %w[PUT PATCH DELETE].each do |method|
+      base = "#{method} /items HTTP/1.1\r\nHost: #{HOST}\r\n"
+      assert_equal 403, read(base + "\r\n").code
+      assert_equal 403, read(base + "Origin: http://wrong\r\n\r\n").code
+      headers = base + "Origin: #{ORIGIN}\r\n"
+      if method != "DELETE"
+        assert_equal 400, read(headers + "Content-Type: application/x-www-form-urlencoded\r\n\r\n").code
+        assert_equal 415, read(headers + "Content-Length: 0\r\n\r\n").code
+      else
+        assert_equal 200, read(headers + "\r\n").code
+        assert_equal 200, read(headers + "Content-Length: 0\r\n\r\n").code
+      end
+      assert_equal 415, read(headers + "Content-Length: 1\r\n\r\nx").code
+      response = read(headers + "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 7\r\n\r\na=x%2By")
+      assert_equal "x+y", JSON.parse(response.body).fetch("form").fetch("a")
+      head = HTTP::RequestHead.new(headers + "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 0", ORIGIN, HOST)
+      assert head.keep_alive?
+    end
+  end
+
   def test_https_origin_uses_configured_public_host
     response = HTTP.read_request(StringIO.new("GET /items HTTP/1.1\r\nHost: blog.example\r\n\r\n"), ".", "https://blog.example", "fixture")
     assert_equal 200, response.code

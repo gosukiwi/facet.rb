@@ -374,6 +374,48 @@ class RoutesTest < Minitest::Test
     assert_equal 400, dispatch("GET", "/items/%FF").first
   end
 
+  def test_write_methods_dispatch_to_dynamic_routes
+    page("app/items/[id]/page.rbx", "ItemPage", '<p>item {params.fetch("id")}</p>')
+    write("app/items/[id]/route.rb", <<~RUBY)
+      module ItemRoute
+        def self.post(_operations, params, _form)
+          Response.text("dynamic post " + params.fetch("id"))
+        end
+        def self.put(operations, params, form)
+          Response.json([operations, params["id"], form["id"]], 201)
+        end
+        def self.patch(operations, params, form, request)
+          Response.json([params["id"], form["id"], request.accepts_json?], 202)
+        end
+        def self.delete(operations, params, form)
+          Response.json([params["id"], form["id"]], 200)
+        end
+      end
+    RUBY
+    write("app/items/special/route.rb", <<~RUBY)
+      module SpecialRoute
+        def self.get(_operations, _params)
+          Response.text("static get")
+        end
+        def self.post(_operations, _params, _form)
+          Response.text("static post")
+        end
+      end
+    RUBY
+    build!
+    assert_equal "<!doctype html>\n<p>item a/b</p>", dispatch("GET", "/items/a%2Fb")[2]
+    assert_equal "static get", dispatch("GET", "/items/special")[2]
+    assert_equal "static post", dispatch("POST", "/items/special")[2]
+    assert_equal "dynamic post other", dispatch("POST", "/items/other")[2]
+    assert_equal ["repository", "special", "field"], JSON.parse(dispatch("PUT", "/items/special", {"id" => "field"})[2])
+    assert_equal ["repository", "a/b", "field"], JSON.parse(dispatch("PUT", "/items/a%2Fb", {"id" => "field"})[2])
+    assert_equal ["a/b", "field", true], JSON.parse(dispatch("PATCH", "/items/a%2Fb", {"id" => "field"}, accept: "application/json")[2])
+    assert_equal ["a/b", nil], JSON.parse(dispatch("DELETE", "/items/a%2Fb")[2])
+    assert_equal 404, dispatch("GET", "/missing").first
+    assert_equal 404, dispatch("PUT", "/missing", {"id" => "field"}).first
+    assert_equal 404, dispatch("OPTIONS", "/items/special").first
+  end
+
   def test_plain_post_gets_operations_path_params_and_form_data
     write("app/items/[id]/route.rb", <<~RUBY)
       module ItemRoute

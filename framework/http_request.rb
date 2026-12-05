@@ -1,6 +1,7 @@
 module HTTP
   # A single HTTP/1.1 request head and its declared framing.
   class RequestHead
+    WRITE_METHODS = %w[POST PUT PATCH DELETE].freeze
     attr_reader :method, :target, :headers, :body_size, :error
 
     MAX_LINE = 8192
@@ -43,7 +44,7 @@ module HTTP
     end
 
     def keep_alive?
-      return false if @error || (@method != "GET" && @method != "POST")
+      return false if @error || (@method != "GET" && !WRITE_METHODS.include?(@method))
 
       connection = @headers.fetch("connection", "")
       return true if connection.empty? || connection == "keep-alive"
@@ -63,21 +64,26 @@ module HTTP
       return Response.text("Bad request", 400) if @headers.key?("transfer-encoding")
 
       length = @headers["content-length"]
-      if @method == "POST"
+      write_method = WRITE_METHODS.include?(@method)
+      if write_method
         return Response.text("Forbidden", 403) unless @headers["origin"] == origin
+      end
+      valid_length = length && length.match?(/\A[0-9]{1,6}\z/)
+      size = valid_length ? length.to_i : 0
+      form_required = write_method && (@method != "DELETE" || size > 0)
+      if form_required
         media_type = @headers.fetch("content-type", "")
         if media_type != "application/x-www-form-urlencoded"
           media_type = media_type.split(";", 2).first.to_s.strip.downcase
           return Response.text("Unsupported media type", 415) unless media_type == "application/x-www-form-urlencoded"
         end
-        return Response.text("Bad request", 400) unless length
       end
-      if length
-        return Response.text("Bad request", 400) unless length.match?(/\A[0-9]{1,6}\z/)
+      return Response.text("Bad request", 400) if (length || form_required) && !valid_length
 
-        @body_size = length.to_i
-        return Response.text("Request too large", 413) if @body_size > MAX_BODY
-        return Response.text("Bad request", 400) if @method != "POST" && @body_size > 0
+      if valid_length
+        @body_size = size
+        return Response.text("Request too large", 413) if size > MAX_BODY
+        return Response.text("Bad request", 400) if !write_method && size > 0
       end
       return Response.text("Expectation failed", 417) if @headers.key?("expect")
 
