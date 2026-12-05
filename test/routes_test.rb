@@ -79,7 +79,11 @@ class RoutesTest < Minitest::Test
 
   def test_css_modules_scope_classes_per_file_and_use_the_same_class_in_browser_output
     write("components/label.module.css", ".field { color: blue }")
-    write("components/badge.module.css", ".base { font-weight: bold } .field { composes: base; color: red }")
+    write("components/badge.module.css", <<~CSS)
+      .base { font-weight: bold }
+      .control { composes: base; text-align: center }
+      .field { composes: control; color: red }
+    CSS
     write("components/label.rbx", <<~RBX)
       import_css "./label.module.css", as: Styles
       module StyledLabel
@@ -111,12 +115,13 @@ class RoutesTest < Minitest::Test
     assert_equal 200, status
     label_class, badge_classes = html.scan(/class="([^"]+)"/).flatten
     assert_equal 1, label_class.split.size
-    assert_equal 2, badge_classes.split.size
+    assert_equal 3, badge_classes.split.size
     refute_includes badge_classes.split, label_class
     css = File.read(File.join(@root, "build/assets/modules.css"))
     assert_match(/\.#{Regexp.escape(label_class)} \{\s*color: #00f;/, css)
-    badge_field, badge_base = badge_classes.split
+    badge_field, badge_control, badge_base = badge_classes.split
     assert_match(/\.#{Regexp.escape(badge_field)} \{\s*color: red;/, css)
+    assert_match(/\.#{Regexp.escape(badge_control)} \{\s*text-align: center;/, css)
     assert_match(/\.#{Regexp.escape(badge_base)} \{\s*font-weight: bold;/, css)
     browser = File.join(@root, "build/views/components/badge.client.rb.browser.rb")
     program = 'require "facet"; load ARGV.first; puts Badge.new.render.markup'
@@ -145,7 +150,10 @@ class RoutesTest < Minitest::Test
       import_css "./present.module.css", as: Sheet
       module HomePage
         def self.render(_operations, _params)
-          <p class={Sheet.missing}>Example</p>
+          <p
+            title="Example"
+            class={Sheet.missing}
+          >Example</p>
         end
       end
     RBX
@@ -153,7 +161,7 @@ class RoutesTest < Minitest::Test
     output, status = build
 
     refute status.success?
-    assert_match(/app\/page\.rbx:4: CSS module .*present\.module\.css.*has no export "missing"/, output)
+    assert_match(/app\/page\.rbx:6: CSS module .*present\.module\.css.*has no export "missing"/, output)
   end
 
   def test_css_import_requires_a_literal_top_level_declaration

@@ -54,16 +54,33 @@ class CSSModules
       raise "#{location}: could not compile CSS module #{relative.inspect}: #{stderr.strip}"
     end
     sheet = JSON.parse(stdout)
-    classes = sheet.fetch("exports").transform_values do |export|
-      composed = export.fetch("composes").map do |entry|
-        unless %w[local global].include?(entry.fetch("type"))
+    exports = sheet.fetch("exports")
+    compositions = exports.values.to_h do |export|
+      references = export.fetch("composes").map do |entry|
+        type = entry.fetch("type")
+        unless %w[local global].include?(type)
           raise "#{location}: CSS module #{relative.inspect} uses composes from another file"
         end
-        entry.fetch("name")
+        [type, entry.fetch("name")]
       end
-      [export.fetch("name"), *composed].join(" ")
+      [export.fetch("name"), references]
     end
+    classes = exports.transform_values { |export| expand_classes(export.fetch("name"), compositions) }
     Stylesheet.new(sheet.fetch("code"), classes)
+  end
+
+  def expand_classes(name, compositions)
+    pending = [["local", name]]
+    seen = {}
+    until pending.empty?
+      reference = pending.pop
+      next if seen[reference]
+
+      seen[reference] = true
+      type, current = reference
+      pending.concat(compositions.fetch(current, []).reverse) if type == "local"
+    end
+    seen.keys.map(&:last).uniq.join(" ")
   end
 
   def executable

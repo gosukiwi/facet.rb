@@ -69,6 +69,7 @@ class RBX
         if prefix && stream.markup?
           @input.pos += prefix.bytesize
           start_line = line
+          @markup_line = start_line
           output << prefix
           roots[output.bytesize] = @input.check(/<[A-Za-z][\w-]*/)
           markup = element
@@ -347,7 +348,7 @@ class RBX
         end
         @events << (type == "response" ? "submit" : type)
         key = "data-ruby-on-#{type}"
-        value = handler.dump
+        value = handler.dump + "\n" * value.count("\n")
       end
       opening << "HTML.attribute(#{key.dump}, #{value})"
     end
@@ -389,6 +390,7 @@ class RBX
 
   def expression
     expect(/\{/)
+    start_line = line
     start = @input.pos
     # Ask Prism for just enough Ruby to find the matching brace. Grow the
     # window for long expressions, keeping short interpolations local.
@@ -405,7 +407,10 @@ class RBX
 
         finish = start + token.location.start_offset - 1
         @input.pos = finish + 1
-        return "(" + @source.byteslice(start...finish) + ")"
+        # Match the source location of Ruby expressions after lowering markup.
+        padding = "\n" * (start_line - @markup_line)
+        @markup_line = line
+        return "(" + padding + @source.byteslice(start...finish) + ")"
       end
       break if length == available
       length = [length * 2, available].min
