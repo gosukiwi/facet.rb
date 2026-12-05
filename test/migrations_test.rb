@@ -166,6 +166,7 @@ class MigrationsTest < Minitest::Test
     build
     Dir.mktmpdir("deployed release ") do |release|
       FileUtils.mv(File.join(@app, "build/server"), release)
+      write_migration("1_create_posts.sql", "CREATE TABLE replacement (title TEXT);")
       write_migration("2_seed.sql", "INSERT INTO posts VALUES ('new release');")
       env = {"FACET_ENV" => "production", "FACET_WORKER" => "1", "FACET_DATABASE" => @database}
       output, status = Open3.capture2e(env, File.join(release, "server"), "migrate", chdir: Dir.tmpdir)
