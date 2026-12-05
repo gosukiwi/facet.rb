@@ -196,7 +196,7 @@ class ClientTest < Minitest::Test
         response = FacetClient.update(first, '{"kind":"response","handler":"loaded","status":200,"body":{"label":"ready"}}')
         puts JSON.generate([initial, clicked, FacetClient.request(first), JSON.parse(response)["markup"].include?("ready"), FacetClient.value(other).include?("waiting")])
       RUBY
-      assert_equal [{"url" => "/initial", "handler" => "loaded", "query" => {}}, {"url" => "/clicked", "handler" => "loaded", "query" => {"q" => "ruby"}}, "", true, true], result
+      assert_equal [[{"type" => "get", "url" => "/initial", "handler" => "loaded", "query" => {}}], [{"type" => "get", "url" => "/clicked", "handler" => "loaded", "query" => {"q" => "ruby"}}], "", true, true], result
     end
   end
 
@@ -208,6 +208,22 @@ class ClientTest < Minitest::Test
       'request.get("/", as: :json, on_response: :loaded, headers: {})',
       'request.get("/", on_response: :loaded)',
       'request.get("/", as: :json)'
+    ].each do |call|
+      source = "class Lookup\n def loaded(response); end\n def mounted; #{call}; end\n def render\n  <p>ok</p>\n end\nend"
+      Dir.mktmpdir do |directory|
+        assert_raises(RuntimeError, call) do
+          RBX.new(source, "lookup.client.rbx").compile(client: "lookup", browser_output: File.join(directory, "lookup.rb"))
+        end
+      end
+    end
+  end
+
+  def test_request_post_rejects_invalid_options_and_missing_callbacks
+    [
+      'request.post("/", fields: {}, on_response: callback)',
+      'request.post("/", fields: {}, on_response: :missing)',
+      'request.post("/", on_response: :loaded)',
+      'request.post("/", fields: {}, on_response: :loaded, headers: {})'
     ].each do |call|
       source = "class Lookup\n def loaded(response); end\n def mounted; #{call}; end\n def render\n  <p>ok</p>\n end\nend"
       Dir.mktmpdir do |directory|
@@ -239,9 +255,101 @@ class ClientTest < Minitest::Test
         first = FacetClient.mount('{"value":null}')
         second = FacetClient.mount('{"value":null}')
         FacetClient.update(first, '{"type":"click","handler":"stop","value":"","checked":false,"key":""}')
-        puts JSON.generate([FacetClient.request(first), JSON.parse(FacetClient.request(second))["url"], FacetClient.request(first)])
+        puts JSON.generate([JSON.generate(JSON.parse(FacetClient.request(first))[0]), JSON.parse(FacetClient.request(second))[0]["url"], FacetClient.request(first)])
       RUBY
-      assert_equal ["null", "/initial", ""], result
+      assert_equal ['{"type":"cancel"}', "/initial", ""], result
+    end
+  end
+
+  def test_post_and_get_are_drained_together_with_first_post_winning
+    source = <<~'RBX'
+      class Lookup
+        def mounted
+          request.post("/save", fields: {"name" => "ruby"}, on_response: :saved)
+          request.post("/again", fields: {}, on_response: :saved)
+          request.get("/search", as: :json, on_response: :saved)
+        end
+        def saved(response); end
+        def render
+          <p>ok</p>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "lookup.client.rbx").compile(client: "lookup", browser_output: File.join(directory, "lookup.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":null}')
+        puts JSON.generate([JSON.parse(FacetClient.request(handle)), FacetClient.request(handle)])
+      RUBY
+      assert_equal [[{"type" => "get", "url" => "/search", "handler" => "saved", "query" => {}}, {"type" => "post", "url" => "/save", "handler" => "saved", "fields" => {"name" => "ruby"}}], ""], result
+    end
+  end
+
+  def test_publish_post_preserves_fallback_and_handles_pending_and_responses
+    path = File.expand_path("../examples/posts/components/publish_post.client.rbx", __dir__)
+    Dir.mktmpdir("facet-publish") do |directory|
+      compiled = RBX.new(File.read(path), path).compile(client: "publish_post", browser_output: File.join(directory, "publish.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, path, 1)
+      initial = namespace.const_get(:PublishPost).render(value: 42).markup
+      assert_includes initial, 'method="post" action="/posts/42"'
+      assert_includes initial, 'name="action" value="publish" type="submit"'
+      refute_includes initial, 'data-ruby-on-click'
+
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":42}')
+        mounted = FacetClient.value(handle)
+        click = '{"type":"click","handler":"publish","value":"","checked":false,"key":""}'
+        pending = FacetClient.update(handle, click)
+        first = JSON.parse(FacetClient.request(handle))
+        FacetClient.update(handle, click)
+        duplicate = FacetClient.request(handle)
+        failure = JSON.parse(FacetClient.update(handle, '{"kind":"response","handler":"published","status":0,"body":null}'))
+        FacetClient.update(handle, click)
+        FacetClient.request(handle)
+        rejected = JSON.parse(FacetClient.update(handle, '{"kind":"response","handler":"published","status":422,"body":{"error":"Cannot publish"}}'))
+        FacetClient.update(handle, click)
+        FacetClient.request(handle)
+        success = JSON.parse(FacetClient.update(handle, '{"kind":"response","handler":"published","status":200,"body":{"id":42}}'))
+        puts JSON.generate([mounted, pending, first, duplicate, failure, rejected, success])
+      RUBY
+      mounted, pending, requests, duplicate, failure, rejected, success = result
+      assert_includes mounted, 'type="button"'
+      assert_includes mounted, 'data-ruby-on-click="publish"'
+      assert_includes pending, 'disabled'
+      assert_equal [{"type" => "post", "url" => "/api/posts/42", "handler" => "published", "fields" => {"action" => "publish"}}], requests
+      assert_equal "", duplicate
+      assert_includes failure.fetch("markup"), "Could not publish"
+      refute_includes failure.fetch("markup"), 'disabled'
+      assert_includes rejected.fetch("markup"), "Cannot publish"
+      assert_equal "/posts/42", success.fetch("location")
+    end
+  end
+
+  def test_request_captures_query_and_fields_when_called
+    source = <<~'RBX'
+      class Lookup
+        def mounted
+          query = {"q" => "old"}
+          fields = {"name" => "old"}
+          request.get("/search", query: query, as: :json, on_response: :received)
+          request.post("/save", fields: fields, on_response: :received)
+          query["q"] = "new"
+          fields["name"] = "new"
+        end
+        def received(response); end
+        def render
+          <p>ok</p>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "lookup.client.rbx").compile(client: "lookup", browser_output: File.join(directory, "lookup.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":null}')
+        puts FacetClient.request(handle)
+      RUBY
+      assert_equal ["old", "old"], [result[0]["query"]["q"], result[1]["fields"]["name"]]
     end
   end
 

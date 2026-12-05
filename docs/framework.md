@@ -245,7 +245,7 @@ recipe, runtime archive, and package objects match. The cache keeps the latest
 successful link for each component. Restart the dev server after replacing the
 toolchain. `facet build` uses Spinel’s release defaults.
 
-## JSON GET requests
+## Component requests
 
 In a client component, call `request.get("/api/search", query: {"q" => text}, as: :json, on_response: :received)`
 from an event handler or from `mounted`. The browser encodes the optional
@@ -254,9 +254,23 @@ as an instance method taking a response. Its `status` and `body` follow the form
 response convention, including status zero and a nil body for failures.
 The component renders again after the callback.
 
-Each instance has one active GET. A new GET replaces its predecessor, and
-`request.cancel` cancels it explicitly. Unmounting also cancels the active GET.
-Use initial server props for data already present in the page.
+For a write, call `request.post("/api/posts/42", fields: {"action" => "publish"}, on_response: :published)`
+from a mounted component. The browser sends the fields as an
+`application/x-www-form-urlencoded` body using `URLSearchParams` and asks for
+JSON. The named instance method receives the same response interface as GET.
+For parsed JSON, the response retains the HTTP status, including `422`. The
+component renders again after the callback. Use `response.navigate(path)`
+for same-origin navigation after success. Keep a native form action and submit
+button in initial HTML when a request needs to work without Wasm.
+
+Each instance has one active GET and one active POST. A new GET replaces its
+predecessor. `request.cancel` cancels the active GET and leaves the POST running.
+While a POST is pending, further POST requests from that instance are ignored.
+The bridge sends each accepted write once. Track pending state in the component to disable the control and
+prevent duplicate actions, then clear it in the callback. Unmounting cancels
+both requests and prevents their callbacks. An aborted POST cannot roll back a
+write the server has already received. Use initial server props for data already
+present in the page.
 
 GET pages and route handlers receive decoded query fields in their params
 hash. A path parameter takes precedence over a query field with the same name.

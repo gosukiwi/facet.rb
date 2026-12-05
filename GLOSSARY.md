@@ -8,6 +8,7 @@
 | Route handler | A GET or POST method in a `route.rb` module. It returns a `Response`. |
 | Dynamic segment | A directory such as `[id]` that captures part of the URL in the route parameters. |
 | Client component | A class declared in a `.client.rbx` file. It renders initial HTML on the server and handles browser events through compiled WebAssembly. Each mounted instance has its own Ruby state. |
+| Component request | A mounted client component sending a same-origin HTTP request with the response delivered to a named Ruby method. |
 | JavaScript adapter | An app-owned integration that lets a client component use a JavaScript library for part of its interface. |
 | Element ref | A name for an HTML element within one mounted instance of a **client component**. |
 | Operations | The app-defined object returned by `Application.operations` and passed into pages and handlers. The app chooses its structure. |
