@@ -103,6 +103,12 @@ the package by name with `import("markdown-it")`. The browser fetches the module
 when the import runs. Builds and tests read the recorded pins. Only `pin` and
 `update` contact jsDelivr from the CLI.
 
+## Mail
+
+Build plain-text and optional RBX HTML messages in application operations.
+Use file delivery for local previews, memory delivery for tests, and SMTP to
+send through a relay. See the [mail guide](docs/mail.md).
+
 ## Migrations
 
 Put SQLite migrations in `migrations/` with names such as
@@ -148,6 +154,12 @@ PostgreSQL URL in `FACET_DATABASE`.
 Apps can enqueue database-backed jobs from an operation and run them in a
 separate process with `./build/server worker`. See the [background jobs
 guide](docs/jobs.md) for schema setup, transaction usage, and operating workers.
+
+## Reporting
+
+Facet emits structured JSON events for HTTP requests and background jobs.
+See the [reporting guide](docs/reporting.md) for request IDs, log levels,
+and configuring an error reporter.
 
 ## App tests
 

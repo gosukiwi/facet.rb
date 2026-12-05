@@ -41,13 +41,16 @@ module Facet
       build = Build.new(@app)
       entry = File.join(workspace, "operation.rb")
       executable = File.join(workspace, "operation")
+      mailers = BuildViews.new(@app, workspace, mail_only: true).compile_mailers
+      mail_imports = mailers.map { |path| "require_relative #{path.dump}" }
+      mail_imports.unshift('require "facet"') unless mail_imports.empty?
 
       files.map do |file|
         imports = [File.join(__dir__, "test_assertions.rb"), file].map do |source|
           relative = Pathname.new(source).relative_path_from(Pathname.new(workspace)).to_s
           "require_relative #{relative.dump}"
         end
-        File.write(entry, (imports + ["exit 1 unless FacetTest.success?"]).join("\n") + "\n")
+        File.write(entry, (mail_imports + imports + ["exit 1 unless FacetTest.success?"]).join("\n") + "\n")
         build.compile_operation_test(entry, executable)
         system({"FACET_ENV" => "test", "FACET_DATABASE" => nil}, [executable, executable], chdir: @app)
       end.all?

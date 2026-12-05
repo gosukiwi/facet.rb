@@ -3,6 +3,7 @@ require "uri"
 require_relative "request"
 require_relative "form_data"
 require_relative "http_request"
+require_relative "http_reporting"
 require_relative "http_server"
 require_relative "socket_handoff"
 require_relative "production_worker"
@@ -34,12 +35,13 @@ module HTTP
     input.empty? ? nil : Response.text("Bad request", 400)
   end
 
-  def self.dispatch(head, body, build, operations, dev_version, routes = Routes)
+  def self.dispatch(head, body, build, operations, dev_version, routes = Routes, report = nil)
     method = head.method
     path, query = head.target.split("?", 2)
     accept = head.headers.fetch("accept", "")
     cookie = head.headers.fetch("cookie", "")
     if !dev_version.empty? && method == "GET" && path == "/__facet/version"
+      report.route = "asset" if report
       return Response.text(dev_version)
     end
 
@@ -47,21 +49,43 @@ module HTTP
       begin
         form = Facet::FormData.new(form_pairs(body))
       rescue ArgumentError
+        report.route = "rejected" if report
         return Response.text("Invalid form data", 400)
       end
-      return routes.dispatch(method, path, form, operations, accept, cookie)
+      if report && query
+        begin
+          report.query_pairs = form_pairs(query)
+        rescue ArgumentError
+          # The query does not affect write dispatch.
+        end
+      end
+      return dispatch_route(routes, method, path, form, operations, accept, cookie, report)
     end
 
-    return asset(build, path.delete_prefix("/assets/")) if method == "GET" && path.start_with?("/assets/")
+    if method == "GET" && path.start_with?("/assets/")
+      report.route = "asset" if report
+      return asset(build, path.delete_prefix("/assets/"))
+    end
 
     begin
-      fields = query.nil? ? {} : form_pairs(query).to_h
+      pairs = query.nil? ? [] : form_pairs(query)
     rescue ArgumentError
+      report.route = "rejected" if report
       return Response.text("Invalid query", 400)
     end
-    response = routes.dispatch(method, path, fields, operations, accept, cookie)
+    report.query_pairs = pairs if report
+    response = dispatch_route(routes, method, path, pairs.to_h, operations, accept, cookie, report)
     method == "GET" && !dev_version.empty? ? with_live_reload(response, dev_version) : response
   end
+
+  def self.dispatch_route(routes, method, path, fields, operations, accept, cookie, report)
+    if report
+      routes.dispatch(method, path, fields, operations, accept, cookie, report)
+    else
+      routes.dispatch(method, path, fields, operations, accept, cookie)
+    end
+  end
+  private_class_method :dispatch_route
 
   def self.form_pairs(encoded)
     return [] if encoded.empty?
@@ -115,12 +139,13 @@ module HTTP
                417 => "Expectation Failed", 422 => "Unprocessable Content", 500 => "Internal Server Error",
                503 => "Service Unavailable"}.freeze
 
-  def self.response_head(response, keep_alive, secure_cookies = false)
+  def self.response_head(response, keep_alive, secure_cookies = false, request_id = nil)
     reason = REASONS.fetch(response.code, "")
     head = "HTTP/1.1 #{response.code} #{reason}\r\nContent-Type: ".b
     head << response.type.b << "\r\n"
     head << "Content-Length: #{response.body.bytesize}\r\n" if response_has_body?(response)
     head << "X-Content-Type-Options: nosniff\r\nConnection: #{keep_alive ? 'keep-alive' : 'close'}\r\n"
+    head << "X-Request-Id: #{request_id}\r\n" if request_id
     head << "Location: ".b << response.location.b << "\r\n" unless response.location.empty?
     append_cookie(head, response.set_cookie, secure_cookies)
     append_cookie(head, response.session_cookie, secure_cookies)

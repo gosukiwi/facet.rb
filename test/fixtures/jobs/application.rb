@@ -5,6 +5,8 @@ require_relative "database"
 
 module Application
   def self.database(build, args)
+    raise "private-startup" if ENV["FACET_TEST_WORKER_FAILURE"] == "1"
+
     JobsTestDatabase.open(build, args)
   end
 
@@ -14,6 +16,22 @@ module Application
 
   def self.jobs
     {"deliver" => ->(operations, args) { operations.deliver(args) }}
+  end
+
+  def self.reporting
+    raise "private-reporting-startup" if ENV["FACET_TEST_WORKER_FAILURE"] == "reporting"
+    return {} if ENV["FACET_TEST_WORKER_FAILURE"] == "invalid-reporting"
+
+    Facet::Reporting::Config.new(level: ENV.fetch("FACET_TEST_REPORTING_LEVEL", "info"), reporter: ->(error, context) {
+      klass = nil
+      original = false
+      if error
+        klass = error.class.name
+        original = ["Fixture failure for private-attempt", "private-startup"].include?(error.message)
+      end
+      puts JSON.generate({"context" => context, "exception_class" => klass, "original_error" => original})
+      raise NotImplementedError, "private-reporter" if ENV["FACET_TEST_REPORTER_FAILURE"] == "1"
+    })
   end
 end
 
@@ -48,7 +66,7 @@ class DeliveryOperations
       socket = TCPSocket.new("127.0.0.1", port)
       begin
         socket.write(Process.pid.to_s + "\n")
-        raise "Fixture failure for #{args.fetch("key")}" unless socket.read(1) == "y"
+        raise NotImplementedError, "Fixture failure for #{args.fetch("key")}" unless socket.read(1) == "y"
       ensure
         socket.close
       end

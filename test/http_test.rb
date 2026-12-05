@@ -7,7 +7,7 @@ require_relative "../framework/http"
 require_relative "../framework/response"
 
 module Routes
-  def self.dispatch(method, path, form, operations, accept, cookies)
+  def self.dispatch(method, path, form, operations, accept, cookies, _report = nil)
     return Response.text(Request.new(accept, cookies).cookie("session")) if path == "/cookie"
     return Response.text("ignored", 204) if path == "/no-content"
     if path == "/tags"
@@ -398,6 +398,51 @@ class HTTPTest < Minitest::Test
   ensure
     server&.close unless server&.closed?
     client&.close unless client&.closed?
+  end
+
+  def test_request_duration_stops_before_delivery_and_serialization
+    [true, false].each do |production|
+      server, client = Socket.pair(:UNIX, :STREAM, 0)
+      job = nil
+      pool = nil
+      if production
+        pool = Object.new
+        pool.define_singleton_method(:schedule) do |connection, head, body|
+          job = HTTP::ProductionJob.new(connection, head, body, 0)
+        end
+        pool.define_singleton_method(:stopping?) { false }
+      end
+      connection = HTTP::Connection.new(server, ".", ORIGIN, "fixture", "", pool, 0)
+      now = 10.0
+      response_head = HTTP.method(:response_head)
+      serialize = lambda do |*args|
+        now += 2
+        response_head.call(*args)
+      end
+
+      output, = capture_io do
+        with_stub(Process, :clock_gettime, ->(_clock) { now }) do
+          with_stub(HTTP, :response_head, serialize) do
+            client.write("GET / HTTP/1.1\r\nHost: #{HOST}\r\nConnection: close\r\n\r\n")
+            connection.read
+            if production
+              now += 1
+              job.run(".", "fixture")
+              now += 3
+              job.deliver(false)
+            end
+          end
+        end
+      end
+      headers, _body = socket_response(client)
+      assert_equal "HTTP/1.1 200 OK\r\n", headers.fetch("status")
+      event = JSON.parse(output)
+      assert_equal headers.fetch("x-request-id"), event.fetch("request_id")
+      assert_equal(production ? 1000.0 : 0.0, event.fetch("duration_ms"))
+    ensure
+      server&.close unless server&.closed?
+      client&.close
+    end
   end
 
   def test_new_request_gets_one_completion_window_after_idle
