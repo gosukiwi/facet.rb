@@ -2,29 +2,34 @@ require "json"
 
 class FacetClientRequest
   def initialize
-    @get_command = nil
-    @post_command = nil
+    @commands = []
   end
 
-  def get(url, as:, on_response:, query: {})
+  def get(url, as:, on_response:, query: {}, slot: nil)
     raise ArgumentError, "request.get supports as: :json" unless as == :json
-    @get_command = JSON.generate({"type" => "get", "url" => url, "handler" => on_response.to_s, "query" => query})
+    append({"type" => "get", "url" => url, "handler" => on_response.to_s, "query" => query}, slot)
   end
 
-  def post(url, fields:, on_response:)
-    @post_command ||= JSON.generate({"type" => "post", "url" => url, "handler" => on_response.to_s, "fields" => fields})
+  def post(url, fields:, on_response:, slot: nil)
+    append({"type" => "post", "url" => url, "handler" => on_response.to_s, "fields" => fields}, slot)
   end
 
-  def cancel
-    @get_command = JSON.generate({"type" => "cancel"})
+  def cancel(method:, slot: nil)
+    raise ArgumentError, "request.cancel method must be :get or :post" unless method == :get || method == :post
+    append({"type" => "cancel", "method" => method.to_s}, slot)
   end
 
   def take_command
-    commands = []
-    commands << @get_command if @get_command
-    commands << @post_command if @post_command
-    @get_command = nil
-    @post_command = nil
+    commands = @commands
+    @commands = []
     commands.empty? ? "" : "[" + commands.join(",") + "]"
+  end
+
+  private
+
+  def append(command, slot)
+    raise ArgumentError, "request slot must be a Symbol or nil" unless slot.nil? || slot.is_a?(Symbol)
+    command["slot"] = slot.to_s unless slot.nil?
+    @commands << JSON.generate(command)
   end
 end
