@@ -17,6 +17,7 @@ class BuildRoutes
   def run
     operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     migration = migration_entry(operations_build)
+    mailers = @views.compile_mailers
     views = Dir.glob("**/{layout,page}.rbx", base: @app).to_h do |path|
       source = File.join(@app, path)
       @views.compile(source)
@@ -25,7 +26,7 @@ class BuildRoutes
     @views.write_stylesheets
     endpoints = Dir.glob("**/route.rb", base: @app)
     app = Pathname.new(@root).relative_path_from(Pathname.new(@build).realpath).to_s
-    imports = ["#{app}/application"]
+    imports = mailers + ["#{app}/application"]
     imports.concat(views.keys.map { |path| "./views/app/#{path.delete_suffix('.rbx')}" })
     imports.concat(endpoints.map { |path| "#{app}/app/#{path.delete_suffix('.rb')}" })
 

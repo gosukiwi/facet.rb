@@ -339,6 +339,7 @@ class RBX
 
     closed = expect(%r{\s*/?>}).end_with?("/>")
     if name == "JavaScriptImportMap"
+      error("JavaScriptImportMap is not allowed in mail views") if @javascript_import_map.nil?
       error("JavaScriptImportMap requires a server view") if @client
       error("JavaScriptImportMap must be self-closing with no props") unless closed && attributes.empty?
       return "HTML::Fragment.new(#{@javascript_import_map.dump})"

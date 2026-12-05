@@ -1,0 +1,6 @@
+test "native route renders email through an operation" do
+  response = browser_session.post("/", form: {"name" => "<new>"})
+
+  assert_equal 200, response.status
+  assert_equal '<div><p title="&lt;new&gt;">Hello &lt;new&gt;</p></div>', response.body
+end

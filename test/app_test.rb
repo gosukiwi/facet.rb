@@ -42,6 +42,47 @@ class AppTest < Minitest::Test
     end
   end
 
+  def test_mail_view_renders_in_a_native_route
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+
+    with_mail_app do |app|
+      output, status = facet_test(app, "test/routes/welcome_test.rb")
+      assert status.success?, output
+      assert_includes output, "PASS native route renders email through an operation"
+    end
+  end
+
+  def test_mail_view_renders_in_an_operation_test
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+
+    with_mail_app do |app|
+      output, status = facet_test(app, "test/operations/send_welcome_test.rb")
+      assert status.success?, output
+      assert_includes output, "PASS operation captures escaped mail HTML"
+      refute_path_exists File.join(app, "build")
+    end
+  end
+
+  def test_mail_view_rejects_a_transitive_client_import
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+
+    with_mail_app do |app|
+      write(app, "shared/badge.client.rbx", <<~RBX)
+        class MailBadge
+          def render
+            <p>Badge</p>
+          end
+        end
+      RBX
+      greeting = File.join(app, "mailers/notices/greeting.rbx")
+      File.write(greeting, "require_relative \"../../shared/badge.client.rbx\"\n" + File.read(greeting))
+
+      output, status = facet_test(app, "test/operations/send_welcome_test.rb")
+      refute status.success?
+      assert_match(%r{mailers/notices/greeting.rbx:1:.*badge.client.rbx.*not allowed in mail views}, output)
+    end
+  end
+
   def test_native_route_sessions
     skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
     with_app do |app|
@@ -304,6 +345,17 @@ class AppTest < Minitest::Test
   end
 
   private
+
+  def with_mail_app
+    fixture = File.expand_path("fixtures/mail_views", __dir__)
+    with_app do |app|
+      Dir.glob("**/*", base: fixture).each do |relative|
+        source = File.join(fixture, relative)
+        write(app, relative.delete_suffix(".fixture"), File.read(source)) if File.file?(source)
+      end
+      yield app
+    end
+  end
 
   def with_app
     Dir.mktmpdir("external app ") do |app|
