@@ -1,0 +1,154 @@
+# Mail
+
+An application operation builds a message and passes it to an injected delivery
+adapter. Require `facet/mail` to use messages, capture mail in tests, or write
+local previews. Require `facet/mail/smtp` to send through an SMTP relay.
+
+## Build a message
+
+Create a `Facet::Mail::Message` with `from:`, `to:`, `subject:`, and `text:`.
+Pass `html:` for an optional HTML alternative. The sender is one bare ASCII
+email address, and recipients can be a single address or a nonempty array of
+addresses. The subject and both body parts use UTF-8. Supply a plain-text body
+even when you include HTML.
+
+The message exposes `from`, `to` (an array), `subject`, `text`, `html`, and
+`message_id`. Use `to_eml` to get the MIME message, including its headers and
+encoded body parts. Facet generates a Message-ID unless you provide one with
+`message_id:`. Supply a value in the form `<welcome.123@example.org>`, with a
+dot-atom local part and a DNS name. An ID persisted with a job can correlate
+attempts when the operation constructs a new message on retry.
+
+## Render HTML in an operation
+
+Place an RBX template in the app's `mailers/` directory. Facet compiles these
+files recursively for the native server and for operation tests. Call a named
+module's `render` method with ordinary Ruby arguments and pass the fragment's
+`markup` to the message. RBX escapes interpolated HTML text and attributes.
+Templates can import other server RBX files with literal `require_relative`
+paths. Mail views support inline styles and plain HTML. The compiler rejects
+`.client.rbx` imports, CSS module imports, and `JavaScriptImportMap` throughout
+the mail view graph. During a mail render, Facet also rejects a tag that
+resolves to a browser component loaded by a web view. A shared server RBX
+component can render a browser component when called from a web view.
+
+In `mailers/welcome.rbx`:
+
+```ruby
+module WelcomeMail
+  def self.render(name)
+    <p style="font-family: sans-serif">Welcome, {name}!</p>
+  end
+end
+```
+
+In `operations/send_welcome.rb`:
+
+```ruby
+require "facet/mail"
+
+class SendWelcome
+  def initialize(delivery)
+    @delivery = delivery
+  end
+
+  def call(address, name)
+    message = Facet::Mail::Message.new(
+      from: "hello@example.org",
+      to: address,
+      subject: "Welcome",
+      text: "Welcome, #{name}!",
+      html: WelcomeMail.render(name).markup
+    )
+    @delivery.deliver(message)
+  end
+end
+```
+
+You can also create a message and call `delivery.deliver(message)` directly for
+plain-text mail.
+
+## Preview locally
+
+From the app directory, create a directory for previews.
+
+```sh
+mkdir -m 700 -p tmp/mail
+```
+
+In the app's local Ruby wiring, inject `FileDelivery` into the same operation
+and invoke it through the usual app flow. To exercise it directly from within
+the app, use:
+
+```ruby
+delivery = Facet::Mail::FileDelivery.new("tmp/mail")
+path = SendWelcome.new(delivery).call("reader@example.org", "Ada")
+puts path
+```
+
+`FileDelivery` takes an existing directory and writes a separate `0600` file
+for each delivery. Open the returned absolute `.eml` path in a mail client.
+
+## Test the operation
+
+Inject a fresh `MemoryDelivery` in each test. Its `deliver` method returns the
+captured message and appends it to `messages`.
+
+```ruby
+# test/operations/send_welcome_test.rb
+require_relative "../../operations/send_welcome"
+
+test "captures the welcome email" do
+  delivery = Facet::Mail::MemoryDelivery.new
+  SendWelcome.new(delivery).call("reader@example.org", "<Ada>")
+
+  assert_equal 1, delivery.messages.length
+  message = delivery.messages.first
+  assert_equal ["reader@example.org"], message.to
+  assert_equal "Welcome, <Ada>!", message.text
+  assert_includes message.html, "Welcome, &lt;Ada&gt;!"
+end
+```
+
+Run `facet test test/operations/send_welcome_test.rb` from the app directory.
+
+## Deliver over SMTP
+
+Load the SMTP adapter in the app code that configures delivery. Give it your
+relay's hostname and, if the relay requires authentication, both credentials.
+
+```ruby
+require "facet/mail/smtp"
+
+delivery = Facet::Mail::SMTPDelivery.new(
+  host: ENV.fetch("SMTP_HOST"),
+  username: ENV.fetch("SMTP_USERNAME"),
+  password: ENV.fetch("SMTP_PASSWORD")
+)
+SendWelcome.new(delivery).call("reader@example.org", "Ada")
+```
+
+The adapter accepts these options in addition to the required `host:`.
+
+| Option | Behavior |
+| --- | --- |
+| `mode:` | `:starttls` requires a TLS upgrade and defaults to port 587. `:implicit_tls` starts with TLS and defaults to port 465. `:plain` defaults to port 25 and requires a literal `127.0.0.1` or `::1` address with no credentials or CA file. Plain mode is available when `FACET_ENV` is unset, `development`, or `test`. |
+| `port:` | Overrides the default for the selected mode. |
+| `username:`, `password:` | Supply both together to authenticate over TLS. |
+| `auth:` | Defaults to `:plain`. Use `:login` if your relay requires it. |
+| `ca_file:` | Takes a PEM bundle for a private CA. TLS verifies the hostname and certificate using the system trust store by default. |
+| `open_timeout:`, `read_timeout:` | Set timeouts in seconds. Defaults are 10 and 30, respectively. |
+
+`SMTPDelivery#deliver` returns the message when the relay accepts it. A final
+`250` confirms acceptance even if sending `QUIT` fails.
+
+On failure the adapter raises `Facet::Mail::DeliveryError`. Inspect `kind`
+for `:temporary`, `:permanent`, or `:uncertain`. The `smtp_status` reader
+provides a numeric relay status when one is available.
+
+If the app uses a job queue, handle the error in its existing retry policy.
+Retry temporary failures with bounded attempts and backoff, and surface
+permanent failures for investigation. If the connection is lost after
+`DATA`, the relay may already have accepted the message. Retrying an
+uncertain delivery can send a duplicate. A stable Message-ID lets you
+correlate attempts and provides no delivery or deduplication guarantee.
