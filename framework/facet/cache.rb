@@ -112,7 +112,10 @@ module Facet
           value.each_pair do |key, item|
             raise ArgumentError, "Cache JSON objects must have string keys" unless key.is_a?(String)
 
-            object[String.new(key)] = json_value(item, depth + 1)
+            name = String.new(key).encode(Encoding::UTF_8)
+            raise ArgumentError, "Cache JSON objects must have unique UTF-8 keys" if object.key?(name)
+
+            object[name] = json_value(item, depth + 1)
           end
           object
         else
