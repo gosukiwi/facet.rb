@@ -1,10 +1,11 @@
 class PostResult
-  attr_reader :id, :status, :error
+  attr_reader :id, :status, :error, :field
 
-  def initialize(id, status, error = "")
+  def initialize(id, status, error = "", field = "")
     @id = id
     @status = status
     @error = error
+    @field = field
   end
 end
 
@@ -38,8 +39,8 @@ class PostOperations
 
     title = title.strip
     body = body.strip
-    error = validation_error(title, body)
-    return PostResult.new(0, 422, error) unless error.empty?
+    field, error = validation_error(title, body)
+    return PostResult.new(0, 422, error, field) unless error.empty?
 
     PostResult.new(@posts.insert(author_id, title, body), 201)
   end
@@ -54,8 +55,8 @@ class PostOperations
     when "edit"
       title = title.strip
       body = body.strip
-      error = validation_error(title, body)
-      return PostResult.new(post.id, 422, error) unless error.empty?
+      field, error = validation_error(title, body)
+      return PostResult.new(post.id, 422, error, field) unless error.empty?
 
       @posts.update(post.id, author_id, title, body)
     when "delete"
@@ -71,9 +72,11 @@ class PostOperations
   private
 
   def validation_error(title, body)
-    return "Enter a title and body." if title.empty? || body.empty?
-    return "Use at most 120 characters for the title and 4,000 for the body." if title.length > 120 || body.length > 4_000
+    return ["title", "Enter a title and body."] if title.empty?
+    return ["title", "Use at most 120 characters for the title and 4,000 for the body."] if title.length > 120
+    return ["body", "Enter a title and body."] if body.empty?
+    return ["body", "Use at most 120 characters for the title and 4,000 for the body."] if body.length > 4_000
 
-    ""
+    ["", ""]
   end
 end

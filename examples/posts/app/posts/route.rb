@@ -5,6 +5,7 @@ module PostsFormRoute
     body = form.fetch("body", "")
     result = operations.posts.create_draft(author_id, title, body)
     if request.accepts_json?
+      return Response.json({"error" => result.error, "field" => result.field}, 422).no_store if result.status == 422
       return Response.json({"error" => result.error}, result.status).no_store unless result.status == 201
 
       return Response.json({"id" => result.id}, 201).no_store
