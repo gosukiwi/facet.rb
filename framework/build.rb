@@ -30,8 +30,7 @@ module Facet
     end
 
     def run(output = File.join(@app, "build"), dev_version: nil, cache: nil)
-      version, status = Open3.capture2(@spinel, "--version")
-      raise "Expected #{VERSION}, got #{version.strip}" unless status.success? && version.start_with?(VERSION)
+      verify_toolchain
       FileUtils.mkdir_p(output)
       output = File.realpath(output)
       # A sibling directory keeps generated relative imports valid after publication.
@@ -46,7 +45,17 @@ module Facet
       end
     end
 
+    def compile_operation_test(source, executable)
+      verify_toolchain
+      command(@spinel, "-O1", *package_flags, "-I", @app, source, "-o", executable)
+    end
+
     private
+
+    def verify_toolchain
+      version, status = Open3.capture2(@spinel, "--version")
+      raise "Expected #{VERSION}, got #{version.strip}" unless status.success? && version.start_with?(VERSION)
+    end
 
     def installed_command(name, env)
       path = env.fetch("PATH", "").split(File::PATH_SEPARATOR, -1).lazy.map do |directory|

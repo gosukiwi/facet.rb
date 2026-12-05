@@ -1,0 +1,183 @@
+require "minitest/autorun"
+require "fileutils"
+require "open3"
+require "tmpdir"
+
+class AppTest < Minitest::Test
+  CLI = File.expand_path("../bin/facet", __dir__)
+  RUNTIME = File.expand_path("../framework", __dir__)
+
+  def test_selected_operation_compiles_without_an_application_and_reports_assertions
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+
+    with_app do |app|
+      write(app, "operations/total.rb", "def total(count, price) = count * price\n")
+      write(app, "test/operations/nested/total_test.rb", <<~RUBY)
+        require_relative "../../../operations/total"
+
+        test "totals the order" do
+          assert_equal "spinel", RUBY_ENGINE
+          assert_equal 12, total(3, 4)
+        end
+      RUBY
+      write(app, "test/operations/other_test.rb", 'test("unselected") { assert_equal 1, 2 }')
+      write(app, "test/routes/broken_test.rb", 'raise "This suite requires a server"')
+      path = "test/operations/nested/total_test.rb"
+
+      output, status = facet_test(app, path)
+      assert status.success?, output
+      assert_includes output, "totals the order"
+      refute_includes output, "unselected"
+      refute_path_exists File.join(app, "build")
+      assert_empty Dir.glob(File.join(app, "**/*.expected"))
+
+      source = File.join(app, path)
+      File.write(source, File.read(source).sub("assert_equal 12", "assert_equal 13"))
+      output, status = facet_test(app, path)
+      refute status.success?, output
+      assert_includes output, "totals the order"
+      assert_includes output, "assert_equal"
+      assert_includes output, "13"
+      assert_includes output, "12"
+    end
+  end
+
+  def test_runs_both_suites_and_isolates_sessions_and_database
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+    require "sqlite3"
+
+    with_app do |app|
+      write(app, "application.rb", <<~RUBY)
+        require "sqlite3"
+
+        module Application
+          def self.operations(_build, _args)
+            SQLite3::Database.new(ENV.fetch("FACET_DATABASE"))
+          end
+        end
+      RUBY
+      write(app, "migrations/001_create_messages.sql", <<~SQL)
+        CREATE TABLE messages (body TEXT);
+        INSERT INTO messages (body) VALUES ('Fixture');
+      SQL
+      write(app, "app/route.rb", <<~RUBY)
+        module IndexRoute
+          def self.get(database, _params, request)
+            return Response.text("Not found", 404) unless request.cookie("session") == "author"
+            return Response.text("Bad request", 400) unless request.accepts_json?
+
+            rows = database.execute("SELECT body FROM messages")
+            Response.json({"body" => rows[0][0]})
+          end
+
+          def self.post(_database, _params, form, request)
+            return Response.text("Bad request", 400) unless request.accepts_json? && form["email"] == "author@example.org"
+
+            expiry = case form["expiry"]
+            when "past"
+              "; Expires=Sat, 01 Jan 2000 00:00:00 GMT"
+            when "future"
+              "; Expires=Thu, 01 Jan 2026 00:00:10 GMT"
+            when "max-age"
+              "; Expires=Sat, 01 Jan 2000 00:00:00 GMT; Max-Age=5"
+            when "delete"
+              "; Expires=Thu, 01 Jan 2026 00:00:10 GMT; Max-Age=0"
+            else
+              ""
+            end
+            Response.redirect("/").with_cookie("session=author; Path=/; HttpOnly" + expiry)
+          end
+        end
+      RUBY
+      write(app, "test/operations/native_test.rb", <<~RUBY)
+        test "native operation" do
+          assert_equal "spinel", RUBY_ENGINE
+        end
+      RUBY
+      write(app, "test/routes/cookies_test.rb", <<~RUBY)
+        test "keeps cookies per session" do
+          author = browser_session
+          guest = browser_session
+          assert_equal 303, author.post("/", form: {"email" => "author@example.org"}, accept: :json).status
+          assert_equal 404, guest.get("/").status
+          response = author.get("/", accept: :json)
+          assert_equal 200, response.status
+          assert_includes response.body, "Fixture"
+          assert_equal "Fixture", response.json.fetch("body")
+        end
+
+        test "stops sending expired session cookies" do
+          original_now = Time.method(:now)
+          now = Time.utc(2026, 1, 1)
+          Time.define_singleton_method(:now) { now }
+          author = browser_session
+          form = {"email" => "author@example.org"}
+          sign_in = ->(expiry) { author.post("/", form: form.merge("expiry" => expiry), accept: :json) }
+          status = -> { author.get("/", accept: :json).status }
+
+          assert_equal 303, sign_in.call("future").status
+          assert_equal 200, status.call
+          now += 10
+          assert_equal 404, status.call
+
+          assert_equal 303, sign_in.call("max-age").status
+          assert_equal 200, status.call
+          now += 5
+          assert_equal 404, status.call
+
+          assert_equal 303, sign_in.call("session").status
+          assert_equal 303, sign_in.call("past").status
+          assert_equal 404, status.call
+
+          now = Time.utc(2026, 1, 1)
+          assert_equal 303, sign_in.call("session").status
+          assert_equal 303, sign_in.call("delete").status
+          assert_equal 404, status.call
+        ensure
+          Time.define_singleton_method(:now, original_now)
+        end
+      RUBY
+      write(app, "configured.sqlite3", "existing database")
+      write(app, "build/app.sqlite3", "existing app build database")
+      temporary = File.join(app, "temporary workspace")
+      FileUtils.mkdir_p(temporary)
+      environment = {"FACET_ENV" => "production", "FACET_DATABASE" => File.join(app, "configured.sqlite3"),
+                     "FACET_PORT" => "not a port", "FACET_BIND" => "", "TMPDIR" => temporary}
+
+      output, status = facet_test(app, env: environment)
+      assert status.success?, output
+      assert_includes output, "native operation"
+      assert_includes output, "keeps cookies per session"
+      assert_includes output, "stops sending expired session cookies"
+      assert_equal "existing database", File.read(File.join(app, "configured.sqlite3"))
+      assert_equal ["app.sqlite3"], Dir.children(File.join(app, "build"))
+      assert_equal "existing app build database", File.read(File.join(app, "build/app.sqlite3"))
+      assert_empty Dir.children(temporary)
+    end
+  end
+
+  private
+
+  def with_app
+    Dir.mktmpdir("external app ") do |app|
+      write(app, "spin.toml", <<~TOML)
+        [package]
+        name = "app-test-fixture"
+
+        [dependencies]
+        facet = { path = #{RUNTIME.dump} }
+      TOML
+      yield app
+    end
+  end
+
+  def facet_test(app, *args, env: {})
+    Open3.capture2e(env, CLI, "test", *args, chdir: app)
+  end
+
+  def write(app, path, source)
+    target = File.join(app, path)
+    FileUtils.mkdir_p(File.dirname(target))
+    File.write(target, source)
+  end
+end

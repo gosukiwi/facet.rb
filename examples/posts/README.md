@@ -41,6 +41,8 @@ examples/posts/
   models/post.shared.rb             # Plain Ruby data for server and browser use
   operations/posts.rb
   repositories/posts.rb
+  test/operations/posts_test.rb     # Call operations directly
+  test/routes/drafts_test.rb        # Exercise drafts over HTTP
   build/                            # Generated and gitignored
 ```
 
@@ -85,11 +87,25 @@ Title search ignores case for ASCII letters A–Z. Accented and other Unicode
 characters match literally on both databases, so `Éclair` matches `ÉCLAIR`
 and `éclair` remains a distinct spelling.
 
-## Seed and test the example
+## Test the example
 
-The source example's seed and test scripts are for development and use the
-checkout's Gemfile. Run `bundle install` from the framework checkout, put
-`facet` on `PATH`, and run the commands below from `examples/posts`.
+Run these commands from the app directory with the installed Facet CLI.
+
+```sh
+facet test
+facet test test/operations/posts_test.rb
+facet test test/routes/drafts_test.rb
+```
+
+The operation test calls draft creation in a native Spinel program. The route
+test registers an author, creates a draft, and checks access as both the
+author and a guest. Facet builds and starts the HTTP server with a disposable
+SQLite database for the route test.
+
+## Seed the example and run checkout checks
+
+Run `bundle install` from the framework checkout, put `facet` on `PATH`,
+and run the commands below from `examples/posts`.
 To try the workflow with sample content, create a disposable database.
 
 ```sh
@@ -102,7 +118,7 @@ The seed command creates one published post and one private draft. It prints
 the demo author's email and a randomly generated password for local sign-in.
 The target path must be new.
 
-Run the example checks after building the native server:
+Run the additional checkout checks after building the native server:
 
 ```sh
 bundle exec ruby -Itest -e 'Dir["test/*_test.rb"].sort.each { |file| require_relative file }'
