@@ -96,9 +96,9 @@ function mountEvents(root, signal) {
 
   function deliver(handler, status, body) {
     const { ruby, handle, morphdom } = connection;
-    let payload = JSON.stringify({ type: "response", handler, status, body });
+    let payload = JSON.stringify({ kind: "response", handler, status, body });
     if (encoder.encode(payload).length > ruby.input_capacity()) {
-      payload = JSON.stringify({ type: "response", handler, status: 0, body: null });
+      payload = JSON.stringify({ kind: "response", handler, status: 0, body: null });
     }
     const pointer = ruby.update(handle, writeInput(ruby, payload));
     const result = JSON.parse(readOutput(ruby, pointer));

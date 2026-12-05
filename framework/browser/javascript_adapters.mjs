@@ -55,7 +55,7 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
       const handler = container.getAttribute(binding);
       if (!handler) return;
       try {
-        const payload = JSON.stringify({ kind: "adapter", handler, type, detail: detail ?? null });
+        const payload = JSON.stringify({ handler, type, detail: detail ?? null });
         queueMicrotask(() => {
           if (current(container, state) && container.getAttribute(binding) === handler) {
             try {

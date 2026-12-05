@@ -71,7 +71,7 @@ test("loads only owned adapters, uses fresh options, updates in place, and scope
     ["destroy"],
   ]);
   assert.deepEqual(delivered, [
-    { kind: "adapter", handler: "received", type: "copied", detail: { text: "You copied this." } },
+    { handler: "received", type: "copied", detail: { text: "You copied this." } },
   ]);
 });
 
