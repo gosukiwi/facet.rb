@@ -2,9 +2,27 @@ require "minitest/autorun"
 require "json"
 require "open3"
 require "sqlite3"
+require "timeout"
 require "tmpdir"
 
 class JobsRuntimeTest < Minitest::Test
+  class BusyObservingDatabase
+    attr_reader :timeouts
+
+    def initialize(database)
+      @database = database
+      @timeouts = Queue.new
+      @database.busy_timeout = 15
+    end
+
+    def execute(sql, parameters)
+      @database.execute(sql, parameters)
+    rescue SQLite3::BusyException
+      @timeouts << true
+      raise
+    end
+  end
+
   def setup
     @directory = Dir.mktmpdir("facet-jobs-runtime")
     @database = SQLite3::Database.new(File.join(@directory, "jobs.sqlite3"))
@@ -86,6 +104,142 @@ class JobsRuntimeTest < Minitest::Test
 
     assert stopping
     assert_equal [[id, "queued", 0]], @database.execute("SELECT id, status, attempt FROM facet_jobs")
+  end
+
+  def test_shutdown_rolls_back_a_claim_when_stopped_during_its_update
+    require_relative "../framework/facet/jobs"
+    store = Facet::Jobs::Store.new(@database)
+    store.enqueue("record", "{}", now: 0, available_at: 0)
+    outcomes = []
+    handlers = {"record" => ->(operations, _args) { operations << "ran" }}
+    worker = Facet::Jobs::Worker.new(store, handlers, outcomes, poll_seconds: 1, lease_seconds: 60, renew_seconds: 15)
+    stopped = false
+    @database.create_function("stop_worker", 0) do |call|
+      stopped = true
+      worker.stop
+      call.result = 0
+    end
+    @database.execute(<<~SQL)
+      CREATE TRIGGER stop_on_claim BEFORE UPDATE OF status ON facet_jobs
+      WHEN OLD.status = 'queued' AND NEW.status = 'running'
+      BEGIN
+        SELECT stop_worker();
+      END
+    SQL
+
+    refute worker.work_once
+    assert stopped
+    assert_empty outcomes
+    assert_equal [["queued", 0, nil]], @database.execute("SELECT status, attempt, token FROM facet_jobs")
+  end
+
+  def test_idle_worker_stops_without_waiting_for_its_long_poll_interval
+    require_relative "../framework/facet/jobs"
+    poll_queries = []
+    @database.trace { |sql| poll_queries << sql if sql.start_with?("SELECT id FROM facet_jobs") }
+    store = Facet::Jobs::Store.new(@database)
+    worker = Facet::Jobs::Worker.new(store, {}, nil, poll_seconds: 10, lease_seconds: 60, renew_seconds: 15)
+    thread = async { worker.run }
+    wait_for { thread.status == "sleep" }
+    sleep 0.15
+
+    worker.stop
+    assert thread.join(1), "worker did not wake when asked to stop"
+    assert_equal 1, poll_queries.length
+  ensure
+    thread&.kill
+    thread&.join
+  end
+
+  def test_worker_polls_again_after_a_claim_hits_a_real_sqlite_busy_timeout
+    require_relative "../framework/facet/jobs"
+    database = BusyObservingDatabase.new(@database)
+    store = Facet::Jobs::Store.new(database)
+    store.enqueue("record", "{}", now: 0, available_at: 0)
+    ran = Queue.new
+    handlers = {"record" => ->(_operations, _args) { ran << true }}
+    worker = Facet::Jobs::Worker.new(store, handlers, nil, poll_seconds: 0.02, lease_seconds: 60, renew_seconds: 15)
+
+    SQLite3::Database.new(@database.filename) do |writer|
+      writer.execute("BEGIN IMMEDIATE")
+      thread = async { worker.run }
+      wait_for { !database.timeouts.empty? }
+      writer.execute("COMMIT")
+
+      wait_for { !ran.empty? || !thread.alive? }
+      worker.stop
+      assert thread.join(3)
+      assert_equal true, ran.pop(true)
+    ensure
+      thread.kill.join if thread&.alive?
+    end
+    assert_equal [["succeeded", 1]], @database.execute("SELECT status, attempt FROM facet_jobs")
+  end
+
+  def test_busy_renewal_retries_and_acknowledges_the_committed_side_effect
+    require_relative "../framework/facet/jobs"
+    @database.execute("CREATE TABLE effects (message TEXT)")
+    database = BusyObservingDatabase.new(@database)
+    now = 1_000
+    store = Facet::Jobs::Store.new(database, clock: -> { now })
+    store.enqueue("record", "{}", now: 0, available_at: 0)
+    committed = Queue.new
+    finish = Queue.new
+    handlers = {"record" => ->(operations, _args) {
+      operations.execute("INSERT INTO effects VALUES ('delivered')")
+      committed << true
+      finish.pop
+    }}
+
+    SQLite3::Database.new(@database.filename) do |operations|
+      operations.busy_timeout = 1_000
+      SQLite3::Database.new(@database.filename) do |writer|
+        writer.busy_timeout = 1_000
+        worker = Facet::Jobs::Worker.new(store, handlers, operations, poll_seconds: 0.02, lease_seconds: 0.2, renew_seconds: 0.02)
+        thread = async { worker.work_once }
+        wait_for { !committed.empty? }
+        writer.execute("BEGIN IMMEDIATE")
+        original_deadline = writer.get_first_value("SELECT lease_expires_at FROM facet_jobs")
+        wait_for { !database.timeouts.empty? }
+        now += 100
+        writer.execute("COMMIT")
+
+        wait_for { writer.get_first_value("SELECT lease_expires_at FROM facet_jobs") > original_deadline }
+        now = original_deadline
+        finish << true
+        assert thread.join(3)
+      ensure
+        finish << true
+        thread.kill.join if thread&.alive?
+      end
+    end
+    assert_equal [["delivered"]], @database.execute("SELECT message FROM effects")
+    assert_equal [["succeeded", 1]], @database.execute("SELECT status, attempt FROM facet_jobs")
+  end
+
+  def test_busy_acknowledgement_retries_without_running_the_handler_twice
+    require_relative "../framework/facet/jobs"
+    @database.execute("CREATE TABLE effects (message TEXT)")
+    database = BusyObservingDatabase.new(@database)
+    store = Facet::Jobs::Store.new(database)
+    store.enqueue("record", "{}", now: 0, available_at: 0)
+
+    SQLite3::Database.new(@database.filename) do |writer|
+      handlers = {"record" => ->(operations, _args) {
+        operations.execute("INSERT INTO effects VALUES ('delivered')")
+        operations.execute("BEGIN IMMEDIATE")
+      }}
+      worker = Facet::Jobs::Worker.new(store, handlers, writer, poll_seconds: 0.02, lease_seconds: 60, renew_seconds: 15)
+      thread = async { worker.work_once }
+      wait_for { !database.timeouts.empty? }
+      writer.execute("COMMIT")
+
+      assert thread.join(3)
+    ensure
+      thread.kill.join if thread&.alive?
+    end
+    assert_equal [["delivered"]], @database.execute("SELECT message FROM effects")
+    assert_equal [["succeeded", 1]], @database.execute("SELECT status, attempt FROM facet_jobs")
   end
 
   def test_worker_handles_success_retry_and_a_removed_handler
@@ -200,5 +354,20 @@ class JobsRuntimeTest < Minitest::Test
     output, exit_status = Open3.capture2e(*command, "jobs", "list")
     refute exit_status.success?
     assert_includes output, 'require "facet/jobs"'
+  end
+
+  private
+
+  def async
+    Thread.new do
+      Thread.current.report_on_exception = false
+      yield
+    end
+  end
+
+  def wait_for
+    Timeout.timeout(3) do
+      sleep(0.005) until yield
+    end
   end
 end

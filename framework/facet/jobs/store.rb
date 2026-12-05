@@ -52,7 +52,7 @@ module Facet
 
           id = candidate[0].to_i
           token = SecureRandom.hex(16)
-          claimed = with_lock(id) do
+          claimed = with_lock(id, stopping: stopping) do
             unless stopping && stopping.call
               current = timestamp(now)
               deadline = current + lease_ms
@@ -69,18 +69,20 @@ module Facet
         end
       end
 
-      def expired?(claim)
-        claim.lease_expires_at <= timestamp(nil)
+      def expired?(deadline)
+        deadline <= timestamp(nil)
       end
 
       def renew(claim, now: nil, lease_ms:)
         with_lock(claim.id, claim.token) do
           current = timestamp(now)
-          !@db.execute(<<~SQL, [current + lease_ms, claim.id, claim.token, current]).empty?
+          deadline = current + lease_ms
+          rows = @db.execute(<<~SQL, [deadline, claim.id, claim.token, current])
             UPDATE facet_jobs SET lease_expires_at = $1
             WHERE id = $2 AND token = $3 AND status = 'running' AND lease_expires_at > $4
             RETURNING id
           SQL
+          deadline unless rows.empty?
         end
       end
 
@@ -144,7 +146,7 @@ module Facet
         Jobs.now
       end
 
-      def with_lock(id, token = nil)
+      def with_lock(id, token = nil, stopping: nil)
         @db.execute("BEGIN", [])
         committed = false
         begin
@@ -155,6 +157,8 @@ module Facet
             @db.execute("UPDATE facet_jobs SET token = token WHERE id = $1 AND status = 'queued'", [id])
           end
           result = yield
+          return nil if result && stopping && stopping.call
+
           @db.execute("COMMIT", [])
           committed = true
           result
