@@ -9,12 +9,12 @@ end
 
 origin = ARGV.fetch(0, "http://127.0.0.1:3000")
 
-def wait_for(label, timeout: 15)
+def wait_for_snapshot(driver, label, timeout: 15)
   deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
   loop do
-    value = yield
-    return value if value
-    raise "Timed out waiting for #{label}" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+    value = snapshot(driver)
+    return value if value && yield(value)
+    raise "Timed out waiting for #{label}; last snapshot: #{value.inspect}" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
     sleep 0.05
   end
 end
@@ -41,21 +41,21 @@ Dir.mktmpdir("nested-editor-driver") do |workspace|
   begin
     driver.start
     driver.navigate(origin)
-    initial = wait_for("child mount") { s = snapshot(driver); s if s && s.fetch("mount") > 0 && s.fetch("ready") }
+    initial = wait_for_snapshot(driver, "child mount") { |s| s.fetch("mount") > 0 && s.fetch("ready") }
     assert(initial.fetch("value") == "Initial text", "Unexpected initial state: #{initial}")
     driver.fill_in(driver.elements("#editor").fetch(0), "Edited text")
-    wait_for("edited value") { s = snapshot(driver); s if s.fetch("value") == "Edited text" && s.fetch("text") == "Edited text" && s.fetch("focused") }
+    wait_for_snapshot(driver, "edited value") { |s| s.fetch("value") == "Edited text" && s.fetch("text") == "Edited text" && s.fetch("focused") }
     driver.evaluate("document.querySelector('#editor').setSelectionRange(3, 3)")
     before = snapshot(driver)
     assert(before.fetch("focused") && before.fetch("start") == 3 && before.fetch("end") == 3, "Caret precondition failed: #{before}")
     driver.click(driver.elements("#rerender").fetch(0))
-    after = wait_for("parent re-render") { s = snapshot(driver); s if s.fetch("renders") > before.fetch("renders") }
-    %w[value focused start end mount].each do |key|
+    after = wait_for_snapshot(driver, "parent re-render") { |s| s.fetch("renders") > before.fetch("renders") }
+    %w[value text focused start end mount].each do |key|
       assert(after.fetch(key) == before.fetch(key), "#{key} changed after parent re-render: #{before} -> #{after}")
     end
     driver.click(driver.elements("#advance").fetch(0))
-    replacement = wait_for("child replacement") { s = snapshot(driver); s if s.fetch("mount") > before.fetch("mount") }
-    assert(replacement.fetch("value") == "Next text", "Unexpected replacement state: #{replacement}")
+    replacement = wait_for_snapshot(driver, "child replacement") { |s| s.fetch("mount") > before.fetch("mount") }
+    assert(replacement.fetch("value") == "Next text" && replacement.fetch("text") == "Next text", "Unexpected replacement state: #{replacement}")
     puts "PASS: edited state, focus, caret and mount survive matching props; changed props replace child"
   ensure
     driver.close
