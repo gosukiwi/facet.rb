@@ -143,7 +143,7 @@ The target path must be new.
 Run the additional checkout checks after building the native server:
 
 ```sh
-bundle exec ruby -Itest -e 'Dir["test/*_test.rb"].sort.each { |file| require_relative file }'
+bundle exec ruby -I../../framework -Itest -e 'Dir["test/*_test.rb"].sort.each { |file| require_relative file }'
 ```
 
 The HTTP test starts the compiled server against a fresh temporary database
@@ -199,9 +199,10 @@ unexpectedly, the server exits with an error so a service manager can restart it
 
 ### SQLite connections and backups
 
-SQLite uses the same connection setup for HTTP workers and migrations. Each
-connection enforces foreign keys. HTTP workers wait up to 100 ms for a
-database lock. Initial WAL setup retries busy errors for about five seconds.
+The posts app uses `Facet::SQLite.open` for HTTP workers and migrations. Each
+connection enforces foreign keys. An HTTP handler waits up to 100 ms for a
+database lock and lets other requests run between retries. Initial WAL setup
+retries busy errors for about five seconds.
 The migrator allows up to five seconds to acquire its write transaction.
 
 File-backed databases use WAL when the SQLite library linked into the

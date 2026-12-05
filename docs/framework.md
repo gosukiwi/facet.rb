@@ -59,6 +59,18 @@ RBX compilation produces server source and an optional browser component
 descriptor. The descriptor carries the generated Ruby path, component name,
 and render owner directly to the WASM entry generator.
 
+## SQLite connections
+
+Apps can `require "facet/sqlite"` and call `Facet::SQLite.open(path)` from their
+database setup. The app chooses its database path and can pass
+`busy_timeout:` in milliseconds or `synchronous: "NORMAL"`. Facet defaults to a
+100 ms lock wait, foreign key enforcement, and `FULL` durability with WAL on
+patched SQLite engines.
+
+The driver retries a busy statement and sleeps through Spinel between attempts.
+A second request slot can run during that sleep. SQLite still allows one writer
+at a time, and a request reports the database error if its lock wait expires.
+
 ## SQLite migrations
 
 The native entry point embeds the ordered SQL from the app's root

@@ -49,7 +49,7 @@ test "allows NORMAL durability and rejects unsupported SQLite settings" do
     rescue ArgumentError => error
       error.message
     end
-    assert_includes message, "POSTS_SQLITE_SYNCHRONOUS"
+    assert_includes message, "synchronous must be FULL or NORMAL"
   end
 end
 

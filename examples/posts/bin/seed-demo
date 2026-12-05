@@ -1,7 +1,12 @@
 #!/usr/bin/env ruby
-require_relative "../application"
+require "open3"
 
 abort "Usage: bin/seed-demo NEW_DATABASE" unless ARGV.length == 1
+runtime, status = Open3.capture2("facet", "runtime-path")
+abort "Could not locate the Facet runtime" unless status.success?
+$LOAD_PATH.unshift(runtime.strip)
+require_relative "../application"
+
 app = File.expand_path("..", __dir__)
 database = File.expand_path(ARGV.first)
 
