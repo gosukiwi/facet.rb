@@ -20,6 +20,7 @@ module Application
 
   def self.reporting
     raise "private-reporting-startup" if ENV["FACET_TEST_WORKER_FAILURE"] == "reporting"
+    return {} if ENV["FACET_TEST_WORKER_FAILURE"] == "invalid-reporting"
 
     Facet::Reporting::Config.new(level: ENV.fetch("FACET_TEST_REPORTING_LEVEL", "info"), reporter: ->(error, context) {
       klass = nil
@@ -65,7 +66,7 @@ class DeliveryOperations
       socket = TCPSocket.new("127.0.0.1", port)
       begin
         socket.write(Process.pid.to_s + "\n")
-        raise "Fixture failure for #{args.fetch("key")}" unless socket.read(1) == "y"
+        raise NotImplementedError, "Fixture failure for #{args.fetch("key")}" unless socket.read(1) == "y"
       ensure
         socket.close
       end

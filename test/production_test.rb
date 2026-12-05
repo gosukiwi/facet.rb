@@ -181,6 +181,11 @@ class ProductionTest < Minitest::Test
       request_ids << headers.fetch("x-request-id")
       assert_equal(keep_alive_after_error ? "keep-alive" : "close", headers.fetch("connection"))
     end
+    client = request(port, "/items/script-error")
+    status, body, headers = response_with_headers(client)
+    assert_equal [500, "Internal server error"], [status, body]
+    request_ids << headers.fetch("x-request-id")
+    client.close
     ["/items/intentional", "/unknown/private-target?tag=private-unmatched", "/assets/private-asset"].each do |path|
       client = request(port, path)
       _status, _body, headers = response_with_headers(client)
@@ -202,10 +207,10 @@ class ProductionTest < Minitest::Test
     records = log.lines.filter_map { |line| JSON.parse(line) if line.start_with?("{") }
     events = records.select { |entry| entry["event"] == "request" }
     assert_equal request_ids, events.map { |entry| entry.fetch("request_id") }
-    assert_equal ["/items/[id]", "/", "/items/[id]", "/items/[id]", "unmatched", "asset", "rejected"],
+    assert_equal ["/items/[id]", "/", "/items/[id]", "/items/[id]", "/items/[id]", "unmatched", "asset", "rejected"],
                  events.map { |entry| entry.fetch("route") }
-    assert_equal [200, 200, 500, 500, 404, 404, 403], events.map { |entry| entry.fetch("status") }
-    assert_equal ["GET"] * 6 + ["POST"], events.map { |entry| entry.fetch("method") }
+    assert_equal [200, 200, 500, 500, 500, 404, 404, 403], events.map { |entry| entry.fetch("status") }
+    assert_equal ["GET"] * 7 + ["POST"], events.map { |entry| entry.fetch("method") }
     assert_equal "info", events.first.fetch("level")
     assert_equal({"tag" => ["a b", "c+d"]}, events.first.fetch("query"))
     assert_equal({"tag" => "error-tag"}, events[2].fetch("query"))
@@ -213,15 +218,19 @@ class ProductionTest < Minitest::Test
     events.each { |entry| assert_operator entry.fetch("duration_ms"), :>=, 0 }
     refute_match(/private-|inbound-id/, log)
 
-    assert_equal 1, records.count { |entry| entry["event"] == "reporter_failed" }
+    assert_equal 2, records.count { |entry| entry["event"] == "reporter_failed" }
     reports = records.select { |entry| entry["event"] == "fixture_report" }
-    assert_equal 1, reports.length
-    report = reports.first
-    assert_equal "ArgumentError", report.fetch("exception_class")
-    assert_equal request_ids[2], report.fetch("request_id")
-    assert_equal "/items/[id]", report.fetch("route")
-    assert_equal 500, report.fetch("status")
-    refute report.key?("query")
+    assert_equal 2, reports.length
+    reports.zip(%w[ArgumentError NotImplementedError], request_ids[2, 2]) do |report, exception_class, request_id|
+      assert_equal exception_class, report.fetch("exception_class")
+      assert_equal [exception_class, "error"], events.find { |entry| entry["request_id"] == request_id }.values_at("exception_class", "level")
+      assert_equal request_id, report.fetch("request_id")
+      assert_equal "/items/[id]", report.fetch("route")
+      assert_equal 500, report.fetch("status")
+      refute report.key?("query")
+    end
+  ensure
+    client&.close
   end
 
   def write_reporting_routes(app)
@@ -247,6 +256,7 @@ class ProductionTest < Minitest::Test
         def self.get(_directory, params, request)
           case params.fetch("id")
           when "exception" then raise ArgumentError, "private-exception-message"
+          when "script-error" then raise NotImplementedError, "private-script-error"
           when "intentional" then Response.text("intentional", 500)
           else Response.text(request.id.frozen? ? request.id : "mutable-id")
           end

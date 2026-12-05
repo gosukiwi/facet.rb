@@ -106,6 +106,7 @@ class JobsProcessTest < Minitest::Test
     verify_history
     verify_attempt_reporting
     verify_expired_attempt_reporting
+    verify_invalid_worker_reporting
   end
 
   def verify_renewal_and_shutdown(origin, listener)
@@ -234,11 +235,11 @@ class JobsProcessTest < Minitest::Test
         entries = records(log)
         assert_equal 4, entries.size
         retry_event, success, terminal, reported = entries
-        assert_equal ["warn", "job", id, 4, "retry", "RuntimeError"],
+        assert_equal ["warn", "job", id, 4, "retry", "NotImplementedError"],
           retry_event.values_at("level", "event", "job_id", "attempt", "outcome", "exception_class")
         assert_equal ["debug", "job", 1, "succeeded"], success.values_at("level", "event", "attempt", "outcome")
         assert_operator success.fetch("duration_ms"), :>=, 0
-        assert_equal ["error", "job", id, 5, "failed", "RuntimeError"],
+        assert_equal ["error", "job", id, 5, "failed", "NotImplementedError"],
           terminal.values_at("level", "event", "job_id", "attempt", "outcome", "exception_class")
         assert_equal terminal.reject { |key, _| key == "level" }, reported.fetch("context")
         assert_equal true, reported.fetch("original_error")
@@ -247,24 +248,48 @@ class JobsProcessTest < Minitest::Test
     end
   end
 
+  def verify_invalid_worker_reporting
+    launch("worker", "FACET_TEST_WORKER_FAILURE" => "invalid-reporting") do |worker, log|
+      assert_equal 1, stop(worker, nil).exitstatus
+      assert_equal [
+        {"event" => "worker_error", "level" => "error", "phase" => "startup", "exception_class" => "ArgumentError"}
+      ], records(log)
+    end
+  end
+
   def verify_expired_attempt_reporting
-    @query.call(<<~SQL)
-      INSERT INTO facet_jobs (name, arguments_json, status, attempt, enqueued_at, available_at, token, lease_expires_at)
-      VALUES ('deliver', '{"key":"private-expiry"}', 'running', 5, 0, 0, 'expired-token', 1)
-    SQL
-    launch("worker") do |first, first_log|
-      launch("worker") do |second, second_log|
-        wait_until { @query.call("SELECT status FROM facet_jobs WHERE finished_at = 1") == [["failed"]] }
-        assert stop(first).success?, File.read(first_log)
-        assert stop(second).success?, File.read(second_log)
-        entries = records(first_log) + records(second_log)
-        assert_equal 2, entries.size
-        event, reported = entries
-        assert_equal ["error", "job", "deliver", 5, "failed", nil, "lease_expired"],
-          event.values_at("level", "event", "job_name", "attempt", "outcome", "duration_ms", "failure_reason")
-        assert_equal event.reject { |key, _| key == "level" }, reported.fetch("context")
-        assert_nil reported.fetch("exception_class")
-        refute_includes File.read(first_log) + File.read(second_log), "private-expiry"
+    TCPServer.open("127.0.0.1", 0) do |listener|
+      port = listener.addr[1]
+      @query.call(<<~SQL)
+        INSERT INTO facet_jobs (name, arguments_json, status, enqueued_at, available_at)
+        VALUES ('deliver', '{"key":"recovery-ready-first","data":[],"port":#{port}}', 'queued', 0, 0),
+               ('deliver', '{"key":"recovery-ready-second","data":[],"port":#{port}}', 'queued', 0, 0)
+      SQL
+      launch("worker") do |first, first_log|
+        launch("worker") do |second, second_log|
+          connect(listener) do |one|
+            connect(listener) do |two|
+              assert_equal [first, second].sort, [worker_pid(one), worker_pid(two)].sort
+              @query.call(<<~SQL)
+                INSERT INTO facet_jobs (name, arguments_json, status, attempt, enqueued_at, available_at, token, lease_expires_at)
+                VALUES ('deliver', '{"key":"private-expiry"}', 'running', 5, 0, 0, 'expired-token', 1)
+              SQL
+              one.write("y")
+              two.write("y")
+            end
+          end
+          wait_until { @query.call("SELECT status FROM facet_jobs WHERE finished_at = 1") == [["failed"]] }
+          assert stop(first).success?, File.read(first_log)
+          assert stop(second).success?, File.read(second_log)
+          entries = records(first_log) + records(second_log)
+          assert_equal 2, entries.size
+          event, reported = entries
+          assert_equal ["error", "job", "deliver", 5, "failed", nil, "lease_expired"],
+            event.values_at("level", "event", "job_name", "attempt", "outcome", "duration_ms", "failure_reason")
+          assert_equal event.reject { |key, _| key == "level" }, reported.fetch("context")
+          assert_nil reported.fetch("exception_class")
+          refute_includes File.read(first_log) + File.read(second_log), "private-expiry"
+        end
       end
     end
   end

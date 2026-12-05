@@ -5,7 +5,8 @@ is `info`. Supported levels, in order, are `debug`, `info`, `warn`, and `error`.
 Capture stdout from the HTTP server and background workers with your deployment's
 log collector. Start with 14 days of retention and adjust it to your needs.
 
-Define `Application.reporting` in `application.rb` to configure both processes.
+Define `Application.reporting` in `application.rb` to return a
+`Facet::Reporting::Config` for both processes. Return `nil` to use the defaults.
 This example uses an app-owned `ErrorTracker`.
 
 ```ruby
@@ -31,9 +32,10 @@ logged at `error` with their `exception_class`.
 
 Matched routes use directory templates such as `/posts/[id]`. Other requests
 use the labels `asset`, `unmatched`, or `rejected`. Query logging is opt-in per
-route template. The `query` object contains only allowlisted decoded keys with
-bounded values. Repeated keys have array values. Allowlist only fields that are
-safe to store in your logs.
+route template. In the configuration, map each route template string to an array
+of exact query key strings. The logged `query` object contains allowlisted
+decoded keys with bounded values. Repeated keys have array values. Allowlist
+only fields that are safe to store in your logs.
 
 ## Background jobs
 

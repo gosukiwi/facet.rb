@@ -101,7 +101,7 @@ module HTTP
       else
         finish(HTTP.dispatch(head, body, @build, @operations, @dev_version, Routes, @report))
       end
-    rescue StandardError => error
+    rescue StandardError, ScriptError => error
       # Production handlers contain route errors in their own thread.
       raise if @pool
 

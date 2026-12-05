@@ -19,7 +19,7 @@ module HTTP
       raise TypeError, "Invalid response headers" unless response.type.is_a?(String) && response.location.is_a?(String) && response.set_cookie.is_a?(String) && response.session_cookie.is_a?(String) && response.cache_control.is_a?(String)
 
       @response = response
-    rescue StandardError => error
+    rescue StandardError, ScriptError => error
       @error = error
       @response = Response.text("Internal server error", 500)
     end

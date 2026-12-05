@@ -89,7 +89,7 @@ module Facet
 
           begin
             handler.call(@operations, arguments)
-          rescue StandardError => error
+          rescue StandardError, ScriptError => error
             failure = error
           end
         ensure

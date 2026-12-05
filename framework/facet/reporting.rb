@@ -3,6 +3,8 @@ require "json"
 module Facet
   module Reporting
     def self.configure(config)
+      raise ArgumentError, "Application.reporting must return a Facet::Reporting::Config or nil" unless config.nil? || config.is_a?(Config)
+
       @config = config || Config.new
     end
 
@@ -25,7 +27,15 @@ module Facet
         raise ArgumentError, "Invalid reporting level" unless LEVELS.key?(@level)
         raise ArgumentError, "Query allowlist must be a Hash" unless query.is_a?(Hash)
         @reporter = reporter
-        @query = query
+        @query = {}
+        query.each do |route, keys|
+          unless route.is_a?(String) && keys.is_a?(Array) && keys.all? { |key| key.is_a?(String) }
+            raise ArgumentError, "Query allowlist must map route strings to arrays of key strings"
+          end
+
+          @query[route.dup.freeze] = keys.map { |key| key.dup.freeze }.freeze
+        end
+        @query.freeze
       end
 
       # Fields and context must contain only metadata that the caller has deemed safe.

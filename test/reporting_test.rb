@@ -49,6 +49,33 @@ class ReportingTest < Minitest::Test
     assert_equal({}, Facet::Reporting::Config.new.query_values("/posts", pairs))
   end
 
+  def test_query_allowlist_requires_string_routes_and_arrays_of_string_keys
+    [{"/login" => "password_hint"}, {"/login" => [:password]}, {:login => ["hint"]}].each do |query|
+      assert_raises(ArgumentError) { Facet::Reporting::Config.new(query: query) }
+    end
+  end
+
+  def test_query_allowlist_owns_a_snapshot_of_the_routes_and_keys
+    key = +"hint"
+    keys = [key]
+    query = {"/login" => keys}
+    config = Facet::Reporting::Config.new(query: query)
+    key.replace("password")
+    keys << "cookie"
+    query["/login"] = "hint_password_cookie"
+
+    pairs = [["hint", "safe"], ["password", "private"], ["cookie", "private"]]
+    assert_equal({"hint" => "safe"}, config.query_values("/login", pairs))
+  end
+
+  def test_configure_rejects_an_invalid_hook_result_and_keeps_the_previous_config
+    previous = Facet::Reporting.config
+    assert_raises(ArgumentError) { Facet::Reporting.configure({}) }
+    assert_same previous, Facet::Reporting.config
+  ensure
+    Facet::Reporting.configure(previous)
+  end
+
   def test_query_total_cap_includes_keys
     keys = Array.new(1000) { |i| "key#{i}" }
     config = Facet::Reporting::Config.new(query: {"/" => keys})
