@@ -28,12 +28,23 @@ declared Facet runtime.
   development, requests run in a single process with one operations object.
 
 In production the compiled executable supervises separate worker processes.
-The supervisor owns public HTTP connections and sends each complete request
-to an available worker. Each worker initializes its own operations object
-and runs one handler at a time. A client disconnect leaves the worker occupied
-until the handler finishes. The supervisor bounds the queue of complete requests,
-returns HTTP 503 on overflow or expiry, and gives active requests a deadline
-to finish on SIGTERM or Ctrl-C.
+The supervisor accepts TCP connections and hands each socket once to the next
+worker in rotation through a private Unix socket. The worker reads and writes
+HTTP directly on that connection. Each worker has two handler slots by default,
+and the app initializes a separate operations object for each slot. Each slot
+runs one handler at a time. A disconnect leaves its slot occupied until the
+handler finishes.
+
+Each worker bounds its own queue of complete requests and returns HTTP 503
+on overflow or expiry. The supervisor divides the configured queue budget
+among the workers at startup. Since a keep-alive connection stays with one
+worker, that worker can fill its queue while others have room. On SIGTERM or
+Ctrl-C the supervisor closes the listener and gives active handlers a
+deadline to finish.
+
+Workers default to `SPINEL_WORKERS=1`. Scheduler-aware I/O can yield to
+another handler slot while waiting. A blocking native call can occupy the
+runtime thread. Set `SPINEL_WORKERS` to tune the runtime threads per process.
 
 RBX preserves whitespace inside `<pre>` and escapes Ruby expressions there
 as it does in ordinary HTML. The bodies of `<script>` and `<style>` are

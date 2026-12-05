@@ -85,8 +85,10 @@ class BuildRoutes
       if ENV["FACET_ENV"] == "production"
         #{"raise \"Production requires a release build\"" if @dev_version}
         if ENV["FACET_WORKER"] == "1"
-          operations = Application.operations(#{operations_build}, ARGV.drop(1))
-          HTTP::ProductionWorker.run(Facet::BUILD_DIR, operations)
+          operations_slots = Array.new(ENV.fetch("FACET_HANDLERS_PER_WORKER").to_i) do
+            Application.operations(#{operations_build}, ARGV.drop(1))
+          end
+          HTTP::ProductionWorker.run(Facet::BUILD_DIR, operations_slots)
         else
           HTTP::Production.new(Facet::EXECUTABLE, ARGV).run
         end

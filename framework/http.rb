@@ -4,6 +4,7 @@ require_relative "request"
 require_relative "form_data"
 require_relative "http_request"
 require_relative "http_server"
+require_relative "socket_handoff"
 require_relative "production_worker"
 require_relative "production"
 
@@ -34,13 +35,10 @@ module HTTP
   end
 
   def self.dispatch(head, body, build, operations, dev_version, routes = Routes)
+    method = head.method
+    path, query = head.target.split("?", 2)
     accept = head.headers.fetch("accept", "")
     cookie = head.headers.fetch("cookie", "")
-    dispatch_fields(head.method, head.target, accept, cookie, body, build, operations, dev_version, routes)
-  end
-
-  def self.dispatch_fields(method, target, accept, cookie, body, build, operations, dev_version = "", routes = Routes)
-    path, query = target.split("?", 2)
     if !dev_version.empty? && method == "GET" && path == "/__facet/version"
       return Response.text(dev_version)
     end
