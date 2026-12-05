@@ -184,28 +184,29 @@ class RBX
       until pending.empty?
         node = pending.pop
         pending.concat(node.compact_child_nodes)
-        next unless node.is_a?(Prism::CallNode) && node.name == :get
+        next unless node.is_a?(Prism::CallNode) && [:get, :post].include?(node.name)
         receiver = node.receiver
         next unless receiver.is_a?(Prism::CallNode) && receiver.name == :request &&
           receiver.arguments.nil? && (receiver.receiver.nil? || receiver.receiver.is_a?(Prism::SelfNode))
 
+        verb = node.name.to_s
         args = node.arguments&.arguments || []
         options = args.last
         unless args.size == 2 && options.is_a?(Prism::KeywordHashNode)
-          raise "#{@path}:#{node.location.start_line}: request.get expects a URL, as: :json and on_response: :callback"
+          raise "#{@path}:#{node.location.start_line}: request.#{verb} expects a URL and keyword options"
         end
         values = {}
         options.elements.each do |option|
           unless option.is_a?(Prism::AssocNode) && option.key.is_a?(Prism::SymbolNode) &&
-              %w[as query on_response].include?(option.key.unescaped)
-            raise "#{@path}:#{node.location.start_line}: supported request.get keywords are query, as and on_response"
+              (verb == "get" ? %w[as query on_response] : %w[fields on_response]).include?(option.key.unescaped)
+            raise "#{@path}:#{node.location.start_line}: unsupported request.#{verb} keyword"
           end
           values[option.key.unescaped] = option.value
         end
         format = values["as"]
         callback = values["on_response"]
-        unless format.is_a?(Prism::SymbolNode) && format.unescaped == "json" && callback.is_a?(Prism::SymbolNode)
-          raise "#{@path}:#{node.location.start_line}: request.get requires as: :json and a literal on_response: callback symbol"
+        unless callback.is_a?(Prism::SymbolNode) && (verb == "post" ? values.key?("fields") : (format.is_a?(Prism::SymbolNode) && format.unescaped == "json"))
+          raise "#{@path}:#{node.location.start_line}: request.#{verb} requires its options and a literal on_response: callback symbol"
         end
         @handlers << callback.unescaped
       end
@@ -270,12 +271,21 @@ class RBX
 
         def facet_attach(props, data)
           @facet_request = FacetClientRequest.new
+          @facet_focus = FacetClientFocus.new
           @facet_props = props
           @facet_data = data
         end
 
         def request
           @facet_request
+        end
+
+        def ref(name)
+          FacetClientRef.new(@facet_focus, name)
+        end
+
+        def facet_focus
+          @facet_focus.take_command
         end
 
         def facet_dispatch(handler, event)
@@ -336,20 +346,43 @@ class RBX
       return "#{name}.render(#{args.join(', ')})"
     end
 
+    adapter = attributes.find { |key, _, _| key == "js_adapter" }
+    if adapter
+      error("js_adapter requires a client component HTML container") unless @client && !VOID.include?(name) && !RAW_TEXT.include?(name)
+      unless adapter.last&.match?(/\A[a-z][a-z0-9_]*\z/)
+        error("js_adapter expects a literal adapter name using lowercase letters, digits, or underscores")
+      end
+    end
+
     opening = [("<" + name).dump]
     attributes.each do |key, value, literal|
-      if @client && key.start_with?("on_")
+      if adapter && key == "js_adapter"
+        key = "data-ruby-adapter"
+      elsif adapter && key == "options"
+        key = "data-ruby-adapter-options"
+        value = "JSON.generate(#{value})"
+        literal = nil
+      elsif @client && key == "ref"
+        ref_name = value[/\A\(\s*:([a-z_][a-z0-9_]*)\s*\)\z/, 1]
+        error("ref expects a literal name symbol") unless ref_name && !literal
+        key = "data-ruby-ref"
+        value = ref_name.dump + "\n" * value.count("\n")
+      elsif @client && key.start_with?("on_")
         handler = value[/\A\(\s*:([a-z_][a-z0-9_]*)\s*\)\z/, 1]
         error("#{key} expects a method symbol") unless handler
 
         @handlers << handler
         type = key.delete_prefix("on_").tr("_", "-")
         error("invalid event name #{key}") unless type.match?(/\A[a-z][a-z0-9-]*\z/)
-        if type == "response" && name != "form"
-          error("on_response can only be used on a form")
+        if adapter
+          key = "data-ruby-adapter-on-#{type}"
+        else
+          if type == "response" && name != "form"
+            error("on_response can only be used on a form")
+          end
+          @events << (type == "response" ? "submit" : type)
+          key = "data-ruby-on-#{type}"
         end
-        @events << (type == "response" ? "submit" : type)
-        key = "data-ruby-on-#{type}"
         value = handler.dump + "\n" * value.count("\n")
       end
       opening << if literal

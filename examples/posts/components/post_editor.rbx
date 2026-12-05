@@ -1,7 +1,9 @@
+require_relative "publish_post.client.rbx"
+
 module PostEditor
   def self.render(post, error, title, body)
     action = "/posts/#{post.id}"
-    publish_form = PostEditor.publish_form(action) unless post.published
+    publish_form = PostEditor.publish_form(post.id) unless post.published
     <section class="editor">
       <p class="eyebrow">Author workspace</p>
       <h2>Edit post</h2>
@@ -21,9 +23,7 @@ module PostEditor
     </section>
   end
 
-  def self.publish_form(action)
-    <form method="post" action={action}>
-      <button class="button_secondary" name="action" value="publish" type="submit">Publish post</button>
-    </form>
+  def self.publish_form(id)
+    <PublishPost value={id} />
   end
 end

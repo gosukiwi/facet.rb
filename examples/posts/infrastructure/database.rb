@@ -14,7 +14,7 @@ module Infrastructure
 
       db = SQLite3::Database.new(path)
       begin
-        db.busy_timeout = 100
+        db.busy_handler_timeout = 100
         db.execute("PRAGMA foreign_keys = ON")
         configure_wal(db, synchronous) if SQLite3.libversion >= 3_051_003
         db

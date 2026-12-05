@@ -5,7 +5,7 @@ require_relative "operations/posts"
 
 require_relative "repositories/accounts"
 require_relative "operations/accounts"
-require_relative "operations/session_cookie"
+require_relative "repositories/sessions"
 
 module Application
   def self.database(build, args)
@@ -23,8 +23,13 @@ module Application
     operations_for_database(database)
   end
 
+  def self.session_config(operations)
+    Facet::SessionConfig.new(operations.session_store, 14 * 24 * 60 * 60)
+  end
+
   def self.operations_for_database(database)
     OpenStruct.new(accounts: AccountOperations.new(AccountsRepository.new(database)),
-                   posts: PostOperations.new(PostsRepository.new(database)))
+                   posts: PostOperations.new(PostsRepository.new(database)),
+                   session_store: PostsSessionStore.new(database))
   end
 end
