@@ -64,9 +64,10 @@ class CSSModules
 
   def unsupported_rule(code)
     # Lightning CSS puts top-level rules at the start of the line and indents
-    # nested rules. Skip serialized strings and preserved license comments.
+    # nested rules. Skip escapes, strings, and preserved license comments.
     tokens = %r{
       /\*.*?\*/ |
+      \\. |
       "(?:\\.|[^"\\])*" |
       '(?:\\.|[^'\\])*' |
       ^(@(?:import|namespace))(?=\s)

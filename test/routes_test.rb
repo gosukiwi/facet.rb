@@ -176,8 +176,8 @@ class RoutesTest < Minitest::Test
   end
 
   def test_css_module_reports_a_top_level_import
-    write("app/styles.module.css", <<~CSS)
-      @layer reset;
+    write("app/styles.module.css", <<~'CSS')
+      @layer layer\";
       @IMPORT url("./elsewhere.css");
       .field { color: red }
     CSS
@@ -194,7 +194,8 @@ class RoutesTest < Minitest::Test
   end
 
   def test_css_module_reports_a_top_level_namespace
-    write("app/styles.module.css", <<~CSS)
+    write("app/styles.module.css", <<~'CSS')
+      @layer layer\";
       @namespace svg url(http://www.w3.org/2000/svg);
       svg|a.field { color: red }
     CSS
