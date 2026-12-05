@@ -131,3 +131,7 @@ also checks WASM reuse and invalidation with the pinned toolchain. Setting
 `SPINEL_DIR` enables native integration tests for `facet test` and the production server.
 
 The [internal framework notes](docs/framework.md) cover the compiler, router, and browser bridge. The [distribution guide](docs/distribution.md) covers developing from a checkout and packaging the CLI.
+
+Applications can opt into durable sessions by providing a store through
+`Application.session_config`; see the [session contract](docs/framework.md#sessions)
+and the posts example.

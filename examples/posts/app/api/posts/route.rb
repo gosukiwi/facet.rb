@@ -7,7 +7,7 @@ module PostsRoute
   end
 
   def self.post(operations, _params, form, request)
-    author_id = operations.accounts.author_id(request.cookie("session"))
+    author_id = (request.session["author_id"] || 0)
     result = operations.posts.create_draft(author_id, form.fetch("title", ""), form.fetch("body", ""))
     return Response.json({"error" => result.error}, result.status).no_store unless result.status == 201
 

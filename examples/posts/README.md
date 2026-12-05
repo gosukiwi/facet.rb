@@ -216,3 +216,7 @@ FACET_TEST_PG_URL=postgresql://postgres:localtest@127.0.0.1:5433/postgres \
 ```
 
 When finished with the disposable test container, run `podman rm -f facet-posts-pg`.
+
+The app configures Facet sessions with its SQLite or PostgreSQL database. Routes
+use `request.session` for identity, rotating it on sign-in and destroying it on
+sign-out. See the [session API and store contract](../../docs/framework.md#sessions).

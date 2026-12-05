@@ -224,3 +224,35 @@ identity. The HTTP adapter checks Host and requires the configured public Origin
 every POST, including sign-in and sign-out. In production, an HTTPS public
 origin adds Secure to response cookies even when the proxy reaches the app
 over HTTP.
+
+## Sessions
+
+Sessions are optional. An application supplies a durable store for each operations
+slot by defining `Application.session_config(operations)`. For example:
+
+```ruby
+def self.session_config(operations)
+  Facet::SessionConfig.new(operations.session_store, 14 * 24 * 60 * 60)
+end
+```
+
+In a route, use `request.session["key"]`, `request.session["key"] = value`,
+`request.session.delete("key")`, `request.session.regenerate`, and
+`request.session.destroy`. Keys are strings and values must be supported by the
+store's serialization. Regenerate clears the data and rotates the token; call it
+before setting identity after sign-in. Destroy revokes the session and clears the
+cookie. Changes save automatically at the end of the handler, including redirects.
+Expiry is fixed when the session is created and does not slide on updates.
+
+The store implements `load(digest)` returning nil or a hash with `"data"`
+(a hash) and `"expires_at"` (an integer timestamp); `replace(old_digest,
+new_digest, data, expires_at)` atomically deletes the old record, if present,
+and inserts the new one; `update_if_active(digest, changes, now)` applies only
+the supplied string-keyed changes to an existing unexpired record, preserving
+its expiry; and `delete(digest)` revokes it. Each change is `[true, value]` to
+set or `[false, nil]` to delete. Updates must merge independent changes and
+never recreate a revoked or expired record. Digests are SHA-256 hashes of the
+opaque cookie token; stores must be shared by all workers and survive restarts.
+The posts example uses a JSON payload in SQLite or PostgreSQL. Session saves
+occur after the handler, so an account created by a handler may persist even if
+saving its session subsequently fails.
