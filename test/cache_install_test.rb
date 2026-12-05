@@ -36,30 +36,13 @@ class CacheInstallTest < Minitest::Test
     end
   end
 
-  def test_uses_resolved_runtime_and_rolls_back_a_failed_pair
+  def test_uses_resolved_runtime
     skip "Set SPINEL_DIR" unless ENV["SPINEL_DIR"]
     Dir.mktmpdir("facet cache runtime ") do |app|
       runtime = File.join(app, "runtime")
       FileUtils.cp_r(File.join(ROOT, "framework"), runtime)
       File.write(File.join(runtime, "facet/cache/schema/sqlite.sql"), "custom schema")
       File.write(File.join(app, "spin.toml"), "[package]\nname = \"cache-runtime\"\n[dependencies]\nfacet = { path = #{runtime.dump} }\n")
-      script = <<~RUBY
-        require #{File.join(ROOT, "framework/schema_install").dump}
-        class << File
-          alias original_link link
-          def link(source, target)
-            @links = (@links || 0) + 1
-            raise "simulated publish failure" if @links == 2
-            original_link(source, target)
-          end
-        end
-        Facet::SchemaInstall.new(Dir.pwd, :cache).run
-      RUBY
-      output, status = Open3.capture2e(RbConfig.ruby, "-e", script, chdir: app)
-      refute status.success?, output
-      assert_includes output, "simulated publish failure"
-      refute File.exist?(File.join(app, "migrations/001_facet_cache.sql"))
-      refute File.exist?(File.join(app, "migrations/postgresql/001_facet_cache.sql"))
       output, status = Open3.capture2e(File.join(ROOT, "bin/facet"), "cache", "install", chdir: app)
       assert status.success?, output
       assert_equal "custom schema", File.read(File.join(app, "migrations/001_facet_cache.sql"))

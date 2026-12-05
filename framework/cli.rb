@@ -25,8 +25,8 @@ module Facet
         %w[INT TERM].each { |signal| Signal.trap(signal) { dev.shutdown } }
         dev.run
       in ["jobs", "install"]
-        require_relative "jobs_install"
-        JobsInstall.new(Dir.pwd).run
+        require_relative "schema_install"
+        SchemaInstall.new(Dir.pwd, :jobs).run
       in ["cache", "install"]
         require_relative "schema_install"
         SchemaInstall.new(Dir.pwd, :cache).run
