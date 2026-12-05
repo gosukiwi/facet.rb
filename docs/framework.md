@@ -150,6 +150,16 @@ compares the new HTML with the previous rendered HTML and skips patching
 when they match. For changed HTML, morphdom updates the existing DOM. The
 bridge can also skip individual subtrees when they match.
 
+Use `ref={:title}` on a native HTML element in a client component, then call
+`ref(:title).focus` from `mounted`, an event handler, or a response handler.
+The name must be a literal simple Ruby symbol. Focus runs after the component's
+next render and DOM update, including when the markup did not change. Multiple
+focus requests in one update keep only the last. The component can target its
+root or its own descendants; elements inside nested components belong to those
+components. A missing, ambiguous, detached, or non-focusable target is ignored,
+and the request is discarded rather than retried on a later render. Each mounted
+instance has its own requests.
+
 Use `puts` in a client component to log to the browser console. The Wasm
 loader forwards standard output to `console.log` and standard error to
 `console.error`.

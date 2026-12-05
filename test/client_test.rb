@@ -215,6 +215,42 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_refs_are_owned_one_shot_commands
+    source = <<~'RBX'
+      class RefForm
+        def mounted
+          ref(:first).focus
+          ref(:title).focus
+        end
+        def clicked
+          ref(:title).focus
+        end
+        def render
+          <form on_click={:clicked}><input ref={:title} /></form>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "ref_form.client.rbx").compile(client: "ref_form", browser_output: File.join(directory, "ref_form.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        first = FacetClient.mount('{"value":null}')
+        second = FacetClient.mount('{"value":null}')
+        markup = FacetClient.value(first)
+        commands = [FacetClient.focus(first), FacetClient.focus(first), FacetClient.focus(second)]
+        FacetClient.update(first, '{"type":"click","handler":"clicked","value":"","checked":false,"key":""}')
+        puts JSON.generate([markup.include?('data-ruby-ref="title"'), commands, FacetClient.focus(first)])
+      RUBY
+      assert_equal [true, ["title", "", "title"], "title"], result
+    end
+  end
+
+  def test_native_refs_require_literal_name_symbols
+    [ '"title"', '{name}', '{:"bad-name"}', '{:Title}' ].each do |value|
+      source = "class Form\n def render\n <input ref=#{value} />\n end\nend"
+      assert_raises(RuntimeError, value) { RBX.new(source, "form.client.rbx").compile(client: "form") }
+    end
+  end
+
   private
 
   def run_client(descriptor, script)

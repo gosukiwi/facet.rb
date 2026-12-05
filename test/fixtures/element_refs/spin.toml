@@ -1,0 +1,5 @@
+[package]
+name = "element_refs"
+
+[dependencies]
+facet = { path = "../../../framework" }

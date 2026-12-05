@@ -32,6 +32,11 @@ module Facet
             INSTANCES.fetch(handle).request.take_command
           end
 
+          #: (Integer) -> String
+          def self.focus(handle)
+            INSTANCES.fetch(handle).facet_focus
+          end
+
           #: (Integer, String) -> String
           def self.update(handle, text)
             instance = INSTANCES.fetch(handle)
