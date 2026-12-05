@@ -44,8 +44,7 @@ examples/posts/
   test/operations/posts_test.rb     # Call operations directly
   test/routes/drafts_test.rb        # Exercise drafts over HTTP
   test/components/
-    counted_field_test.rb          # Inspect initial HTML
-    counted_field_mount_test.rb    # Type in a hydrated browser component
+    counted_field_test.rb          # Check initial HTML and browser behavior
   build/                            # Generated and gitignored
 ```
 
@@ -99,7 +98,6 @@ facet test
 facet test test/operations/posts_test.rb
 facet test test/routes/drafts_test.rb
 facet test test/components/counted_field_test.rb
-facet test test/components/counted_field_mount_test.rb
 ```
 
 The operation test calls draft creation in a native Spinel program. The route

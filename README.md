@@ -81,9 +81,9 @@ applies the app's SQLite migrations, and cleans up after the suite.
 ### Component tests
 
 Mirror component paths under `test/components/`. For example,
-`components/forms/search_field.rbx` maps to `test/components/forms/search_field_test.rb`
-for render tests and `test/components/forms/search_field_mount_test.rb` for
-browser tests. The `_mount_test.rb` suffix selects the browser runner.
+`components/forms/search_field.rbx` maps to `test/components/forms/search_field_test.rb`.
+Put render checks in `test("name")` and browser checks in `browser_test("name")`
+in the same file. Facet starts the browser when a test first calls `mount`.
 
 Use `require_component "components/counted_field.client.rbx"` to import an
 RBX file relative to the app directory. In a render test, call

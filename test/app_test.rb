@@ -163,7 +163,7 @@ class AppTest < Minitest::Test
       FileUtils.cp(File.join(fixture, "query_caption.rb"), app)
       path = "test/components/forms/search_field_test.rb"
       write(app, path, File.read(File.join(fixture, "search_field_check.rb")))
-      write(app, "test/components/forms/unselected_mount_test.rb", 'raise "Mount suite should not be selected"')
+      write(app, "test/components/forms/unselected_test.rb", 'raise "Unselected test file should not be loaded"')
 
       output, status = facet_test(app, path, env: {"FACET_WEBDRIVER" => "/missing-driver", "SPINEL_DIR" => "/missing-spinel"})
       assert status.success?, output
@@ -184,19 +184,24 @@ class AppTest < Minitest::Test
           end
         end
       RBX
-      path = "test/components/server_only_mount_test.rb"
+      path = "test/components/search_field_test.rb"
       write(app, path, <<~RUBY)
         require_component "search_field.rbx"
         require_component "blank.client.rbx"
 
-        test "reject server-only markup" do
+        test "render before browser test" do
+          assert_equal "query", render(SearchField, "query").field("Search").value
+        end
+
+        browser_test "reject server-only markup" do
           mount(SearchField, "query")
         end
       RUBY
 
       output, status = facet_test(app, path, env: {"SPINEL_DIR" => "/missing-spinel"})
       refute status.success?
-      assert_includes output, "Server markup contains no client component"
+      assert_includes output, "PASS render before browser test"
+      assert_includes output, "FAIL reject server-only markup: Server markup contains no client component"
     end
   end
 

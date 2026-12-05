@@ -4,10 +4,9 @@ require_relative "test_assertions"
 
 module Facet
   class TestComponents
-    def initialize(app, workspace, browser: false)
+    def initialize(app, workspace)
       @app = app
       @workspace = workspace
-      @browser = browser
       @built = []
       @views = BuildViews.new(app, workspace)
     end
@@ -21,7 +20,8 @@ module Facet
         define_method(:require_component) { |path| runner.require_component(path) }
         define_method(:render) { |component, *args, **props| runner.render(component, *args, **props) }
       end
-      prepare_browser_scope(scope) if @browser
+      scope.define_method(:browser_test) { |name, &block| runner.browser_test(name, &block) }
+      scope.define_method(:mount) { |component, *args, **props| runner.mount(component, *args, **props) }
       files.each { |file| load(file, scope) }
       FacetTest.success?
     ensure
@@ -43,7 +43,27 @@ module Facet
       TestComponentView.new(markup(component, *args, **props))
     end
 
+    def browser_test(name, &block)
+      FacetTest.run(name) do
+        raise "browser_test cannot be nested" if @browser_test
+
+        @browser_test = true
+        begin
+          block.call
+        ensure
+          @browser_test = false
+          close_page
+        end
+      end
+    end
+
     def mount(component, *args, **props)
+      raise "Call mount inside a browser_test" unless @browser_test
+
+      require_relative "build"
+      require_relative "test_web_driver"
+      require_relative "test_mount_page"
+
       html = markup(component, *args, **props)
       unless Nokolexbor::DocumentFragment.parse(html).at_css("[data-ruby-component]")
         raise "Server markup contains no client component"
@@ -79,20 +99,6 @@ module Facet
 
     def markup(component, *args, **props)
       HTML.child(component.render(*args, **props))
-    end
-
-    def prepare_browser_scope(scope)
-      require_relative "build"
-      require_relative "test_web_driver"
-      require_relative "test_mount_page"
-
-      runner = self
-      scope.define_method(:mount) { |component, *args, **props| runner.mount(component, *args, **props) }
-      scope.define_method(:test) do |name, &block|
-        FacetTest.run(name, &block)
-      ensure
-        runner.close_page
-      end
     end
   end
 end

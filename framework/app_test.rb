@@ -27,9 +27,6 @@ module Facet
         files = Dir.glob("**/*_test.rb", base: directory).map { |file| File.join(directory, file) }
         [name, files.select { |file| File.file?(file) }]
       end
-      mounts, renders = suites.delete("components").partition { |file| file.end_with?("_mount_test.rb") }
-      suites["render"] = renders
-      suites["mount"] = mounts
       return suites.reject { |_, files| files.empty? } unless path
 
       selected = File.expand_path(path, @app)
@@ -56,19 +53,10 @@ module Facet
       end.all?
     end
 
-    def run_render(files, workspace)
-      run_components(files, File.join(workspace, "render"))
-    end
-
-    def run_mount(files, workspace)
-      run_components(files, File.join(workspace, "mount"), browser: true)
-    end
-
-    def run_components(files, directory, browser: false)
+    def run_components(files, workspace)
       require_relative "test_components"
 
-      FileUtils.mkdir_p(directory)
-      TestComponents.new(@app, directory, browser: browser).run(files)
+      TestComponents.new(@app, workspace).run(files)
     end
 
     def run_routes(files, workspace)
