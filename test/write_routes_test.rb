@@ -31,22 +31,17 @@ class WriteRoutesTest < Minitest::Test
             assert_equal "keep-alive", result[2]["connection"]
           end
         end
-        status, = request(host, "DELETE /items/a HTTP/1.1\r\nHost: #{host}\r\nConnection: close\r\n\r\n")
-        assert_equal 403, status
+        _, port = host.split(":")
+        TCPSocket.open("127.0.0.1", port.to_i) do |socket|
+          socket.write("DELETE /items/a HTTP/1.1\r\nHost: #{host}\r\nConnection: close\r\n\r\n")
+          status, = read_response(socket)
+          assert_equal 403, status
+        end
       end
     end
   end
 
   private
-
-  def request(host, data)
-    _, port = host.split(":")
-    TCPSocket.open("127.0.0.1", port.to_i) do |socket|
-      socket.write(data)
-      status, body, = read_response(socket)
-      [status, body]
-    end
-  end
 
   def read_response(socket)
     Timeout.timeout(5) do
