@@ -1,0 +1,37 @@
+require_relative "child.client.rbx"
+
+class NestedEditorParent
+  def initialize
+    @renders = 0
+    @phase = 0
+    @ready = false
+  end
+
+  def mounted
+    @ready = true
+  end
+
+  def keep_focus(event)
+    event.prevent_default
+  end
+
+  def rerender
+    @renders += 1
+  end
+
+  def advance
+    @phase += 1
+    @renders += 1
+  end
+
+  def render
+    initial = @phase == 0 ? "Initial text" : "Next text"
+    <section>
+      <button id="rerender" on_mousedown={:keep_focus} on_click={:rerender}>Re-render</button>
+      <button id="advance" on_click={:advance}>Advance</button>
+      <output id="ready">{@ready}</output>
+      <output id="renders">{@renders}</output>
+      <NestedEditorChild value={initial} />
+    </section>
+  end
+end
