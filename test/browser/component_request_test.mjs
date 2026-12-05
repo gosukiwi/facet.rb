@@ -60,6 +60,8 @@ test("POST is independent of GET, ignores duplicates, and permits another after 
   const get = dispatch({ type: "get", url: "/find", query: {}, handler: "found" });
   assert.equal(pending.length, 2);
   assert.equal(pending[0].options.method, "POST");
+  assert.equal(pending[0].options.headers.Accept, "application/json");
+  assert.equal(pending[0].options.redirect, "error");
   assert.equal(pending[0].options.body.toString(), "name=a+b");
   pending[0].resolve(Response.json({ error: "invalid" }, { status: 422 }));
   pending[1].resolve(Response.json({ ok: true }));
@@ -102,4 +104,18 @@ test("canceling a GET leaves a pending POST active", async t => {
   pending[1].resolve(Response.json({ old: true }));
   await Promise.all([post, get]);
   assert.deepEqual(deliveries, [["saved", 200, { ok: true }]]);
+});
+
+
+test("a rejected POST reports failure once without replay", async t => {
+  const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
+  const deliveries = [];
+  let calls = 0;
+  t.mock.method(console, "error", () => {});
+  t.mock.method(globalThis, "fetch", () => { calls++; return Promise.reject(new Error("network failure")); });
+  const dispatch = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
+  await dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(deliveries, [["saved", 0, null]]);
+  assert.equal(calls, 1);
 });
