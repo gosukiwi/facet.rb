@@ -6,7 +6,15 @@ module Facet
       attr_reader :from, :to, :subject, :text, :html, :message_id
 
       DOT_ATOM = /\A[A-Za-z0-9!\#$%&'*+\-\/=?^_`{|}~]+(?:\.[A-Za-z0-9!\#$%&'*+\-\/=?^_`{|}~]+)*\z/
-      DOMAIN_LABEL = /\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\z/
+      DOMAIN_LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
+      DOMAIN_NAME = /\A#{DOMAIN_LABEL}(?:\.#{DOMAIN_LABEL})*\z/
+
+      def self.valid_address?(value)
+        return false unless value.is_a?(String) && value.ascii_only? && value.bytesize <= 254
+
+        local, _, domain = value.partition('@')
+        local.bytesize <= 64 && local.match?(DOT_ATOM) && domain.match?(DOMAIN_NAME)
+      end
 
       def initialize(from:, to:, subject:, text:, html: nil, message_id: nil)
         @from = address(from, 'from')
@@ -55,23 +63,15 @@ module Facet
       private
 
       def address(value, field)
-        if value.is_a?(String) && value.ascii_only? && value.bytesize <= 254
-          local, _, domain = value.partition('@')
-          if local.bytesize <= 64 && local.match?(DOT_ATOM) && valid_domain?(domain)
-            return value.dup.freeze
-          end
-        end
-        raise ArgumentError, "#{field} must be an ASCII email address"
-      end
+        raise ArgumentError, "#{field} must be an ASCII email address" unless Message.valid_address?(value)
 
-      def valid_domain?(domain)
-        !domain.empty? && domain.split('.', -1).all? { |label| label.match?(DOMAIN_LABEL) }
+        value.dup.freeze
       end
 
       def supplied_message_id(value)
         if value.is_a?(String) && value.ascii_only? && value.start_with?('<') && value.end_with?('>')
           local, _, domain = value[1...-1].partition('@')
-          if value.bytesize <= 986 && local.match?(DOT_ATOM) && valid_domain?(domain)
+          if value.bytesize <= 986 && local.match?(DOT_ATOM) && domain.match?(DOMAIN_NAME)
             return value.dup.freeze
           end
         end

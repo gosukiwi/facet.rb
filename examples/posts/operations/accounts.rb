@@ -1,5 +1,6 @@
 require "openssl"
 require "securerandom"
+require "facet/mail"
 
 class AuthenticationResult
   attr_reader :author_id, :error
@@ -11,20 +12,32 @@ class AuthenticationResult
 end
 
 class AccountOperations
-  def initialize(repository)
+  def initialize(repository, welcome_jobs: nil)
     @repository = repository
+    @welcome_jobs = welcome_jobs
   end
 
   def signup(email, password)
     email = email.strip.downcase
-    unless email.bytesize <= 254 && email.match?(/\A[^\s@]+@[^\s@]+\.[^\s@]+\z/)
+    unless email.bytesize <= 254 && email.match?(/\A[^\s@]+@[^\s@]+\.[^\s@]+\z/) &&
+        (!@welcome_jobs || Facet::Mail::Message.valid_address?(email))
       return AuthenticationResult.new("", "Enter a valid email address.")
     end
     unless password.length >= 8 && password.bytesize <= 1024
       return AuthenticationResult.new("", "Use at least 8 characters and at most 1024 bytes for your password.")
     end
     salt = SecureRandom.hex(16)
-    id = @repository.register(email, salt, password_hash(password, salt))
+    hash = password_hash(password, salt)
+    if @welcome_jobs
+      id = @repository.register(email, salt, hash) do |author_id|
+        @welcome_jobs.enqueue("authors.welcome", {
+          "author_id" => author_id,
+          "message_id" => "<#{SecureRandom.hex(16)}@posts.facet.invalid>"
+        })
+      end
+    else
+      id = @repository.register(email, salt, hash)
+    end
     return AuthenticationResult.new("", "That email address already has an account.") if id == 0
 
     AuthenticationResult.new(id, "")
