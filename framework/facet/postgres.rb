@@ -1,0 +1,70 @@
+require_relative "postgres_config"
+
+if RUBY_ENGINE == "spinel"
+  require_relative "postgres_spinel"
+else
+  require_relative "postgres_libpq"
+end
+
+module Facet
+  class Postgres
+    def self.open(url)
+      config = PostgresConfig.parse(url)
+      begin
+        new(PostgresDriver.connect(config))
+      rescue PostgresConfig::AmbientServiceError
+        raise
+      rescue StandardError
+        raise RuntimeError, "Cannot open the configured PostgreSQL database", cause: nil
+      end
+    end
+
+    def initialize(connection)
+      @connection = connection
+      @in_transaction = false
+    end
+
+    def execute(sql, params = [])
+      result = @connection.exec_params(sql, params.map { |value| value.nil? ? nil : value.to_s })
+      column_count = result.nfields
+      rows = []
+      PostgresDriver.row_count(@connection, result).times do |i|
+        row = []
+        column_count.times { |j| row << result.getvalue(i, j) }
+        rows << row
+      end
+      rows
+    end
+
+    def transaction
+      if @in_transaction || @connection.transaction_status != PG::PQTRANS_IDLE
+        raise "PostgreSQL transactions cannot be nested"
+      end
+
+      @connection.exec("BEGIN")
+      @in_transaction = true
+      begin
+        result = yield
+        # PostgreSQL reports COMMIT on a failed transaction as a successful ROLLBACK.
+        unless @connection.transaction_status == PG::PQTRANS_INTRANS
+          raise "PostgreSQL transaction was aborted"
+        end
+        @connection.exec("COMMIT")
+        result
+      ensure
+        begin
+          status = @connection.transaction_status
+          @connection.exec("ROLLBACK") if status == PG::PQTRANS_INTRANS || status == PG::PQTRANS_INERROR
+        rescue StandardError
+          # Preserve the original error or nonlocal exit if the connection is lost.
+        ensure
+          @in_transaction = false
+        end
+      end
+    end
+
+    def close
+      @connection.close
+    end
+  end
+end

@@ -1,9 +1,11 @@
-require "pg"
+require_relative "facet/postgres_libpq"
+require_relative "facet/postgres_config"
 
 module Facet
   module PostgresMigrate
     def self.run(url, migrations)
-      PG.connect(url) do |db|
+      db = PostgresDriver.connect(PostgresConfig.parse(url))
+      begin
         migrations.each do |version, path|
           override = File.join(File.dirname(path), "postgresql", File.basename(path))
           migration = File.file?(override) ? override : path
@@ -20,6 +22,8 @@ module Facet
         rescue PG::Error => error
           raise "#{File.basename(path)}: PostgreSQL migration failed (#{error.result&.error_field(PG::PG_DIAG_SQLSTATE)})"
         end
+      ensure
+        db.close
       end
     end
   end

@@ -122,6 +122,24 @@ For PostgreSQL, run `facet migrate` from the source app directory with a
 `postgresql://` or `postgres://` database URL. A same-named file under
 `migrations/postgresql/` supplies PostgreSQL-specific SQL.
 
+Open connections with `Facet::Postgres.open(url)` (require `facet/postgres`) or
+`Facet::SQLite.open(path)` (require `facet/sqlite`). Repositories can share
+`execute(sql, parameters)` and `transaction { ... }`; use
+`execute(sql, parameters).first` to get the first row or `nil`. PostgreSQL SQL
+uses `$1`, `$2`, and so on for parameters. The PostgreSQL adapter returns rows as
+arrays of text values, with SQL NULL represented by `nil`. Its
+`transaction` commits when the block completes, rolls back on failure, and
+returns the block’s value.
+
+PostgreSQL connections default to TLS `verify-full` in development and production,
+verifying the server certificate and hostname. Supply a CA bundle with standard
+PEM `BEGIN CERTIFICATE` entries using `sslrootcert=/path/to/ca.crt`.
+The only supported `sslmode` values are `verify-full` and `disable`.
+Use `?sslmode=disable` only for a trusted local server without TLS.
+
+When running Facet from an MRI tool with `PGSERVICE` set, unset it and supply the
+PostgreSQL URL in `FACET_DATABASE`.
+
 ## App tests
 
 Put named tests in `*_test.rb` files under `test/operations/`, `test/routes/`,

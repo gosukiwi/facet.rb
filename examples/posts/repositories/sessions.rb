@@ -6,7 +6,7 @@ class PostsSessionStore
   end
 
   def load(digest)
-    row = @db.get_first_row("SELECT data, expires_at FROM sessions WHERE token_hash = $1", [digest])
+    row = @db.execute("SELECT data, expires_at FROM sessions WHERE token_hash = $1", [digest]).first
     row && {"data" => JSON.parse(row[0]), "expires_at" => row[1].to_i}
   end
 
@@ -20,11 +20,11 @@ class PostsSessionStore
 
   def update_if_active(digest, changes, now)
     loop do
-      row = @db.get_first_row("SELECT data, expires_at FROM sessions WHERE token_hash = $1 AND expires_at > $2", [digest, now])
+      row = @db.execute("SELECT data, expires_at FROM sessions WHERE token_hash = $1 AND expires_at > $2", [digest, now]).first
       return unless row
       data = JSON.parse(row[0])
       changes.each { |key, (present, value)| present ? data[key] = value : data.delete(key) }
-      updated = @db.get_first_row("UPDATE sessions SET data = $1 WHERE token_hash = $2 AND data = $3 AND expires_at = $4 AND expires_at > $5 RETURNING token_hash", [JSON.generate(data), digest, row[0], row[1], now])
+      updated = @db.execute("UPDATE sessions SET data = $1 WHERE token_hash = $2 AND data = $3 AND expires_at = $4 AND expires_at > $5 RETURNING token_hash", [JSON.generate(data), digest, row[0], row[1], now]).first
       return if updated
     end
   end

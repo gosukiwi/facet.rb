@@ -34,16 +34,19 @@ class PostgresSessionMigrationTest < Minitest::Test
         db.exec("INSERT INTO sessions VALUES ('old', 1, 100)")
         db.exec(File.read(File.expand_path("../migrations/postgresql/004_sessions.sql", __dir__)))
       end
-      connection = PG.connect(url)
-      store = PostsSessionStore.new(Infrastructure::Postgres.new(connection))
-      assert_equal({"data" => {"author_id" => 1}, "expires_at" => 100}, store.load("old"))
-      store.update_if_active("old", {"a" => [true, 1]}, 50)
-      store.update_if_active("old", {"b" => [true, 2]}, 50)
-      assert_equal({"author_id" => 1, "a" => 1, "b" => 2}, store.load("old")["data"])
-      store.delete("old")
-      store.update_if_active("old", {"a" => [true, 3]}, 50)
-      assert_nil store.load("old")
-      connection.close
+      connection = Facet::Postgres.open(url)
+      begin
+        store = PostsSessionStore.new(connection)
+        assert_equal({"data" => {"author_id" => 1}, "expires_at" => 100}, store.load("old"))
+        store.update_if_active("old", {"a" => [true, 1]}, 50)
+        store.update_if_active("old", {"b" => [true, 2]}, 50)
+        assert_equal({"author_id" => 1, "a" => 1, "b" => 2}, store.load("old")["data"])
+        store.delete("old")
+        store.update_if_active("old", {"a" => [true, 3]}, 50)
+        assert_nil store.load("old")
+      ensure
+        connection.close
+      end
     end
   end
 end
