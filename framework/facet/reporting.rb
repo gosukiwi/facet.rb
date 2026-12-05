@@ -47,7 +47,7 @@ module Facet
           next unless allowed.include?(key)
           safe_key = key.dup.force_encoding("UTF-8")
           next unless safe_key.valid_encoding?
-          next if (counts[key] || 0) >= MAX_VALUES
+          next if (counts[safe_key] || 0) >= MAX_VALUES
           break if remaining <= 0
 
           break if key.bytesize > remaining
@@ -57,7 +57,7 @@ module Facet
           limit = [VALUE_BYTES, remaining].min
           safe = value.byteslice(0, limit).dup.force_encoding("UTF-8").scrub("")
           remaining -= safe.bytesize
-          count = counts[key] || 0
+          count = counts[safe_key] || 0
           if count == 0
             result[safe_key] = safe
           elsif count == 1
@@ -65,7 +65,7 @@ module Facet
           else
             result[safe_key] << safe
           end
-          counts[key] = count + 1
+          counts[safe_key] = count + 1
         end
         result
       rescue StandardError

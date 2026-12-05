@@ -63,4 +63,10 @@ class ReportingTest < Minitest::Test
     end
     assert_equal({"level" => "info", "event" => "request", "query" => {}}, JSON.parse(out))
   end
+  def test_equivalent_valid_keys_share_duplicate_count
+    utf8 = "café"
+    binary = utf8.b
+    config = Facet::Reporting::Config.new(query: {"/" => [utf8, binary]})
+    assert_equal({"café" => ["a", "b", "c"]}, config.query_values("/", [[utf8, "a"], [binary, "b"], [utf8, "c"]]))
+  end
 end
