@@ -316,14 +316,20 @@ component renders again after the callback. Use `response.navigate(path)`
 for same-origin navigation after success. Keep a native form action and submit
 button in initial HTML when a request needs to work without Wasm.
 
-Each instance has one active GET and one active POST. A new GET replaces its
-predecessor. `request.cancel` cancels the active GET and leaves the POST running.
-While a POST is pending, further POST requests from that instance are ignored.
-The bridge sends each accepted write once. Track pending state in the component to disable the control and
-prevent duplicate actions, then clear it in the callback. Unmounting cancels
-both requests and prevents their callbacks. An aborted POST cannot roll back a
-write the server has already received. Use initial server props for data already
-present in the page.
+Each mounted instance has independent request slots for GET and POST. Pass a
+runtime Ruby symbol such as `slot: :search` to name a slot; omitting `slot:`
+(or passing nil) uses the unnamed slot, which is distinct from `slot: :default`.
+A new GET replaces the active GET in the same slot and suppresses its callback.
+A pending POST keeps its slot until it completes; further POSTs in that slot
+are skipped and logged with a console warning. Other slots and methods continue
+independently. Track pending state to disable the control and clear it in the
+callback. The bridge sends each accepted write once.
+
+Call `request.cancel(method: :get, slot: :search)` or use `method: :post` to
+cancel one slot; omit `slot:` to cancel the unnamed slot. Cancellation also
+discards work queued in the current turn. Unmounting cancels all requests and
+prevents their callbacks. Aborting a POST cannot roll back a write the server has
+already received. Use initial server props for data already present in the page.
 
 GET pages and route handlers receive decoded query fields in their params
 hash. A path parameter takes precedence over a query field with the same name.

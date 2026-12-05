@@ -4,6 +4,7 @@ require "open3"
 require "tmpdir"
 require_relative "../framework/rbx"
 require_relative "../framework/build_client"
+require_relative "../framework/browser/client_request"
 
 class ClientTest < Minitest::Test
   def test_event_handler_updates_only_its_instance_and_renders_after_each_event
@@ -302,7 +303,7 @@ class ClientTest < Minitest::Test
           request.get("/initial", as: :json, on_response: :loaded)
         end
         def stop
-          request.cancel
+          request.cancel(method: :get)
         end
         def loaded(response); end
         def render
@@ -316,18 +317,19 @@ class ClientTest < Minitest::Test
         first = FacetClient.mount('{"value":null}')
         second = FacetClient.mount('{"value":null}')
         FacetClient.update(first, '{"type":"click","handler":"stop","value":"","checked":false,"key":""}')
-        puts JSON.generate([JSON.generate(JSON.parse(FacetClient.request(first))[0]), JSON.parse(FacetClient.request(second))[0]["url"], FacetClient.request(first)])
+        puts JSON.generate([JSON.parse(FacetClient.request(first)).map { |command| command["type"] }, JSON.parse(FacetClient.request(second))[0]["url"], FacetClient.request(first)])
       RUBY
-      assert_equal ['{"type":"cancel"}', "/initial", ""], result
+      assert_equal [["get", "cancel"], "/initial", ""], result
     end
   end
 
-  def test_post_and_get_are_drained_together_with_first_post_winning
+  def test_requests_are_drained_in_call_order_with_named_slots
     source = <<~'RBX'
       class Lookup
         def mounted
-          request.post("/save", fields: {"name" => "ruby"}, on_response: :saved)
-          request.post("/again", fields: {}, on_response: :saved)
+          request.post("/save", fields: {"name" => "ruby"}, on_response: :saved, slot: :save)
+          request.post("/again", fields: {}, on_response: :saved, slot: :save)
+          request.post("/third", fields: {}, on_response: :saved, slot: :save)
           request.get("/search", as: :json, on_response: :saved)
         end
         def saved(response); end
@@ -342,8 +344,24 @@ class ClientTest < Minitest::Test
         handle = FacetClient.mount('{"value":null}')
         puts JSON.generate([JSON.parse(FacetClient.request(handle)), FacetClient.request(handle)])
       RUBY
-      assert_equal [[{"type" => "get", "url" => "/search", "handler" => "saved", "query" => {}}, {"type" => "post", "url" => "/save", "handler" => "saved", "fields" => {"name" => "ruby"}}], ""], result
+      assert_equal [[{"type" => "post", "url" => "/save", "handler" => "saved", "fields" => {"name" => "ruby"}, "slot" => "save"}, {"type" => "post", "url" => "/again", "handler" => "saved", "fields" => {}, "slot" => "save"}, {"type" => "post", "url" => "/third", "handler" => "saved", "fields" => {}, "slot" => "save"}, {"type" => "get", "url" => "/search", "handler" => "saved", "query" => {}}], ""], result
     end
+  end
+
+  def test_request_slots_validate_runtime_values_and_distinguish_default
+    request = FacetClientRequest.new
+    request.get("/", as: :json, on_response: :done, slot: :default)
+    request.get("/", as: :json, on_response: :done, slot: nil)
+    request.cancel(method: :post, slot: :default)
+    commands = JSON.parse(request.take_command)
+    assert_equal ["default", nil, "default"], commands.map { |command| command["slot"] }
+    assert_equal "post", commands.last["method"]
+    ["save", 1, false].each do |slot|
+      assert_raises(ArgumentError) { request.get("/", as: :json, on_response: :done, slot: slot) }
+      assert_raises(ArgumentError) { request.post("/", fields: {}, on_response: :done, slot: slot) }
+      assert_raises(ArgumentError) { request.cancel(method: :get, slot: slot) }
+    end
+    [nil, :put, "get"].each { |method| assert_raises(ArgumentError) { request.cancel(method: method) } }
   end
 
   def test_publish_post_preserves_fallback_and_handles_pending_and_responses

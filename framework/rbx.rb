@@ -200,7 +200,7 @@ class RBX
         values = {}
         options.elements.each do |option|
           unless option.is_a?(Prism::AssocNode) && option.key.is_a?(Prism::SymbolNode) &&
-              (verb == "get" ? %w[as query on_response] : %w[fields on_response]).include?(option.key.unescaped)
+              (verb == "get" ? %w[as query on_response slot] : %w[fields on_response slot]).include?(option.key.unescaped)
             raise "#{@path}:#{node.location.start_line}: unsupported request.#{verb} keyword"
           end
           values[option.key.unescaped] = option.value
