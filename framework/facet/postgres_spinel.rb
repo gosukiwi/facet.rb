@@ -13,13 +13,35 @@ module Facet
       connected = false
       begin
         nonce = PgRand.sp_crypto_random_b64url(18)
-        client = PgClientCore.new(transport, config.user, config.database, config.password.to_s, nonce)
+        client = PostgresClient.new(transport, config.user, config.database, config.password.to_s, nonce)
         client.connect!
         connected = true
         client
       ensure
         transport.close unless connected
       end
+    end
+  end
+
+  class PostgresClient < PgClientCore
+    attr_reader :empty_row_count
+
+    def initialize(transport, user, database, password, nonce)
+      super(transport, user, database, password, nonce)
+      @empty_row_count = 0
+    end
+
+    def exec_params(sql, params)
+      @empty_row_count = 0
+      super(sql, params)
+    end
+
+    def read_msg
+      message = super
+      # spinel-pg 0.2.0 loses DataRow counts when no column values are stored.
+      # A DataRow containing just the two-byte zero column count is an empty row.
+      @empty_row_count += 1 if message.kind == "D" && message.body == "\0\0"
+      message
     end
   end
 

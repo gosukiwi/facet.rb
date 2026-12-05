@@ -24,10 +24,16 @@ module Facet
 
     def execute(sql, params = [])
       result = @connection.exec_params(sql, params.map { |value| value.nil? ? nil : value.to_s })
+      column_count = result.nfields
+      row_count = if RUBY_ENGINE == "spinel" && column_count == 0
+        @connection.empty_row_count
+      else
+        result.ntuples
+      end
       rows = []
-      result.ntuples.times do |i|
+      row_count.times do |i|
         row = []
-        result.nfields.times { |j| row << result.getvalue(i, j) }
+        column_count.times { |j| row << result.getvalue(i, j) }
         rows << row
       end
       rows
