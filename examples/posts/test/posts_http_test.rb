@@ -210,7 +210,9 @@ class PostsHTTPTest < Minitest::Test
     @server.close
     @server = nil
     refute_empty logs
-    assert_match(/status=\d{3}/, logs)
+    requests = logs.lines.map { |line| JSON.parse(line) }.select { |event| event["event"] == "request" }
+    refute_empty requests
+    assert requests.all? { |event| event["status"].is_a?(Integer) && (100..599).cover?(event["status"]) }
     refute_match(/log-secret|example\.org|correct(?: |\+)horse|password=|session=|postgres(?:ql)?:\/\//i, logs)
   end
 
