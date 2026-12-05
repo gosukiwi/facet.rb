@@ -2,6 +2,7 @@ module Facet
   module CLI
     USAGE = <<~USAGE
       Usage: facet migrate [database] | facet build | facet dev [port] | facet test [path] | facet runtime-path
+             facet jobs install
              facet js pin PACKAGE VERSION --path PATH
              facet js update PACKAGE
              facet js unpin PACKAGE
@@ -23,6 +24,9 @@ module Facet
         dev = Dev.new(Dir.pwd, args.first || 3000)
         %w[INT TERM].each { |signal| Signal.trap(signal) { dev.shutdown } }
         dev.run
+      in ["jobs", "install"]
+        require_relative "jobs_install"
+        JobsInstall.new(Dir.pwd).run
       in ["runtime-path"]
         puts __dir__
       in ["js", "pin", package, requested, "--path", path]

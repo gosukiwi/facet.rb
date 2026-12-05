@@ -32,4 +32,16 @@ class AccountsTest < Minitest::Test
     assert_empty login.error
     assert_equal first.author_id, login.author_id
   end
+
+  def test_enabled_welcome_mail_requires_a_bare_sender_address
+    config = {"POSTS_WELCOME_MAIL" => "preview", "POSTS_WELCOME_PREVIEW_DIR" => __dir__,
+              "POSTS_WELCOME_FROM" => "Posts <posts@example.org>"}
+    previous = config.keys.to_h { |key| [key, ENV[key]] }
+    ENV.update(config)
+
+    error = assert_raises(ArgumentError) { Application.operations_for_database(@database) }
+    assert_equal "POSTS_WELCOME_FROM must be a bare ASCII email address", error.message
+  ensure
+    ENV.update(previous)
+  end
 end

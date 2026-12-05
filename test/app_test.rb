@@ -42,6 +42,170 @@ class AppTest < Minitest::Test
     end
   end
 
+  def test_mail_view_renders_in_a_native_route
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+
+    with_mail_app do |app|
+      output, status = facet_test(app, "test/routes/welcome_test.rb")
+      assert status.success?, output
+      assert_includes output, "PASS native route renders email through an operation"
+    end
+  end
+
+  def test_mail_view_renders_in_an_operation_test
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+
+    with_mail_app do |app|
+      output, status = facet_test(app, "test/operations/send_welcome_test.rb")
+      assert status.success?, output
+      assert_includes output, "PASS operation captures escaped mail HTML"
+      refute_path_exists File.join(app, "build")
+    end
+  end
+
+  def test_mail_view_checks_the_resolved_component_on_a_native_request
+    skip "Set SPINEL_DIR and WASI_SDK to build the native app and client" unless ENV["SPINEL_DIR"] && ENV["WASI_SDK"]
+
+    with_app do |app|
+      write(app, "application.rb", <<~RUBY)
+        module Application
+          def self.operations(_build, _args)
+            "fixture"
+          end
+        end
+      RUBY
+      write(app, "client/tally.client.rbx", <<~RBX)
+        module EmailScope
+        end
+
+        class EmailScope::Counter
+          def render
+            <button>Client counter</button>
+          end
+        end
+      RBX
+      write(app, "app/home/page.rbx", <<~RBX)
+        require_relative "../../client/tally.client.rbx"
+        require_relative "../../shared/counter.rbx"
+
+        module HomePage
+          def self.render(_operations, _params)
+            EmailScope::SharedCounter.render(interactive: true)
+          end
+        end
+      RBX
+      write(app, "shared/counter.rbx", <<~RBX)
+        module EmailScope
+          module SharedCounter
+            def self.render(interactive:)
+              if interactive
+                return <Counter />
+              end
+              <p>Server fallback</p>
+            end
+          end
+        end
+      RBX
+      write(app, "mailers/welcome.rbx", <<~RBX)
+        require_relative "../shared/counter.rbx"
+
+        module EmailScope
+          module WelcomeMail
+            def self.render(interactive:)
+              return <div>
+                <SharedCounter interactive={interactive} />
+              </div>
+            end
+          end
+
+          module DefaultMail
+            def self.render(content: (
+              <SharedCounter interactive={true} />
+            ))
+              content
+            end
+          end
+        end
+
+        module PreviewScope
+          module Counter
+            def self.render
+              <p>Server counter</p>
+            end
+          end
+
+          module WelcomeMail
+            def self.render
+              <Counter />
+            end
+          end
+        end
+      RBX
+      write(app, "app/route.rb", <<~RUBY)
+        module MailRoute
+          def self.get(_operations, params)
+            if params["shared"]
+              Response.text(EmailScope::WelcomeMail.render(interactive: params["shared"] == "client").markup)
+            elsif params["default"]
+              Response.text(EmailScope::DefaultMail.render.markup)
+            else
+              Response.text(PreviewScope::WelcomeMail.render.markup)
+            end
+          rescue RuntimeError => error
+            Response.text(error.message, 422)
+          end
+        end
+      RUBY
+      write(app, "test/routes/mail_test.rb", <<~RUBY)
+        test "shares server views across web and mail and rejects browser output in mail" do
+          browser = browser_session
+          assert_includes browser.get("/home").body, 'data-ruby-component="tally"'
+
+          fallback = browser.get("/?shared=server")
+          assert_equal 200, fallback.status
+          assert_includes fallback.body, "<p>Server fallback</p>"
+
+          client = browser.get("/?shared=client")
+          assert_includes client.body, "shared/counter.rbx:5: client component <Counter> is not allowed in mail views"
+          assert_equal 422, client.status
+          assert_includes browser.get("/home").body, 'data-ruby-component="tally"'
+
+          default = browser.get("/?default=1")
+          assert_equal 422, default.status
+          assert_includes default.body, "shared/counter.rbx:5: client component <Counter> is not allowed in mail views"
+
+          preview = browser.get("/")
+          assert_equal 200, preview.status
+          assert_equal "<p>Server counter</p>", preview.body
+        end
+      RUBY
+
+      output, status = facet_test(app, "test/routes/mail_test.rb")
+      assert status.success?, output
+      assert_includes output, "PASS shares server views across web and mail and rejects browser output in mail"
+    end
+  end
+
+  def test_mail_view_rejects_a_transitive_client_import
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+
+    with_mail_app do |app|
+      write(app, "shared/badge.client.rbx", <<~RBX)
+        class MailBadge
+          def render
+            <p>Badge</p>
+          end
+        end
+      RBX
+      greeting = File.join(app, "mailers/notices/greeting.rbx")
+      File.write(greeting, "require_relative \"../../shared/badge.client.rbx\"\n" + File.read(greeting))
+
+      output, status = facet_test(app, "test/operations/send_welcome_test.rb")
+      refute status.success?
+      assert_match(%r{mailers/notices/greeting.rbx:1:.*badge.client.rbx.*not allowed in mail views}, output)
+    end
+  end
+
   def test_native_route_sessions
     skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
     with_app do |app|
@@ -304,6 +468,17 @@ class AppTest < Minitest::Test
   end
 
   private
+
+  def with_mail_app
+    fixture = File.expand_path("fixtures/mail_views", __dir__)
+    with_app do |app|
+      Dir.glob("**/*", base: fixture).each do |relative|
+        source = File.join(fixture, relative)
+        write(app, relative.delete_suffix(".fixture"), File.read(source)) if File.file?(source)
+      end
+      yield app
+    end
+  end
 
   def with_app
     Dir.mktmpdir("external app ") do |app|

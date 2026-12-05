@@ -8,17 +8,21 @@ module HTTP
       @body = body
       @deadline = deadline
       @response = nil
+      @report = connection.report
     end
 
     def run(build, operations)
-      response = HTTP.dispatch(@head, @body, build, operations, "")
+      response = HTTP.dispatch(@head, @body, build, operations, "", Routes, @report)
       raise TypeError, "Invalid response status" unless response.code.is_a?(Integer) && (100..999).cover?(response.code)
       raise TypeError, "Invalid response body" unless response.body.is_a?(String)
       raise TypeError, "Invalid response headers" unless response.type.is_a?(String) && response.location.is_a?(String) && response.set_cookie.is_a?(String) && response.session_cookie.is_a?(String) && response.cache_control.is_a?(String)
 
       @response = response
-    rescue StandardError
+      @report&.response_ready
+    rescue StandardError, ScriptError => error
       @response = Response.text("Internal server error", 500)
+      # Keep the reporter on the handler slot so it can wait without stalling the socket loop.
+      @report&.complete(@response.code, error)
     end
 
     def deliver(stopping)
@@ -31,6 +35,7 @@ module HTTP
     def reject
       return if @connection.socket.closed?
 
+      @report.route = "rejected" if @report
       @connection.finish(Response.text("Service unavailable", 503), true)
     end
   end
