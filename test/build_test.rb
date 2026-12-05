@@ -229,6 +229,42 @@ class BuildTest < Minitest::Test
     end
   end
 
+  def test_native_compilation_requires_the_pinned_spinel_release_and_revision
+    Dir.mktmpdir do |app|
+      write_stub_spin(app, app)
+      write(app, "spinel", <<~SCRIPT)
+        #!#{RbConfig.ruby}
+        if ARGV == ["--version"]
+          puts File.read(File.join(__dir__, "version"))
+        else
+          File.write(ARGV.last, "compiled")
+        end
+      SCRIPT
+      File.chmod(0755, File.join(app, "spinel"))
+
+      build = Facet::Build.new(app, {"SPINEL_DIR" => app})
+      output = File.join(app, "operation")
+      compile = ->(version) do
+        write(app, "version", version)
+        build.compile_operation_test(File.join(app, "test.rb"), output)
+      end
+
+      %w[355f03cb 355f03cb3 355f03cb3c2b2fa2ce345dce8986419a0e8b815d].each do |hash|
+        compile.call("spinel 2026.11.29 (#{hash}) [gcc 13.3.0 (cc)]")
+        assert_equal "compiled", File.read(output)
+      end
+      [
+        "spinel 2026.11.29 (355f03cb4)",
+        "spinel 2026.11.29 (355f03c)",
+        "spinel 2026.11.29 (355F03CB3)",
+        "spinel 2026.11.28 (355f03cb3)"
+      ].each do |version|
+        error = assert_raises(RuntimeError) { compile.call(version) }
+        assert_includes error.message, version
+      end
+    end
+  end
+
   def test_failed_recompile_preserves_the_server_and_database
     Dir.mktmpdir do |app|
       write_stub_spin(app, app)
