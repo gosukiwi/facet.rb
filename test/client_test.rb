@@ -54,6 +54,29 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_adapter_event_delivers_json_detail_and_renders
+    source = <<~'RBX'
+      class Preview
+        def copied(event)
+          @message = event.type + ": " + event.detail.fetch("text").to_s
+        end
+
+        def render
+          <div><div js_adapter="preview" on_response={:copied}></div><output>{@message}</output></div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "preview.client.rbx").compile(client: "preview", browser_output: File.join(directory, "preview.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":null}')
+        puts JSON.generate(FacetClient.update(handle, '{"type":"response","handler":"copied","detail":{"text":"Copied"}}'))
+      RUBY
+
+      assert_includes result, "<output>response: Copied</output>"
+    end
+  end
+
   def test_eventless_browser_view_uses_the_class_that_owns_render
     source = <<~'RBX'
       module LabelText
@@ -107,13 +130,14 @@ class ClientTest < Minitest::Test
         def submitted(response)
           if response.status == 422
             @error = response.body.first
+            ref(:error).focus
           else
             response.navigate("/posts/#{response.body.fetch('id')}")
           end
         end
 
         def render
-          <form method="post" action="/posts" on_response={:submitted}><p>{@error}</p></form>
+          <form method="post" action="/posts" on_response={:submitted}><p ref={:error}>{@error}</p></form>
         end
       end
     RBX
@@ -122,15 +146,21 @@ class ClientTest < Minitest::Test
       compiled = RBX.new(source, "form.client.rbx").compile(client: "form", browser_output: browser_output)
       result = run_client(compiled.browser_component, <<~RUBY)
         handle = FacetClient.mount(JSON.generate({"value" => nil}))
-        payload = {"type" => "response", "handler" => "submitted"}
+        payload = {"kind" => "response", "handler" => "submitted"}
         rejected = payload.merge("status" => 422, "body" => ["Try again"])
         saved = payload.merge("status" => 201, "body" => {"id" => 42})
         invalid = JSON.parse(FacetClient.update(handle, JSON.generate(rejected)))
+        first_focus = FacetClient.focus(handle)
+        repeated = JSON.parse(FacetClient.update(handle, JSON.generate(rejected)))
+        repeated_focus = FacetClient.focus(handle)
         created = JSON.parse(FacetClient.update(handle, JSON.generate(saved)))
-        puts JSON.generate([invalid.fetch("markup").include?("<p>Try again</p>"), invalid.fetch("location"), created.fetch("location")])
+        puts JSON.generate([invalid.fetch("markup").include?('data-ruby-ref="error">Try again</p>'),
+                            repeated.fetch("markup") == invalid.fetch("markup"),
+                            first_focus, repeated_focus, FacetClient.focus(handle),
+                            invalid.fetch("location"), created.fetch("location")])
       RUBY
 
-      assert_equal [true, "", "/posts/42"], result
+      assert_equal [true, true, "error", "error", "", "", "/posts/42"], result
     end
   end
 
@@ -163,7 +193,7 @@ class ClientTest < Minitest::Test
         initial = JSON.parse(FacetClient.request(first))
         FacetClient.update(first, '{"type":"click","handler":"clicked","value":"","checked":false,"key":""}')
         clicked = JSON.parse(FacetClient.request(first))
-        response = FacetClient.update(first, '{"type":"response","handler":"loaded","status":200,"body":{"label":"ready"}}')
+        response = FacetClient.update(first, '{"kind":"response","handler":"loaded","status":200,"body":{"label":"ready"}}')
         puts JSON.generate([initial, clicked, FacetClient.request(first), JSON.parse(response)["markup"].include?("ready"), FacetClient.value(other).include?("waiting")])
       RUBY
       assert_equal [[{"type" => "get", "url" => "/initial", "handler" => "loaded", "query" => {}}], [{"type" => "get", "url" => "/clicked", "handler" => "loaded", "query" => {"q" => "ruby"}}], "", true, true], result
@@ -274,13 +304,13 @@ class ClientTest < Minitest::Test
         first = JSON.parse(FacetClient.request(handle))
         FacetClient.update(handle, click)
         duplicate = FacetClient.request(handle)
-        failure = JSON.parse(FacetClient.update(handle, '{"type":"response","handler":"published","status":0,"body":null}'))
+        failure = JSON.parse(FacetClient.update(handle, '{"kind":"response","handler":"published","status":0,"body":null}'))
         FacetClient.update(handle, click)
         FacetClient.request(handle)
-        rejected = JSON.parse(FacetClient.update(handle, '{"type":"response","handler":"published","status":422,"body":{"error":"Cannot publish"}}'))
+        rejected = JSON.parse(FacetClient.update(handle, '{"kind":"response","handler":"published","status":422,"body":{"error":"Cannot publish"}}'))
         FacetClient.update(handle, click)
         FacetClient.request(handle)
-        success = JSON.parse(FacetClient.update(handle, '{"type":"response","handler":"published","status":200,"body":{"id":42}}'))
+        success = JSON.parse(FacetClient.update(handle, '{"kind":"response","handler":"published","status":200,"body":{"id":42}}'))
         puts JSON.generate([mounted, pending, first, duplicate, failure, rejected, success])
       RUBY
       mounted, pending, requests, duplicate, failure, rejected, success = result
@@ -320,6 +350,66 @@ class ClientTest < Minitest::Test
         puts FacetClient.request(handle)
       RUBY
       assert_equal ["old", "old"], [result[0]["query"]["q"], result[1]["fields"]["name"]]
+    end
+  end
+
+  def test_refs_are_owned_one_shot_commands
+    source = <<~'RBX'
+      class RefForm
+        def mounted
+          ref(:first).focus
+          ref(:title).focus
+        end
+        def clicked
+          ref(:title).focus
+        end
+        def render
+          <form on_click={:clicked}><input ref={:title} /></form>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "ref_form.client.rbx").compile(client: "ref_form", browser_output: File.join(directory, "ref_form.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        first = FacetClient.mount('{"value":null}')
+        second = FacetClient.mount('{"value":null}')
+        markup = FacetClient.value(first)
+        commands = [FacetClient.focus(first), FacetClient.focus(first), FacetClient.focus(second)]
+        FacetClient.update(first, '{"type":"click","handler":"clicked","value":"","checked":false,"key":""}')
+        puts JSON.generate([markup.include?('data-ruby-ref="title"'), commands, FacetClient.focus(first)])
+      RUBY
+      assert_equal [true, ["title", "", "title"], "title"], result
+    end
+  end
+
+  def test_retained_ref_handles_keep_their_own_name
+    source = <<~'RBX'
+      class RefForm
+        def clicked
+          title = ref(:title)
+          body = ref(:body)
+          title.focus
+        end
+        def render
+          <button on_click={:clicked}>Focus</button>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "ref_form.client.rbx").compile(client: "ref_form", browser_output: File.join(directory, "ref_form.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":null}')
+        FacetClient.update(handle, '{"type":"click","handler":"clicked","value":"","checked":false,"key":""}')
+        puts JSON.generate(FacetClient.focus(handle))
+      RUBY
+      assert_equal "title", result
+    end
+  end
+
+  def test_native_refs_require_literal_name_symbols
+    [ '"title"', '{name}', '{:"bad-name"}', '{:Title}' ].each do |value|
+      source = "class Form\n def render\n <input ref=#{value} />\n end\nend"
+      assert_raises(RuntimeError, value) { RBX.new(source, "form.client.rbx").compile(client: "form") }
     end
   end
 

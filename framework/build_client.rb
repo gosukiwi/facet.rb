@@ -32,12 +32,17 @@ module Facet
             INSTANCES.fetch(handle).request.take_command
           end
 
+          #: (Integer) -> String
+          def self.focus(handle)
+            INSTANCES.fetch(handle).facet_focus
+          end
+
           #: (Integer, String) -> String
           def self.update(handle, text)
             instance = INSTANCES.fetch(handle)
             payload = JSON.parse(text)
             handler = payload.fetch("handler").to_s
-            if payload.fetch("type").to_s == "response"
+            if payload["kind"] == "response"
               response = FacetFormResponse.new(payload.fetch("status").to_i, payload.fetch("body"))
               instance.facet_dispatch(handler, response)
               return JSON.generate({"markup" => instance.facet_html, "location" => response.location})

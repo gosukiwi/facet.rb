@@ -1,8 +1,26 @@
-require_relative "counted_field.client.rbx"
+import_css "./post_form.module.css", as: PostFormStyles
 
 class PostForm
-  def initialize(_value = nil)
+  def initialize(value = {})
+    @title = value.fetch("title", "").gsub("\r", "").gsub("\n", "")
+    @body = value.fetch("body", "").gsub("\r\n", "\n").gsub("\r", "\n")
     @submission_error = nil
+    @show_preview = false
+    @copied = false
+  end
+
+  def change_title(event)
+    @title = event.value
+  end
+
+  def change_body(event)
+    @body = event.value
+    @copied = false
+  end
+
+  def count_label(text)
+    count = text.length
+    "#{count} #{count == 1 ? 'character' : 'characters'}"
   end
 
   def submitted(response)
@@ -10,19 +28,43 @@ class PostForm
       response.navigate("/posts/#{response.body.fetch('id')}")
     elsif response.status == 422
       @submission_error = response.body.fetch("error").to_s
+      field = response.body.fetch("field").to_s
+      ref(:title).focus if field == "title"
+      ref(:body).focus if field == "body"
     else
       @submission_error = "Could not submit the post."
     end
   end
 
-  def render(error:, title:, body:)
-    title = title.gsub("\r", "").gsub("\n", "")
-    body = body.gsub("\r\n", "\n").gsub("\r", "\n")
+  def toggle_preview
+    @show_preview = !@show_preview
+    @copied = false
+  end
+
+  def preview_copied(event)
+    @copied = event.detail.fetch("copied") == true
+  end
+
+  def markdown_preview
+    <div class="draft_preview" role="region" aria-label="Markdown preview" js_adapter="markdown_preview" options={{"source" => @body}} on_copied={:preview_copied}></div>
+  end
+
+  def render(error: "")
+    preview_label = @show_preview ? "Hide Markdown preview" : "Show Markdown preview"
     message = @submission_error || error
     <form class="stack" method="post" action="/posts" on_response={:submitted}>
       <p class="error" role="alert">{message}</p>
-      <CountedField name="title" caption="Title" value={title} />
-      <CountedField name="body" caption="Body" value={body} multiline={true} />
+      <p class={PostFormStyles.field}>
+        <label>Title <input name="title" value={@title} required="required" ref={:title} on_input={:change_title} /></label>
+        <output aria-live="polite" aria-label="Title character count">{count_label(@title)}</output>
+      </p>
+      <p class={PostFormStyles.field}>
+        <label>Body <textarea name="body" required="required" ref={:body} on_input={:change_body}>{"\n" + @body}</textarea></label>
+        <output aria-live="polite" aria-label="Body character count">{count_label(@body)}</output>
+      </p>
+      <button class="button_secondary" type="button" aria-expanded={@show_preview} on_click={:toggle_preview}>{preview_label}</button>
+      {markdown_preview if @show_preview}
+      <output aria-live="polite">{@copied ? "Copied" : ""}</output>
       <button type="submit">Create draft</button>
     </form>
   end

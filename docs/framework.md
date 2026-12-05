@@ -150,6 +150,16 @@ compares the new HTML with the previous rendered HTML and skips patching
 when they match. For changed HTML, morphdom updates the existing DOM. The
 bridge can also skip individual subtrees when they match.
 
+Use `ref={:title}` on a native HTML element in a client component, then call
+`ref(:title).focus` from `mounted`, an event handler, or a response handler.
+The name must be a literal simple Ruby symbol. Focus runs after the component's
+next render and DOM update, including when the markup did not change. Multiple
+focus requests in one update keep only the last. The component can target its
+root or its own descendants; elements inside nested components belong to those
+components. A missing, ambiguous, detached, or non-focusable target is ignored,
+and the request is discarded rather than retried on a later render. Each mounted
+instance has its own requests.
+
 Use `puts` in a client component to log to the browser console. The Wasm
 loader forwards standard output to `console.log` and standard error to
 `console.error`.
@@ -157,6 +167,45 @@ loader forwards standard output to `console.log` and standard error to
 ```ruby
 puts "type=#{event.type} value=#{event.value.inspect} checked=#{event.checked} key=#{event.key.inspect}"
 ```
+
+## JavaScript adapters
+
+A client component can give a JavaScript library ownership of an HTML
+container's descendants. Declare the adapter with a literal name that starts
+with a lowercase letter and contains only lowercase letters, digits and
+underscores.
+
+```ruby
+def render
+  <div js_adapter="markdown_preview" options={{"source" => @body}} on_copied={:preview_copied}></div>
+end
+
+def preview_copied(event)
+  @copied = event.detail.fetch("copied")
+end
+```
+
+Put the ES module in `assets/adapters/markdown_preview.js` in the app. Facet
+copies the module into each build and serves it from the app's origin. The
+browser loads it when its container is rendered in a mounted client
+component. The module can import a version-pinned dependency with a URL.
+
+Export a `mount(container, options, emit)` function that initializes the
+container and returns an object with `update(options)` and `destroy()` methods.
+Use `update` to react to changes in the JSON-serialized options and
+`destroy` to release listeners and other resources. The default options are
+an empty object. Ruby can patch the container's attributes while it is
+mounted. Keep markup that Ruby needs to update outside the container.
+
+Call `emit("copied", { copied: true })` to deliver a JSON payload to a handler
+declared on that same container. Bindings on an adapter container listen for
+adapter emissions. Native event bindings belong on other elements. Use a
+hyphenated JavaScript event name for an underscored RBX binding, such as
+`emit("item-picked", payload)` with `on_item_picked={:picked}`.
+
+Facet destroys the adapter when the container disappears, the adapter name
+changes or the owning component unmounts. Use the container passed to
+`mount` to scope DOM changes to that adapter instance.
 
 ## Form responses
 
