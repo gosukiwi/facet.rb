@@ -55,16 +55,13 @@ module Facet
           });
         }
 
-        const { componentReady, insideAdapter } = await import("/assets/facet.js");
+        const { componentsReady } = await import("/assets/facet.js");
         const component = document.createElement("div");
         component.id = id;
         component.innerHTML = markup;
         document.body.append(component);
 
-        // Let the same observer used in app pages discover the server markup.
-        await Promise.resolve();
-        const roots = [...component.querySelectorAll("[data-ruby-component]")].filter(root => !insideAdapter(root));
-        await Promise.all(roots.map(componentReady));
+        await componentsReady(component);
         done(null);
       }
 

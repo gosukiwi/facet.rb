@@ -2,8 +2,6 @@ import { componentRequest } from "./component_request.mjs";
 import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript_adapters.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
-export { insideAdapter };
-
 const components = new Map();
 const mounted = new WeakMap();
 const encoder = new TextEncoder();
@@ -252,16 +250,21 @@ function detach(root) {
   state.detach();
 }
 
-export async function componentReady(root) {
-  const state = mounted.get(root);
-  if (!state) throw new Error("No browser component was discovered at this element");
-  await state.ready;
-}
-
 function componentRoots(node) {
   if (!(node instanceof Element)) return [];
   const descendants = [...node.querySelectorAll(componentSelector)];
   return node.matches(componentSelector) ? [node, ...descendants] : descendants;
+}
+
+export async function componentsReady(container) {
+  // Let the observer discover any component roots added with this container.
+  await Promise.resolve();
+  const roots = componentRoots(container).filter(root => !insideAdapter(root));
+  await Promise.all(roots.map(root => {
+    const state = mounted.get(root);
+    if (!state) throw new Error("No browser component was discovered at this element");
+    return state.ready;
+  }));
 }
 
 function discover(node) {
