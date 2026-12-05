@@ -16,7 +16,7 @@ module HTTP
       @outgoing = "".b
       @sent = 0
       begin
-        @pid = Process.spawn({"FACET_WORKER_FD" => FD.to_s}, executable, *args, FD => child, pgroup: true)
+        @pid = Process.spawn({"FACET_WORKER_FD" => FD.to_s}, [executable, executable], *args, FD => child, pgroup: true)
       rescue
         socket.close
         raise
@@ -81,18 +81,25 @@ module HTTP
         raise EOFError, "Incomplete worker frame" unless data && data.bytesize == size
 
         request = fields(data, 5)
-        response = dispatch(request, build, operations)
-        socket.write(frame([response.code.to_s, response.type, response.body, response.location,
-                            response.set_cookie, response.cache_control]))
+        socket.write(dispatch(request, build, operations))
       end
     ensure
       socket&.close
     end
 
     def self.dispatch(request, build, operations)
-      HTTP.dispatch_fields(request[0], request[1], request[2], request[3], request[4], build, operations)
+      response = HTTP.dispatch_fields(request[0], request[1], request[2], request[3], request[4], build, operations)
+      raise TypeError, "Invalid response status" unless response.code.is_a?(Integer) && (100..999).cover?(response.code)
+      raise TypeError, "Invalid response body" unless response.body.is_a?(String)
+
+      encode_response(response)
     rescue StandardError
-      Response.text("Internal server error", 500)
+      encode_response(Response.text("Internal server error", 500))
+    end
+
+    def self.encode_response(response)
+      frame([response.code.to_s, response.type, response.body, response.location,
+             response.set_cookie, response.cache_control])
     end
 
     def self.frame(values)

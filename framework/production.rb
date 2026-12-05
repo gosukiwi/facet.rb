@@ -3,6 +3,16 @@ module HTTP
     BOOT_TIMEOUT = 10
     STOP_GRACE = 1
 
+    def self.executable_path(program)
+      return File.realpath(program) if program.include?("/")
+
+      ENV.fetch("PATH", "").split(":", -1).each do |directory|
+        candidate = File.join(directory.empty? ? "." : directory, program)
+        return File.realpath(candidate) if File.file?(candidate) && File.executable?(candidate)
+      end
+      raise "Could not locate Facet executable #{program}"
+    end
+
     class Job
       attr_reader :connection, :head, :body, :deadline
 
@@ -69,7 +79,7 @@ module HTTP
     end
 
     def drained?(now, no_clients)
-      @stopping && (now >= @stop_deadline || (@active.empty? && no_clients))
+      !@stop_deadline.zero? && (now >= @stop_deadline || (@active.empty? && no_clients))
     end
 
     def update(now)

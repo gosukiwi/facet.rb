@@ -2,6 +2,7 @@ require "minitest/autorun"
 require "socket"
 require "timeout"
 require_relative "../framework/build"
+require_relative "../framework/production"
 
 class ProductionTest < Minitest::Test
   HOST = "127.0.0.1"
@@ -15,13 +16,14 @@ class ProductionTest < Minitest::Test
       write_app(app)
       Facet::Build.new(app).run
 
-      build = File.join(directory, "release")
+      build = File.join(directory, "release build")
       File.rename(File.join(app, "build"), build)
       asset = (0..255).to_a.pack("C*") * 1024
       FileUtils.mkdir_p(File.join(build, "assets/client"))
       File.binwrite(File.join(build, "assets/client/sample.wasm"), asset)
 
       with_server(directory, build, workers: nil, shutdown_timeout: "5") do |pid, port|
+        check_invalid_responses(port)
         check_pipelined_asset(port, asset)
         check_queue_and_graceful_shutdown(directory, pid, port)
       end
@@ -34,7 +36,37 @@ class ProductionTest < Minitest::Test
     end
   end
 
+  def test_shutdown_waits_for_update_to_start_deadline
+    original = ENV.to_h
+    ENV["FACET_ORIGIN"] = "http://127.0.0.1:3000"
+    ENV["FACET_BIND"] = HOST
+    ENV["FACET_SHUTDOWN_TIMEOUT"] = "15"
+    supervisor = HTTP::Production.new("server", [])
+    supervisor.instance_variable_set(:@stopping, true)
+    refute supervisor.drained?(100.0, false)
+    supervisor.update(100.0)
+    refute supervisor.drained?(100.0, false)
+    assert supervisor.drained?(116.0, false)
+  ensure
+    ENV.replace(original)
+  end
+
   private
+
+  def check_invalid_responses(port)
+    client = nil
+    %w[nil body status].each do |kind|
+      client = request(port, "/invalid?kind=#{kind}")
+      assert_equal [500, "Internal server error"], response(client)
+      client.close
+
+      client = request(port, "/")
+      assert_equal [200, "ready"], response(client)
+      client.close
+    end
+  ensure
+    client&.close
+  end
 
   def check_pipelined_asset(port, asset)
     host = "#{HOST}:#{port}"
@@ -112,11 +144,11 @@ class ProductionTest < Minitest::Test
       "FACET_ENV" => "production", "FACET_BIND" => HOST, "FACET_PORT" => port.to_s,
       "FACET_ORIGIN" => origin, "FACET_WORKERS" => workers, "FACET_QUEUE_LIMIT" => "1",
       "FACET_QUEUE_TIMEOUT" => "2", "FACET_SHUTDOWN_TIMEOUT" => shutdown_timeout,
-      "FIXTURE_DIRECTORY" => directory
+      "FIXTURE_DIRECTORY" => directory, "PATH" => "#{build}:#{ENV.fetch("PATH", "")}"
     }
     log = File.join(directory, "server.log")
     executable = File.join(File.basename(build), "server")
-    pid = Process.spawn(env, executable, chdir: directory, out: log, err: [:child, :out], pgroup: true)
+    pid = Process.spawn(env, [executable, "server"], chdir: directory, out: log, err: [:child, :out], pgroup: true)
     begin
       Timeout.timeout(15) do
         banner = "Facet.rb at #{origin} (#{workers || 4} workers)"
@@ -211,6 +243,7 @@ class ProductionTest < Minitest::Test
       end
     RUBY
     FileUtils.mkdir_p(File.join(app, "app", "hold"))
+    FileUtils.mkdir_p(File.join(app, "app", "invalid"))
     File.write(File.join(app, "app", "route.rb"), <<~RUBY)
       module IndexRoute
         def self.get(_directory, _params)
@@ -219,6 +252,17 @@ class ProductionTest < Minitest::Test
 
         def self.post(_directory, _params, form)
           Response.text(form.fetch("payload"))
+        end
+      end
+    RUBY
+    File.write(File.join(app, "app", "invalid", "route.rb"), <<~RUBY)
+      module InvalidRoute
+        def self.get(_directory, params)
+          case params.fetch("kind")
+          when "nil" then nil
+          when "body" then Response.text(nil)
+          when "status" then Response.text("bad", "200")
+          end
         end
       end
     RUBY

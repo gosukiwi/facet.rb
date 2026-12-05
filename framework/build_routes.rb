@@ -69,11 +69,12 @@ class BuildRoutes
     route_lines.concat(['    Response.text("Not found", 404)', "  end", "end", ""])
 
     entry = <<~RUBY
-      module Facet
-        BUILD_DIR = ENV["FACET_ENV"] == "production" ? File.dirname(File.realpath($PROGRAM_NAME)) : #{@runtime.dump}
-      end
-
       require "facet"
+
+      module Facet
+        EXECUTABLE = ENV["FACET_ENV"] == "production" ? HTTP::Production.executable_path($PROGRAM_NAME) : ""
+        BUILD_DIR = EXECUTABLE.empty? ? #{@runtime.dump} : File.dirname(EXECUTABLE)
+      end
 
     RUBY
     entry += imports.map { |path| "require_relative #{path.dump}" }.join("\n")
@@ -87,7 +88,7 @@ class BuildRoutes
           operations = Application.operations(#{operations_build}, ARGV.drop(1))
           HTTP::ProductionWorker.run(Facet::BUILD_DIR, operations)
         else
-          HTTP::Production.new(File.realpath($PROGRAM_NAME), ARGV).run
+          HTTP::Production.new(Facet::EXECUTABLE, ARGV).run
         end
       else
         port = ARGV.fetch(0, "3000").to_i

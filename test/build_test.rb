@@ -30,6 +30,25 @@ class BuildTest < Minitest::Test
         end
 
         module HTTP
+          class Production
+            def self.executable_path(program)
+              program
+            end
+
+            def initialize(_executable, _args)
+            end
+
+            def run
+              raise "Production is outside this fixture"
+            end
+          end
+
+          module ProductionWorker
+            def self.run(_build, _operations)
+              raise "Production is outside this fixture"
+            end
+          end
+
           def self.run(_build, _port, operations)
             puts Routes.dispatch("GET", "/", {}, operations)
           end
