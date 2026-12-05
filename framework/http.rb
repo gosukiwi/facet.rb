@@ -4,6 +4,7 @@ require_relative "request"
 require_relative "form_data"
 require_relative "http_request"
 require_relative "http_server"
+require_relative "socket_handoff"
 require_relative "production_worker"
 require_relative "production"
 
@@ -34,13 +35,10 @@ module HTTP
   end
 
   def self.dispatch(head, body, build, operations, dev_version, routes = Routes)
+    method = head.method
+    path, query = head.target.split("?", 2)
     accept = head.headers.fetch("accept", "")
     cookie = head.headers.fetch("cookie", "")
-    dispatch_fields(head.method, head.target, accept, cookie, body, build, operations, dev_version, routes)
-  end
-
-  def self.dispatch_fields(method, target, accept, cookie, body, build, operations, dev_version = "", routes = Routes)
-    path, query = target.split("?", 2)
     if !dev_version.empty? && method == "GET" && path == "/__facet/version"
       return Response.text(dev_version)
     end
@@ -118,12 +116,13 @@ module HTTP
 
   def self.response_head(response, keep_alive)
     reason = REASONS.fetch(response.code, "")
-    head = "HTTP/1.1 #{response.code} #{reason}\r\nContent-Type: #{response.type}\r\n"
+    head = "HTTP/1.1 #{response.code} #{reason}\r\nContent-Type: ".b
+    head << response.type.b << "\r\n"
     head << "Content-Length: #{response.body.bytesize}\r\n" if response_has_body?(response)
     head << "X-Content-Type-Options: nosniff\r\nConnection: #{keep_alive ? 'keep-alive' : 'close'}\r\n"
-    head << "Location: #{response.location}\r\n" unless response.location.empty?
-    head << "Set-Cookie: #{response.set_cookie}\r\n" unless response.set_cookie.empty?
-    head << "Cache-Control: #{response.cache_control}\r\n" unless response.cache_control.empty?
+    head << "Location: ".b << response.location.b << "\r\n" unless response.location.empty?
+    head << "Set-Cookie: ".b << response.set_cookie.b << "\r\n" unless response.set_cookie.empty?
+    head << "Cache-Control: ".b << response.cache_control.b << "\r\n" unless response.cache_control.empty?
     head << "\r\n"
   end
 end

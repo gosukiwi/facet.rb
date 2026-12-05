@@ -23,8 +23,25 @@ class ProductionTest < Minitest::Test
       File.binwrite(File.join(build, "assets/client/sample.wasm"), asset)
 
       with_server(directory, build, workers: nil, shutdown_timeout: "5") do |pid, port|
+        check_binary_response_headers(port)
         check_invalid_responses(port)
         check_pipelined_asset(port, asset)
+        check_worker_ownership(port)
+      end
+
+      with_server(directory, build, workers: "2", shutdown_timeout: "2") do |_pid, port|
+        check_handoff_past_full_worker(port)
+      end
+
+      File.unlink(File.join(directory, "release-holds"))
+      with_server(directory, build, workers: "4", shutdown_timeout: "5", queue_limit: "5") do |_pid, port|
+        check_worker_queue_quotas(directory, port)
+      end
+
+      Dir.glob(File.join(directory, "held-*")).each { |path| File.unlink(path) }
+      File.unlink(File.join(directory, "release-holds"))
+      with_server(directory, build, workers: "1", shutdown_timeout: "5") do |pid, port|
+        check_connection_headroom(port)
         check_queue_and_graceful_shutdown(directory, pid, port)
       end
 
@@ -34,21 +51,6 @@ class ProductionTest < Minitest::Test
         check_shutdown_deadline(directory, pid, port)
       end
     end
-  end
-
-  def test_shutdown_waits_for_update_to_start_deadline
-    original = ENV.to_h
-    ENV["FACET_ORIGIN"] = "http://127.0.0.1:3000"
-    ENV["FACET_BIND"] = HOST
-    ENV["FACET_SHUTDOWN_TIMEOUT"] = "15"
-    supervisor = HTTP::Production.new("server", [])
-    supervisor.instance_variable_set(:@stopping, true)
-    refute supervisor.drained?(100.0, false)
-    supervisor.update(100.0)
-    refute supervisor.drained?(100.0, false)
-    assert supervisor.drained?(116.0, false)
-  ensure
-    ENV.replace(original)
   end
 
   def test_empty_search_path_looks_in_the_current_directory
@@ -67,6 +69,21 @@ class ProductionTest < Minitest::Test
   end
 
   private
+
+  def check_binary_response_headers(port)
+    client = request(port, "/binary_headers")
+    assert IO.select([client], nil, nil, 1), "response headers should be delivered"
+    raw = client.read
+    assert_includes raw, "Content-Type: text/plain; description=\"café\"\r\n".b
+    assert_includes raw, "Cache-Control: test=\"\xFF\"\r\n".b
+
+    follow_up = request(port, "/")
+    assert IO.select([follow_up], nil, nil, 1), "worker should remain available"
+    assert_equal [200, "ready"], response(follow_up)
+  ensure
+    client&.close
+    follow_up&.close
+  end
 
   def check_invalid_responses(port)
     client = nil
@@ -98,32 +115,140 @@ class ProductionTest < Minitest::Test
     end
   end
 
-  def check_queue_and_graceful_shutdown(directory, pid, port)
-    held = []
-    4.times { held << request(port, "/hold") }
-    wait_until { held_pids(directory).length == 4 }
+  def check_worker_ownership(port)
+    pids = 4.times.map do
+      client = request(port, "/pid")
+      status, body = response(client)
+      assert_equal 200, status
+      client.close
+      body
+    end
+    assert_equal 4, pids.uniq.length
 
-    # A canceled client must not free a worker while its handler is still running.
+    client = TCPSocket.new(HOST, port)
+    host = "#{HOST}:#{port}"
+    client.write("GET /pid HTTP/1.1\r\nHost: #{host}\r\n\r\n")
+    first = response(client)
+    client.write("GET /pid HTTP/1.1\r\nHost: #{host}\r\nConnection: close\r\n\r\n")
+    assert_equal first, response(client), "a keep-alive connection must stay on its assigned worker"
+    assert_equal pids.first, first.last, "connections should be assigned round-robin"
+  ensure
+    client&.close
+  end
+
+  def check_handoff_past_full_worker(port)
+    pids = 2.times.map do
+      client = request(port, "/pid")
+      status, body = response(client)
+      assert_equal 200, status
+      pid = Integer(body, 10, exception: false)
+      assert pid&.positive?, "expected a positive worker PID, got #{body.inspect}"
+      pid
+    ensure
+      client&.close
+    end
+    assert_equal 2, pids.uniq.length, "expected two different workers"
+    first, running = pids
+    Process.kill("STOP", first)
+    paused = first
+
+    # The paused worker keeps its passed descriptors unread. Keep opening
+    # connections until its control socket fills and confirm the other worker
+    # continues receiving fresh connections throughout.
+    512.times do
+      TCPSocket.open(HOST, port) do
+        client = request(port, "/pid")
+        assert IO.select([client], nil, nil, 1), "a full worker channel blocked a healthy worker"
+        assert_equal [200, running.to_s], response(client)
+      ensure
+        client&.close
+      end
+    end
+
+    Process.kill("CONT", paused)
+    paused = nil
+    Timeout.timeout(3) do
+      wait_until do
+        client = request(port, "/pid")
+        response(client) == [200, first.to_s]
+      ensure
+        client&.close
+      end
+    end
+  ensure
+    Process.kill("CONT", paused) if paused
+  end
+
+  def check_worker_queue_quotas(directory, port)
+    held = 8.times.map { |i| request(port, "/hold?id=#{i}") }
+    wait_until { held_pids(directory).length == 8 }
+
+    # Five queued connections divide into quotas 2, 1, 1, 1. The sixth
+    # targets the second worker, whose quota is already full.
+    pending = 6.times.map { request(port, "/") }
+    ready = IO.select(pending, nil, nil, 1)
+    refute_nil ready
+    assert_equal [pending.last], ready.first
+    assert_equal 503, response(pending.last).first
+    pending.first(5).each { |client| assert_equal 503, response(client).first }
+  ensure
+    File.write(File.join(directory, "release-holds"), "")
+    held&.each(&:close)
+    pending&.each(&:close)
+  end
+
+  def check_connection_headroom(port)
+    clients = []
+    128.times do
+      client = TCPSocket.new(HOST, port)
+      clients << client
+      client.write("GET / HTTP/1.1\r\nHost: #{HOST}:#{port}\r\n\r\n")
+      assert_equal [200, "ready"], response(client)
+    end
+
+    extra = request(port, "/")
+    assert IO.select([extra], nil, nil, 1), "worker should accept another connection with 128 idle clients"
+    assert_equal [200, "ready"], response(extra)
+  ensure
+    extra&.close
+    clients&.each(&:close)
+  end
+
+  def check_queue_and_graceful_shutdown(directory, pid, port)
+    held = 2.times.map { |i| request(port, "/hold?id=#{i}") }
+    wait_until { held_pids(directory).length == 2 }
+
+    # A canceled client must not free a handler while its work is still running.
     disconnected = held.pop
     disconnected.setsockopt(Socket::SOL_SOCKET, Socket::SO_LINGER, [1, 0].pack("ii"))
     disconnected.close
 
     check_queue(port)
 
-    # A queued request should resume as soon as a handler finishes.
     waiting = request(port, "/")
     refute IO.select([waiting], nil, nil, 0.1)
-    File.write(File.join(directory, "release-#{held_pids(directory).first}"), "")
+    File.write(File.join(directory, "release-1"), "")
     assert_equal [200, "ready"], response(waiting)
+
+    held << request(port, "/hold?id=2")
+    wait_until { File.file?(File.join(directory, "held-2")) }
+    queued = request(port, "/")
+    overflow = request(port, "/")
+    assert IO.select([overflow], nil, nil, 1), "overflow should confirm the queue is full"
+    assert_equal 503, response(overflow).first
 
     Process.kill("TERM", pid)
     wait_until { !listening?(port) }
+    assert IO.select([queued], nil, nil, 1), "shutdown should reject queued work"
+    assert_equal 503, response(queued).first
     File.write(File.join(directory, "release-holds"), "")
-    assert_equal [[200, "complete"]] * 3, held.map { |client| response(client) }
+    held.each { |client| assert_equal [200, "complete"], response(client) }
     assert Process.wait2(pid).last.success?
     assert_workers_stopped(directory)
   ensure
     waiting&.close
+    queued&.close
+    overflow&.close
     disconnected&.close unless disconnected&.closed?
     held&.each(&:close)
   end
@@ -159,12 +284,12 @@ class ProductionTest < Minitest::Test
     client&.close
   end
 
-  def with_server(directory, build, workers:, shutdown_timeout:)
+  def with_server(directory, build, workers:, shutdown_timeout:, queue_limit: "1")
     port = TCPServer.open(HOST, 0) { |listener| listener.addr[1] }
     origin = "http://#{HOST}:#{port}"
     env = {
       "FACET_ENV" => "production", "FACET_BIND" => HOST, "FACET_PORT" => port.to_s,
-      "FACET_ORIGIN" => origin, "FACET_WORKERS" => workers, "FACET_QUEUE_LIMIT" => "1",
+      "FACET_ORIGIN" => origin, "FACET_WORKERS" => workers, "FACET_QUEUE_LIMIT" => queue_limit,
       "FACET_QUEUE_TIMEOUT" => "2", "FACET_SHUTDOWN_TIMEOUT" => shutdown_timeout,
       "FIXTURE_DIRECTORY" => directory, "PATH" => "#{build}:#{ENV.fetch("PATH", "")}"
     }
@@ -232,7 +357,7 @@ class ProductionTest < Minitest::Test
   end
 
   def held_pids(directory)
-    Dir.glob(File.join(directory, "held-*")).map { |path| File.basename(path).delete_prefix("held-").to_i }
+    Dir.glob(File.join(directory, "held-*")).map { |path| File.read(path).to_i }
   end
 
   def assert_workers_stopped(directory)
@@ -264,8 +389,24 @@ class ProductionTest < Minitest::Test
         end
       end
     RUBY
+    FileUtils.mkdir_p(File.join(app, "app", "binary_headers"))
+    File.write(File.join(app, "app", "binary_headers", "route.rb"), <<~'FIXTURE')
+      module BinaryHeadersRoute
+        def self.get(_directory, _params)
+          Response.new(200, "text/plain; description=\"café\"", "ok", "", "", "test=\"\xFF\"".b)
+        end
+      end
+    FIXTURE
     FileUtils.mkdir_p(File.join(app, "app", "hold"))
     FileUtils.mkdir_p(File.join(app, "app", "invalid"))
+    FileUtils.mkdir_p(File.join(app, "app", "pid"))
+    File.write(File.join(app, "app", "pid", "route.rb"), <<~RUBY)
+      module PidRoute
+        def self.get(_directory, _params)
+          Response.text(Process.pid.to_s)
+        end
+      end
+    RUBY
     File.write(File.join(app, "app", "route.rb"), <<~RUBY)
       module IndexRoute
         def self.get(_directory, _params)
@@ -290,11 +431,12 @@ class ProductionTest < Minitest::Test
     RUBY
     File.write(File.join(app, "app", "hold", "route.rb"), <<~'FIXTURE')
       module HoldRoute
-        def self.get(directory, _params)
+        def self.get(directory, params)
           pid = Process.pid
-          File.write(File.join(directory, "held-#{pid}"), "")
+          id = params.fetch("id", "deadline")
+          File.write(File.join(directory, "held-#{id}"), pid.to_s)
           release = File.join(directory, "release-holds")
-          own_release = File.join(directory, "release-#{pid}")
+          own_release = File.join(directory, "release-#{id}")
           sleep(0.01) until File.file?(release) || File.file?(own_release)
           Response.text("complete")
         end

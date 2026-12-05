@@ -312,6 +312,32 @@ class HTTPTest < Minitest::Test
     end
   end
 
+  def test_rejected_request_writes_once_before_closing
+    server, client = Socket.pair(:UNIX, :STREAM, 0)
+    writes_after_close = 0
+    original_write = server.method(:write_nonblock)
+    server.define_singleton_method(:write_nonblock) do |*args, **kwargs|
+      writes_after_close += 1 if closed?
+      original_write.call(*args, **kwargs)
+    end
+    supervisor = Object.new
+    supervisor.define_singleton_method(:stopping?) { false }
+    supervisor.define_singleton_method(:schedule) do |connection, head, body|
+      HTTP::ProductionJob.new(connection, head, body, 0).reject
+    end
+    connection = HTTP::Connection.new(server, ".", ORIGIN, "fixture", "", supervisor, 0)
+    client.write("GET / HTTP/1.1\r\nHost: #{HOST}\r\n\r\n")
+    connection.read
+
+    headers, body = socket_response(client)
+    assert_match(/503/, headers.fetch("status"))
+    assert_equal "Service unavailable", body
+    assert_equal 0, writes_after_close
+  ensure
+    server&.close unless server&.closed?
+    client&.close unless client&.closed?
+  end
+
   def test_new_request_gets_one_completion_window_after_idle
     server, client = Socket.pair(:UNIX, :STREAM, 0)
     connection = HTTP::Connection.new(server, ".", ORIGIN, "fixture", "", nil, 0)

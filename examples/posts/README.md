@@ -163,15 +163,17 @@ Open `http://127.0.0.1:3000/health` for a liveness check. The release logs the
 status of each response and omits request targets, headers and bodies. Restart
 with the same database to keep author sessions and posts.
 
-The executable supervises four worker processes. Each worker handles one request
-at a time and opens its own database connection. When all workers are busy,
-the supervisor queues complete requests. It returns HTTP 503 when the queue
-is full or a queued request expires.
+The executable supervises four worker processes. Each connection goes to one
+worker, which serves every request on it. Each worker has two handler slots
+by default, and the posts app opens one database connection per slot. With
+the defaults, the app opens eight database connections. A worker returns
+HTTP 503 when its share of the request queue fills or a queued request expires.
 
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
 | `FACET_WORKERS` | 4 | Number of worker processes |
-| `FACET_QUEUE_LIMIT` | 128 | Maximum number of queued requests |
+| `FACET_HANDLERS_PER_WORKER` | 2 | Maximum number of active handlers per worker |
+| `FACET_QUEUE_LIMIT` | 128 | Total request queue budget divided among workers |
 | `FACET_QUEUE_TIMEOUT` | 2 | Seconds a request can wait in the queue |
 | `FACET_SHUTDOWN_TIMEOUT` | 15 | Seconds to let active requests finish after shutdown starts |
 
