@@ -7,7 +7,7 @@ module HTTP
       @head = head
       @body = body
       @deadline = deadline
-      @response = Response.text("Internal server error", 500)
+      @response = nil
     end
 
     def run(build, operations)
@@ -29,8 +29,9 @@ module HTTP
     end
 
     def reject
-      @response = Response.text("Service unavailable", 503)
-      deliver(true)
+      return if @connection.socket.closed?
+
+      @connection.finish(Response.text("Service unavailable", 503), true)
     end
   end
 
@@ -76,7 +77,7 @@ module HTTP
 
     def schedule(connection, head, body)
       now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      update(now)
+      advance(now)
       job = ProductionJob.new(connection, head, body, now + @queue_timeout)
       if stopping?
         job.reject
@@ -94,17 +95,7 @@ module HTTP
         raise "Facet worker slot exited unexpectedly"
       end
 
-      while (job = @queue.first)
-        if stopping? || job.deadline <= now
-          @queue.shift
-          job.reject
-        elsif @active < @capacity
-          @queue.shift
-          submit(job)
-        else
-          break
-        end
-      end
+      advance(now)
     end
 
     def complete
@@ -113,7 +104,7 @@ module HTTP
         job = @completed.pop
         if job.is_a?(ProductionJob)
           @active -= 1
-          update(Process.clock_gettime(Process::CLOCK_MONOTONIC))
+          advance(Process.clock_gettime(Process::CLOCK_MONOTONIC))
           job.deliver(stopping?)
         end
       end
@@ -127,6 +118,20 @@ module HTTP
     end
 
     private
+
+    def advance(now)
+      while (job = @queue.first)
+        if stopping? || job.deadline <= now
+          @queue.shift
+          job.reject
+        elsif @active < @capacity
+          @queue.shift
+          submit(job)
+        else
+          break
+        end
+      end
+    end
 
     def submit(job)
       @active += 1

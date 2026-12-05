@@ -110,7 +110,7 @@ module HTTP
     def queue(response, keep_alive, method)
       @closing = !keep_alive
       @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TIMEOUT
-      @output = HTTP.response_head(response, keep_alive).b
+      @output = HTTP.response_head(response, keep_alive)
       @output << response.body.b if method != "HEAD" && HTTP.response_has_body?(response)
     end
   end
