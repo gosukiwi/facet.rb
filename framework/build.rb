@@ -57,9 +57,7 @@ module Facet
     end
 
     def facet_runtime
-      includes = package_flags.each_cons(2).select { |flag, _path| flag == "-I" }.map(&:last)
-      includes.find { |path| File.file?(File.join(path, "facet/browser.rb")) } ||
-        raise("The app's Facet package must provide facet/browser")
+      resolve_facet_runtime(package_flags)
     end
 
     def build_browser(output, components)
@@ -169,8 +167,7 @@ module Facet
 
       # Spin's link flags contain native objects. WASI only shares the Ruby load paths.
       includes = packages.each_cons(2).select { |flag, _path| flag == "-I" }.flatten
-      runtime = includes.each_slice(2).map(&:last).find { |path| File.file?(File.join(path, "facet/browser.rb")) }
-      raise "The app's Facet package must provide facet/browser" unless runtime
+      runtime = resolve_facet_runtime(includes)
 
       browser = File.join(runtime, "browser")
       copy_browser_assets(browser, assets)
@@ -178,6 +175,12 @@ module Facet
 
       host = File.join(browser, "host.c")
       components.each { |component| compile_client(stage, component, includes, host, cache) }
+    end
+
+    def resolve_facet_runtime(packages)
+      includes = packages.each_cons(2).select { |flag, _path| flag == "-I" }.map(&:last)
+      includes.find { |path| File.file?(File.join(path, "facet/browser.rb")) } ||
+        raise("The app's Facet package must provide facet/browser")
     end
 
     def copy_app_adapters(assets)

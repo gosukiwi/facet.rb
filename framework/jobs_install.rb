@@ -1,4 +1,5 @@
 require "fileutils"
+require "tempfile"
 require_relative "build"
 require_relative "migrate"
 
@@ -19,11 +20,15 @@ module Facet
     private
 
     def install
-      migrations = Migrate.files(@app)
       directory = File.join(@app, "migrations")
       overrides = File.join(directory, "postgresql")
-      bases = migrations.map(&:last).select { |path| File.basename(path).match?(/\A\d+_background_jobs\.sql\z/) }
-      existing_overrides = Dir.glob(File.join(overrides, "*_background_jobs.sql"))
+      bases = Dir.glob("[0-9]*_background_jobs.sql", base: directory).map { |name| File.join(directory, name) }
+      existing_overrides = Dir.glob("*_background_jobs.sql", base: overrides).map { |name| File.join(overrides, name) }
+      (bases + existing_overrides).each do |path|
+        raise "Background jobs migration is not a regular file: #{path}" unless File.file?(path)
+        raise "Background jobs migration is empty: #{path}; repair or remove it before installing" if File.zero?(path)
+      end
+      migrations = Migrate.files(@app)
       if bases.size > 1 || existing_overrides.size > 1 || (bases.empty? && !existing_overrides.empty?) ||
           (!bases.empty? && existing_overrides.any? { |path| File.basename(path) != File.basename(bases.first) })
         raise "Conflicting background jobs migrations; reconcile migrations and migrations/postgresql before running facet jobs install"
@@ -42,13 +47,22 @@ module Facet
         targets.zip(contents).each do |path, content|
           next if File.exist?(path)
 
-          File.open(path, File::WRONLY | File::CREAT | File::EXCL, 0o666) do |file|
-            created << path
+          Tempfile.create(".facet-jobs-", File.dirname(path)) do |file|
+            file.binmode
+            file.chmod(0o666 & ~File.umask)
             file.write(content)
+            file.flush
+            inode = file.stat.ino
+            Thread.handle_interrupt(Exception => :never) do
+              File.link(file.path, path)
+              created << [path, inode]
+            end
           end
         end
       rescue Exception
-        created.reverse_each { |path| File.unlink(path) if File.exist?(path) }
+        created.reverse_each do |path, inode|
+          File.unlink(path) if File.exist?(path) && File.stat(path).ino == inode
+        end
         raise
       end
       targets.each { |path| puts path.delete_prefix("#{@app}/") }
