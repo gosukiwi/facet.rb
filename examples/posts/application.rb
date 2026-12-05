@@ -69,7 +69,9 @@ module Application
       raise ArgumentError, "POSTS_WELCOME_MAIL must be off, preview, or smtp"
     end
     from = ENV.fetch("POSTS_WELCOME_FROM")
-    raise ArgumentError, "POSTS_WELCOME_FROM must name a sender" if from.empty?
+    unless Facet::Mail::Message.valid_address?(from)
+      raise ArgumentError, "POSTS_WELCOME_FROM must be a bare ASCII email address"
+    end
 
     WelcomeMailOperation.new(accounts, from: from, delivery: delivery)
   end
