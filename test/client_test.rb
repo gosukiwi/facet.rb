@@ -44,8 +44,8 @@ class ClientTest < Minitest::Test
         second = FacetClient.mount(JSON.generate({"value" => nil}))
         initial = FacetClient.value(first)
         payload = {"type" => "click", "handler" => "increment", "value" => "", "key" => "", "checked" => false}
-        updated = FacetClient.update(first, JSON.generate(payload))
-        same = FacetClient.update(first, JSON.generate(payload.merge("handler" => "inspect_key", "key" => "Tab")))
+        updated = JSON.parse(FacetClient.update(first, JSON.generate(payload))).fetch("markup")
+        same = JSON.parse(FacetClient.update(first, JSON.generate(payload.merge("handler" => "inspect_key", "key" => "Tab")))).fetch("markup")
         puts JSON.generate([initial.end_with?("5</button>"), updated.end_with?("6</button>"),
                            same == updated, FacetClient.value(second).end_with?("1</button>")])
       RUBY
@@ -70,7 +70,7 @@ class ClientTest < Minitest::Test
       compiled = RBX.new(source, "cancel.client.rbx").compile(client: "cancel", browser_output: File.join(directory, "cancel.rb"))
       result = run_client(compiled.browser_component, <<~RUBY)
         handle = FacetClient.mount('{"value":null}')
-        payload = {"kind" => "native_event", "type" => "click", "handler" => "clicked", "key" => "Escape"}
+        payload = {"type" => "click", "handler" => "clicked", "key" => "Escape"}
         cancelled = JSON.parse(FacetClient.update(handle, JSON.generate(payload)))
         ordinary = JSON.parse(FacetClient.update(handle, JSON.generate(payload.merge("key" => "Enter"))))
         puts JSON.generate([cancelled.fetch("prevent_default"), cancelled.fetch("markup").include?("Escape"), ordinary.fetch("prevent_default"), ordinary.fetch("markup").include?("Enter")])
@@ -96,7 +96,7 @@ class ClientTest < Minitest::Test
       compiled = RBX.new(source, "preview.client.rbx").compile(client: "preview", browser_output: File.join(directory, "preview.rb"))
       result = run_client(compiled.browser_component, <<~RUBY)
         handle = FacetClient.mount('{"value":null}')
-        puts JSON.generate(FacetClient.update(handle, '{"type":"response","handler":"copied","detail":{"text":"Copied"}}'))
+        puts JSON.generate(JSON.parse(FacetClient.update(handle, '{"type":"response","handler":"copied","detail":{"text":"Copied"}}')).fetch("markup"))
       RUBY
 
       assert_includes result, "<output>response: Copied</output>"
@@ -326,7 +326,7 @@ class ClientTest < Minitest::Test
         handle = FacetClient.mount('{"value":42}')
         mounted = FacetClient.value(handle)
         click = '{"type":"click","handler":"publish","value":"","checked":false,"key":""}'
-        pending = FacetClient.update(handle, click)
+        pending = JSON.parse(FacetClient.update(handle, click)).fetch("markup")
         first = JSON.parse(FacetClient.request(handle))
         FacetClient.update(handle, click)
         duplicate = FacetClient.request(handle)

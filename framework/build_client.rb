@@ -49,11 +49,7 @@ module Facet
             end
             event = FacetEvent.new(payload)
             instance.facet_dispatch(handler, event)
-            markup = instance.facet_html
-            if payload["kind"] == "native_event"
-              return JSON.generate({"markup" => markup, "prevent_default" => event.default_prevented?})
-            end
-            markup
+            JSON.generate({"markup" => instance.facet_html, "prevent_default" => event.default_prevented?})
           end
 
           #: (Integer) -> void

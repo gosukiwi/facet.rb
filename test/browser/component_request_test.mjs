@@ -14,9 +14,10 @@ function mount(t) {
     // Deliver even after abort, as when response body decoding is already in flight.
     pending.push({ signal, finish: text => resolve(Response.json({ text })) });
   }));
-  const dispatch = componentRequest(root, lifetime.signal, (handler, status, body) => {
+  const prepare = componentRequest(root, lifetime.signal, (handler, status, body) => {
     deliveries.push([handler, status, body.text]);
   });
+  const dispatch = request => prepare(request)?.();
   return {
     deliveries, pending,
     search: text => dispatch({ type: "get", url: "/api/search", handler: "received", query: { q: text } }),
@@ -55,7 +56,8 @@ test("POST is independent of GET, ignores duplicates, and permits another after 
   const pending = [];
   const deliveries = [];
   t.mock.method(globalThis, "fetch", (url, options) => new Promise(resolve => pending.push({ url, options, resolve })));
-  const dispatch = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
+  const prepare = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
+  const dispatch = request => prepare(request)?.();
   const first = dispatch({ type: "post", url: "/save", fields: { name: "a b" }, handler: "saved" });
   await dispatch({ type: "post", url: "/duplicate", fields: {}, handler: "saved" });
   const get = dispatch({ type: "get", url: "/find", query: {}, handler: "found" });
@@ -80,7 +82,8 @@ test("POST failures deliver status zero, and unmount suppresses a pending respon
   let finish;
   let postSignal;
   t.mock.method(globalThis, "fetch", (_url, options) => new Promise(resolve => { postSignal = options.signal; finish = resolve; }));
-  const dispatch = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
+  const prepare = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
+  const dispatch = request => prepare(request)?.();
   await dispatch({ type: "post", url: "https://other.example/", fields: {}, handler: "saved" });
   assert.deepEqual(deliveries, [["saved", 0, null]]);
   const post = dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
@@ -97,7 +100,8 @@ test("canceling a GET leaves a pending POST active", async t => {
   const pending = [];
   const deliveries = [];
   t.mock.method(globalThis, "fetch", (_url, options) => new Promise(resolve => pending.push({ options, resolve })));
-  const dispatch = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
+  const prepare = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
+  const dispatch = request => prepare(request)?.();
   const post = dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
   const get = dispatch({ type: "get", url: "/search", query: {}, handler: "found" });
   await dispatch({ type: "cancel" });
@@ -116,7 +120,8 @@ test("a rejected POST reports failure once without replay", async t => {
   let calls = 0;
   t.mock.method(console, "error", () => {});
   t.mock.method(globalThis, "fetch", () => { calls++; return Promise.reject(new Error("network failure")); });
-  const dispatch = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
+  const prepare = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
+  const dispatch = request => prepare(request)?.();
   await dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(deliveries, [["saved", 0, null]]);
@@ -127,9 +132,10 @@ test("a synchronous GET failure cannot replace a POST queued in the same turn", 
   const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
   const sent = [];
   t.mock.method(globalThis, "fetch", (url) => { sent.push(url.pathname); return Promise.resolve(Response.json({ ok: true })); });
-  const dispatch = componentRequest(root, new AbortController().signal, handler => {
+  const prepare = componentRequest(root, new AbortController().signal, handler => {
     if (handler === "failed") dispatch({ type: "post", url: "/competing", fields: {}, handler: "saved" });
   });
+  const dispatch = request => prepare(request)?.();
   const get = dispatch({ type: "get", url: "https://other.example/", query: {}, handler: "failed" });
   const post = dispatch({ type: "post", url: "/original", fields: {}, handler: "saved" });
   await Promise.all([get, post]);
@@ -142,7 +148,8 @@ test("non-JSON and malformed JSON POST responses report failure", async t => {
   const deliveries = [];
   t.mock.method(console, "error", () => {});
   t.mock.method(globalThis, "fetch", async () => responses.shift());
-  const dispatch = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
+  const prepare = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
+  const dispatch = request => prepare(request)?.();
   await dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
   await dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
   assert.deepEqual(deliveries, [["saved", 0, null], ["saved", 0, null]]);
@@ -154,12 +161,13 @@ test("scheduled GET turns invalidate old replies before committing and launch on
   const pending = [];
   const deliveries = [];
   t.mock.method(globalThis, "fetch", (url, options) => new Promise(resolve => pending.push({ url, signal: options.signal, resolve })));
-  const dispatch = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
+  const prepare = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
   const get = q => ({ type: "get", url: "/search", query: { q }, handler: "received" });
+  const dispatch = request => prepare(request)?.();
   const old = dispatch(get("old"));
   const queue = effectQueue(() => true);
-  const turn = request => scheduleTurn(() => ({}), null, () => "", () => request, queue,
-    (_result, _focus, launch) => launch(), command => dispatch.prepare(command));
+  const turn = request => scheduleTurn({ update: () => ({}), event: null, takeFocus: () => "", drainCommands: () => request, enqueue: queue,
+    apply: (_result, _focus, launch) => launch?.(), prepare });
   turn(get("middle"));
   turn(get("new"));
   pending[0].resolve(Response.json({ text: "old" }));
@@ -178,10 +186,11 @@ test("a scheduled cancel suppresses an old response before its patch", async t =
   let finish;
   const deliveries = [];
   t.mock.method(globalThis, "fetch", () => new Promise(resolve => { finish = resolve; }));
-  const dispatch = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
+  const prepare = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
+  const dispatch = request => prepare(request)?.();
   const old = dispatch({ type: "get", url: "/search", query: {}, handler: "received" });
-  scheduleTurn(() => ({}), null, () => "", () => ({ type: "cancel" }), effectQueue(() => true),
-    (_result, _focus, launch) => launch(), command => dispatch.prepare(command));
+  scheduleTurn({ update: () => ({}), event: null, takeFocus: () => "", drainCommands: () => ({ type: "cancel" }), enqueue: effectQueue(() => true),
+    apply: (_result, _focus, launch) => launch?.(), prepare });
   finish(Response.json({ text: "old" }));
   await old;
   assert.deepEqual(deliveries, []);
@@ -192,11 +201,12 @@ test("a POST prepared while another is pending stays rejected after it completes
   const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
   const pending = [];
   t.mock.method(globalThis, "fetch", (url, options) => new Promise(resolve => pending.push({ url, options, resolve })));
-  const dispatch = componentRequest(root, new AbortController().signal, () => {});
+  const prepare = componentRequest(root, new AbortController().signal, () => {});
   const post = url => ({ type: "post", url, fields: {}, handler: "saved" });
+  const dispatch = request => prepare(request)?.();
   const first = dispatch(post("/first"));
-  scheduleTurn(() => ({}), null, () => "", () => post("/duplicate"), effectQueue(() => true),
-    (_result, _focus, launch) => launch(), command => dispatch.prepare(command));
+  scheduleTurn({ update: () => ({}), event: null, takeFocus: () => "", drainCommands: () => post("/duplicate"), enqueue: effectQueue(() => true),
+    apply: (_result, _focus, launch) => launch?.(), prepare });
   pending[0].resolve(Response.json({ ok: true }));
   await first;
   await new Promise(resolve => setTimeout(resolve, 0));

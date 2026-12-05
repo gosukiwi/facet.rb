@@ -24,7 +24,7 @@ export function componentRequest(root, lifetime, deliver) {
 
   function prepare(request) {
     const isPost = request.type === "post";
-    if (isPost && (pendingPost || lifetime.aborted)) return async () => {};
+    if (isPost && (pendingPost || lifetime.aborted)) return;
     let reservation;
     if (!isPost) {
       pendingGet?.abort();
@@ -34,7 +34,7 @@ export function componentRequest(root, lifetime, deliver) {
         pendingGet = reservation;
       }
     }
-    return () => launch(request, isPost, reservation);
+    if (isPost || reservation) return () => launch(request, isPost, reservation);
   }
 
   async function launch(request, isPost, reservation) {
@@ -57,7 +57,5 @@ export function componentRequest(root, lifetime, deliver) {
     deliver(request.handler, status, body);
   }
 
-  function dispatch(request) { return prepare(request)(); }
-  dispatch.prepare = prepare;
-  return dispatch;
+  return prepare;
 }

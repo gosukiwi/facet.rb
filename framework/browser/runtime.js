@@ -85,7 +85,7 @@ function mountEvents(root, signal) {
   let previous;
   let connection;
   const pendingForms = new WeakSet();
-  const dispatchRequest = componentRequest(root, signal, deliver);
+  const prepareRequest = componentRequest(root, signal, deliver);
   const adapters = javascriptAdapters(root, componentSelector, signal, dispatchPayload);
   const enqueue = effectQueue(() => !signal.aborted && root.isConnected);
 
@@ -94,34 +94,37 @@ function mountEvents(root, signal) {
     return readOutput(ruby, ruby.request(handle));
   }
 
-  function dispatchCommands(command) {
-    for (const request of JSON.parse(command)) dispatchRequest(request).catch(console.error);
+  function prepareCommands(commands) {
+    return commands ? JSON.parse(commands).map(prepareRequest).filter(Boolean) : [];
+  }
+
+  function launchCommands(commands) {
+    for (const launch of commands) launch().catch(console.error);
   }
 
   function runRequestedCommands() {
-    const command = drainCommands();
-    if (command) dispatchCommands(command);
+    launchCommands(prepareCommands(drainCommands()));
   }
 
-  function turn(update, event = null) {
+  function turn(payload, event = null) {
     const { ruby, handle, morphdom } = connection;
-    scheduleTurn(
-      () => {
-        const result = update(ruby, handle);
+    scheduleTurn({
+      update: () => {
+        const result = JSON.parse(readOutput(ruby, ruby.update(handle, writeInput(ruby, payload))));
         if (result.location) result.destination = new URL(result.location, location.href);
         return result;
       },
       event,
-      () => readOutput(ruby, ruby.focus(handle)),
+      takeFocus: () => readOutput(ruby, ruby.focus(handle)),
       drainCommands,
       enqueue,
-      (result, focus, commands) => {
+      apply: (result, focus, commands) => {
         commitWithFocus(root, signal, () => focus, () => patch(result.markup, morphdom));
-        for (const launch of commands) launch().catch(console.error);
+        launchCommands(commands);
         if (result.destination && result.destination.origin === location.origin) location.assign(result.destination);
       },
-      commands => commands ? JSON.parse(commands).map(request => dispatchRequest.prepare(request)) : [],
-    );
+      prepare: prepareCommands,
+    });
   }
 
   function deliver(handler, status, body) {
@@ -131,7 +134,7 @@ function mountEvents(root, signal) {
     if (encoder.encode(payload).length > ruby.input_capacity()) {
       payload = JSON.stringify({ kind: "response", handler, status: 0, body: null });
     }
-    turn((ruby, handle) => JSON.parse(readOutput(ruby, ruby.update(handle, writeInput(ruby, payload)))));
+    turn(payload);
   }
 
   function commit(markup, ruby, handle, morphdom) {
@@ -171,11 +174,7 @@ function mountEvents(root, signal) {
   }
 
   function dispatchPayload(payload) {
-    turn((ruby, handle) => ({ markup: readOutput(ruby, ruby.update(handle, writeInput(ruby, payload))) }));
-  }
-
-  function dispatchNativePayload(payload, event) {
-    turn((ruby, handle) => JSON.parse(readOutput(ruby, ruby.update(handle, writeInput(ruby, payload)))), event);
+    turn(payload);
   }
 
   function dispatch(event) {
@@ -193,7 +192,6 @@ function mountEvents(root, signal) {
 
     const target = event.target;
     const payload = JSON.stringify({
-      kind: "native_event",
       handler,
       type: event.type,
       value: target?.value ?? "",
@@ -204,7 +202,7 @@ function mountEvents(root, signal) {
     try {
       dispatchNativeEvent(event, !!connection, nativeEvent => {
         if (signal.aborted || !root.isConnected) return;
-        dispatchNativePayload(payload, nativeEvent);
+        turn(payload, nativeEvent);
       }, ready);
     } catch (error) {
       console.error(error);

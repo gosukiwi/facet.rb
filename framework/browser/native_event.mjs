@@ -13,6 +13,7 @@ export function effectQueue(isActive) {
     effects.push(effect);
     if (scheduled) return;
     scheduled = true;
+    // Safari may run microtasks before a trusted event's native submit action.
     setTimeout(() => {
       try {
         while (effects.length) {
@@ -28,7 +29,7 @@ export function effectQueue(isActive) {
   };
 }
 
-export function scheduleTurn(update, event, takeFocus, drainCommands, enqueue, apply, prepare = commands => commands) {
+export function scheduleTurn({ update, event, takeFocus, drainCommands, enqueue, apply, prepare }) {
   let result;
   let focus;
   let commands;
