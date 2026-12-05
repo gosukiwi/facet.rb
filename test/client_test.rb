@@ -54,6 +54,29 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_adapter_event_delivers_json_detail_and_renders
+    source = <<~'RBX'
+      class Preview
+        def copied(event)
+          @message = event.type + ": " + event.detail.fetch("text").to_s
+        end
+
+        def render
+          <div><div js_adapter="preview" on_response={:copied}></div><output>{@message}</output></div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "preview.client.rbx").compile(client: "preview", browser_output: File.join(directory, "preview.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":null}')
+        puts JSON.generate(FacetClient.update(handle, '{"type":"response","handler":"copied","detail":{"text":"Copied"}}'))
+      RUBY
+
+      assert_includes result, "<output>response: Copied</output>"
+    end
+  end
+
   def test_eventless_browser_view_uses_the_class_that_owns_render
     source = <<~'RBX'
       module LabelText
@@ -123,7 +146,7 @@ class ClientTest < Minitest::Test
       compiled = RBX.new(source, "form.client.rbx").compile(client: "form", browser_output: browser_output)
       result = run_client(compiled.browser_component, <<~RUBY)
         handle = FacetClient.mount(JSON.generate({"value" => nil}))
-        payload = {"type" => "response", "handler" => "submitted"}
+        payload = {"kind" => "response", "handler" => "submitted"}
         rejected = payload.merge("status" => 422, "body" => ["Try again"])
         saved = payload.merge("status" => 201, "body" => {"id" => 42})
         invalid = JSON.parse(FacetClient.update(handle, JSON.generate(rejected)))
@@ -170,7 +193,7 @@ class ClientTest < Minitest::Test
         initial = JSON.parse(FacetClient.request(first))
         FacetClient.update(first, '{"type":"click","handler":"clicked","value":"","checked":false,"key":""}')
         clicked = JSON.parse(FacetClient.request(first))
-        response = FacetClient.update(first, '{"type":"response","handler":"loaded","status":200,"body":{"label":"ready"}}')
+        response = FacetClient.update(first, '{"kind":"response","handler":"loaded","status":200,"body":{"label":"ready"}}')
         puts JSON.generate([initial, clicked, FacetClient.request(first), JSON.parse(response)["markup"].include?("ready"), FacetClient.value(other).include?("waiting")])
       RUBY
       assert_equal [{"url" => "/initial", "handler" => "loaded", "query" => {}}, {"url" => "/clicked", "handler" => "loaded", "query" => {"q" => "ruby"}}, "", true, true], result

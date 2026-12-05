@@ -5,6 +5,8 @@ class PostForm
     @title = value.fetch("title", "").gsub("\r", "").gsub("\n", "")
     @body = value.fetch("body", "").gsub("\r\n", "\n").gsub("\r", "\n")
     @submission_error = nil
+    @show_preview = false
+    @copied = false
   end
 
   def change_title(event)
@@ -13,6 +15,7 @@ class PostForm
 
   def change_body(event)
     @body = event.value
+    @copied = false
   end
 
   def count_label(text)
@@ -33,7 +36,21 @@ class PostForm
     end
   end
 
+  def toggle_preview
+    @show_preview = !@show_preview
+    @copied = false
+  end
+
+  def preview_copied(event)
+    @copied = event.detail.fetch("copied") == true
+  end
+
+  def markdown_preview
+    <div class="draft_preview" role="region" aria-label="Markdown preview" js_adapter="markdown_preview" options={{"source" => @body}} on_copied={:preview_copied}></div>
+  end
+
   def render(error: "")
+    preview_label = @show_preview ? "Hide Markdown preview" : "Show Markdown preview"
     message = @submission_error || error
     <form class="stack" method="post" action="/posts" on_response={:submitted}>
       <p class="error" role="alert">{message}</p>
@@ -45,6 +62,9 @@ class PostForm
         <label>Body <textarea name="body" required="required" ref={:body} on_input={:change_body}>{"\n" + @body}</textarea></label>
         <output aria-live="polite" aria-label="Body character count">{count_label(@body)}</output>
       </p>
+      <button class="button_secondary" type="button" aria-expanded={@show_preview} on_click={:toggle_preview}>{preview_label}</button>
+      {markdown_preview if @show_preview}
+      <output aria-live="polite">{@copied ? "Copied" : ""}</output>
       <button type="submit">Create draft</button>
     </form>
   end

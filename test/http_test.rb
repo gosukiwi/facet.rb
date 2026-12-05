@@ -181,6 +181,23 @@ class HTTPTest < Minitest::Test
     end
   end
 
+  def test_serves_built_app_adapters_as_javascript
+    Dir.mktmpdir("facet-adapters") do |build|
+      FileUtils.mkdir_p(File.join(build, "assets/adapters"))
+      script = "export function mount() {}"
+      File.write(File.join(build, "assets/adapters/markdown_preview.js"), script)
+      File.write(File.join(build, "assets/adapters/internal.txt"), "fixture")
+
+      response = HTTP.asset(build, "adapters/markdown_preview.js")
+      assert_equal 200, response.code
+      assert_equal "text/javascript; charset=utf-8", response.type
+      assert_equal script, response.body
+      assert_equal 404, HTTP.asset(build, "adapters/missing.js").code
+      assert_equal 404, HTTP.asset(build, "adapters/../facet.js").code
+      assert_equal 404, HTTP.asset(build, "adapters/internal.txt").code
+    end
+  end
+
   def test_serves_the_two_css_assets_only_when_built
     Dir.mktmpdir("facet-style-assets") do |build|
       FileUtils.mkdir_p(File.join(build, "assets"))

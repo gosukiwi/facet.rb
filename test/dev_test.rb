@@ -68,10 +68,10 @@ class DevTest < Minitest::Test
       assert_includes dev.snapshot.keys, File.realpath(component)
       File.unlink(component)
       assert_equal initial, dev.snapshot
-      %w[spin.toml spin.lock].each do |name|
-        config = File.join(File.realpath(app), name)
-        File.write(config, "")
-        assert_includes dev.snapshot.keys, config
+      %w[spin.toml spin.lock browser.mjs].each do |name|
+        source = File.join(File.realpath(app), name)
+        File.write(source, "")
+        assert_includes dev.snapshot.keys, source
       end
     end
   end

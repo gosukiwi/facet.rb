@@ -14,11 +14,14 @@ function fixture() {
 test("focus resolves only one owned element after patch, including the root", () => {
   const { root, node } = fixture();
   const nested = node("title", {});
+  const adapterChild = node("title");
+  adapterChild.parentElement = { closest: () => ({}) };
   const target = node("title");
-  root.nodes = [nested];
+  root.nodes = [nested, adapterChild];
   commitWithFocus(root, { aborted: false }, () => "title", () => root.nodes.push(target));
   assert.equal(target.focused, true);
   assert.equal(nested.focused, undefined);
+  assert.equal(adapterChild.focused, undefined);
   root.getAttribute = () => "root";
   root.focus = () => { root.focused = true; };
   commitWithFocus(root, { aborted: false }, () => "root", () => {});
