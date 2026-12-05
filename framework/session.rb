@@ -16,6 +16,9 @@ module Facet
 
   class Session
     COOKIE_NAME = "session"
+    NO_DEFAULT = Object.new.freeze
+    private_constant :NO_DEFAULT
+
     def initialize(config, token)
       @config = config
       @token = token
@@ -29,6 +32,15 @@ module Facet
     def [](key)
       load_data
       @data[key]
+    end
+
+    def fetch(key, default = NO_DEFAULT)
+      load_data
+      return @data[key] if @data.key?(key)
+      return yield(key) if block_given?
+      return default unless NO_DEFAULT.equal?(default)
+
+      raise KeyError, "key not found: #{key.inspect}"
     end
 
     def []=(key, value)

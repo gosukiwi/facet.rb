@@ -1,6 +1,6 @@
 module PostsFormRoute
   def self.post(operations, _params, form, request)
-    author_id = (request.session["author_id"] || 0)
+    author_id = request.session.fetch("author_id", 0)
     title = form.fetch("title", "")
     body = form.fetch("body", "")
     result = operations.posts.create_draft(author_id, title, body)

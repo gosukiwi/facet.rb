@@ -244,6 +244,11 @@ the store's serialization. Regenerate clears the data and rotates the token.
 Call it before setting identity after sign-in. Destroy revokes the session and
 clears the cookie. Facet reserves the `session` cookie for these operations.
 
+Use `request.session.fetch("key")` for a required value. A missing key raises
+`KeyError`. With `fetch("key", default)` or `fetch("key") { |key| ... }`, a
+missing key returns the fallback without storing it. Stored `nil` and `false`
+are returned as written.
+
 Facet saves changes automatically after the handler returns, including when it
 returns a redirect. Reads leave the store unchanged. Expiry is fixed when
 Facet creates the session. A handler's own writes may persist even if the

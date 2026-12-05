@@ -74,9 +74,18 @@ class AppTest < Minitest::Test
       RUBY
       write(app, "app/route.rb", <<~RUBY)
         module Index
-          def self.get(operations, _params, request)
-            user = request.session["user"] || "guest"
+          def self.get(operations, params, request)
+            session = request.session
+            user = if params["required"]
+              session.fetch("user")
+            elsif params["block"]
+              session.fetch("user") { |key| key + " guest" }
+            else
+              session.fetch("user", "guest")
+            end
             Response.text(user + ":" + request.cookie("theme") + ":" + operations.writes.to_s)
+          rescue KeyError
+            Response.text("Required session value missing", 400)
           end
           def self.post(_operations, _params, form, request)
             request.session["user"] = form["user"]
@@ -88,9 +97,12 @@ class AppTest < Minitest::Test
         test "session persists across requests" do
           author = browser_session
           assert_equal "guest::0", author.get("/").body
+          assert_equal "user guest::0", author.get("/?block=yes").body
+          assert_equal 400, author.get("/?required=yes").status
           assert_equal 303, author.post("/", form: {"user" => "Ada"}).status
           assert_equal "Ada:dark:1", author.get("/").body
-          assert_equal "Ada:dark:1", author.get("/").body
+          assert_equal "Ada:dark:1", author.get("/?block=yes").body
+          assert_equal "Ada:dark:1", author.get("/?required=yes").body
           assert_equal "guest::1", browser_session.get("/").body
           assert_equal 303, author.post("/", form: {"user" => "Bea"}).status
           assert_equal "Bea:dark:2", author.get("/").body

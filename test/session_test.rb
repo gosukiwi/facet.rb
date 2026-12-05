@@ -42,6 +42,29 @@ class SessionTest < Minitest::Test
     assert_empty store.records
   end
 
+  def test_fetch_requires_a_key_or_uses_a_read_only_fallback
+    store = Store.new
+    request = Request.new('', '', Facet::SessionConfig.new(store, 3600))
+    session = request.session
+
+    assert_raises(KeyError) { session.fetch('author_id') }
+    assert_equal 0, session.fetch('author_id', 0)
+    assert_nil session.fetch('author_id', nil)
+    assert_equal 'default for author_id', session.fetch('author_id') { |key| "default for #{key}" }
+    assert_raises(KeyError) { session.fetch('author_id') }
+    assert_empty request.commit_session(Response.text('ok')).session_cookie
+    assert_equal 0, store.writes
+  end
+
+  def test_fetch_returns_stored_false_and_nil
+    session = Request.new('', '', Facet::SessionConfig.new(Store.new, 3600)).session
+    session['nil'] = nil
+    session['false'] = false
+
+    assert_nil session.fetch('nil', 'default')
+    assert_equal false, session.fetch('false') { flunk 'A stored value skips the fallback block' }
+  end
+
   def test_updates_merge_and_stale_writes_cannot_revive_destroyed_sessions
     store = Store.new
     config = Facet::SessionConfig.new(store, 3600)
