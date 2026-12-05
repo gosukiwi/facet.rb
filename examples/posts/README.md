@@ -33,7 +33,6 @@ examples/posts/
       mine/route.rb                # GET /posts/mine
     api/posts/route.rb              # GET and POST /api/posts
   components/
-    counted_field.client.rbx         # Text field, state, and browser label
     post_form.client.rbx            # Form submission and inline validation
     post_link.rbx
   infrastructure/database.rb       # Open the configured database connection
@@ -44,7 +43,7 @@ examples/posts/
   test/operations/posts_test.rb     # Call operations directly
   test/routes/drafts_test.rb        # Exercise drafts over HTTP
   test/components/
-    counted_field_test.rb          # Check initial HTML and browser behavior
+    post_form_test.rb              # Check initial HTML and browser behavior
   build/                            # Generated and gitignored
 ```
 
@@ -54,8 +53,10 @@ At startup, [application.rb](application.rb) opens the selected database and wir
 needs a post, send its field values as data and construct a new `Post` in the
 browser. The `.shared.rb` suffix is a convention today.
 
-The server includes the draft title, body and character counts in the initial
-HTML. After the form mounts, editing either field updates its own count.
+The draft form owns its title and body values and character counts. The server
+includes both values in the initial HTML. After the form mounts, editing either
+field updates its count. Enhanced validation displays the server error and focuses
+the first invalid field; ordinary form submission works without JavaScript.
 Choose **Show Markdown preview** to preview the draft body or **Copy preview**
 to copy the rendered text. The preview loads a version-pinned Markdown-it
 module in the browser with raw HTML disabled.
@@ -101,7 +102,7 @@ Run these commands from the app directory with the installed Facet CLI.
 facet test
 facet test test/operations/posts_test.rb
 facet test test/routes/drafts_test.rb
-facet test test/components/counted_field_test.rb
+facet test test/components/post_form_test.rb
 ```
 
 The operation test calls draft creation in a native Spinel program. The route
@@ -109,8 +110,7 @@ test registers an author, creates a draft, and checks access as both the
 author and a guest. Facet builds and starts the HTTP server with a disposable
 SQLite database for the route test.
 The component tests check the initial title and character count, then use
-browser input to verify that editing a mounted title leaves the second field
-unchanged. See [component tests](../../README.md#component-tests) to set up
+browser input to verify independent field counts and component instances. See [component tests](../../README.md#component-tests) to set up
 the browser driver.
 
 ## Seed the example and run checkout checks
@@ -136,7 +136,14 @@ bundle exec ruby -Itest -e 'Dir["test/*_test.rb"].sort.each { |file| require_rel
 ```
 
 The HTTP test starts the compiled server against a fresh temporary database
-and drives the account and post forms without JavaScript.
+and drives the account and post forms without JavaScript. To also check inline
+validation and focus in a browser, set up a browser driver as described in
+[component tests](../../README.md#component-tests), then run:
+
+```sh
+FACET_BROWSER=chrome FACET_WEBDRIVER=/path/to/chromedriver \
+  bundle exec ruby test/posts_http_test.rb -n test_browser_validation_preserves_values_and_focuses_invalid_field
+```
 
 ## Run the release locally
 

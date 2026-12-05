@@ -270,12 +270,21 @@ class RBX
 
         def facet_attach(props, data)
           @facet_request = FacetClientRequest.new
+          @facet_focus = FacetClientFocus.new
           @facet_props = props
           @facet_data = data
         end
 
         def request
           @facet_request
+        end
+
+        def ref(name)
+          FacetClientRef.new(@facet_focus, name)
+        end
+
+        def facet_focus
+          @facet_focus.take_command
         end
 
         def facet_dispatch(handler, event)
@@ -352,6 +361,11 @@ class RBX
         key = "data-ruby-adapter-options"
         value = "JSON.generate(#{value})"
         literal = nil
+      elsif @client && key == "ref"
+        ref_name = value[/\A\(\s*:([a-z_][a-z0-9_]*)\s*\)\z/, 1]
+        error("ref expects a literal name symbol") unless ref_name && !literal
+        key = "data-ruby-ref"
+        value = ref_name.dump + "\n" * value.count("\n")
       elsif @client && key.start_with?("on_")
         handler = value[/\A\(\s*:([a-z_][a-z0-9_]*)\s*\)\z/, 1]
         error("#{key} expects a method symbol") unless handler

@@ -81,7 +81,7 @@ module HTTP
   end
 
   def self.asset(build, name)
-    allowed = ["facet.js", "component_request.mjs", "javascript_adapters.mjs", "morphdom.js", "wasi/index.js", "wasi/wasi.js", "wasi/wasi_defs.js",
+    allowed = ["facet.js", "component_request.mjs", "focus_ref.mjs", "javascript_adapters.mjs", "morphdom.js", "wasi/index.js", "wasi/wasi.js", "wasi/wasi_defs.js",
                "wasi/fd.js", "wasi/fs_mem.js", "wasi/fs_opfs.js", "wasi/debug.js", "wasi/strace.js"]
     client_module = name.match?(%r{\Aclient/[a-z][a-z0-9_]*\.wasm\z})
     adapter = name.match?(%r{\Aadapters/[a-z][a-z0-9_]*\.js\z})

@@ -11,7 +11,7 @@ module Facet
   class Build
     ROOT = File.expand_path("..", __dir__)
     VERSION = "spinel 2026.11.29 (355f03cb)"
-    EXPORTS = %w[mount value request update unmount].map { |name| "FacetClient.#{name}" }.join(",")
+    EXPORTS = %w[mount value request focus update unmount].map { |name| "FacetClient.#{name}" }.join(",")
     ARTIFACTS = %w[views generated assets server.rb server].freeze
 
     def initialize(app, env = ENV)
@@ -171,7 +171,7 @@ module Facet
       raise "Missing browser assets in the declared Facet package. Run npm ci for a source checkout." unless File.file?(File.join(shim, "index.js")) && File.file?(morphdom)
 
       FileUtils.mkdir_p([File.join(assets, "client"), File.join(assets, "wasi")])
-      %w[component_request.mjs javascript_adapters.mjs].each do |script|
+      %w[component_request.mjs focus_ref.mjs javascript_adapters.mjs].each do |script|
         FileUtils.cp(File.join(browser, script), assets)
       end
       FileUtils.cp(File.join(browser, "runtime.js"), File.join(assets, "facet.js"))

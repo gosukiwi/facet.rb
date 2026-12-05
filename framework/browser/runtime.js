@@ -1,5 +1,6 @@
 import { componentRequest } from "./component_request.mjs";
 import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript_adapters.mjs";
+import { commitWithFocus } from "./focus_ref.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
@@ -93,6 +94,7 @@ function mountEvents(root, signal) {
   }
 
   function deliver(handler, status, body) {
+    if (signal.aborted || !root.isConnected) return;
     const { ruby, handle, morphdom } = connection;
     let payload = JSON.stringify({ kind: "response", handler, status, body });
     if (encoder.encode(payload).length > ruby.input_capacity()) {
@@ -100,12 +102,16 @@ function mountEvents(root, signal) {
     }
     const pointer = ruby.update(handle, writeInput(ruby, payload));
     const result = JSON.parse(readOutput(ruby, pointer));
-    patch(result.markup, morphdom);
+    commit(result.markup, ruby, handle, morphdom);
     runRequestedGet();
     if (result.location) {
       const destination = new URL(result.location, location.href);
       if (destination.origin === location.origin) location.assign(destination);
     }
+  }
+
+  function commit(markup, ruby, handle, morphdom) {
+    commitWithFocus(root, signal, () => readOutput(ruby, ruby.focus(handle)), () => patch(markup, morphdom));
   }
 
   function patch(markup, morphdom) {
@@ -143,7 +149,7 @@ function mountEvents(root, signal) {
   function dispatchPayload(payload) {
     const { ruby, handle, morphdom } = connection;
     const pointer = ruby.update(handle, writeInput(ruby, payload));
-    patch(readOutput(ruby, pointer), morphdom);
+    commit(readOutput(ruby, pointer), ruby, handle, morphdom);
     runRequestedGet();
   }
 
@@ -170,7 +176,7 @@ function mountEvents(root, signal) {
     });
 
     ready.then((state) => {
-      if (!state || signal.aborted) return;
+      if (!state || signal.aborted || !root.isConnected) return;
       dispatchPayload(payload);
     }).catch(console.error);
   }
@@ -202,11 +208,11 @@ function mountEvents(root, signal) {
   }
 
   const ready = Promise.all([componentFor(root), import("./morphdom.js")]).then(([ruby, library]) => {
-    if (signal.aborted) return;
+    if (signal.aborted || !root.isConnected) return;
     const handle = ruby.mount(writeInput(ruby, root.dataset.rubyProps));
     connection = { ruby, handle, morphdom: library.default };
     try {
-      patch(readOutput(ruby, ruby.value(handle)), library.default);
+      commit(readOutput(ruby, ruby.value(handle)), ruby, handle, library.default);
     } catch (error) {
       connection = undefined;
       ruby.unmount(handle);
