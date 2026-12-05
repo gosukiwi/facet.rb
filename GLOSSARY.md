@@ -1,17 +1,16 @@
-# Publishing
+# Facet.rb glossary
 
-Authors write posts for readers.
+| Term | Meaning in Facet |
+| --- | --- |
+| RBX | Ruby source with embedded markup. Facet compiles RBX expressions into Ruby that renders HTML. |
+| Page | A `page.rbx` view that supplies the GET response at its directory's route. |
+| Layout | A `layout.rbx` view that wraps pages in its route subtree. |
+| Route handler | A GET or POST method in a `route.rb` module. It returns a `Response`. |
+| Dynamic segment | A directory such as `[id]` that captures part of the URL in the route parameters. |
+| Client component | A class declared in a `.client.rbx` file. It renders initial HTML on the server and handles browser events through compiled WebAssembly. Each mounted instance has its own Ruby state. |
+| Operations | The app-defined object returned by `Application.operations` and passed into pages and handlers. The app chooses its structure. |
+| Runtime | The Spinel package named `facet` that provides types such as `Request` and `Response` to compiled applications. |
+| CLI | The `facet` executable that builds, serves during development, and migrates the app in the current directory. |
+| Migration | An app-owned, numbered SQL file. The CLI records its version when the transaction succeeds. |
 
-## Language
-
-**Author**  
-A person who has created an account and can write and publish their own posts.
-
-**Post**  
-A piece of writing with a title, a body, and one **Author**.
-
-**Draft**  
-A **Post** visible only to its **Author**.
-
-**Published post**  
-A **Post** anyone can read. Its **Author** can edit it at the same public URL.
+See the [framework README](README.md) for setup and usage.

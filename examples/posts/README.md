@@ -1,0 +1,167 @@
+# Posts example
+
+This publishing app demonstrates Facet.rb as a consumer. Guests can read and search published posts. Authors can create private drafts and publish, edit, or delete their own posts. See the [publishing glossary](GLOSSARY.md) for the app's vocabulary.
+
+## Run locally
+
+Install the [Facet CLI and pinned Spinel toolchain](../../README.md#install-the-cli). When using the framework source checkout, follow the [checkout setup](../../docs/distribution.md#develop-from-a-checkout) and put its `bin/` on your path.
+
+Run commands in this README from the posts app directory. In the repository, that is `examples/posts/`, whose manifest already points to the local framework. If you copy the app elsewhere, omit `build/`, change the `facet` dependency path in `spin.toml` to the output of `facet runtime-path`, and run `spin lock`.
+
+```sh
+facet migrate
+facet dev
+```
+
+Open [Posts](http://127.0.0.1:3000/posts). Use `facet dev 4000` to choose another port. For a standalone build, run `facet build` followed by `./build/server`.
+
+Start with a fresh database. Older prototype posts have no author IDs. To keep a local database outside `build/`, set `FACET_DATABASE` before running the migration command and starting the app.
+
+## App structure
+
+```text
+examples/posts/
+  spin.toml                        # Declare the app's Spinel dependencies
+  application.rb                    # Read app configuration and wire operations
+  app/
+    layout.rbx                      # Shared page layout
+    page.rbx                        # GET /
+    posts/
+      page.rbx                      # GET /posts
+      route.rb                      # POST /posts
+      [id]/route.rb                # GET and POST /posts/:id
+      mine/route.rb                # GET /posts/mine
+    api/posts/route.rb              # GET and POST /api/posts
+  components/
+    counted_field.client.rbx         # Text field, state, and browser label
+    post_form.client.rbx            # Form submission and inline validation
+    post_link.rbx
+  infrastructure/database.rb       # Open the configured database connection
+  migrations/001_create_posts.sql   # Create the posts table
+  models/post.shared.rb             # Plain Ruby data for server and browser use
+  operations/posts.rb
+  repositories/posts.rb
+  build/                            # Generated and gitignored
+```
+
+At startup, [application.rb](application.rb) opens the selected database and wires the accounts and posts operations. Pages and handlers call those operations. Repositories own the SQL and map returned rows to models.
+
+`models/post.shared.rb` can compile for the server and browser. When a client
+needs a post, send its field values as data and construct a new `Post` in the
+browser. The `.shared.rb` suffix is a convention today.
+
+The draft form renders a `CountedField` for the title and another for the body.
+The server includes both values and character counts in the initial HTML.
+After the form mounts in the browser, editing either field updates its own count.
+
+## Author accounts
+
+After applying the migrations and starting the example, open `/account` and
+choose **Create account**. Enter an email and a password of at least eight
+characters. The app signs you in and returns to your account page. **Sign out**
+revokes that browser session. Use **Sign in** to return with the same email
+and password.
+
+Passwords use a unique random salt and PBKDF2-HMAC-SHA256 with 600,000
+iterations. The browser receives a 256-bit random token in a host-only,
+HttpOnly, SameSite=Lax cookie scoped to the app. The database stores its
+SHA-256 digest and a 14-day expiry. The example serves plain HTTP on loopback.
+
+## Drafts and published posts
+
+Create a draft from **Your posts**. Open the draft to edit, publish, or delete
+it. Once published, readers can open the same URL and find it through the
+public listing and title search. Editing updates that URL. Deleting removes
+the post.
+
+`GET /api/posts` and `GET /api/search?q=...` return published posts.
+`GET /api/posts/:id` also returns a draft to its author. Sign in to create
+a draft with `POST /api/posts`. To modify a post, send `action=edit`,
+`action=publish`, or `action=delete` to `POST /api/posts/:id`. Creation
+and editing accept the URL-encoded fields `title` and `body`. Mutations
+use the author's session cookie and the app's same-origin POST check.
+
+Title search ignores case for ASCII letters A–Z. Accented and other Unicode
+characters match literally on both databases, so `Éclair` matches `ÉCLAIR`
+and `éclair` remains a distinct spelling.
+
+## Seed and test the example
+
+The source example's seed and test scripts are for development and use the
+checkout's Gemfile. Run `bundle install` from the framework checkout, put
+`facet` on `PATH`, and run the commands below from `examples/posts`.
+To try the workflow with sample content, create a disposable database.
+
+```sh
+demo=$(mktemp -d)
+bundle exec bin/seed-demo "$demo/posts.sqlite3"
+./build/server 3000 "$demo/posts.sqlite3"
+```
+
+The seed command creates one published post and one private draft. It prints
+the demo author's email and a randomly generated password for local sign-in.
+The target path must be new.
+
+Run the example checks after building the native server:
+
+```sh
+bundle exec ruby -Itest -e 'Dir["test/*_test.rb"].sort.each { |file| require_relative file }'
+```
+
+The HTTP test starts the compiled server against a fresh temporary database
+and drives the account and post forms without JavaScript.
+
+## Run the release locally
+
+The posts executable supports SQLite and PostgreSQL. The native PostgreSQL
+driver is the published Spinel `pg` package declared in
+[spin.toml](spin.toml) and pinned in
+[spin.lock](spin.lock).
+Run these commands from the posts app directory.
+
+```sh
+export FACET_ENV=production FACET_BIND=127.0.0.1 FACET_PORT=3000
+export FACET_ORIGIN=http://127.0.0.1:3000
+export FACET_DATABASE="$PWD/posts.sqlite3"
+facet migrate
+facet build
+./build/server
+```
+
+Open `http://127.0.0.1:3000/health` for a liveness check. The release logs the
+status of each response and omits request targets, headers and bodies. Restart
+with the same database to keep author sessions and posts.
+
+For PostgreSQL, start a local disposable Podman container before the migration
+step. This example binds its database port only on loopback and uses a
+throwaway password.
+
+```sh
+podman run -d --name facet-posts-pg -p 127.0.0.1:5433:5432 \
+  -e POSTGRES_PASSWORD=localtest -e POSTGRES_DB=facet_posts postgres:17
+until podman exec facet-posts-pg pg_isready -U postgres; do sleep 1; done
+export FACET_DATABASE=postgresql://postgres:localtest@127.0.0.1:5433/facet_posts
+facet migrate
+./build/server
+```
+
+For a TLS-terminating reverse proxy, set `FACET_ORIGIN` to its exact public
+HTTPS origin, including a nondefault port, and keep `FACET_BIND` on the
+private application interface. Forward the browser's Host and Origin to the
+HTTP backend. An HTTPS public origin enables Secure on cookies. Forwarded
+headers cannot select the public origin. The bundled database driver uses
+plain TCP and targets a trusted local PostgreSQL connection.
+
+Run the same HTTP workflow against each backend. The PostgreSQL tests use the
+pg gem in the test process. They create and remove a separate database per
+test and need a role with CREATEDB.
+
+```sh
+bundle exec ruby test/posts_http_test.rb
+FACET_TEST_PG_URL=postgresql://postgres:localtest@127.0.0.1:5433/postgres \
+  bundle exec ruby test/posts_http_test.rb
+FACET_TEST_PG_URL=postgresql://postgres:localtest@127.0.0.1:5433/postgres \
+  bundle exec ruby test/postgres_migrations_test.rb
+```
+
+When finished with the disposable test container, run `podman rm -f facet-posts-pg`.
