@@ -1,5 +1,6 @@
 import { componentRequest, componentTurn, jsonResponse } from "./component_request.mjs";
 import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript_adapters.mjs";
+import { dispatchNativeEvent } from "./native_event.mjs";
 import { commitWithFocus } from "./focus_ref.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
@@ -156,11 +157,15 @@ function mountEvents(root, signal) {
     adapters.sync();
   }
 
-  function dispatchPayload(payload) {
+  function dispatchPayload(payload, onNativeResult) {
     const { ruby, handle, morphdom } = connection;
-    componentTurn(() => {
+    return componentTurn(() => {
       const pointer = ruby.update(handle, writeInput(ruby, payload));
-      commit(readOutput(ruby, pointer), ruby, handle, morphdom);
+      const output = readOutput(ruby, pointer);
+      const result = onNativeResult ? JSON.parse(output) : { markup: output };
+      if (onNativeResult) onNativeResult(result);
+      commit(result.markup, ruby, handle, morphdom);
+      return result;
     }, drainCommands, dispatchCommands);
   }
 
@@ -179,6 +184,7 @@ function mountEvents(root, signal) {
 
     const target = event.target;
     const payload = JSON.stringify({
+      kind: "native_event",
       handler,
       type: event.type,
       value: target?.value ?? "",
@@ -186,10 +192,14 @@ function mountEvents(root, signal) {
       key: event.key ?? "",
     });
 
-    ready.then((state) => {
-      if (!state || signal.aborted || !root.isConnected) return;
-      dispatchPayload(payload);
-    }).catch(console.error);
+    try {
+      dispatchNativeEvent(event, !!connection, onNativeResult => {
+        if (signal.aborted || !root.isConnected) return;
+        return dispatchPayload(payload, onNativeResult);
+      }, ready);
+    } catch (error) {
+      console.error(error);
+    }
   }
 
   async function submit({ form, handler, url, body }) {

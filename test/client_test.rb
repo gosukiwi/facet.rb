@@ -54,10 +54,36 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_native_event_prevent_default_is_local_to_each_dispatch
+    source = <<~'RBX'
+      class CancelEvent
+        def clicked(event)
+          event.prevent_default if event.key == "Escape"
+          @key = event.key
+        end
+        def render
+          <button on_click={:clicked}>{@key}</button>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "cancel.client.rbx").compile(client: "cancel", browser_output: File.join(directory, "cancel.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":null}')
+        payload = {"kind" => "native_event", "type" => "click", "handler" => "clicked", "key" => "Escape"}
+        cancelled = JSON.parse(FacetClient.update(handle, JSON.generate(payload)))
+        ordinary = JSON.parse(FacetClient.update(handle, JSON.generate(payload.merge("key" => "Enter"))))
+        puts JSON.generate([cancelled.fetch("prevent_default"), cancelled.fetch("markup").include?("Escape"), ordinary.fetch("prevent_default"), ordinary.fetch("markup").include?("Enter")])
+      RUBY
+      assert_equal [true, true, false, true], result
+    end
+  end
+
   def test_adapter_event_delivers_json_detail_and_renders
     source = <<~'RBX'
       class Preview
         def copied(event)
+          event.prevent_default
           @message = event.type + ": " + event.detail.fetch("text").to_s
         end
 
