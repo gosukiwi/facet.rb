@@ -29,11 +29,11 @@ declared Facet runtime.
 
 In production the compiled executable supervises separate worker processes.
 The supervisor accepts TCP connections and hands each socket once to the next
-worker in rotation through a private Unix socket. The worker reads and writes
-HTTP directly on that connection. Each worker has two handler slots by default,
-and the app initializes a separate operations object for each slot. Each slot
-runs one handler at a time. A disconnect leaves its slot occupied until the
-handler finishes.
+worker in rotation that can receive it through its private Unix socket. The
+worker reads and writes HTTP directly on that connection. Each worker has two
+handler slots by default, and the app initializes a separate operations object
+for each slot. A slot runs one handler at a time. A disconnect leaves its
+slot occupied until the handler finishes.
 
 Each worker bounds its own queue of complete requests and returns HTTP 503
 on overflow or expiry. The supervisor divides the configured queue budget

@@ -127,24 +127,33 @@ module HTTP
       next_worker = 0
       client = nil
       until @stopping
-        # Stop accepting while the next worker's control socket is full.
-        writers = client ? [channels[next_worker]] : []
+        # Hold one accepted socket while waiting for a worker that can take it.
+        writers = client ? channels.rotate(next_worker) : []
         ready = IO.select(client ? channels : readers, writers, nil, POLL_INTERVAL)
         next unless ready && !@stopping
 
+        worker = client ? ready[1].first : channels[next_worker]
         ready[0].each do |input|
-          raise EOFError, "Facet worker exited unexpectedly" unless input == listener
+          if input == listener
+            client = accept_client(listener)
+            next
+          end
 
-          client = accept_client(listener)
+          marker = input.read_nonblock(1, exception: false)
+          next if marker == :wait_readable
+
+          raise EOFError, "Facet worker exited unexpectedly" if marker.nil?
+          raise IOError, "Facet worker sent unexpected data"
         end
-        next unless client && !@stopping
+        next unless client && worker && !@stopping
 
-        sent = SocketHandoff.facet_send_client_socket(channels[next_worker].fileno, client.fileno)
+        sent = SocketHandoff.facet_send_client_socket(worker.fileno, client.fileno)
         raise IOError, "Could not hand an accepted socket to a Facet worker" if sent < 0
         next if sent.zero?
 
         client.close
         client = nil
+        next_worker = channels.index(worker) unless worker == channels[next_worker]
         next_worker = (next_worker + 1) % channels.size
       end
     ensure

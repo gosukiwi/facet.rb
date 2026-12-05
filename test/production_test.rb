@@ -29,6 +29,10 @@ class ProductionTest < Minitest::Test
         check_worker_ownership(port)
       end
 
+      with_server(directory, build, workers: "2", shutdown_timeout: "2") do |_pid, port|
+        check_handoff_past_full_worker(port)
+      end
+
       File.unlink(File.join(directory, "release-holds"))
       with_server(directory, build, workers: "4", shutdown_timeout: "5", queue_limit: "5") do |_pid, port|
         check_worker_queue_quotas(directory, port)
@@ -130,6 +134,32 @@ class ProductionTest < Minitest::Test
     assert_equal pids.first, first.last, "connections should be assigned round-robin"
   ensure
     client&.close
+  end
+
+  def check_handoff_past_full_worker(port)
+    pids = 2.times.map do
+      client = request(port, "/pid")
+      response(client).last.to_i
+    ensure
+      client&.close
+    end
+    paused, running = pids
+    Process.kill("STOP", paused)
+
+    # The paused worker keeps its passed descriptors unread. Keep opening
+    # connections until its control socket fills and confirm the other worker
+    # continues receiving fresh connections throughout.
+    512.times do
+      TCPSocket.open(HOST, port) do
+        client = request(port, "/pid")
+        assert IO.select([client], nil, nil, 1), "a full worker channel blocked a healthy worker"
+        assert_equal [200, running.to_s], response(client)
+      ensure
+        client&.close
+      end
+    end
+  ensure
+    Process.kill("CONT", paused) if paused
   end
 
   def check_worker_queue_quotas(directory, port)
