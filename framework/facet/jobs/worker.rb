@@ -1,4 +1,5 @@
-require_relative "../jobs"
+require "json"
+require_relative "store"
 
 module Facet
   module Jobs

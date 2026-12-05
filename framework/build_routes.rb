@@ -157,10 +157,8 @@ class BuildRoutes
 
   def jobs_entry(operations_build)
     <<~RUBY
-      require "facet/jobs/commands"
-
       if ARGV.first == "worker" || ARGV.first == "jobs"
-        if Application.respond_to?(:jobs)
+        if defined?(Facet::Jobs) && Application.respond_to?(:jobs)
           if Application.respond_to?(:database)
             if ARGV.first == "worker"
               args = ARGV.drop(1)
@@ -178,7 +176,7 @@ class BuildRoutes
             exit
           end
         end
-        abort "Job commands require Application.jobs and Application.database(build, args)"
+        abort 'Job commands require Application.jobs and Application.database(build, args), plus require "facet/jobs" in the application.'
       end
 
     RUBY

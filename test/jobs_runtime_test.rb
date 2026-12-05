@@ -89,7 +89,7 @@ class JobsRuntimeTest < Minitest::Test
   end
 
   def test_worker_handles_success_retry_and_a_removed_handler
-    require_relative "../framework/facet/jobs/worker"
+    require_relative "../framework/facet/jobs"
     store = Facet::Jobs::Store.new(@database)
     outcomes = []
     handlers = {
@@ -116,7 +116,7 @@ class JobsRuntimeTest < Minitest::Test
   end
 
   def test_worker_discards_corrupt_arguments_and_keeps_processing
-    require_relative "../framework/facet/jobs/worker"
+    require_relative "../framework/facet/jobs"
     store = Facet::Jobs::Store.new(@database)
     store.enqueue("record", nil, now: 0, available_at: 0)
     store.enqueue("record", "secret payload with invalid JSON", now: 0, available_at: 0)
@@ -135,7 +135,7 @@ class JobsRuntimeTest < Minitest::Test
   end
 
   def test_worker_does_not_start_a_handler_when_the_lease_expires_during_payload_preparation
-    require_relative "../framework/facet/jobs/worker"
+    require_relative "../framework/facet/jobs"
     start = Facet::Jobs.now
     now = start
     store = Facet::Jobs::Store.new(@database, clock: -> { now })
@@ -175,5 +175,30 @@ class JobsRuntimeTest < Minitest::Test
       refute exit_status.success?
       assert_includes output, "Job commands require Application.jobs and Application.database(build, args)"
     end
+  end
+
+  def test_job_hooks_without_the_jobs_runtime_fail_as_unconfigured
+    require_relative "../framework/build_routes"
+    FileUtils.mkdir_p(File.join(@directory, "build"))
+    File.write(File.join(@directory, "application.rb"), <<~APP)
+      module Application
+        def self.jobs
+          {}
+        end
+
+        def self.database(_build, _arguments)
+          raise "Database must not open"
+        end
+
+        def self.operations(_build, _arguments)
+          raise "HTTP must not start"
+        end
+      end
+    APP
+    BuildRoutes.new(@directory).run
+    command = [RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), File.join(@directory, "build", "server.rb")]
+    output, exit_status = Open3.capture2e(*command, "jobs", "list")
+    refute exit_status.success?
+    assert_includes output, 'require "facet/jobs"'
   end
 end

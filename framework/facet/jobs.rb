@@ -1,4 +1,5 @@
 require "json"
+require_relative "jobs/commands"
 require_relative "jobs/store"
 
 module Facet
