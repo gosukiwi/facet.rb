@@ -146,6 +146,12 @@ Apps can enqueue database-backed jobs from an operation and run them in a
 separate process with `./build/server worker`. See the [background jobs
 guide](docs/jobs.md) for schema setup, transaction usage, and operating workers.
 
+## Reporting
+
+Facet emits structured JSON events for HTTP requests and background jobs.
+See the [reporting guide](docs/reporting.md) for request IDs, log levels,
+and configuring an error reporter.
+
 ## App tests
 
 Put named tests in `*_test.rb` files under `test/operations/`, `test/routes/`,

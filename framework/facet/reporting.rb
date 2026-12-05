@@ -10,6 +10,10 @@ module Facet
       @config ||= Config.new
     end
 
+    def self.exception_class(error)
+      error.class.name.to_s.byteslice(0, 128).dup.force_encoding("UTF-8").scrub("").freeze
+    end
+
     class Config
       LEVELS = {"debug" => 0, "info" => 1, "warn" => 2, "error" => 3}.freeze
       VALUE_BYTES = 256

@@ -92,8 +92,9 @@ FACET_ENV=production ./build/server worker
 
 Each worker runs one job at a time. Run additional worker processes when you
 need more concurrency. Ordinary polling and lease renewals are quiet. Use
-the completed job history below when investigating failures. Worker processes
-accept these settings in seconds.
+[structured reporting](reporting.md#background-jobs) or the completed job
+history below when investigating failures. Worker processes accept these
+settings in seconds.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
@@ -135,8 +136,7 @@ Run these commands with the same database configuration as the worker.
 to show only terminal failures. A handler exception is recorded by class in a
 short summary. Exception messages and job arguments are excluded from the
 history output. Facet clears the stored argument payload when a job succeeds
-or reaches terminal failure. Structured worker reporting is tracked
-separately in [issue #75](https://github.com/gosukiwi/facet.rb/issues/75).
+or reaches terminal failure.
 
 `prune` deletes old completed rows in batches and returns a JSON count.
 It keeps successes for 24 hours and terminal failures for seven days by

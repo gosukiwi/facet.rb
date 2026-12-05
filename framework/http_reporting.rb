@@ -27,8 +27,7 @@ module HTTP
       fields = {"request_id" => @id, "method" => @method, "route" => @route,
                 "status" => status, "duration_ms" => duration}
       if error
-        name = error.class.name.to_s.byteslice(0, 128).dup.force_encoding("UTF-8").scrub("").freeze
-        fields["exception_class"] = name
+        fields["exception_class"] = Facet::Reporting.exception_class(error)
         @config.report(error, fields.merge("event" => "request"))
       end
       fields["query"] = @query unless @query.empty?

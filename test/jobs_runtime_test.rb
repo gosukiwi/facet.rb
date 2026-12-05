@@ -4,6 +4,7 @@ require "open3"
 require "sqlite3"
 require "timeout"
 require "tmpdir"
+require_relative "../framework/facet/reporting"
 
 class JobsRuntimeTest < Minitest::Test
   class BusyObservingDatabase
@@ -279,13 +280,91 @@ class JobsRuntimeTest < Minitest::Test
     handlers = {"record" => ->(operations, arguments) { operations << arguments.fetch("message") }}
     worker = Facet::Jobs::Worker.new(store, handlers, outcomes, poll_seconds: 1, lease_seconds: 60, renew_seconds: 15)
 
-    3.times { assert worker.work_once }
+    reports = []
+    with_reporting(->(error, context) { reports << [error, context]; raise "reporter private payload" }) do
+      output, errors = capture_io { 3.times { assert worker.work_once } }
+      assert_empty errors
+      records = output.lines.map { |line| JSON.parse(line) }
+      assert_equal %w[job reporter_failed job reporter_failed], records.map { |record| record["event"] }
+      assert_equal [[nil, "invalid_arguments"], [nil, "invalid_arguments"]],
+        reports.map { |error, context| [error, context["failure_reason"]] }
+      refute_includes output, "private payload"
+      refute_includes output, "secret payload"
+    end
     assert_equal ["valid"], outcomes
     assert_equal [
       ["failed", nil, "Job arguments are not a JSON object"],
       ["failed", nil, "Job arguments are not a JSON object"],
       ["succeeded", nil, ""]
     ], @database.execute("SELECT status, arguments_json, last_error FROM facet_jobs ORDER BY id")
+  end
+
+  def test_worker_leaves_attempt_reporting_to_recovery_when_acknowledgement_is_stale
+    require_relative "../framework/facet/jobs"
+    now = 100
+    store = Facet::Jobs::Store.new(@database, clock: -> { now })
+    id = store.enqueue("record", "{}", now: now, available_at: now)
+    handlers = {"record" => ->(_operations, _arguments) { now += 50 }}
+    worker = Facet::Jobs::Worker.new(store, handlers, nil, poll_seconds: 1, lease_seconds: 0.05, renew_seconds: 0.02)
+    with_reporting(->(_error, _context) { flunk "unexpected reporter call" }, level: :debug) do
+      output, = capture_io { assert worker.work_once }
+      assert_empty output
+      assert_equal [["running", 1]], @database.execute("SELECT status, attempt FROM facet_jobs")
+
+      output, = capture_io do
+        refute worker.work_once
+        refute worker.work_once
+      end
+      assert_equal ["warn", "job", id, 1, "retry", nil, "lease_expired"],
+        JSON.parse(output).values_at("level", "event", "job_id", "attempt", "outcome", "duration_ms", "failure_reason")
+    end
+  end
+
+  def test_worker_command_reports_a_renewal_failure_and_exits_without_raw_exception_output
+    require_relative "../framework/facet/jobs"
+    queue = Facet::Jobs::Store.new(@database)
+    queue.enqueue("record", "{}", now: 0, available_at: 0)
+    failure = IOError.new("private renewal payload")
+    renewal_failed = Queue.new
+    database = @database
+    execute = database.method(:execute)
+    database.define_singleton_method(:execute) do |sql, parameters|
+      if sql.start_with?("UPDATE facet_jobs SET lease_expires_at")
+        renewal_failed << true
+        raise failure
+      end
+      execute.call(sql, parameters)
+    end
+    handlers = {"record" => ->(_operations, _arguments) { renewal_failed.pop }}
+    reports = []
+    with_reporting(->(error, context) { reports << [error, context]; raise "private reporter payload" }) do
+      keys = %w[FACET_JOBS_LEASE_SECONDS FACET_JOBS_RENEW_SECONDS]
+      previous = ENV.values_at(*keys)
+      term = Signal.trap("TERM", "DEFAULT")
+      interrupt = Signal.trap("INT", "DEFAULT")
+      begin
+        ENV[keys[0]] = "1"
+        ENV[keys[1]] = "0.01"
+        output, errors = capture_io do
+          status = assert_raises(SystemExit) do
+            Timeout.timeout(3) { Facet::Jobs.run_command(["worker"], ->(_args) { database }, -> { handlers }, ->(_args) {}) }
+          end
+          refute status.success?
+        end
+        assert_empty errors
+        event, reporter_failed = output.lines.map { |line| JSON.parse(line) }
+        assert_equal ["error", "worker_error", "run", "IOError"],
+          event.values_at("level", "event", "phase", "exception_class")
+        assert_equal({"level" => "error", "event" => "reporter_failed"}, reporter_failed)
+        assert_equal [[failure, event.reject { |key, _| key == "level" }]], reports
+        assert_same failure, reports.first[0]
+        refute_includes output, "private"
+      ensure
+        keys.zip(previous) { |key, value| ENV[key] = value }
+        Signal.trap("TERM", term)
+        Signal.trap("INT", interrupt)
+      end
+    end
   end
 
   def test_worker_does_not_start_a_handler_when_the_lease_expires_during_payload_preparation
@@ -394,6 +473,14 @@ class JobsRuntimeTest < Minitest::Test
   end
 
   private
+
+  def with_reporting(reporter, level: :info)
+    previous = Facet::Reporting.config
+    Facet::Reporting.configure(Facet::Reporting::Config.new(level: level, reporter: reporter))
+    yield
+  ensure
+    Facet::Reporting.configure(previous)
+  end
 
   def async
     Thread.new do

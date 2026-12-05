@@ -5,6 +5,8 @@ require_relative "database"
 
 module Application
   def self.database(build, args)
+    raise "private-startup" if ENV["FACET_TEST_WORKER_FAILURE"] == "1"
+
     JobsTestDatabase.open(build, args)
   end
 
@@ -14,6 +16,18 @@ module Application
 
   def self.jobs
     {"deliver" => ->(operations, args) { operations.deliver(args) }}
+  end
+
+  def self.reporting
+    Facet::Reporting::Config.new(level: ENV.fetch("FACET_TEST_REPORTING_LEVEL", "info"), reporter: ->(error, context) {
+      klass = nil
+      original = false
+      if error
+        klass = error.class.name
+        original = ["Fixture failure for private-attempt", "private-startup"].include?(error.message)
+      end
+      puts JSON.generate({"context" => context, "exception_class" => klass, "original_error" => original})
+    })
   end
 end
 
