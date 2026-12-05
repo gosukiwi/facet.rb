@@ -1,21 +1,34 @@
 export function componentRequest(root, lifetime, deliver) {
-  let pending;
-  lifetime.addEventListener("abort", () => pending?.abort(), { once: true });
+  let pendingGet;
+  let pendingPost;
+  lifetime.addEventListener("abort", () => {
+    pendingGet?.abort();
+    pendingPost?.abort();
+  }, { once: true });
 
   return async function dispatch(request) {
-    pending?.abort();
-    if (!request || lifetime.aborted) return;
+    const isPost = request?.type === "post";
+    if (isPost) {
+      if (pendingPost || lifetime.aborted) return;
+    } else {
+      pendingGet?.abort();
+      if (!request || request.type === "cancel" || lifetime.aborted) return;
+    }
     const controller = new AbortController();
-    pending = controller;
+    if (isPost) pendingPost = controller;
+    else pendingGet = controller;
     let status = 0;
     let body = null;
     try {
       const url = new URL(request.url, root.baseURI);
-      for (const [key, value] of Object.entries(request.query)) url.searchParams.set(key, value);
+      if (!isPost) for (const [key, value] of Object.entries(request.query)) url.searchParams.set(key, value);
       if (url.origin === root.ownerDocument.location.origin && /^https?:$/.test(url.protocol)) {
-        const response = await fetch(url, {
-          headers: { Accept: "application/json" }, redirect: "error", signal: controller.signal,
-        });
+        const options = { headers: { Accept: "application/json" }, redirect: "error", signal: controller.signal };
+        if (isPost) {
+          options.method = "POST";
+          options.body = new URLSearchParams(request.fields);
+        }
+        const response = await fetch(url, options);
         if (response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() === "application/json") {
           body = await response.json();
           status = response.status;
@@ -24,8 +37,10 @@ export function componentRequest(root, lifetime, deliver) {
     } catch (error) {
       if (!controller.signal.aborted) console.error(error);
     }
+    if (isPost) {
+      if (pendingPost === controller) pendingPost = undefined;
+    } else if (pendingGet === controller) pendingGet = undefined;
     if (controller.signal.aborted || !root.isConnected) return;
-    pending = undefined;
     deliver(request.handler, status, body);
   };
 }

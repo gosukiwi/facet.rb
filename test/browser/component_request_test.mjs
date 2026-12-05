@@ -47,3 +47,59 @@ for (const action of ["clear", "unmount"]) {
     assert.equal(ui.pending[0].signal.aborted, true);
   });
 }
+
+test("POST is independent of GET, ignores duplicates, and permits another after a response", async t => {
+  const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
+  const lifetime = new AbortController();
+  const pending = [];
+  const deliveries = [];
+  t.mock.method(globalThis, "fetch", (url, options) => new Promise(resolve => pending.push({ url, options, resolve })));
+  const dispatch = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
+  const first = dispatch({ type: "post", url: "/save", fields: { name: "a b" }, handler: "saved" });
+  await dispatch({ type: "post", url: "/duplicate", fields: {}, handler: "saved" });
+  const get = dispatch({ type: "get", url: "/find", query: {}, handler: "found" });
+  assert.equal(pending.length, 2);
+  assert.equal(pending[0].options.method, "POST");
+  assert.equal(pending[0].options.body.toString(), "name=a+b");
+  pending[0].resolve(Response.json({ error: "invalid" }, { status: 422 }));
+  pending[1].resolve(Response.json({ ok: true }));
+  await Promise.all([first, get]);
+  assert.deepEqual(deliveries, [["saved", 422, { error: "invalid" }], ["found", 200, { ok: true }]]);
+  const next = dispatch({ type: "post", url: "/next", fields: {}, handler: "saved" });
+  pending[2].resolve(Response.json({ ok: true }));
+  await next;
+});
+
+test("POST failures deliver status zero, and unmount suppresses a pending response", async t => {
+  const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
+  const lifetime = new AbortController();
+  const deliveries = [];
+  let finish;
+  t.mock.method(globalThis, "fetch", () => new Promise(resolve => { finish = resolve; }));
+  const dispatch = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
+  await dispatch({ type: "post", url: "https://other.example/", fields: {}, handler: "saved" });
+  assert.deepEqual(deliveries, [["saved", 0, null]]);
+  const post = dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
+  lifetime.abort();
+  finish(Response.json({ ok: true }));
+  await post;
+  assert.equal(deliveries.length, 1);
+});
+
+test("canceling a GET leaves a pending POST active", async t => {
+  const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
+  const lifetime = new AbortController();
+  const pending = [];
+  const deliveries = [];
+  t.mock.method(globalThis, "fetch", (_url, options) => new Promise(resolve => pending.push({ options, resolve })));
+  const dispatch = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
+  const post = dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
+  const get = dispatch({ type: "get", url: "/search", query: {}, handler: "found" });
+  await dispatch({ type: "cancel" });
+  assert.equal(pending[0].options.signal.aborted, false);
+  assert.equal(pending[1].options.signal.aborted, true);
+  pending[0].resolve(Response.json({ ok: true }));
+  pending[1].resolve(Response.json({ old: true }));
+  await Promise.all([post, get]);
+  assert.deepEqual(deliveries, [["saved", 200, { ok: true }]]);
+});

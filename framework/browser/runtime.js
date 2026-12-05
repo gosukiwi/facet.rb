@@ -78,12 +78,12 @@ function mountEvents(root, signal) {
   let previous;
   let connection;
   const pendingForms = new WeakSet();
-  const dispatchGet = componentRequest(root, signal, deliver);
+  const dispatchRequest = componentRequest(root, signal, deliver);
 
-  function runRequestedGet() {
+  function runRequestedCommands() {
     const { ruby, handle } = connection;
     const command = readOutput(ruby, ruby.request(handle));
-    if (command) dispatchGet(JSON.parse(command)).catch(console.error);
+    if (command) for (const request of JSON.parse(command)) dispatchRequest(request).catch(console.error);
   }
 
   function deliver(handler, status, body) {
@@ -95,7 +95,7 @@ function mountEvents(root, signal) {
     const pointer = ruby.update(handle, writeInput(ruby, payload));
     const result = JSON.parse(readOutput(ruby, pointer));
     patch(result.markup, morphdom);
-    runRequestedGet();
+    runRequestedCommands();
     if (result.location) {
       const destination = new URL(result.location, location.href);
       if (destination.origin === location.origin) location.assign(destination);
@@ -146,7 +146,7 @@ function mountEvents(root, signal) {
       const { ruby, handle, morphdom } = state;
       const pointer = ruby.update(handle, writeInput(ruby, payload));
       patch(readOutput(ruby, pointer), morphdom);
-      runRequestedGet();
+      runRequestedCommands();
     }).catch(console.error);
   }
 
@@ -186,7 +186,7 @@ function mountEvents(root, signal) {
       throw error;
     }
     connection = { ruby, handle, morphdom: library.default };
-    runRequestedGet();
+    runRequestedCommands();
     return connection;
   });
   ready.catch(console.error);
