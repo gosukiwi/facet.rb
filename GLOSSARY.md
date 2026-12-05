@@ -5,7 +5,7 @@
 | RBX | Ruby source with embedded markup. Facet compiles RBX expressions into Ruby that renders HTML. |
 | Page | A `page.rbx` view that supplies the GET response at its directory's route. |
 | Layout | A `layout.rbx` view that wraps pages in its route subtree. |
-| Route handler | A GET or POST method in a `route.rb` module. It returns a `Response`. |
+| Route handler | A GET, POST, PUT, PATCH, or DELETE method in a `route.rb` module. It returns a `Response`. |
 | Dynamic segment | A directory such as `[id]` that captures part of the URL in the route parameters. |
 | Client component | A class declared in a `.client.rbx` file. It renders initial HTML on the server and handles browser events through compiled WebAssembly. Each mounted instance has its own Ruby state. |
 | Component request | A mounted client component sending a same-origin HTTP request with the response delivered to a named Ruby method. |

@@ -374,6 +374,26 @@ class RoutesTest < Minitest::Test
     assert_equal 400, dispatch("GET", "/items/%FF").first
   end
 
+  def test_write_methods_dispatch_to_dynamic_routes
+    write("app/items/[id]/route.rb", <<~RUBY)
+      module ItemRoute
+        def self.put(operations, params, form)
+          Response.json([operations, params["id"], form["id"]], 201)
+        end
+        def self.patch(operations, params, form, request)
+          Response.json([params["id"], form["id"], request.accepts_json?], 202)
+        end
+        def self.delete(operations, params, form)
+          Response.json([params["id"], form["id"]], 200)
+        end
+      end
+    RUBY
+    build!
+    assert_equal ["repository", "a/b", "field"], JSON.parse(dispatch("PUT", "/items/a%2Fb", {"id" => "field"})[2])
+    assert_equal ["a/b", "field", true], JSON.parse(dispatch("PATCH", "/items/a%2Fb", {"id" => "field"}, accept: "application/json")[2])
+    assert_equal ["a/b", nil], JSON.parse(dispatch("DELETE", "/items/a%2Fb")[2])
+  end
+
   def test_plain_post_gets_operations_path_params_and_form_data
     write("app/items/[id]/route.rb", <<~RUBY)
       module ItemRoute

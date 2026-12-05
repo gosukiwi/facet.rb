@@ -1,0 +1,44 @@
+require "minitest/autorun"
+require "socket"
+require "tmpdir"
+require "json"
+require_relative "../framework/test_server"
+
+class WriteRoutesTest < Minitest::Test
+  def test_compiled_write_routes_over_http
+    skip "Set SPINEL_DIR for the compiled route test" unless ENV["SPINEL_DIR"]
+
+    app = File.expand_path("fixtures/write_routes", __dir__)
+    Dir.mktmpdir("facet-write-routes") do |workspace|
+      Facet::TestServer.new(app, workspace).run do |origin|
+        host = origin.delete_prefix("http://")
+        cases = [
+          ["PUT", "id=first&id=second", 201, ["fixture", "a/b", ["first", "second"], "yes", true]],
+          ["PATCH", "id=hello%2Bworld", 202, ["a/b", "hello+world"]],
+          ["DELETE", nil, 200, ["a/b", []]]
+        ]
+        cases.each do |method, body, status, expected|
+          headers = ["#{method} /items/a%2Fb HTTP/1.1", "Host: #{host}", "Origin: #{origin}",
+                     "Accept: application/json", "Cookie: token=yes", "Connection: close"]
+          headers.concat(["Content-Type: application/x-www-form-urlencoded", "Content-Length: #{body.bytesize}"]) if body
+          result = request(host, headers.join("\r\n") + "\r\n\r\n" + body.to_s)
+          assert_equal status, result[0]
+          assert_equal expected, JSON.parse(result[1])
+        end
+        status, = request(host, "DELETE /items/a HTTP/1.1\r\nHost: #{host}\r\nConnection: close\r\n\r\n")
+        assert_equal 403, status
+      end
+    end
+  end
+
+  private
+
+  def request(host, data)
+    _, port = host.split(":")
+    TCPSocket.open("127.0.0.1", port.to_i) do |socket|
+      socket.write(data)
+      head, body = socket.read.split("\r\n\r\n", 2)
+      [head.split(" ")[1].to_i, body]
+    end
+  end
+end

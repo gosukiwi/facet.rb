@@ -51,7 +51,7 @@ for the production settings.
 
 The file router discovers `page.rbx`, `layout.rbx`, and `route.rb` inside `app/`. Use a directory such as `[id]` for a dynamic URL segment. Views import components with literal `require_relative` paths including the `.rbx` extension. RBX escapes interpolated text and attribute values.
 
-A page supplies GET, and a sibling route handler can supply POST at the same URL. Plain Ruby handlers can also supply GET. Each HTTP method has one handler per route. For example, `app/health/route.rb` can return a text response:
+A page supplies GET, and a sibling route handler can supply POST, PUT, PATCH, or DELETE at the same URL. Plain Ruby handlers can also supply GET. Each HTTP method has one handler per route. For example, `app/health/route.rb` can return a text response:
 
 ```ruby
 require "facet"
@@ -63,7 +63,7 @@ module HealthRoute
 end
 ```
 
-Facet passes the app's operations object and route parameters to handlers. POST handlers also receive URL-encoded form data. An optional final `Request` argument exposes cookies and content negotiation. Handlers can return HTML, text, JSON, or a redirect.
+Facet passes the app's operations object and route parameters to handlers. POST, PUT, PATCH, and DELETE handlers also receive URL-encoded form data separately from path parameters. PUT and PATCH require an explicit Content-Length and `application/x-www-form-urlencoded` Content-Type, even for an empty body. DELETE may omit both headers for an empty body; a nonempty body uses the same form rules. All write requests require the configured Origin. An optional final `Request` argument exposes cookies, content negotiation, and sessions. Handlers can return HTML, text, JSON, or a redirect.
 
 Applications can opt into durable sessions by providing a store through
 `Application.session_config`. See the [session API and store contract](docs/framework.md#sessions).
