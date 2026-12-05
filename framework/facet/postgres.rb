@@ -36,10 +36,6 @@ module Facet
       rows
     end
 
-    def get_first_row(sql, params = [])
-      execute(sql, params).first
-    end
-
     def transaction
       if @in_transaction || @connection.transaction_status != PG::PQTRANS_IDLE
         raise "PostgreSQL transactions cannot be nested"

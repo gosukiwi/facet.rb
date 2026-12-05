@@ -124,10 +124,10 @@ For PostgreSQL, run `facet migrate` from the source app directory with a
 
 Open connections with `Facet::Postgres.open(url)` (require `facet/postgres`) or
 `Facet::SQLite.open(path)` (require `facet/sqlite`). Repositories can share
-`execute(sql, parameters)`, `get_first_row(sql, parameters)`, and
-`transaction { ... }`; PostgreSQL SQL uses `$1`, `$2`, and so on for parameters.
-The PostgreSQL adapter returns rows as arrays of text values, with SQL NULL
-represented by `nil`; `get_first_row` returns the first row or `nil`. Its
+`execute(sql, parameters)` and `transaction { ... }`; use
+`execute(sql, parameters).first` to get the first row or `nil`. PostgreSQL SQL
+uses `$1`, `$2`, and so on for parameters. The PostgreSQL adapter returns rows as
+arrays of text values, with SQL NULL represented by `nil`. Its
 `transaction` commits when the block completes, rolls back on failure, and
 returns the block’s value.
 

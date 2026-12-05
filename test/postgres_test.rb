@@ -63,7 +63,7 @@ class PostgresTest < Minitest::Test
     facet = Thread.new do
       db = Facet::Postgres.open(url)
       begin
-        db.get_first_row("SHOW application_name").first
+        db.execute("SHOW application_name").first.first
       ensure
         db.close
       end

@@ -10,12 +10,12 @@ end
 def check_postgres_connection(url, tls)
   db = Facet::Postgres.open(url)
   begin
-    row = db.get_first_row("SELECT $1::text, $2::int, $3::text, $4::bool", [nil, 7, "", false])
+    row = db.execute("SELECT $1::text, $2::int, $3::text, $4::bool", [nil, 7, "", false]).first
     raise "Incorrect bind result" unless row == [nil, "7", "", "f"]
-    raise "Unexpected row" unless db.get_first_row("SELECT 1 WHERE FALSE").nil?
+    raise "Unexpected row" unless db.execute("SELECT 1 WHERE FALSE").first.nil?
 
     raise "Missing zero-column rows" unless db.execute("SELECT FROM generate_series(1, 2)") == [[], []]
-    raise "Missing first zero-column row" unless db.get_first_row("SELECT FROM generate_series(1, 2)") == []
+    raise "Missing first zero-column row" unless db.execute("SELECT FROM generate_series(1, 2)").first == []
     begin
       db.execute("SELECT FROM generate_series(1, 2) AS id WHERE 1 / (2 - id) > 0")
       raise "Expected a division error"
@@ -27,10 +27,10 @@ def check_postgres_connection(url, tls)
     raise "Missing rows from zero-column table" unless db.execute("TABLE facet_pg_no_columns") == [[], []]
 
     payload = "é" * 40_000
-    echoed = db.get_first_row("SELECT $1::text", [payload])
+    echoed = db.execute("SELECT $1::text", [payload]).first
     raise "Incomplete request or response" unless echoed.first.b == payload.b
 
-    ssl = db.get_first_row("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+    ssl = db.execute("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()").first
     raise "Incorrect transport" unless ssl == [tls ? "t" : "f"]
 
     db.execute("CREATE TEMP TABLE facet_pg_test (id int PRIMARY KEY)")

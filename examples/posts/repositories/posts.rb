@@ -27,29 +27,29 @@ class PostsRepository
   end
 
   def find_visible(id, author_id)
-    row = @db.get_first_row("SELECT #{COLUMNS} FROM posts WHERE id = $1 AND (published = 1 OR author_id = $2)", [id, author_id])
+    row = @db.execute("SELECT #{COLUMNS} FROM posts WHERE id = $1 AND (published = 1 OR author_id = $2)", [id, author_id]).first
     return nil if row.nil?
 
     post(row)
   end
 
   def insert(author_id, title, body)
-    row = @db.get_first_row("INSERT INTO posts (author_id, title, body) VALUES ($1, $2, $3) RETURNING id", [author_id, title, body])
+    row = @db.execute("INSERT INTO posts (author_id, title, body) VALUES ($1, $2, $3) RETURNING id", [author_id, title, body]).first
     row[0].to_i
   end
 
   def publish(id, author_id)
-    row = @db.get_first_row("UPDATE posts SET published = 1 WHERE id = $1 AND author_id = $2 RETURNING id", [id, author_id])
+    row = @db.execute("UPDATE posts SET published = 1 WHERE id = $1 AND author_id = $2 RETURNING id", [id, author_id]).first
     !row.nil?
   end
 
   def update(id, author_id, title, body)
-    row = @db.get_first_row("UPDATE posts SET title = $1, body = $2 WHERE id = $3 AND author_id = $4 RETURNING id", [title, body, id, author_id])
+    row = @db.execute("UPDATE posts SET title = $1, body = $2 WHERE id = $3 AND author_id = $4 RETURNING id", [title, body, id, author_id]).first
     !row.nil?
   end
 
   def delete(id, author_id)
-    row = @db.get_first_row("DELETE FROM posts WHERE id = $1 AND author_id = $2 RETURNING id", [id, author_id])
+    row = @db.execute("DELETE FROM posts WHERE id = $1 AND author_id = $2 RETURNING id", [id, author_id]).first
     !row.nil?
   end
 

@@ -8,7 +8,7 @@ class SQLiteContractTest < Minitest::Test
       db.execute("CREATE TABLE items (value, optional)")
       result = db.transaction do
         db.execute("INSERT INTO items VALUES ($1, $2)", [42, nil])
-        assert_equal [42, nil], db.get_first_row("SELECT value, optional FROM items WHERE value = $1", [42])
+        assert_equal [42, nil], db.execute("SELECT value, optional FROM items WHERE value = $1", [42]).first
         :committed
       end
       assert_equal :committed, result
