@@ -103,6 +103,7 @@ class BuildRoutes
     entry += imports.map { |path| "require_relative #{path.dump}" }.join("\n")
     entry += "\n"
     entry += migration
+    entry += jobs_entry(operations_build)
     entry += route_lines.join("\n")
     entry += <<~RUBY
 
@@ -149,6 +150,35 @@ class BuildRoutes
           raise "SQLite migrations require Application.database(build, args). For PostgreSQL, run facet migrate with a PostgreSQL URL."
         end
         exit
+      end
+
+    RUBY
+  end
+
+  def jobs_entry(operations_build)
+    <<~RUBY
+      require "facet/jobs/commands"
+
+      if ARGV.first == "worker" || ARGV.first == "jobs"
+        if Application.respond_to?(:jobs)
+          if Application.respond_to?(:database)
+            if ARGV.first == "worker"
+              args = ARGV.drop(1)
+              Facet::Jobs.run_worker(Application.public_send(:database, #{operations_build}, args),
+                                     Application.public_send(:jobs), Application.operations(#{operations_build}, args))
+            elsif ARGV[1] == "list"
+              failed_only = ARGV[2] == "--failed"
+              args = ARGV.drop(failed_only ? 3 : 2)
+              Facet::Jobs.list(Application.public_send(:database, #{operations_build}, args), failed_only)
+            elsif ARGV[1] == "prune"
+              Facet::Jobs.prune(Application.public_send(:database, #{operations_build}, ARGV.drop(2)))
+            else
+              abort "Usage: server jobs list [--failed] or server jobs prune"
+            end
+            exit
+          end
+        end
+        abort "Job commands require Application.jobs and Application.database(build, args)"
       end
 
     RUBY

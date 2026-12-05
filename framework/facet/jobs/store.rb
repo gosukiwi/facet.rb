@@ -2,24 +2,30 @@ require "securerandom"
 
 module Facet
   module Jobs
+    def self.now
+      (Time.now.to_f * 1_000).to_i
+    end
+
     class Store
       RETRY_DELAYS_MS = [10_000, 20_000, 40_000, 80_000].freeze
       MAX_ERROR_BYTES = 512
 
       class Claim
-        attr_reader :id, :name, :arguments_json, :attempt, :token
+        attr_reader :id, :name, :arguments_json, :attempt, :token, :lease_expires_at
 
-        def initialize(id, name, arguments_json, attempt, token)
+        def initialize(id, name, arguments_json, attempt, token, lease_expires_at)
           @id = id
           @name = name
           @arguments_json = arguments_json
           @attempt = attempt
           @token = token
+          @lease_expires_at = lease_expires_at
         end
       end
 
-      def initialize(database)
+      def initialize(database, clock: nil)
         @db = database
+        @clock = clock
       end
 
       def enqueue(name, values_json, now:, available_at:)
@@ -30,11 +36,13 @@ module Facet
         SQL
       end
 
-      def claim(now:, lease_ms:)
-        recover_expired(now)
+      def claim(now: nil, lease_ms:, stopping: nil)
+        recover_expired(timestamp(now), stopping)
 
         loop do
-          candidate = @db.execute(<<~SQL, [now]).first
+          return nil if stopping && stopping.call
+
+          candidate = @db.execute(<<~SQL, [timestamp(now)]).first
             SELECT id FROM facet_jobs
             WHERE status = 'queued' AND available_at <= $1
             ORDER BY available_at, id
@@ -42,38 +50,54 @@ module Facet
           SQL
           return nil unless candidate
 
+          id = candidate[0].to_i
           token = SecureRandom.hex(16)
-          row = @db.execute(<<~SQL, [token, now + lease_ms, candidate[0], now]).first
-            UPDATE facet_jobs
-            SET status = 'running', attempt = attempt + 1, token = $1, lease_expires_at = $2
-            WHERE id = $3 AND status = 'queued' AND available_at <= $4
-            RETURNING id, name, arguments_json, attempt
-          SQL
-          return Claim.new(row[0].to_i, row[1], row[2], row[3].to_i, token) if row
+          claimed = with_lock(id) do
+            unless stopping && stopping.call
+              current = timestamp(now)
+              deadline = current + lease_ms
+              row = @db.execute(<<~SQL, [token, deadline, id, current]).first
+                UPDATE facet_jobs
+                SET status = 'running', attempt = attempt + 1, token = $1, lease_expires_at = $2
+                WHERE id = $3 AND status = 'queued' AND available_at <= $4
+                RETURNING name, arguments_json, attempt
+              SQL
+              Claim.new(id, row[0], row[1], row[2].to_i, token, deadline) if row
+            end
+          end
+          return claimed if claimed
         end
       end
 
-      def renew(claim, now:, lease_ms:)
-        !@db.execute(<<~SQL, [now + lease_ms, claim.id, claim.token, now]).empty?
-          UPDATE facet_jobs SET lease_expires_at = $1
-          WHERE id = $2 AND token = $3 AND status = 'running' AND lease_expires_at > $4
-          RETURNING id
-        SQL
+      def renew(claim, now: nil, lease_ms:)
+        with_lock(claim.id, claim.token) do
+          current = timestamp(now)
+          !@db.execute(<<~SQL, [current + lease_ms, claim.id, claim.token, current]).empty?
+            UPDATE facet_jobs SET lease_expires_at = $1
+            WHERE id = $2 AND token = $3 AND status = 'running' AND lease_expires_at > $4
+            RETURNING id
+          SQL
+        end
       end
 
-      def succeed(claim, now:)
-        !@db.execute(<<~SQL, [now, claim.id, claim.token, now]).empty?
-          UPDATE facet_jobs
-          SET status = 'succeeded', finished_at = $1, arguments_json = NULL, token = NULL, lease_expires_at = NULL
-          WHERE id = $2 AND token = $3 AND status = 'running' AND lease_expires_at > $4
-          RETURNING id
-        SQL
+      def succeed(claim, now: nil)
+        with_lock(claim.id, claim.token) do
+          current = timestamp(now)
+          !@db.execute(<<~SQL, [current, claim.id, claim.token, current]).empty?
+            UPDATE facet_jobs
+            SET status = 'succeeded', finished_at = $1, arguments_json = NULL, token = NULL, lease_expires_at = NULL
+            WHERE id = $2 AND token = $3 AND status = 'running' AND lease_expires_at > $4
+            RETURNING id
+          SQL
+        end
       end
 
-      def fail(claim, message, now:, terminal: false)
+      def fail(claim, message, now: nil, terminal: false)
         summary = message.to_s.dup.force_encoding("UTF-8").scrub("?").gsub(/[[:cntrl:]\u2028\u2029]/, " ")
         summary = summary.byteslice(0, MAX_ERROR_BYTES).scrub("")
-        record_failure(claim.id, claim.token, claim.attempt, summary, now: now, terminal: terminal, expired: false)
+        with_lock(claim.id, claim.token) do
+          record_failure(claim.id, claim.token, claim.attempt, summary, now: timestamp(now), terminal: terminal, expired: false)
+        end
       end
 
       def list(failed_only:, limit:)
@@ -109,8 +133,36 @@ module Facet
 
       private
 
-      def recover_expired(now)
+      def timestamp(fixed_time)
+        return fixed_time if fixed_time
+        return @clock.call if @clock
+
+        Jobs.now
+      end
+
+      def with_lock(id, token = nil)
+        @db.execute("BEGIN", [])
+        committed = false
+        begin
+          # Acquire the SQLite writer lock or PostgreSQL row lock before reading the clock.
+          if token
+            @db.execute("UPDATE facet_jobs SET token = token WHERE id = $1 AND token = $2 AND status = 'running'", [id, token])
+          else
+            @db.execute("UPDATE facet_jobs SET token = token WHERE id = $1 AND status = 'queued'", [id])
+          end
+          result = yield
+          @db.execute("COMMIT", [])
+          committed = true
+          result
+        ensure
+          @db.execute("ROLLBACK", []) unless committed
+        end
+      end
+
+      def recover_expired(now, stopping)
         loop do
+          return if stopping && stopping.call
+
           row = @db.execute(<<~SQL, [now]).first
             SELECT id, token, attempt, lease_expires_at FROM facet_jobs
             WHERE status = 'running' AND lease_expires_at <= $1
