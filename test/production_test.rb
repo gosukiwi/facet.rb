@@ -57,6 +57,48 @@ class ProductionTest < Minitest::Test
     end
   end
 
+  def test_sqlite_lock_wait_does_not_block_a_second_handler
+    skip "Set SPINEL_DIR for the compiled SQLite test" unless ENV["SPINEL_DIR"]
+
+    require "sqlite3"
+    Dir.mktmpdir("facet-production-sqlite") do |directory|
+      app = File.join(directory, "source")
+      FileUtils.mkdir_p(app)
+      write_sqlite_app(app)
+      Facet::Build.new(app).run
+
+      build = File.join(directory, "release")
+      File.rename(File.join(app, "build"), build)
+      path = File.join(directory, "app.sqlite3")
+      SQLite3::Database.new(path) do |lock|
+        lock.execute("CREATE TABLE records (id INTEGER)")
+        with_server(directory, build, workers: "1", shutdown_timeout: "5",
+                    extra_env: {"FACET_HANDLERS_PER_WORKER" => "2", "SPINEL_WORKERS" => "1"}) do |_pid, port|
+          lock.execute("BEGIN IMMEDIATE")
+          writer = write_request(port)
+          wait_until { File.exist?(File.join(directory, "writing")) }
+          reader = request(port, "/health")
+          assert IO.select([reader], nil, nil, 1), "the other handler should answer while SQLite waits"
+          assert_equal [200, "healthy"], response(reader)
+          assert_nil IO.select([writer], nil, nil, 0), "the write should still be blocked"
+          lock.execute("COMMIT")
+          assert_equal [200, "written"], response(writer)
+          writer.close
+
+          lock.execute("BEGIN IMMEDIATE")
+          writer = write_request(port)
+          assert IO.select([writer], nil, nil, 4), "SQLite should stop retrying when the timeout expires"
+          assert_equal [500, "Internal server error"], response(writer)
+          assert_equal 1, lock.get_first_value("SELECT COUNT(*) FROM records")
+        ensure
+          lock.execute("ROLLBACK") if lock.transaction_active?
+          reader&.close
+          writer&.close
+        end
+      end
+    end
+  end
+
   def test_empty_search_path_looks_in_the_current_directory
     original_path = ENV["PATH"]
     ENV["PATH"] = ""
@@ -288,7 +330,7 @@ class ProductionTest < Minitest::Test
     client&.close
   end
 
-  def with_server(directory, build, workers:, shutdown_timeout:, queue_limit: "1")
+  def with_server(directory, build, workers:, shutdown_timeout:, queue_limit: "1", extra_env: {})
     port = TCPServer.open(HOST, 0) { |listener| listener.addr[1] }
     origin = "http://#{HOST}:#{port}"
     env = {
@@ -296,7 +338,7 @@ class ProductionTest < Minitest::Test
       "FACET_ORIGIN" => origin, "FACET_WORKERS" => workers, "FACET_QUEUE_LIMIT" => queue_limit,
       "FACET_QUEUE_TIMEOUT" => "2", "FACET_SHUTDOWN_TIMEOUT" => shutdown_timeout,
       "FIXTURE_DIRECTORY" => directory, "PATH" => "#{build}:#{ENV.fetch("PATH", "")}"
-    }
+    }.merge(extra_env)
     log = File.join(directory, "server.log")
     executable = File.join(File.basename(build), "server")
     pid = Process.spawn(env, [executable, "server"], chdir: directory, out: log, err: [:child, :out], pgroup: true)
@@ -376,6 +418,54 @@ class ProductionTest < Minitest::Test
 
   def monotonic
     Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  end
+
+  def write_request(port)
+    client = TCPSocket.new(HOST, port)
+    host = "#{HOST}:#{port}"
+    client.write("POST /write HTTP/1.1\r\nHost: #{host}\r\nOrigin: http://#{host}\r\n" \
+                 "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    client
+  rescue
+    client&.close
+    raise
+  end
+
+  def write_sqlite_app(app)
+    framework = File.expand_path("../framework", __dir__)
+    File.write(File.join(app, "spin.toml"), <<~TOML)
+      [package]
+      name = "facet-production-sqlite"
+      [dependencies]
+      facet = { path = #{framework.dump} }
+    TOML
+    File.write(File.join(app, "application.rb"), <<~'RUBY')
+      require "facet/sqlite"
+
+      module Application
+        def self.operations(_build, _args)
+          Facet::SQLite.open(File.join(ENV.fetch("FIXTURE_DIRECTORY"), "app.sqlite3"), busy_timeout: 2_000)
+        end
+      end
+    RUBY
+    FileUtils.mkdir_p(File.join(app, "app/health"))
+    File.write(File.join(app, "app/health/route.rb"), <<~RUBY)
+      module HealthRoute
+        def self.get(_database, _params)
+          Response.text("healthy")
+        end
+      end
+    RUBY
+    FileUtils.mkdir_p(File.join(app, "app/write"))
+    File.write(File.join(app, "app/write/route.rb"), <<~RUBY)
+      module WriteRoute
+        def self.post(database, _params, _form)
+          File.write(File.join(ENV.fetch("FIXTURE_DIRECTORY"), "writing"), "")
+          database.execute("INSERT INTO records VALUES (1)")
+          Response.text("written")
+        end
+      end
+    RUBY
   end
 
   def write_app(app)
