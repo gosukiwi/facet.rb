@@ -13,6 +13,9 @@
 | JavaScript pin | An app's association between an import name and an exact version of a browser JavaScript dependency. |
 | Element ref | A name for an HTML element within one mounted instance of a **client component**. |
 | Operations | The app-defined object returned by `Application.operations` and passed into pages and handlers. The app chooses its structure. |
+| Background job | A request to run an app operation independently of an HTTP request, at or after its scheduled time. |
+| Background worker | A process that runs available **background jobs**. |
+| Job attempt | One try by a **background worker** to run a **background job**. A job may have multiple attempts before it finishes. |
 | Runtime | The Spinel package named `facet` that provides types such as `Request` and `Response` to compiled applications. |
 | CLI | The `facet` executable that builds, tests, serves during development, and migrates the app in the current directory. |
 | Operation test | An app test that calls an operation directly in a native Spinel program. |
