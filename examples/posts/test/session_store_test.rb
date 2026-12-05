@@ -1,5 +1,7 @@
 require "minitest/autorun"
 require "sqlite3"
+require "tmpdir"
+require "timeout"
 require_relative "../application"
 
 class SessionStoreTest < Minitest::Test
@@ -28,15 +30,49 @@ class SessionStoreTest < Minitest::Test
   end
 
   def test_overlapping_updates_merge_independent_keys
-    other = PostsSessionStore.new(@db)
-    database = InterleavedDatabase.new(@db) do
-      other.update_if_active("old", {"second" => [true, 2]}, 50)
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "sessions.sqlite3")
+      guard = SQLite3::Database.new(path)
+      guard.execute("CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, data TEXT NOT NULL, expires_at INTEGER NOT NULL)")
+      guard.execute("INSERT INTO sessions VALUES (?, ?, ?)", ["old", '{"author_id":1}', 100])
+      writers = Array.new(2) { SQLite3::Database.new(path) }
+      waiting = Queue.new
+      gates = Array.new(2) { Queue.new }
+      threads = []
+      begin
+        guard.execute("BEGIN IMMEDIATE")
+        writers.each_with_index do |db, index|
+          first_contention = true
+          db.busy_handler do |_count|
+            if first_contention
+              first_contention = false
+              waiting << index
+              gates[index].pop
+            else
+              Thread.pass
+            end
+            true
+          end
+          threads << Thread.new do
+            PostsSessionStore.new(db).update_if_active("old", {"key#{index}" => [true, index]}, 50)
+          end
+        end
+        blocked = Timeout.timeout(10) { [waiting.pop, waiting.pop] }
+        assert_equal [0, 1], blocked.sort
+        guard.execute("COMMIT")
+        gates.each { |gate| gate << true }
+        Timeout.timeout(10) { threads.each(&:value) }
+        assert_equal({"data" => {"author_id" => 1, "key0" => 0, "key1" => 1}, "expires_at" => 100},
+                     PostsSessionStore.new(guard).load("old"))
+      ensure
+        guard.execute("ROLLBACK") if guard.transaction_active?
+        gates.each { |gate| gate << true }
+        threads.each { |thread| thread.kill if thread.alive? }
+        threads.each(&:join)
+        writers.each(&:close)
+        guard.close
+      end
     end
-    PostsSessionStore.new(database).update_if_active("old", {"first" => [true, 1]}, 50)
-
-    assert database.interleaved?
-    assert_equal({"author_id" => 1, "first" => 1, "second" => 2}, @store.load("old")["data"])
-    assert_equal 100, @store.load("old")["expires_at"]
   end
 
   def test_replace_rolls_back_when_new_digest_already_exists
@@ -50,28 +86,6 @@ class SessionStoreTest < Minitest::Test
     end
     assert_equal old, @store.load("old")
     assert_equal target, @store.load("target")
-  end
-
-  class InterleavedDatabase
-    def initialize(database, &interleave)
-      @database = database
-      @interleave = interleave
-    end
-
-    def interleaved?
-      @interleaved == true
-    end
-
-    def get_first_row(sql, parameters)
-      row = @database.get_first_row(sql, parameters)
-      if @interleave
-        interleave = @interleave
-        @interleave = nil
-        interleave.call
-        @interleaved = true
-      end
-      row
-    end
   end
 
 end
