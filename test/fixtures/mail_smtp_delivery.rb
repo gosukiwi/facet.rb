@@ -65,6 +65,14 @@ end
 
 begin
   delivery = Facet::Mail::SMTPDelivery.new(**options)
+  ENV["SMTP_TEST_REJECTIONS"].to_i.times do
+    begin
+      delivery.deliver(message)
+      raise "expected authentication rejection"
+    rescue Facet::Mail::DeliveryError => error
+      raise "unexpected authentication outcome: #{error.kind}/#{error.smtp_status}" unless error.kind == :permanent && error.smtp_status == 535
+    end
+  end
   raise "expected message" unless delivery.deliver(message).equal?(message)
   STDOUT.write(message.to_eml)
 rescue Facet::Mail::DeliveryError => error

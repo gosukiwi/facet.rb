@@ -62,7 +62,8 @@ module Facet
         smtp.read_timeout = @read_timeout
         begin
           smtp.start(user: @username, password: @password, authtype: @username && @auth) do |session|
-            session.send_message(eml, from, to)
+            status = reply_status(session.send_message(eml, from, to))
+            raise DeliveryError.new(:uncertain, status), cause: nil unless status == 250
           end
         rescue Net::SMTPError, OpenSSL::SSL::SSLError, SocketError, SystemCallError, IOError, Timeout::Error => error
           raise delivery_error(error, smtp.data_started), cause: nil
@@ -106,9 +107,16 @@ module Facet
         raise DeliveryError.new(:permanent), cause: nil
       end
 
+      def reply_status(response)
+        status = response&.status
+        return unless status && status.match?(/\A[2-5][0-9]{2}\z/)
+        return unless response.string.match?(/\A(?:#{status}-[^\r\n]*\n)*#{status}(?: [^\r\n]*)?\n\z/)
+
+        status.to_i
+      end
+
       def delivery_error(error, data_started)
-        status = error.response&.status if error.is_a?(Net::SMTPError)
-        code = status.to_i if status && status.match?(/\A[0-9]{3}\z/)
+        code = reply_status(error.response) if error.is_a?(Net::SMTPError)
         kind = if code && code.between?(400, 499)
           :temporary
         elsif code && code.between?(500, 599)
@@ -135,7 +143,7 @@ module Facet
 
         def ssl_socket(socket, _context)
           # Use the verified context with both TLS modes on the pinned runtime.
-          Socket.new(socket, @verified_context)
+          @tls_socket = Socket.new(socket, @verified_context)
         end
 
         def check_continue(response)
@@ -144,7 +152,11 @@ module Facet
         end
 
         def do_finish
-          super
+          begin
+            super
+          ensure
+            @tls_socket&.sysclose if RUBY_ENGINE == "spinel"
+          end
         rescue StandardError
           # QUIT and socket shutdown cannot change the result of the mail transaction.
           nil
@@ -170,6 +182,16 @@ module Facet
 
             def closed?
               to_io.closed?
+            end
+
+            def sysclose
+              return super unless closed?
+              return if @handle < 0
+
+              # Net::SMTP can close the raw socket first if TLS session startup
+              # fails. Release the native handle without writing to that fd.
+              OpenSSL::Native.discard(@handle)
+              @handle = -1
             end
           end
         else

@@ -30,13 +30,13 @@ class MailSMTPTest < Minitest::Test
       TOML
       command = File.join(app, "smtp-test")
       Facet::Build.new(app).compile_operation_test(FIXTURE, command)
-      check_delivery([command])
+      check_delivery([command], auth_rejections: 260)
     end
   end
 
   private
 
-  def check_delivery(command)
+  def check_delivery(command, auth_rejections: 0)
     output, errors, status = capture_client({}, [*command, "configuration"])
     assert status.success?, output + errors
 
@@ -67,6 +67,11 @@ class MailSMTPTest < Minitest::Test
       run_session(command, nil, trusted, ca_file, :data_rejected, :temporary, 451)
       run_session(command, nil, trusted, ca_file, :message_rejected, :permanent, 550)
       run_session(command, nil, trusted, ca_file, :message_disconnected, :uncertain)
+      if auth_rejections.positive?
+        run_session(command, "implicit_tls", trusted, ca_file, :success, :delivered, auth_rejections: auth_rejections)
+      end
+      run_session(command, nil, trusted, ca_file, :unexpected_reply, :uncertain, 221)
+      run_session(command, nil, trusted, ca_file, :malformed_positive_reply, :uncertain)
     end
   end
 
@@ -94,12 +99,14 @@ class MailSMTPTest < Minitest::Test
     context
   end
 
-  def run_session(command, mode, context, ca_file, behavior, outcome, reply = nil, system_ca: nil)
+  def run_session(command, mode, context, ca_file, behavior, outcome, reply = nil,
+      system_ca: nil, auth_rejections: 0)
     transcript = []
     received = nil
     server = TCPServer.new("127.0.0.1", 0)
     thread = Thread.new do
       begin
+        auth_rejections.times { serve_smtp(server.accept, mode, context, :auth_rejected, transcript) }
         received = serve_smtp(server.accept, mode, context, behavior, transcript)
       rescue EOFError, IOError, SystemCallError, OpenSSL::SSL::SSLError
         # A client that rejects the handshake or times out closes the connection.
@@ -109,9 +116,10 @@ class MailSMTPTest < Minitest::Test
       "FACET_ENV" => "test", "SMTP_TEST_MODE" => mode, "SMTP_TEST_CA" => ca_file,
       "SMTP_TEST_HOST" => "127.0.0.1", "SMTP_TEST_PORT" => server.addr[1].to_s,
       "SSL_CERT_FILE" => system_ca, "SSL_CERT_DIR" => nil,
-      "SMTP_TEST_LOGIN" => (behavior == :login ? "1" : nil)
+      "SMTP_TEST_LOGIN" => (behavior == :login ? "1" : nil),
+      "SMTP_TEST_REJECTIONS" => auth_rejections.to_s
     }
-    output, errors, status = capture_client(env, command)
+    output, errors, status = capture_client(env, command, timeout: auth_rejections.positive? ? 45 : 10)
     server.close
     Timeout.timeout(5) { thread.value }
     description = "#{mode || "default STARTTLS"} #{behavior} #{outcome}"
@@ -131,20 +139,20 @@ class MailSMTPTest < Minitest::Test
     elsif behavior == :login
       assert_equal LOGIN.map { |line| [line, true] }, auth, description
     else
-      assert_equal [[AUTH, true]], auth, description
+      assert_equal [[AUTH, true]] * (auth_rejections + 1), auth, description
     end
   ensure
     server.close if server && !server.closed?
     thread&.kill&.join
   end
 
-  def capture_client(env, command)
+  def capture_client(env, command, timeout: 10)
     Open3.popen3(env, *command) do |input, output, errors, process|
       input.close
       stdout = Thread.new { output.binmode.read }
       stderr = Thread.new { errors.binmode.read }
       begin
-        Timeout.timeout(10) { [stdout.value, stderr.value, process.value] }
+        Timeout.timeout(timeout) { [stdout.value, stderr.value, process.value] }
       ensure
         Process.kill("KILL", process.pid) if process.alive?
       end
@@ -206,7 +214,14 @@ class MailSMTPTest < Minitest::Test
       socket.write("550 private remote reply\r\n")
       return
     end
-    socket.write("250 queued\r\n")
+    case behavior
+    when :unexpected_reply
+      socket.write("221 private remote reply\r\n")
+    when :malformed_positive_reply
+      socket.write("250private remote reply\r\n")
+    else
+      socket.write("250 queued\r\n")
+    end
     expect.call("QUIT\r\n", "221 goodbye\r\n") unless behavior == :accepted_disconnect
     message
   ensure
