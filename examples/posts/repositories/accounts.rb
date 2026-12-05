@@ -7,6 +7,10 @@ class AccountsRepository
     @db.execute("SELECT id, salt, password_hash FROM authors WHERE email = $1", [email]).first
   end
 
+  def email_for(author_id)
+    @db.execute("SELECT email FROM authors WHERE id = $1", [author_id]).first&.first
+  end
+
   def register(email, salt, password_hash)
     id = 0
     if block_given?
