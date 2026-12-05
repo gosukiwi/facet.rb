@@ -30,8 +30,12 @@ class BuildTest < Minitest::Test
         end
 
         module HTTP
+          def self.request_concurrency
+            1
+          end
+
           def self.run(_build, _port, operations)
-            puts Routes.dispatch("GET", "/", {}, operations)
+            puts Routes.dispatch("GET", "/", {}, operations.fetch(0))
           end
         end
       RUBY

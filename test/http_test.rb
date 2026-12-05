@@ -10,6 +10,12 @@ module Routes
   def self.dispatch(method, path, form, operations, accept, cookies)
     return Response.text(Request.new(accept, cookies).cookie("session")) if path == "/cookie"
     return Response.text("ignored", 204) if path == "/no-content"
+    if path == "/held-handler"
+      operations.fetch("started") << operations.fetch("slot")
+      operations.fetch("release").pop
+      return Response.text(operations.fetch("slot"))
+    end
+    return Response.text(operations.fetch("slot")) if path == "/handler-slot"
     if path == "/tags"
       return Response.json([form["tag"], form.fetch("missing", "fallback"), form.get_all("tag"), form.get_all("missing")])
     end
@@ -286,12 +292,50 @@ class HTTPTest < Minitest::Test
     end
   end
 
+  def test_handler_pool_bounds_dispatch_and_preserves_response_order
+    started = Queue.new
+    release = Queue.new
+    operations = %w[first second].map { |slot| {"slot" => slot, "started" => started, "release" => release} }
+
+    with_server(operations) do |port|
+      host = "127.0.0.1:#{port}"
+      hold = "GET /held-handler HTTP/1.1\r\nHost: #{host}\r\n\r\n"
+      fast = "GET /handler-slot HTTP/1.1\r\nHost: #{host}\r\n\r\n"
+      TCPSocket.open("127.0.0.1", port) do |first|
+        first.write(hold + fast)
+        first_slot = started.pop
+
+        TCPSocket.open("127.0.0.1", port) do |second|
+          second.write(fast)
+          assert_includes operations.map { |slot| slot.fetch("slot") } - [first_slot], socket_response(second)[1]
+          assert_nil IO.select([first], nil, nil, 0)
+
+          second.write(hold)
+          second_slot = started.pop
+          refute_equal first_slot, second_slot
+
+          TCPSocket.open("127.0.0.1", port) do |queued|
+            queued.write(fast)
+            assert_nil IO.select([queued], nil, nil, 0.05)
+            2.times { release << true }
+            assert_equal first_slot, socket_response(first)[1]
+            assert_equal second_slot, socket_response(second)[1]
+            assert_includes %w[first second], socket_response(first)[1]
+            assert_includes %w[first second], socket_response(queued)[1]
+          end
+        end
+      end
+    ensure
+      2.times { release << true }
+    end
+  end
+
   private
 
-  def with_server
+  def with_server(operations = ["fixture"])
     listener = TCPServer.new("127.0.0.1", 0)
     port = listener.addr[1]
-    thread = Thread.new { HTTP.serve(listener, ".", "http://127.0.0.1:#{port}", "fixture", "", false) }
+    thread = Thread.new { HTTP.serve(listener, ".", "http://127.0.0.1:#{port}", operations, "", false) }
     Timeout.timeout(3) { yield port }
   ensure
     thread&.kill

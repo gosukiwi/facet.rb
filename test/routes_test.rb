@@ -14,7 +14,7 @@ class RoutesTest < Minitest::Test
     module HTTP
       def self.run(_build, _port, operations, _dev_version = nil)
         method, path, form, accept = JSON.parse(ENV.fetch("ROUTE_REQUEST"))
-        response = Routes.dispatch(method, path, form, operations, accept)
+        response = Routes.dispatch(method, path, form, operations.fetch(0), accept)
         puts JSON.generate([response.code, response.type, response.body, response.location])
       end
     end

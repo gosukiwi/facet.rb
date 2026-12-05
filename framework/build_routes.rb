@@ -82,7 +82,7 @@ class BuildRoutes
     entry += <<~RUBY
 
       port = ARGV.fetch(0, "3000").to_i
-      operations = Application.operations(#{operations_build}, ARGV.drop(1))
+      operations = Array.new(HTTP.request_concurrency) { Application.operations(#{operations_build}, ARGV.drop(1)) }
       HTTP.run(Facet::BUILD_DIR, port, operations#{", #{@dev_version.dump}" if @dev_version})
     RUBY
     File.write(File.join(@build, "server.rb"), entry)

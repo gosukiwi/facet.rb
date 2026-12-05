@@ -24,12 +24,10 @@ declared Facet runtime.
   view, and imported RBX files are compiled as needed.
 - [http.rb](../framework/http.rb) serves routes and built assets over HTTP/1.1.
   Its [connection loop](../framework/http_server.rb) waits for sockets
-  concurrently and preserves request order on each connection. Dispatch runs
-  on a single worker, so applications can share an operations object and a
-  database connection. A blocking route or database call still occupies that
-  worker. The adapter accepts up to 128 active connections, closes idle or
-  incomplete exchanges after five seconds, and closes a connection after
-  1,000 requests or when the client requests closure.
+  concurrently and preserves request order on each connection. The adapter
+  accepts up to 128 active connections, closes idle or incomplete exchanges
+  after five seconds, and closes a connection after 1,000 requests or when the
+  client requests closure. By default, it runs one route handler at a time.
 
 RBX preserves whitespace inside `<pre>` and escapes Ruby expressions there
 as it does in ordinary HTML. The bodies of `<script>` and `<style>` are
@@ -40,6 +38,21 @@ and read them from JavaScript.
 RBX compilation produces server source and an optional browser component
 descriptor. The descriptor carries the generated Ruby path, component name,
 and render owner directly to the WASM entry generator.
+
+## Concurrent request handlers
+
+Set `FACET_REQUEST_CONCURRENCY` to opt into concurrent handlers in one
+process. The default is 1 and valid values range from 1 to 128. Facet calls
+`Application.operations` once at startup for each handler slot. Return
+independent clients and connections where the application requires exclusive
+access. A slot runs one complete request at a time, including any transaction.
+Mutable module and class state is shared across slots and needs to be safe
+for concurrent access.
+
+The socket loop hands out requests as slots become available. Spinel can run
+another handler during a scheduler-aware wait. `SPINEL_WORKERS=1` lets you try
+that on one OS thread. A blocking native call can still occupy its OS worker.
+Configure service and database timeouts through the app's clients.
 
 ## Stylesheets
 

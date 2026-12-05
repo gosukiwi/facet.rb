@@ -4,10 +4,11 @@ require_relative "request"
 require_relative "form_data"
 require_relative "http_request"
 require_relative "http_server"
+require_relative "http_handlers"
 
 # HTTP/1.1 adapter for routes and built assets.
 module HTTP
-  def self.run(build, requested_port, operations, dev_version = "")
+  def self.run(build, requested_port, handler_operations, dev_version = "")
     production = ENV.fetch("FACET_ENV", "") == "production"
     bind = "127.0.0.1"
     configured_origin = ""
@@ -31,7 +32,29 @@ module HTTP
     $stdout.sync = true
     puts "Facet.rb at #{origin}"
 
-    serve(server, build, origin, operations, dev_version, production)
+    serve(server, build, origin, handler_operations, dev_version, production)
+  end
+
+  def self.request_concurrency
+    value = ENV.fetch("FACET_REQUEST_CONCURRENCY", "1")
+    unless value.match?(/\A[0-9]{1,3}\z/) && value.to_i.between?(1, MAX_CONNECTIONS)
+      raise "FACET_REQUEST_CONCURRENCY must be between 1 and #{MAX_CONNECTIONS}"
+    end
+    value.to_i
+  end
+
+  def self.route_response(head, body, build, origin, operations, dev_version, production)
+    response = head.error || dispatch(head, body, build, operations, dev_version)
+    if origin.start_with?("https://") && !response.set_cookie.empty?
+      response = response.with_cookie(response.set_cookie + "; Secure")
+    end
+    puts "request status=#{response.code}" if production
+    response
+  end
+
+  def self.route_error(error, production)
+    warn(production ? "request status=500" : error.message)
+    Response.text("Internal server error", 500)
   end
 
   def self.read_request(socket, build, origin, operations, dev_version = "", routes = Routes)
