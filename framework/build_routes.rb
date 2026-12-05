@@ -69,11 +69,12 @@ class BuildRoutes
     route_lines.concat(['    Response.text("Not found", 404)', "  end", "end", ""])
 
     entry = <<~RUBY
-      module Facet
-        BUILD_DIR = #{@runtime.dump}
-      end
-
       require "facet"
+
+      module Facet
+        EXECUTABLE = ENV["FACET_ENV"] == "production" ? HTTP::Production.executable_path($PROGRAM_NAME) : ""
+        BUILD_DIR = EXECUTABLE.empty? ? #{@runtime.dump} : File.dirname(EXECUTABLE)
+      end
 
     RUBY
     entry += imports.map { |path| "require_relative #{path.dump}" }.join("\n")
@@ -81,9 +82,19 @@ class BuildRoutes
     operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     entry += <<~RUBY
 
-      port = ARGV.fetch(0, "3000").to_i
-      operations = Application.operations(#{operations_build}, ARGV.drop(1))
-      HTTP.run(Facet::BUILD_DIR, port, operations#{", #{@dev_version.dump}" if @dev_version})
+      if ENV["FACET_ENV"] == "production"
+        #{"raise \"Production requires a release build\"" if @dev_version}
+        if ENV["FACET_WORKER"] == "1"
+          operations = Application.operations(#{operations_build}, ARGV.drop(1))
+          HTTP::ProductionWorker.run(Facet::BUILD_DIR, operations)
+        else
+          HTTP::Production.new(Facet::EXECUTABLE, ARGV).run
+        end
+      else
+        port = ARGV.fetch(0, "3000").to_i
+        operations = Application.operations(#{operations_build}, ARGV.drop(1))
+        HTTP.run(Facet::BUILD_DIR, port, operations#{", #{@dev_version.dump}" if @dev_version})
+      end
     RUBY
     File.write(File.join(@build, "server.rb"), entry)
     @views.browser_components

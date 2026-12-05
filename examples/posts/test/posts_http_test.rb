@@ -150,7 +150,7 @@ class PostsHTTPTest < Minitest::Test
     env = {"FACET_ENV" => "production", "FACET_BIND" => "127.0.0.1", "FACET_PORT" => @port.to_s,
            "FACET_ORIGIN" => @origin, "FACET_DATABASE" => @database}
     @server = IO.popen([env, [SERVER, SERVER]], err: [:child, :out])
-    assert_equal "Facet.rb at #{@origin}", @server.readline.chomp
+    assert_equal "Facet.rb at #{@origin} (4 workers)", @server.readline.chomp
   end
 
   def stop_server

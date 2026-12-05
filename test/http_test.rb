@@ -314,21 +314,21 @@ class HTTPTest < Minitest::Test
 
   def test_new_request_gets_one_completion_window_after_idle
     server, client = Socket.pair(:UNIX, :STREAM, 0)
-    connection = HTTP::Connection.new(server, ORIGIN, 0)
+    connection = HTTP::Connection.new(server, ".", ORIGIN, "fixture", "", nil, 0)
     with_clock(10.0) do
       client.write("GET /first HTTP/1.1\r\nHost: #{HOST}\r\n\r\n")
-      connection.read(".", ORIGIN, "fixture", "", false)
+      connection.read
       socket_response(client)
     end
 
     with_clock(14.0) do
       client.write("GET /next")
-      connection.read(".", ORIGIN, "fixture", "", false)
+      connection.read
       assert_equal 19.0, connection.deadline
     end
     with_clock(18.0) do
       client.write(" HTTP/1.1\r\n")
-      connection.read(".", ORIGIN, "fixture", "", false)
+      connection.read
       assert_equal 19.0, connection.deadline
     end
   ensure
@@ -338,15 +338,15 @@ class HTTPTest < Minitest::Test
 
   def test_pipelined_partial_request_keeps_its_existing_deadline
     server, client = Socket.pair(:UNIX, :STREAM, 0)
-    connection = HTTP::Connection.new(server, ORIGIN, 0)
+    connection = HTTP::Connection.new(server, ".", ORIGIN, "fixture", "", nil, 0)
     with_clock(10.0) do
       client.write("GET /first HTTP/1.1\r\nHost: #{HOST}\r\n\r\nGET /next")
-      connection.read(".", ORIGIN, "fixture", "", false)
+      connection.read
       socket_response(client)
     end
     with_clock(14.0) do
       client.write(" HTTP/1.1\r\n")
-      connection.read(".", ORIGIN, "fixture", "", false)
+      connection.read
       assert_equal 15.0, connection.deadline
     end
   ensure
@@ -360,7 +360,7 @@ class HTTPTest < Minitest::Test
     listener.define_singleton_method(:accept_nonblock) { |exception:| server }
     connections = {}
     with_clock(20.0) do
-      HTTP.accept_connection(listener, connections, ".", ORIGIN, "fixture", "", false)
+      HTTP.accept_connection(listener, connections, ".", ORIGIN, "fixture", "")
       assert_equal 25.0, connections.fetch(server.fileno).deadline
     end
   ensure
@@ -381,6 +381,7 @@ class HTTPTest < Minitest::Test
         connection = Object.new
         connection.define_singleton_method(:socket) { socket }
         connection.define_singleton_method(:deadline) { 5.0 }
+        connection.define_singleton_method(:waiting?) { false }
         connection.define_singleton_method(:writing?) { action == :write }
         connection.define_singleton_method(:read) do |*|
           if selected
@@ -413,7 +414,7 @@ class HTTPTest < Minitest::Test
         with_stub(Process, :clock_gettime, clock) do
           with_stub(IO, :select, select_ready) do
             with_stub(HTTP::Connection, :new, factory) do
-              HTTP.serve(listener, ".", ORIGIN, "fixture", "", false)
+              HTTP.serve(listener, ".", ORIGIN, "fixture", "")
             end
           end
         end
@@ -446,7 +447,7 @@ class HTTPTest < Minitest::Test
   def with_server(build = ".")
     listener = TCPServer.new("127.0.0.1", 0)
     port = listener.addr[1]
-    thread = Thread.new { HTTP.serve(listener, build, "http://127.0.0.1:#{port}", "fixture", "", false) }
+    thread = Thread.new { HTTP.serve(listener, build, "http://127.0.0.1:#{port}", "fixture", "") }
     Timeout.timeout(3) { yield port }
   ensure
     thread&.kill

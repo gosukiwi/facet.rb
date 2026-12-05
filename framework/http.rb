@@ -4,34 +4,20 @@ require_relative "request"
 require_relative "form_data"
 require_relative "http_request"
 require_relative "http_server"
+require_relative "production_worker"
+require_relative "production"
 
 # HTTP/1.1 adapter for routes and built assets.
 module HTTP
   def self.run(build, requested_port, operations, dev_version = "")
-    production = ENV.fetch("FACET_ENV", "") == "production"
-    bind = "127.0.0.1"
-    configured_origin = ""
-    if production
-      raise "Production requires a release build" unless dev_version.empty?
-      bind = ENV.fetch("FACET_BIND")
-      raise "FACET_BIND must name a bind address" if bind.strip.empty?
-      configured_origin = ENV.fetch("FACET_ORIGIN")
-      unless configured_origin.match?(%r{\Ahttps?://[a-zA-Z0-9.\-]+(:[0-9]+)?\z})
-        raise "FACET_ORIGIN must contain an HTTP(S) scheme and host with optional port"
-      end
-      port_setting = ENV.fetch("FACET_PORT")
-      unless port_setting.match?(/\A[0-9]{1,5}\z/) && port_setting.to_i.between?(1, 65535)
-        raise "FACET_PORT must be between 1 and 65535"
-      end
-      requested_port = port_setting.to_i
-    end
-    server = TCPServer.new(bind, requested_port)
+    server = TCPServer.new("127.0.0.1", requested_port)
     port = server.addr[1].to_i
-    origin = configured_origin.empty? ? "http://127.0.0.1:#{port}" : configured_origin
+    origin = "http://127.0.0.1:#{port}"
     $stdout.sync = true
     puts "Facet.rb at #{origin}"
-
-    serve(server, build, origin, operations, dev_version, production)
+    serve(server, build, origin, operations, dev_version)
+  ensure
+    server&.close
   end
 
   def self.read_request(socket, build, origin, operations, dev_version = "", routes = Routes)
@@ -48,11 +34,13 @@ module HTTP
   end
 
   def self.dispatch(head, body, build, operations, dev_version, routes = Routes)
-    method = head.method
-    path, query = head.target.split("?", 2)
     accept = head.headers.fetch("accept", "")
     cookie = head.headers.fetch("cookie", "")
+    dispatch_fields(head.method, head.target, accept, cookie, body, build, operations, dev_version, routes)
+  end
 
+  def self.dispatch_fields(method, target, accept, cookie, body, build, operations, dev_version = "", routes = Routes)
+    path, query = target.split("?", 2)
     if !dev_version.empty? && method == "GET" && path == "/__facet/version"
       return Response.text(dev_version)
     end
@@ -125,7 +113,8 @@ module HTTP
 
   REASONS = {200 => "OK", 201 => "Created", 204 => "No Content", 303 => "See Other", 304 => "Not Modified", 400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden",
                404 => "Not Found", 413 => "Content Too Large", 415 => "Unsupported Media Type",
-               417 => "Expectation Failed", 422 => "Unprocessable Content", 500 => "Internal Server Error"}.freeze
+               417 => "Expectation Failed", 422 => "Unprocessable Content", 500 => "Internal Server Error",
+               503 => "Service Unavailable"}.freeze
 
   def self.response_head(response, keep_alive)
     reason = REASONS.fetch(response.code, "")
