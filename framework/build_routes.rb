@@ -15,9 +15,8 @@ class BuildRoutes
   end
 
   def run
-    migrations = Facet::Migrate.files(@root).map do |version, path|
-      [version.to_s, File.basename(path), File.read(path)]
-    end
+    operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
+    migration = migration_entry(operations_build)
     views = Dir.glob("**/{layout,page}.rbx", base: @app).to_h do |path|
       source = File.join(@app, path)
       @views.compile(source)
@@ -74,7 +73,6 @@ class BuildRoutes
 
     executable = @dev_version ? '""' : "HTTP::Production.executable_path($PROGRAM_NAME)"
     runtime = @dev_version ? @runtime.dump : "File.dirname(EXECUTABLE)"
-    operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     entry = <<~RUBY
       require "facet"
 
@@ -86,15 +84,7 @@ class BuildRoutes
     RUBY
     entry += imports.map { |path| "require_relative #{path.dump}" }.join("\n")
     entry += "\n"
-    entry += "require \"facet/sqlite_migrations\"\n" unless migrations.empty?
-    entry += <<~RUBY
-
-      if ARGV.first == "migrate"
-        #{migration_command(migrations, operations_build)}
-        exit
-      end
-
-    RUBY
+    entry += migration
     entry += route_lines.join("\n")
     entry += <<~RUBY
 
@@ -120,20 +110,30 @@ class BuildRoutes
 
   private
 
-  def migration_command(migrations, build)
-    return "" if migrations.empty?
+  def migration_entry(operations_build)
+    migrations = Facet::Migrate.files(@root)
+    return "\nexit if ARGV.first == \"migrate\"\n\n" if migrations.empty?
 
-    entries = migrations.map { |fields| "    [#{fields.map(&:dump).join(", ")}]," }
+    entries = migrations.map do |version, path|
+      fields = [version.to_s, File.basename(path), File.read(path)]
+      "      [#{fields.map(&:dump).join(", ")}],"
+    end
     # Spinel resolves the optional hook inside the respond_to? branch at compile time.
-    [
-      "if Application.respond_to?(:database)",
-      "  Facet::SQLiteMigrations.run(Application.public_send(:database, #{build}, ARGV.drop(1)), [",
-      *entries,
-      "  ])",
-      "else",
-      '  raise "SQLite migrations require Application.database(build, args). For PostgreSQL, run facet migrate with a PostgreSQL URL."',
-      "end"
-    ].join("\n  ")
+    <<~RUBY
+      require "facet/sqlite_migrations"
+
+      if ARGV.first == "migrate"
+        if Application.respond_to?(:database)
+          Facet::SQLiteMigrations.run(Application.public_send(:database, #{operations_build}, ARGV.drop(1)), [
+      #{entries.join("\n")}
+          ])
+        else
+          raise "SQLite migrations require Application.database(build, args). For PostgreSQL, run facet migrate with a PostgreSQL URL."
+        end
+        exit
+      end
+
+    RUBY
   end
 
   def module_name(path)
