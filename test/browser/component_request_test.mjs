@@ -119,3 +119,16 @@ test("a rejected POST reports failure once without replay", async t => {
   assert.deepEqual(deliveries, [["saved", 0, null]]);
   assert.equal(calls, 1);
 });
+
+test("a synchronous GET failure cannot replace a POST queued in the same turn", async t => {
+  const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
+  const sent = [];
+  t.mock.method(globalThis, "fetch", (url) => { sent.push(url.pathname); return Promise.resolve(Response.json({ ok: true })); });
+  const dispatch = componentRequest(root, new AbortController().signal, handler => {
+    if (handler === "failed") dispatch({ type: "post", url: "/competing", fields: {}, handler: "saved" });
+  });
+  const get = dispatch({ type: "get", url: "https://other.example/", query: {}, handler: "failed" });
+  const post = dispatch({ type: "post", url: "/original", fields: {}, handler: "saved" });
+  await Promise.all([get, post]);
+  assert.deepEqual(sent, ["/original"]);
+});

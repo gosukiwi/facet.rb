@@ -37,6 +37,7 @@ export function componentRequest(root, lifetime, deliver) {
     } catch (error) {
       if (!controller.signal.aborted) console.error(error);
     }
+    await Promise.resolve();
     if (isPost) {
       if (pendingPost === controller) pendingPost = undefined;
     } else if (pendingGet === controller) pendingGet = undefined;
