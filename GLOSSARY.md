@@ -15,6 +15,7 @@
 | JavaScript pin | An app's association between an import name and an exact version of a browser JavaScript dependency. |
 | Element ref | A name for an HTML element within one mounted instance of a **client component**. |
 | Operations | The app-defined object returned by `Application.operations` and passed into pages and handlers. The app chooses its structure. |
+| Memory cache | An app-owned, per-process store for temporary values used by operations. |
 | Runtime | The Spinel package named `facet` that provides types such as `Request` and `Response` to compiled applications. |
 | CLI | The `facet` executable that builds, tests, serves during development, and migrates the app in the current directory. |
 | Operation test | An app test that calls an operation directly in a native Spinel program. |
