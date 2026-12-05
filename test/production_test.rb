@@ -139,12 +139,18 @@ class ProductionTest < Minitest::Test
   def check_handoff_past_full_worker(port)
     pids = 2.times.map do
       client = request(port, "/pid")
-      response(client).last.to_i
+      status, body = response(client)
+      assert_equal 200, status
+      pid = Integer(body, 10, exception: false)
+      assert pid&.positive?, "expected a positive worker PID, got #{body.inspect}"
+      pid
     ensure
       client&.close
     end
-    paused, running = pids
-    Process.kill("STOP", paused)
+    assert_equal 2, pids.uniq.length, "expected two different workers"
+    first, running = pids
+    Process.kill("STOP", first)
+    paused = first
 
     # The paused worker keeps its passed descriptors unread. Keep opening
     # connections until its control socket fills and confirm the other worker
@@ -154,6 +160,17 @@ class ProductionTest < Minitest::Test
         client = request(port, "/pid")
         assert IO.select([client], nil, nil, 1), "a full worker channel blocked a healthy worker"
         assert_equal [200, running.to_s], response(client)
+      ensure
+        client&.close
+      end
+    end
+
+    Process.kill("CONT", paused)
+    paused = nil
+    Timeout.timeout(3) do
+      wait_until do
+        client = request(port, "/pid")
+        response(client) == [200, first.to_s]
       ensure
         client&.close
       end
