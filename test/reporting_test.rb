@@ -41,10 +41,11 @@ class ReportingTest < Minitest::Test
     assert_equal "café", values["q"]
     assert_equal ["a\n", "b"] + ["c"] * 6, values["tag"]
     assert_equal({}, config.query_values("/other", pairs))
-    invalid = ("é" * 128 + "x").b + "\xff".b
+    invalid = ("\xff".b + ("é" * 128).b)
     value = config.query_values("/posts", [["q", invalid]])["q"]
     assert_operator value.bytesize, :<=, 256
     assert value.valid_encoding?
+    assert_equal "é" * 127, value
     assert_equal({}, Facet::Reporting::Config.new.query_values("/posts", pairs))
   end
 
@@ -53,5 +54,13 @@ class ReportingTest < Minitest::Test
     config = Facet::Reporting::Config.new(query: {"/" => keys})
     result = config.query_values("/", keys.map { |key| [key, ""] })
     assert_operator result.keys.sum(&:bytesize), :<=, 2048
+  end
+  def test_invalid_allowlisted_key_does_not_suppress_event
+    key = "\xff".b
+    config = Facet::Reporting::Config.new(query: {"/" => [key]})
+    out, = capture_io do
+      config.emit(:info, "request", {"query" => config.query_values("/", [[key, "v"]])})
+    end
+    assert_equal({"level" => "info", "event" => "request", "query" => {}}, JSON.parse(out))
   end
 end

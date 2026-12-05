@@ -45,6 +45,8 @@ module Facet
         remaining = TOTAL_BYTES
         decoded_pairs.each do |key, value|
           next unless allowed.include?(key)
+          safe_key = key.dup.force_encoding("UTF-8")
+          next unless safe_key.valid_encoding?
           next if (counts[key] || 0) >= MAX_VALUES
           break if remaining <= 0
 
@@ -57,11 +59,11 @@ module Facet
           remaining -= safe.bytesize
           count = counts[key] || 0
           if count == 0
-            result[key] = safe
+            result[safe_key] = safe
           elsif count == 1
-            result[key] = [result[key], safe]
+            result[safe_key] = [result[safe_key], safe]
           else
-            result[key] << safe
+            result[safe_key] << safe
           end
           counts[key] = count + 1
         end
