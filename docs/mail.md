@@ -28,8 +28,9 @@ module's `render` method with ordinary Ruby arguments and pass the fragment's
 Templates can import other server RBX files with literal `require_relative`
 paths. Mail views support inline styles and plain HTML. The compiler rejects
 `.client.rbx` imports, CSS module imports, and `JavaScriptImportMap` throughout
-the mail view graph. Rendering also rejects a tag that resolves to a browser
-component loaded by a web view.
+the mail view graph. During a mail render, Facet also rejects a tag that
+resolves to a browser component loaded by a web view. A shared server RBX
+component can render a browser component when called from a web view.
 
 In `mailers/welcome.rbx`:
 

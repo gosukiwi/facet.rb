@@ -60,6 +60,10 @@ class MailSMTPTest < Minitest::Test
       run_session(command, nil, trusted, nil, :login, :delivered, system_ca: ca_file)
       run_session(command, nil, trusted, ca_file, :missing_starttls, :permanent)
       run_session(command, "implicit_tls", trusted, ca_file, :stall_tls, :temporary)
+      [nil, "implicit_tls"].each do |mode|
+        run_session(command, mode, trusted, ca_file, :close_tls, :temporary)
+        run_session(command, mode, trusted, ca_file, :invalid_tls, :permanent)
+      end
       run_session(command, nil, trusted, ca_file, :stall_greeting, :temporary)
       run_session(command, "plain", nil, nil, :success, :delivered)
       run_session(command, nil, trusted, ca_file, :accepted_disconnect, :delivered)
@@ -67,6 +71,7 @@ class MailSMTPTest < Minitest::Test
       run_session(command, nil, trusted, ca_file, :data_rejected, :temporary, 451)
       run_session(command, nil, trusted, ca_file, :message_rejected, :permanent, 550)
       run_session(command, nil, trusted, ca_file, :message_disconnected, :uncertain)
+      run_session(command, nil, trusted, ca_file, :message_abrupt_disconnect, :uncertain)
       if auth_rejections.positive?
         run_session(command, "implicit_tls", trusted, ca_file, :success, :delivered, auth_rejections: auth_rejections)
       end
@@ -165,6 +170,15 @@ class MailSMTPTest < Minitest::Test
       return
     end
     upgrade = lambda do
+      if [:close_tls, :invalid_tls].include?(behavior)
+        header = socket.read(5)
+        raise EOFError unless header && header.bytesize == 5
+        record_type, _, length = header.unpack("Cnn")
+        assert_equal 22, record_type, "Expected TLS handshake record"
+        raise EOFError unless socket.read(length)&.bytesize == length
+        socket.write("not a TLS response\r\n") if behavior == :invalid_tls
+        raise EOFError
+      end
       socket = OpenSSL::SSL::SSLSocket.new(socket, context)
       socket.sync_close = true
       socket.accept
@@ -210,6 +224,10 @@ class MailSMTPTest < Minitest::Test
       message << line.sub(/\A\.\./, ".")
     end
     return if behavior == :message_disconnected
+    if behavior == :message_abrupt_disconnect
+      socket.to_io.close
+      return
+    end
     if behavior == :message_rejected
       socket.write("550 private remote reply\r\n")
       return

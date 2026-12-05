@@ -123,6 +123,9 @@ module Facet
           :permanent
         elsif data_started
           :uncertain
+        elsif error.is_a?(OpenSSL::SSL::SSLError) && error.message.end_with?("unexpected eof while reading")
+          # OpenSSL wraps a peer closing without close_notify in SSLError.
+          :temporary
         elsif error.is_a?(Net::SMTPError) || error.is_a?(OpenSSL::SSL::SSLError)
           :permanent
         else

@@ -86,19 +86,34 @@ class AppTest < Minitest::Test
       RBX
       write(app, "app/home/page.rbx", <<~RBX)
         require_relative "../../client/tally.client.rbx"
+        require_relative "../../shared/counter.rbx"
 
         module HomePage
           def self.render(_operations, _params)
-            <p>Home</p>
+            EmailScope::SharedCounter.render(interactive: true)
+          end
+        end
+      RBX
+      write(app, "shared/counter.rbx", <<~RBX)
+        module EmailScope
+          module SharedCounter
+            def self.render(interactive:)
+              if interactive
+                return <Counter />
+              end
+              <p>Server fallback</p>
+            end
           end
         end
       RBX
       write(app, "mailers/welcome.rbx", <<~RBX)
+        require_relative "../shared/counter.rbx"
+
         module EmailScope
           module WelcomeMail
-            def self.render
-              <div>
-                <Counter />
+            def self.render(interactive:)
+              return <div>
+                <SharedCounter interactive={interactive} />
               </div>
             end
           end
@@ -121,8 +136,8 @@ class AppTest < Minitest::Test
       write(app, "app/route.rb", <<~RUBY)
         module MailRoute
           def self.get(_operations, params)
-            if params["client"]
-              Response.text(EmailScope::WelcomeMail.render.markup)
+            if params["shared"]
+              Response.text(EmailScope::WelcomeMail.render(interactive: params["shared"] == "client").markup)
             else
               Response.text(PreviewScope::WelcomeMail.render.markup)
             end
@@ -132,11 +147,18 @@ class AppTest < Minitest::Test
         end
       RUBY
       write(app, "test/routes/mail_test.rb", <<~RUBY)
-        test "rejects the namespaced client but renders the sibling server component" do
+        test "shares server views across web and mail and rejects browser output in mail" do
           browser = browser_session
-          client = browser.get("/?client=1")
-          assert_includes client.body, "mailers/welcome.rbx:5: client component <Counter> is not allowed in mail views"
+          assert_includes browser.get("/home").body, 'data-ruby-component="tally"'
+
+          fallback = browser.get("/?shared=server")
+          assert_equal 200, fallback.status
+          assert_includes fallback.body, "<p>Server fallback</p>"
+
+          client = browser.get("/?shared=client")
+          assert_includes client.body, "shared/counter.rbx:5: client component <Counter> is not allowed in mail views"
           assert_equal 422, client.status
+          assert_includes browser.get("/home").body, 'data-ruby-component="tally"'
 
           preview = browser.get("/")
           assert_equal 200, preview.status
@@ -146,7 +168,7 @@ class AppTest < Minitest::Test
 
       output, status = facet_test(app, "test/routes/mail_test.rb")
       assert status.success?, output
-      assert_includes output, "PASS rejects the namespaced client but renders the sibling server component"
+      assert_includes output, "PASS shares server views across web and mail and rejects browser output in mail"
     end
   end
 

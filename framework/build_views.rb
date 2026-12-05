@@ -17,12 +17,12 @@ class BuildViews
   end
 
   def compile_mailers
-    Dir.glob("mailers/**/*.rbx", base: @root).filter_map do |path|
+    @mail_templates = Dir.glob("mailers/**/*.rbx", base: @root).filter_map do |path|
       source = File.join(@root, path)
-      next unless File.file?(source)
-
-      output = compile(File.realpath(source), mail: true)
-      output.delete_prefix("#{@build}/")
+      File.realpath(source) if File.file?(source)
+    end
+    @mail_templates.map do |source|
+      compile(source, mail: true).delete_prefix("#{@build}/")
     end
   end
 
@@ -54,8 +54,10 @@ class BuildViews
 
       @styles.import(source, line, requested)
     end
+    mail_view = @mail_templates.include?(source) ? :template : :dependency if mail
     compiled = RBX.new(File.read(source), source).compile(client: client, browser_output: browser_output,
-                                                         resolve_css: resolve_css, javascript_import_map: @javascript_import_map, mail: mail) do |requested, line|
+                                                         resolve_css: resolve_css, javascript_import_map: @javascript_import_map,
+                                                         mail: mail_view) do |requested, line|
       resolve_view_import(source, output, requested, line, mail: mail)
     end
     @client_views[client] = compiled.browser_component if client

@@ -24,7 +24,7 @@ class RBX
 
   Compilation = Data.define(:server_source, :browser_component)
 
-  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: "", mail: false, &resolve_import)
+  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: "", mail: nil, &resolve_import)
     @client = client
     @javascript_import_map = javascript_import_map
     @mail = mail
@@ -37,6 +37,7 @@ class RBX
 
     edits = Styles.new(@path, resolve_css).edits(parsed.value)
     edits.concat(import_edits(parsed.value, &resolve_import)) if resolve_import
+    edits.concat(mail_render_edits(parsed.value)) if mail == :template
     if client
       owner, render = client_render(parsed.value)
       component = Facet::BrowserComponent.new(client, browser_output, owner.constant_path.slice) if browser_output
@@ -155,6 +156,31 @@ class RBX
       replacements << [location.start_offset, location.length, resolved.dump]
     end
     replacements
+  end
+
+  def mail_render_edits(program)
+    edits = []
+    pending = [program]
+    until pending.empty?
+      node = pending.pop
+      pending.concat(node.compact_child_nodes)
+      next unless node.is_a?(Prism::DefNode) && node.name == :render
+
+      previous = "__facet_previous_mail_render"
+      previous += "_" while node.locals.include?(previous.to_sym)
+      # Preserve any rescue or ensure clauses already in the render body.
+      start = "; #{previous} = ::Fiber[:facet_mail_render]; ::Fiber[:facet_mail_render] = true; begin; "
+      finish = "; end; ensure; ::Fiber[:facet_mail_render] = #{previous}; "
+      if node.equal_loc
+        edits << [node.equal_loc.start_offset, node.equal_loc.length, start]
+        edits << [node.location.end_offset, 0, finish + "end"]
+      else
+        header = node.rparen_loc || node.parameters&.location || node.name_loc
+        edits << [header.end_offset, 0, start]
+        edits << [node.end_keyword_loc.start_offset, 0, finish]
+      end
+    end
+    edits
   end
 
   def client_render(program)
@@ -367,7 +393,7 @@ class RBX
       return render unless @mail
 
       diagnostic = "#{@path}:#{tag_line}: client component <#{name}> is not allowed in mail views"
-      return "(if #{name}.respond_to?(:facet_client_component?) then raise #{diagnostic.dump} else #{render} end)"
+      return "(if #{name}.respond_to?(:facet_client_component?) && ::Fiber[:facet_mail_render] then raise #{diagnostic.dump} else #{render} end)"
     end
 
     adapter = attributes.find { |key, _, _| key == "js_adapter" }
