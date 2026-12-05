@@ -153,7 +153,7 @@ test("a failed render discards commands before the next turn", () => {
 
 test("non-JSON and malformed JSON POST responses report failure", async t => {
   const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
-  const responses = [new Response("not JSON", { status: 422 }), new Response("{", { headers: { "Content-Type": "application/json" } })];
+  const responses = [new Response('{"ok":true}', { status: 422, headers: { "Content-Type": "text/plain" } }), new Response("{", { headers: { "Content-Type": "application/json" } })];
   const deliveries = [];
   t.mock.method(console, "error", () => {});
   t.mock.method(globalThis, "fetch", async () => responses.shift());
