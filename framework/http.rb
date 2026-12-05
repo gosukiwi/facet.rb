@@ -116,12 +116,13 @@ module HTTP
 
   def self.response_head(response, keep_alive)
     reason = REASONS.fetch(response.code, "")
-    head = "HTTP/1.1 #{response.code} #{reason}\r\nContent-Type: #{response.type}\r\n"
+    head = "HTTP/1.1 #{response.code} #{reason}\r\nContent-Type: ".b
+    head << response.type.b << "\r\n"
     head << "Content-Length: #{response.body.bytesize}\r\n" if response_has_body?(response)
     head << "X-Content-Type-Options: nosniff\r\nConnection: #{keep_alive ? 'keep-alive' : 'close'}\r\n"
-    head << "Location: #{response.location}\r\n" unless response.location.empty?
-    head << "Set-Cookie: #{response.set_cookie}\r\n" unless response.set_cookie.empty?
-    head << "Cache-Control: #{response.cache_control}\r\n" unless response.cache_control.empty?
+    head << "Location: ".b << response.location.b << "\r\n" unless response.location.empty?
+    head << "Set-Cookie: ".b << response.set_cookie.b << "\r\n" unless response.set_cookie.empty?
+    head << "Cache-Control: ".b << response.cache_control.b << "\r\n" unless response.cache_control.empty?
     head << "\r\n"
   end
 end

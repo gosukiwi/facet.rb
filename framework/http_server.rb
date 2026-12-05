@@ -118,6 +118,7 @@ module HTTP
   def self.serve(listener, build, origin, operations, dev_version, pool = nil)
     connections = {}
     listener_fd = listener.fileno
+    connection_limit = pool ? pool.connection_limit : 128
     readers = []
     writers = []
     loop do
@@ -149,7 +150,7 @@ module HTTP
       end
       break if pool && pool.stopping? && connections.empty?
 
-      readers << listener if !listener.closed? && connections.size < 128
+      readers << listener if !listener.closed? && connections.size < connection_limit
       ready = IO.select(readers, writers, nil, pool ? 0.05 : 0.25)
       next if ready.nil?
 

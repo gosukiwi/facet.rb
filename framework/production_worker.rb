@@ -37,7 +37,7 @@ module HTTP
   # Only the server thread touches connections. Slots run handlers and notify
   # the server through a pipe when their results are ready.
   class ProductionPool
-    attr_reader :reader
+    attr_reader :reader, :connection_limit
 
     def initialize(build, operations_slots)
       @stopping = false
@@ -48,6 +48,7 @@ module HTTP
       @active = 0
       @capacity = operations_slots.size
       @queue_limit = ENV.fetch("FACET_LOCAL_QUEUE_LIMIT").to_i
+      @connection_limit = 128 + @capacity + @queue_limit
       @queue_timeout = ENV.fetch("FACET_QUEUE_TIMEOUT", "2").to_i
       @threads = operations_slots.map do |operations|
         Thread.new(operations) do |slot_operations|

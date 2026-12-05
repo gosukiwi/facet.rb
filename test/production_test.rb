@@ -23,6 +23,7 @@ class ProductionTest < Minitest::Test
       File.binwrite(File.join(build, "assets/client/sample.wasm"), asset)
 
       with_server(directory, build, workers: nil, shutdown_timeout: "5") do |pid, port|
+        check_binary_response_headers(port)
         check_invalid_responses(port)
         check_pipelined_asset(port, asset)
         check_worker_ownership(port)
@@ -36,6 +37,7 @@ class ProductionTest < Minitest::Test
       Dir.glob(File.join(directory, "held-*")).each { |path| File.unlink(path) }
       File.unlink(File.join(directory, "release-holds"))
       with_server(directory, build, workers: "1", shutdown_timeout: "5") do |pid, port|
+        check_connection_headroom(port)
         check_queue_and_graceful_shutdown(directory, pid, port)
       end
 
@@ -63,6 +65,21 @@ class ProductionTest < Minitest::Test
   end
 
   private
+
+  def check_binary_response_headers(port)
+    client = request(port, "/binary_headers")
+    assert IO.select([client], nil, nil, 1), "response headers should be delivered"
+    raw = client.read
+    assert_includes raw, "Content-Type: text/plain; description=\"café\"\r\n".b
+    assert_includes raw, "Cache-Control: test=\"\xFF\"\r\n".b
+
+    follow_up = request(port, "/")
+    assert IO.select([follow_up], nil, nil, 1), "worker should remain available"
+    assert_equal [200, "ready"], response(follow_up)
+  ensure
+    client&.close
+    follow_up&.close
+  end
 
   def check_invalid_responses(port)
     client = nil
@@ -133,6 +150,23 @@ class ProductionTest < Minitest::Test
     pending&.each(&:close)
   end
 
+  def check_connection_headroom(port)
+    clients = []
+    128.times do
+      client = TCPSocket.new(HOST, port)
+      clients << client
+      client.write("GET / HTTP/1.1\r\nHost: #{HOST}:#{port}\r\n\r\n")
+      assert_equal [200, "ready"], response(client)
+    end
+
+    extra = request(port, "/")
+    assert IO.select([extra], nil, nil, 1), "worker should accept another connection with 128 idle clients"
+    assert_equal [200, "ready"], response(extra)
+  ensure
+    extra&.close
+    clients&.each(&:close)
+  end
+
   def check_queue_and_graceful_shutdown(directory, pid, port)
     held = 2.times.map { |i| request(port, "/hold?id=#{i}") }
     wait_until { held_pids(directory).length == 2 }
@@ -149,14 +183,25 @@ class ProductionTest < Minitest::Test
     File.write(File.join(directory, "release-1"), "")
     assert_equal [200, "ready"], response(waiting)
 
+    held << request(port, "/hold?id=2")
+    wait_until { File.file?(File.join(directory, "held-2")) }
+    queued = request(port, "/")
+    overflow = request(port, "/")
+    assert IO.select([overflow], nil, nil, 1), "overflow should confirm the queue is full"
+    assert_equal 503, response(overflow).first
+
     Process.kill("TERM", pid)
     wait_until { !listening?(port) }
+    assert IO.select([queued], nil, nil, 1), "shutdown should reject queued work"
+    assert_equal 503, response(queued).first
     File.write(File.join(directory, "release-holds"), "")
-    assert_equal [200, "complete"], response(held.first)
+    held.each { |client| assert_equal [200, "complete"], response(client) }
     assert Process.wait2(pid).last.success?
     assert_workers_stopped(directory)
   ensure
     waiting&.close
+    queued&.close
+    overflow&.close
     disconnected&.close unless disconnected&.closed?
     held&.each(&:close)
   end
@@ -297,6 +342,14 @@ class ProductionTest < Minitest::Test
         end
       end
     RUBY
+    FileUtils.mkdir_p(File.join(app, "app", "binary_headers"))
+    File.write(File.join(app, "app", "binary_headers", "route.rb"), <<~'FIXTURE')
+      module BinaryHeadersRoute
+        def self.get(_directory, _params)
+          Response.new(200, "text/plain; description=\"café\"", "ok", "", "", "test=\"\xFF\"".b)
+        end
+      end
+    FIXTURE
     FileUtils.mkdir_p(File.join(app, "app", "hold"))
     FileUtils.mkdir_p(File.join(app, "app", "invalid"))
     FileUtils.mkdir_p(File.join(app, "app", "pid"))
