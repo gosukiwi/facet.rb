@@ -132,10 +132,13 @@ represented by `nil`; `get_first_row` returns the first row or `nil`. Its
 returns the block’s value.
 
 PostgreSQL connections default to TLS `verify-full` in development and production,
-verifying the server certificate and hostname. Supply a trusted CA with the URL
-parameter `sslrootcert=/path/to/ca.crt`. The only supported `sslmode` values are
-`verify-full` and `disable`; use `?sslmode=disable` only for a trusted local
-server without TLS.
+verifying the server certificate and hostname. Supply a trusted PEM CA bundle
+with the URL parameter `sslrootcert=/path/to/ca.crt`. The only supported
+`sslmode` values are `verify-full` and `disable`. Use `?sslmode=disable` only
+for a trusted local server without TLS.
+
+When running Facet from an MRI tool with `PGSERVICE` set, unset it and supply the
+PostgreSQL URL in `FACET_DATABASE`.
 
 ## App tests
 

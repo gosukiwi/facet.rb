@@ -2,25 +2,30 @@ require "pg"
 
 module Facet
   module PostgresDriver
-    CONNECTION_ENVIRONMENT = Mutex.new
+    # Explicit options take precedence over environment defaults in libpq.
+    DEFAULTS = PG::Connection.conninfo_parse("").each_with_object({}) do |option, defaults|
+      name = option.fetch(:keyword)
+      next unless option[:envvar] && name != "service"
+
+      defaults[name.to_sym] = case name
+      when "min_protocol_version", "max_protocol_version" then "3.0"
+      when "require_auth" then "none,password,md5,scram-sha-256,gss,sspi"
+      else option[:compiled] || ""
+      end
+    end.freeze
+
+    def self.check_environment
+      # libpq has no connection option that disables looking up an ambient service.
+      if ENV.key?("PGSERVICE")
+        raise RuntimeError, "Unset PGSERVICE to use a Facet PostgreSQL URL", cause: nil
+      end
+    end
 
     def self.connect(config)
-      # libpq reads environment defaults during connect, and ENV is process-wide.
-      CONNECTION_ENVIRONMENT.synchronize do
-        environment = {}
-        begin
-          PG::Connection.conndefaults.each do |option|
-            name = option[:envvar]
-            environment[name] = ENV.delete(name) if name && ENV.key?(name)
-          end
-          PG.connect(host: config.host, port: config.port, dbname: config.database,
-            user: config.user, password: config.password, sslmode: config.sslmode,
-            sslrootcert: config.sslrootcert || (config.sslmode == "disable" ? "" : "system"),
-            gssencmode: "disable", passfile: File::NULL, sslcertmode: "disable")
-        ensure
-          environment.each { |name, value| ENV[name] = value }
-        end
-      end
+      PG.connect(**DEFAULTS.merge(host: config.host, port: config.port, dbname: config.database,
+        user: config.user, password: config.password.to_s, sslmode: config.sslmode,
+        sslrootcert: config.sslrootcert || (config.sslmode == "disable" ? "" : "system"),
+        gssencmode: "disable", passfile: File::NULL, sslcertmode: "disable"))
     end
   end
 end

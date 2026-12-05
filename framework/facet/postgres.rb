@@ -10,6 +10,7 @@ module Facet
   class Postgres
     def self.open(url)
       config = PostgresConfig.parse(url)
+      PostgresDriver.check_environment unless RUBY_ENGINE == "spinel"
       begin
         new(PostgresDriver.connect(config))
       rescue StandardError

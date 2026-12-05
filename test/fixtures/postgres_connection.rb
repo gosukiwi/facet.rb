@@ -76,12 +76,12 @@ def check_postgres_connection(url, tls)
   end
 end
 
-check_postgres_connection(ENV.fetch("FACET_TEST_PG_TLS_URL"), true)
+check_postgres_connection(ENV["FACET_TEST_PG_PEM_URL"] || ENV.fetch("FACET_TEST_PG_TLS_URL"), true)
 
 plain_url = ENV["FACET_TEST_PG_PLAIN_URL"]
 check_postgres_connection(plain_url, false) if plain_url
 
-["FACET_TEST_PG_WRONG_CA_URL", "FACET_TEST_PG_WRONG_HOST_URL", "FACET_TEST_PG_NO_TLS_URL"].each do |name|
+["FACET_TEST_PG_WRONG_CA_URL", "FACET_TEST_PG_WRONG_HOST_URL", "FACET_TEST_PG_NO_TLS_URL", "FACET_TEST_PG_DER_URL"].each do |name|
   url = ENV[name]
   if url
     begin

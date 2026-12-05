@@ -49,7 +49,13 @@ module Facet
     def initialize(host, port, rootcert)
       store = OpenSSL::X509::Store.new
       if rootcert
-        OpenSSL::X509::Certificate.load(File.binread(rootcert)).each { |cert| store.add_cert(cert) }
+        bundle = File.binread(rootcert)
+        pem_start = bundle.index(/^-----BEGIN CERTIFICATE-----[ \t]*\r?$/)
+        raise "PostgreSQL root certificates must be PEM" unless pem_start
+
+        # Certificate.load also accepts DER. Pass only the PEM part of the file.
+        pem = bundle.byteslice(pem_start, bundle.bytesize - pem_start)
+        OpenSSL::X509::Certificate.load(pem).each { |cert| store.add_cert(cert) }
       else
         raise "Cannot load the system trust store" unless store.set_default_paths == 1
       end
