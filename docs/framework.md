@@ -262,8 +262,9 @@ the same site after handling the response.
 POST, PUT, PATCH, and DELETE handlers receive a `Facet::FormData` hash after
 their path parameters. PUT and PATCH require an explicit Content-Length and
 URL-encoded Content-Type even for an empty body. DELETE accepts an absent or
-zero Content-Length without a Content-Type, and otherwise follows the same form
-rules. Every write requires the configured Origin. For a submission such as
+zero Content-Length without a Content-Type and passes an empty `Facet::FormData`.
+A body follows the same form rules. Every write requires the configured Origin.
+For a submission such as
 `tag=ruby&tag=wasm`, `form["tag"]` and `form.fetch("tag")` return `"wasm"`.
 Use `form.get_all("tag")` for all submitted values in order, including duplicates
 and empty strings. A missing name returns an empty array from `get_all`.

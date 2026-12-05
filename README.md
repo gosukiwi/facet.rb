@@ -63,7 +63,14 @@ module HealthRoute
 end
 ```
 
-Facet passes the app's operations object and route parameters to handlers. POST, PUT, PATCH, and DELETE handlers also receive URL-encoded form data separately from path parameters. PUT and PATCH require an explicit Content-Length and `application/x-www-form-urlencoded` Content-Type, even for an empty body. DELETE may omit both headers for an empty body; a nonempty body uses the same form rules. All write requests require the configured Origin. An optional final `Request` argument exposes cookies, content negotiation, and sessions. Handlers can return HTML, text, JSON, or a redirect.
+Facet passes the app's operations object and route parameters to handlers. POST,
+PUT, PATCH, and DELETE handlers also receive URL-encoded form data separately
+from path parameters. PUT and PATCH require an explicit Content-Length and
+`application/x-www-form-urlencoded` Content-Type, even for an empty body. DELETE
+may omit both headers for an empty body and passes an empty `Facet::FormData`.
+A nonempty body uses the same form rules. All write requests require the
+configured Origin. An optional final `Request` argument exposes cookies, content
+negotiation, and sessions. Handlers can return HTML, text, JSON, or a redirect.
 
 Applications can opt into durable sessions by providing a store through
 `Application.session_config`. See the [session API and store contract](docs/framework.md#sessions).
