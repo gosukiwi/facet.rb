@@ -296,6 +296,33 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_request_captures_query_and_fields_when_called
+    source = <<~'RBX'
+      class Lookup
+        def mounted
+          query = {"q" => "old"}
+          fields = {"name" => "old"}
+          request.get("/search", query: query, as: :json, on_response: :received)
+          request.post("/save", fields: fields, on_response: :received)
+          query["q"] = "new"
+          fields["name"] = "new"
+        end
+        def received(response); end
+        def render
+          <p>ok</p>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "lookup.client.rbx").compile(client: "lookup", browser_output: File.join(directory, "lookup.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":null}')
+        puts FacetClient.request(handle)
+      RUBY
+      assert_equal ["old", "old"], [result[0]["query"]["q"], result[1]["fields"]["name"]]
+    end
+  end
+
   private
 
   def run_client(descriptor, script)

@@ -208,15 +208,16 @@ The component renders again after the callback.
 For a write, call `request.post("/api/posts/42", fields: {"action" => "publish"}, on_response: :published)`
 from a mounted component. The browser sends the fields as an
 `application/x-www-form-urlencoded` body using `URLSearchParams` and asks for
-JSON. The named instance method receives the same response interface as GET,
-and the component renders again after the callback. Use `response.navigate(path)`
+JSON. The named instance method receives the same response interface as GET.
+For parsed JSON, the response retains the HTTP status, including `422`. The
+component renders again after the callback. Use `response.navigate(path)`
 for same-origin navigation after success. Keep a native form action and submit
 button in initial HTML when a request needs to work without Wasm.
 
 Each instance has one active GET and one active POST. A new GET replaces its
-predecessor; `request.cancel` cancels the GET, not the POST. While a POST is
-pending, further POST requests from that instance are ignored rather than queued
-or replayed. Track pending state in the component to disable the control and
+predecessor. `request.cancel` cancels the active GET and leaves the POST running.
+While a POST is pending, further POST requests from that instance are ignored.
+The bridge sends each accepted write once. Track pending state in the component to disable the control and
 prevent duplicate actions, then clear it in the callback. Unmounting cancels
 both requests and prevents their callbacks. An aborted POST cannot roll back a
 write the server has already received. Use initial server props for data already

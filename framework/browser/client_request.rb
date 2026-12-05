@@ -8,15 +8,15 @@ class FacetClientRequest
 
   def get(url, as:, on_response:, query: {})
     raise ArgumentError, "request.get supports as: :json" unless as == :json
-    @get_command = {"type" => "get", "url" => url, "handler" => on_response.to_s, "query" => query}
+    @get_command = JSON.generate({"type" => "get", "url" => url, "handler" => on_response.to_s, "query" => query})
   end
 
   def post(url, fields:, on_response:)
-    @post_command ||= {"type" => "post", "url" => url, "handler" => on_response.to_s, "fields" => fields}
+    @post_command ||= JSON.generate({"type" => "post", "url" => url, "handler" => on_response.to_s, "fields" => fields})
   end
 
   def cancel
-    @get_command = {"type" => "cancel"}
+    @get_command = JSON.generate({"type" => "cancel"})
   end
 
   def take_command
@@ -25,6 +25,6 @@ class FacetClientRequest
     commands << @post_command if @post_command
     @get_command = nil
     @post_command = nil
-    commands.empty? ? "" : JSON.generate(commands)
+    commands.empty? ? "" : "[" + commands.join(",") + "]"
   end
 end
