@@ -14,8 +14,14 @@ class PostgresConfigTest < Minitest::Test
   end
 
   def test_invalid_uri_error_does_not_expose_credentials_in_full_message
-    error = assert_raises(ArgumentError) { Facet::PostgresConfig.parse("postgres://u:secret@h/db with space") }
+    begin
+      raise "Earlier secret error"
+    rescue RuntimeError
+      error = assert_raises(ArgumentError) { Facet::PostgresConfig.parse("postgres://u:secret@h/db with space") }
+    end
+
     refute_includes error.full_message, "secret"
+    assert_nil error.cause
   end
 
   def test_rejects_ambiguous_or_insecure_urls_without_exposing_secrets

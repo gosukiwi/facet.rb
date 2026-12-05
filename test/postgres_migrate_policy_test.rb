@@ -1,4 +1,5 @@
 require "minitest/autorun"
+require "timeout"
 
 require "pg"
 require_relative "../framework/postgres_migrate"
@@ -54,6 +55,52 @@ class PostgresMigratePolicyTest < Minitest::Test
     ensure
       PG.define_singleton_method(:connect, original)
       ENV["PGHOSTADDR"] = old_hostaddr
+    end
+  end
+
+  def test_concurrent_connections_isolate_libpq_environment
+    original = PG.method(:connect)
+    old_service = ENV["PGSERVICE"]
+    ENV["PGSERVICE"] = "ambient"
+    first_connecting = Queue.new
+    second_starting = Queue.new
+    finish_first = Queue.new
+    finish_second = Queue.new
+    observed = []
+    PG.define_singleton_method(:connect) do |**options|
+      if options[:user] == "first"
+        first_connecting << true
+        finish_first.pop
+      else
+        finish_second.pop
+      end
+      observed << ENV["PGSERVICE"]
+      Object.new.tap { |db| def db.close; end }
+    end
+
+    first = Thread.new { Facet::PostgresMigrate.run("postgres://first@db.example/db", []) }
+    second = nil
+    Timeout.timeout(5) do
+      first_connecting.pop
+      second = Thread.new do
+        second_starting << true
+        Facet::PostgresMigrate.run("postgres://second@db.example/db", [])
+      end
+      second_starting.pop
+      Thread.pass until second.stop?
+      finish_first << true
+      first.value
+      finish_second << true
+      second.value
+    end
+    assert_equal [nil, nil], observed
+    assert_equal "ambient", ENV["PGSERVICE"]
+  ensure
+    begin
+      [first, second].compact.each { |thread| thread.kill.join }
+    ensure
+      PG.define_singleton_method(:connect, original) if original
+      ENV["PGSERVICE"] = old_service
     end
   end
 

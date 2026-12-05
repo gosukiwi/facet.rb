@@ -1,23 +1,10 @@
-require "pg"
+require_relative "facet/postgres_libpq"
 require_relative "facet/postgres_config"
 
 module Facet
   module PostgresMigrate
     def self.run(url, migrations)
-      config = PostgresConfig.parse(url)
-      environment = {}
-      PG::Connection.conndefaults.each do |option|
-        name = option[:envvar]
-        environment[name] = ENV.delete(name) if name && ENV.key?(name)
-      end
-      begin
-        db = PG.connect(host: config.host, port: config.port, dbname: config.database,
-        user: config.user, password: config.password, sslmode: config.sslmode,
-        sslrootcert: config.sslrootcert || (config.sslmode == "disable" ? "" : "system"),
-        gssencmode: "disable", passfile: File::NULL, sslcertmode: "disable")
-      ensure
-        environment.each { |name, value| ENV[name] = value }
-      end
+      db = PostgresDriver.connect(PostgresConfig.parse(url))
       begin
         migrations.each do |version, path|
           override = File.join(File.dirname(path), "postgresql", File.basename(path))

@@ -41,11 +41,10 @@ module Facet
         root = options["sslrootcert"]
         raise ArgumentError unless mode == "verify-full" || mode == "disable"
         raise ArgumentError if root && (root.empty? || root == "system" || mode == "disable")
-        return new(host, port, database, user, password, mode, root)
+        new(host, port, database, user, password, mode, root)
       rescue StandardError
-        # Raise outside the rescue so the URI parser error cannot expose the URL.
+        raise ArgumentError, "Invalid PostgreSQL connection URL", cause: nil
       end
-      raise ArgumentError, "Invalid PostgreSQL connection URL"
     end
 
     def self.decode(value)
