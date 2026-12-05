@@ -25,15 +25,27 @@ module Infrastructure
     end
 
     def self.configure_wal(db, synchronous)
-      journal_mode = db.get_first_value("PRAGMA journal_mode")
-      return if journal_mode == "memory"
-
-      unless journal_mode == "wal" || db.get_first_value("PRAGMA journal_mode = WAL") == "wal"
-        raise "Could not enable SQLite WAL mode"
-      end
+      return unless enable_wal(db)
 
       db.execute("PRAGMA wal_autocheckpoint = 1000")
       db.execute(synchronous)
+    end
+
+    def self.enable_wal(db)
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+      begin
+        journal_mode = db.get_first_value("PRAGMA journal_mode")
+        return false if journal_mode == "memory"
+        return true if journal_mode == "wal" || db.get_first_value("PRAGMA journal_mode = WAL") == "wal"
+
+        raise "Could not enable SQLite WAL mode"
+      rescue SQLite3::BusyException
+        # SQLite can skip its busy handler when changing journal mode.
+        raise if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+        sleep 0.025
+        retry
+      end
     end
   end
 end

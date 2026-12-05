@@ -146,8 +146,8 @@ driver is the published Spinel `pg` package declared in
 [spin.lock](spin.lock).
 Run `facet build` from the posts app directory and deploy the generated
 `build/` directory together. For SQLite, mount a persistent local volume and
-set `FACET_DATABASE` to an absolute path on it. Apply the release's migrations
-before starting HTTP.
+set `FACET_DATABASE` to an absolute path on it. When upgrading, gracefully
+stop the old server before applying migrations and starting the new release.
 
 ```sh
 export FACET_DATABASE=/path/to/data-volume/posts.sqlite3
@@ -183,8 +183,8 @@ unexpectedly, the server exits with an error so a service manager can restart it
 
 SQLite uses the same connection setup for HTTP workers and migrations. Each
 connection enforces foreign keys. HTTP workers wait up to 100 ms for a
-database lock. The migrator allows up to five seconds to acquire its write
-transaction.
+database lock. Initial WAL setup retries busy errors for about five seconds.
+The migrator allows up to five seconds to acquire its write transaction.
 
 File-backed databases use WAL when the SQLite library linked into the
 executable is 3.51.3 or newer. The Linux CLI bundles SQLite 3.54.1. Older
