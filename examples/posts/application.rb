@@ -1,5 +1,8 @@
 require "ostruct"
 require "facet/jobs"
+
+# Spinel needs the SMTP class definitions and aliases during startup.
+require "facet/mail/smtp" if RUBY_ENGINE == "spinel"
 require_relative "infrastructure/database"
 require_relative "repositories/posts"
 require_relative "operations/posts"
@@ -72,7 +75,7 @@ module Application
   end
 
   def self.smtp_delivery
-    require "facet/mail/smtp"
+    require "facet/mail/smtp" unless RUBY_ENGINE == "spinel"
 
     port = ENV["POSTS_SMTP_PORT"]
     Facet::Mail::SMTPDelivery.new(

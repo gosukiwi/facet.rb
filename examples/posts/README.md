@@ -86,6 +86,57 @@ The app stores Facet sessions in SQLite or PostgreSQL. Routes use
 migration 004 before deploying the updated app. It preserves existing sessions.
 See the [session API and store contract](../../docs/framework.md#sessions).
 
+### Welcome email
+
+Welcome email defaults to `off`. In `preview` or `smtp` mode, signing up
+creates the account and queues a welcome email in the same database
+transaction. Signup can complete while the mail worker is offline. These
+modes require a bare ASCII address that Facet Mail accepts for new accounts.
+Existing authors can still sign in with their registered addresses.
+
+To preview mail locally, create a directory and configure the app. Run the
+exports in both the server and worker terminals from the posts app directory.
+
+```sh
+mkdir -p -m 700 "$PWD/tmp/welcome-mail"
+export FACET_DATABASE="$PWD/tmp/posts.sqlite3"
+export POSTS_WELCOME_MAIL=preview
+export POSTS_WELCOME_FROM=posts@example.org
+export POSTS_WELCOME_PREVIEW_DIR="$PWD/tmp/welcome-mail"
+```
+
+Run `facet migrate` and start `./build/server` in the first terminal. Create
+an account, then start `./build/server worker` in the second terminal. Open
+the resulting `.eml` file in a mail client to view the plain-text and HTML
+versions. The posts migrations already include the jobs table for SQLite and
+PostgreSQL. Other Facet apps can add that table with `facet jobs install`.
+
+For relay delivery, set `POSTS_WELCOME_MAIL=smtp`, keep `POSTS_WELCOME_FROM`,
+and provide the SMTP settings in both process environments.
+
+| Setting | Value |
+| --- | --- |
+| `POSTS_SMTP_HOST` | Required relay hostname. |
+| `POSTS_SMTP_MODE` | `starttls` by default. Use `implicit_tls` for a relay that starts with TLS. `plain` is for a literal loopback address in development or test and requires credentials and the CA setting to be unset. |
+| `POSTS_SMTP_PORT` | Optional port override. The defaults are 587 for `starttls`, 465 for `implicit_tls`, and 25 for `plain`. |
+| `POSTS_SMTP_USERNAME` and `POSTS_SMTP_PASSWORD` | Set both if the relay requires authentication. The app uses SMTP AUTH PLAIN over TLS. |
+| `POSTS_SMTP_CA_FILE` | Optional PEM bundle for a private CA. Facet verifies the relay's hostname and certificate and uses the system trust store by default. |
+
+In production, start the worker with `FACET_ENV=production ./build/server worker`.
+Give the HTTP server and worker the same `FACET_DATABASE` and welcome-mail
+settings. Inspect completed jobs with `./build/server jobs list` and terminal
+failures with `./build/server jobs list --failed` against that database.
+The worker retries failed deliveries after 10, 20, 40, and 80 seconds. Every
+attempt uses the same Message-ID. A relay can accept a message just before a
+connection failure, so a retry can still send a duplicate.
+
+Stop the worker before switching the server to `POSTS_WELCOME_MAIL=off`.
+Leave it stopped while delivery is disabled. Any queued welcome jobs remain
+in the database and can be delivered when the worker runs with delivery enabled
+again.
+See the [jobs guide](../../docs/jobs.md) and [mail guide](../../docs/mail.md)
+for worker lifecycle and relay details.
+
 ## Drafts and published posts
 
 Create a draft from **Your posts**. Open the draft to edit, publish, or delete

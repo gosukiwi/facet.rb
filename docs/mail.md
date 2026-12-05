@@ -12,6 +12,10 @@ email address, and recipients can be a single address or a nonempty array of
 addresses. The subject and both body parts use UTF-8. Supply a plain-text body
 even when you include HTML.
 
+Use `Facet::Mail::Message.valid_address?(value)` at an input boundary to check
+whether Facet accepts a single address as a sender or recipient. It applies
+the same syntax checks as message construction.
+
 The message exposes `from`, `to` (an array), `subject`, `text`, `html`, and
 `message_id`. Use `to_eml` to get the MIME message, including its headers and
 encoded body parts. Facet generates a Message-ID unless you provide one with
