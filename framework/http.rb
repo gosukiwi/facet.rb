@@ -114,16 +114,25 @@ module HTTP
                417 => "Expectation Failed", 422 => "Unprocessable Content", 500 => "Internal Server Error",
                503 => "Service Unavailable"}.freeze
 
-  def self.response_head(response, keep_alive)
+  def self.response_head(response, keep_alive, secure_cookies = false)
     reason = REASONS.fetch(response.code, "")
     head = "HTTP/1.1 #{response.code} #{reason}\r\nContent-Type: ".b
     head << response.type.b << "\r\n"
     head << "Content-Length: #{response.body.bytesize}\r\n" if response_has_body?(response)
     head << "X-Content-Type-Options: nosniff\r\nConnection: #{keep_alive ? 'keep-alive' : 'close'}\r\n"
     head << "Location: ".b << response.location.b << "\r\n" unless response.location.empty?
-    head << "Set-Cookie: ".b << response.set_cookie.b << "\r\n" unless response.set_cookie.empty?
-    head << "Set-Cookie: ".b << response.session_cookie.b << "\r\n" unless response.session_cookie.empty?
+    append_cookie(head, response.set_cookie, secure_cookies)
+    append_cookie(head, response.session_cookie, secure_cookies)
     head << "Cache-Control: ".b << response.cache_control.b << "\r\n" unless response.cache_control.empty?
     head << "\r\n"
   end
+
+  def self.append_cookie(head, cookie, secure_cookies)
+    return if cookie.empty?
+
+    head << "Set-Cookie: ".b << cookie.b
+    head << "; Secure" if secure_cookies
+    head << "\r\n"
+  end
+  private_class_method :append_cookie
 end

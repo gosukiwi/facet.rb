@@ -8,7 +8,7 @@ module HTTP
     def initialize(socket, build, origin, operations, dev_version, pool, now)
       @socket = socket
       @build = build
-      @origin = origin
+      @secure_cookies = origin.start_with?("https://")
       @operations = operations
       @dev_version = dev_version
       @pool = pool
@@ -72,12 +72,6 @@ module HTTP
 
     def finish(response, close = false)
       @waiting = false
-      if @origin.start_with?("https://") && !response.set_cookie.empty?
-        response = response.with_cookie(response.set_cookie + "; Secure")
-      end
-      if @origin.start_with?("https://") && !response.session_cookie.empty?
-        response = response.with_session_cookie(response.session_cookie + "; Secure")
-      end
       puts "request status=#{response.code}" if @pool
       queue(response, !close && @keep_alive && response.code >= 200, @method)
     end
@@ -113,7 +107,7 @@ module HTTP
     def queue(response, keep_alive, method)
       @closing = !keep_alive
       @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TIMEOUT
-      @output = HTTP.response_head(response, keep_alive)
+      @output = HTTP.response_head(response, keep_alive, @secure_cookies)
       @output << response.body.b if method != "HEAD" && HTTP.response_has_body?(response)
     end
   end
