@@ -172,6 +172,23 @@ class AppTest < Minitest::Test
     end
   end
 
+  def test_component_mount_page_links_built_stylesheets
+    require_relative "../framework/test_mount_page"
+
+    Dir.mktmpdir do |build|
+      FileUtils.mkdir_p(File.join(build, "assets"))
+      %w[global.css modules.css].each { |name| File.write(File.join(build, "assets", name), "") }
+      page = Facet::TestMountPage.new(build, nil)
+      response = page.dispatch("GET", "/", {}, nil, "", "")
+      fragment = Nokolexbor::DocumentFragment.parse(response.body)
+      assert_equal %w[/assets/global.css /assets/modules.css], fragment.css('link[rel="stylesheet"]').map { |link| link["href"] }
+    rescue Errno::EACCES, Errno::EPERM => error
+      skip error.message
+    ensure
+      page&.close
+    end
+  end
+
   def test_mount_rejects_server_only_markup_even_with_an_imported_client_component
     fixture = File.join(__dir__, "fixtures/component_render")
     with_app do |app|

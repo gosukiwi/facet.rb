@@ -36,6 +36,44 @@ RBX compilation produces server source and an optional browser component
 descriptor. The descriptor carries the generated Ruby path, component name,
 and render owner directly to the WASM entry generator.
 
+## Stylesheets
+
+Put shared styles in `assets/global.css` and link `/assets/global.css` from the
+layout head. Facet copies the file as written. Changes to CSS files trigger
+the same rebuild and reload in `facet dev` as changes to RBX.
+
+For styles scoped to a view or component, put a `.module.css` file next to
+the RBX file and import it with a top-level declaration.
+
+```ruby
+import_css "./search.module.css", as: SearchStyles
+
+module Search
+  def self.render
+    <form class={SearchStyles.search_field} />
+  end
+end
+```
+
+Give Lightning CSS exports names that are valid Ruby method identifiers,
+such as `search_field`. Each RBX reference returns a scoped identifier string.
+Use a class selector such as `.search_field` for the HTML `class` attribute and
+an ID selector such as `#search_form` for the HTML `id` attribute. Each alias
+belongs to its importing RBX file. Initial HTML and later browser renders
+use the same identifiers. A class that uses local `composes` expands to a
+space-separated class list.
+
+Link `/assets/modules.css` in the layout head for pages using module styles.
+Facet combines the imported modules into this stylesheet. Use standalone
+stylesheets with local composition. The build rejects `@import`,
+`@namespace`, and cross-file `composes` in CSS Modules. Asset URLs are
+resolved by the browser relative to the combined stylesheet.
+
+The packaged CLI includes Lightning CSS. CSS Modules use ordinary CSS
+and require no Tailwind dependency. From a framework checkout, run
+`npm ci` to install the native compiler on Apple Silicon macOS or x86-64 Linux.
+Builds that only use global CSS can run without the CSS compiler.
+
 ## State and initial HTML
 
 Ordinary `.rbx` views render on the server. Use arguments, fresh reads, and

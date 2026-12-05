@@ -2,6 +2,7 @@ require "prism"
 require "ripper"
 require "strscan"
 require_relative "browser_component"
+require_relative "rbx_styles"
 
 # RBX expressions begin at the start of a Ruby line, optionally after "return".
 # The rest of the file is ordinary Ruby. Tags may span several lines.
@@ -21,7 +22,7 @@ class RBX
 
   Compilation = Data.define(:server_source, :browser_component)
 
-  def compile(client: nil, browser_output: nil, &resolve_import)
+  def compile(client: nil, browser_output: nil, resolve_css: nil, &resolve_import)
     @client = client
     output, roots = lower_markup
     parsed = Prism.parse(output)
@@ -30,7 +31,8 @@ class RBX
       raise "#{@path}:#{diagnostic.location.start_line}: #{diagnostic.message}"
     end
 
-    edits = resolve_import ? import_edits(parsed.value, &resolve_import) : []
+    edits = Styles.new(@path, resolve_css).edits(parsed.value)
+    edits.concat(import_edits(parsed.value, &resolve_import)) if resolve_import
     if client
       owner, render = client_render(parsed.value)
       component = Facet::BrowserComponent.new(client, browser_output, owner.constant_path.slice) if browser_output
@@ -43,10 +45,18 @@ class RBX
 
   def apply_edits(output, edits)
     bytes = output.b
-    edits.sort_by(&:first).reverse_each do |offset, length, replacement|
+    edits.sort_by { |offset, length, _replacement| [offset, length] }.reverse_each do |offset, length, replacement|
       bytes[offset, length] = replacement.b
     end
     bytes.force_encoding(output.encoding)
+  end
+
+  def edited_source(location, edits)
+    start = location.start_offset
+    replacements = edits.filter_map do |offset, length, replacement|
+      [offset - start, length, replacement] if offset >= start && offset + length <= location.end_offset
+    end
+    apply_edits(location.slice, replacements)
   end
 
   def lower_markup
@@ -59,6 +69,7 @@ class RBX
         if prefix && stream.markup?
           @input.pos += prefix.bytesize
           start_line = line
+          @markup_line = start_line
           output << prefix
           roots[output.bytesize] = @input.check(/<[A-Za-z][\w-]*/)
           markup = element
@@ -215,7 +226,7 @@ class RBX
 
     initial_value = "__facet_initial_value"
     initial_value += "_" while keywords.any? { |prop| prop.name.to_s == initial_value }
-    parameters = [initial_value, *keywords.map { |prop| prop.location.slice }].join(", ")
+    parameters = [initial_value, *keywords.map { |prop| edited_source(prop.location, edits) }].join(", ")
     props = keywords.map { |prop| "#{prop.name}: #{prop.name}" }.join(", ")
     values = ['"value" => ' + initial_value, *keywords.map { |prop| "#{prop.name.to_s.dump} => #{prop.name}" }].join(", ")
     edits << [output.bytesize, 0, <<~RUBY]
@@ -337,7 +348,7 @@ class RBX
         end
         @events << (type == "response" ? "submit" : type)
         key = "data-ruby-on-#{type}"
-        value = handler.dump
+        value = handler.dump + "\n" * value.count("\n")
       end
       opening << "HTML.attribute(#{key.dump}, #{value})"
     end
@@ -379,6 +390,7 @@ class RBX
 
   def expression
     expect(/\{/)
+    start_line = line
     start = @input.pos
     # Ask Prism for just enough Ruby to find the matching brace. Grow the
     # window for long expressions, keeping short interpolations local.
@@ -395,7 +407,10 @@ class RBX
 
         finish = start + token.location.start_offset - 1
         @input.pos = finish + 1
-        return "(" + @source.byteslice(start...finish) + ")"
+        # Match the source location of Ruby expressions after lowering markup.
+        padding = "\n" * (start_line - @markup_line)
+        @markup_line = line
+        return "(" + padding + @source.byteslice(start...finish) + ")"
       end
       break if length == available
       length = [length * 2, available].min

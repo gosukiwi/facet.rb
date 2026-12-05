@@ -1,0 +1,4 @@
+.item { border-top: 1px solid var(--line); }
+.item a { display: flex; justify-content: space-between; gap: 1rem; padding: 1.35rem 0; font: 600 1.55rem/1.2 var(--serif); text-decoration: none; overflow-wrap: anywhere; }
+.item a:hover { color: var(--accent); }
+.item a span:last-child { font: 1.1rem var(--sans); }

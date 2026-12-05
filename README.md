@@ -114,11 +114,13 @@ Render and operation tests run without a browser or driver.
 ## Framework development
 
 From a framework checkout with Node.js 20+ and CRuby 3.4+, run
-`bundle install` and `bundle exec bin/test`.
+`bundle install`, `npm ci`, and `bundle exec bin/test`. The CSS Modules tests
+use the native Lightning CSS compiler installed by npm on Apple Silicon macOS
+and x86-64 Linux.
 The suite uses temporary app fixtures to exercise RBX compilation, route
 generation, HTTP request handling, client instance state, and migrations. It runs without building Spinel,
 installing the WASI SDK, or starting the example app.
-With `SPINEL_DIR` and `WASI_SDK` set and `npm ci` complete, the suite
+With `SPINEL_DIR` and `WASI_SDK` set, the suite
 also checks WASM reuse and invalidation with the pinned toolchain. Setting
 `SPINEL_DIR` enables integration tests for `facet test`.
 

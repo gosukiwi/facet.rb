@@ -58,6 +58,8 @@ The draft form renders a `CountedField` for the title and another for the body.
 The server includes both values and character counts in the initial HTML.
 After the form mounts in the browser, editing either field updates its own count.
 
+Shared styles live in `assets/global.css`; component-specific styles live in colocated `.module.css` files. The root layout links both generated stylesheets.
+
 ## Author accounts
 
 After applying the migrations and starting the example, open `/account` and

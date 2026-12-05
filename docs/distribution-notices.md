@@ -21,3 +21,6 @@ under `framework/browser/vendor/`.
 - [browser_wasi_shim](https://www.npmjs.com/package/@bjorn3/browser_wasi_shim)
   and [morphdom](https://www.npmjs.com/package/morphdom) use the versions
   pinned in Facet's npm lockfile.
+- [Lightning CSS 1.33.0](https://github.com/parcel-bundler/lightningcss/tree/v1.33.0)
+  supplies the native CSS Modules compiler under the Mozilla Public License 2.0.
+  The archive includes its license as `lightningcss-LICENSE`.

@@ -1,16 +1,22 @@
 require_relative "../../components/post_link.rbx"
-
 require_relative "../../components/post_search.client.rbx"
 
 module PostsPage
   def self.render(operations, params)
     query = params.fetch("q", "").to_s
     links = operations.posts.search_posts(query).map { |post| PostLink.render(post: post) }
-    <section>
-      <h1>Posts</h1>
-      <p><a href="/posts/mine">Your posts</a></p>
+    empty = links.empty? ? "No posts found." : ""
+    <section class="page">
+      <div class="page_heading">
+        <div>
+          <h1>Posts</h1>
+          <p class="intro">Ideas, stories, and notes from our authors.</p>
+        </div>
+        <a class="text_link" href="/posts/mine">Your posts <span aria-hidden="true">↗</span></a>
+      </div>
       <PostSearch value={query} />
-      <ul>{links}</ul>
+      <p class="muted">{empty}</p>
+      <ul class="post_list" role="list">{links}</ul>
     </section>
   end
 end

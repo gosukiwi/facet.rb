@@ -1,6 +1,7 @@
 require "fileutils"
 require "pathname"
 require_relative "rbx"
+require_relative "css_modules"
 
 class BuildViews
   def initialize(root, build)
@@ -8,10 +9,15 @@ class BuildViews
     @build = File.realpath(build)
     @compiled_views = {}
     @client_views = {}
+    @styles = CSSModules.new(@root, @build)
   end
 
   def browser_components
     @client_views.values.sort_by(&:name)
+  end
+
+  def write_stylesheets
+    @styles.write_assets
   end
 
   def compile(source)
@@ -24,7 +30,8 @@ class BuildViews
     client = client_component(source)
     browser_output = "#{output}.browser.rb" if client
     @client_views[client] = nil if client # Reserve the name while resolving nested imports.
-    compiled = RBX.new(File.read(source), source).compile(client: client, browser_output: browser_output) do |requested, line|
+    resolve_css = ->(requested, line) { @styles.import(source, line, requested) }
+    compiled = RBX.new(File.read(source), source).compile(client: client, browser_output: browser_output, resolve_css: resolve_css) do |requested, line|
       resolve_view_import(source, output, requested, line)
     end
     @client_views[client] = compiled.browser_component if client

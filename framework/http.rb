@@ -131,12 +131,19 @@ module HTTP
     allowed = ["facet.js", "component_request.mjs", "morphdom.js", "wasi/index.js", "wasi/wasi.js", "wasi/wasi_defs.js",
                "wasi/fd.js", "wasi/fs_mem.js", "wasi/fs_opfs.js", "wasi/debug.js", "wasi/strace.js"]
     client_module = name.match?(%r{\Aclient/[a-z][a-z0-9_]*\.wasm\z})
-    return Response.text("Not found", 404) unless allowed.include?(name) || client_module
+    stylesheet = name == "global.css" || name == "modules.css"
+    return Response.text("Not found", 404) unless allowed.include?(name) || client_module || stylesheet
 
     file = File.join(build, "assets", name)
     return Response.text("Not found", 404) unless File.file?(file)
 
-    type = name.end_with?(".wasm") ? "application/wasm" : "text/javascript; charset=utf-8"
+    type = if stylesheet
+      "text/css; charset=utf-8"
+    elsif client_module
+      "application/wasm"
+    else
+      "text/javascript; charset=utf-8"
+    end
     Response.new(200, type, File.binread(file))
   end
 
