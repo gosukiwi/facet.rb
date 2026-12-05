@@ -69,6 +69,10 @@ module Facet
         end
       end
 
+      def expired?(claim)
+        claim.lease_expires_at <= timestamp(nil)
+      end
+
       def renew(claim, now: nil, lease_ms:)
         with_lock(claim.id, claim.token) do
           current = timestamp(now)

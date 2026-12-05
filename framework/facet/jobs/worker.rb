@@ -27,7 +27,7 @@ module Facet
         return false if @stopping
         claim = @store.claim(lease_ms: @lease_ms, stopping: -> { @stopping })
         return false unless claim
-        return true if claim.lease_expires_at <= Jobs.now
+        return true if @store.expired?(claim)
 
         handler = @handlers[claim.name]
         unless handler
@@ -35,8 +35,9 @@ module Facet
           return true
         end
 
+        payload = claim.arguments_json
         arguments = begin
-          JSON.parse(claim.arguments_json)
+          JSON.parse(payload) if payload.is_a?(String)
         rescue JSON::ParserError
           nil
         end
@@ -48,6 +49,8 @@ module Facet
         mutex = Mutex.new
         wake = ConditionVariable.new
         finished = false
+        return true if @store.expired?(claim)
+
         renewal = Thread.new do
           loop do
             done = mutex.synchronize do
@@ -59,6 +62,8 @@ module Facet
         end
         failure = nil
         begin
+          return true if @store.expired?(claim)
+
           handler.call(@operations, arguments)
         rescue StandardError => error
           failure = "Handler raised #{error.class}"

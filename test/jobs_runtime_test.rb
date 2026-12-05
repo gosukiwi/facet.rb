@@ -115,16 +115,47 @@ class JobsRuntimeTest < Minitest::Test
     ], @database.execute("SELECT id, status, attempt, last_error FROM facet_jobs ORDER BY id")
   end
 
-  def test_worker_discards_corrupt_arguments_without_reporting_their_contents
+  def test_worker_discards_corrupt_arguments_and_keeps_processing
     require_relative "../framework/facet/jobs/worker"
     store = Facet::Jobs::Store.new(@database)
+    store.enqueue("record", nil, now: 0, available_at: 0)
     store.enqueue("record", "secret payload with invalid JSON", now: 0, available_at: 0)
-    handlers = {"record" => ->(_operations, _arguments) { flunk "invalid arguments reached handler" }}
+    store.enqueue("record", '{"message":"valid"}', now: 0, available_at: 0)
+    outcomes = []
+    handlers = {"record" => ->(operations, arguments) { operations << arguments.fetch("message") }}
+    worker = Facet::Jobs::Worker.new(store, handlers, outcomes, poll_seconds: 1, lease_seconds: 60, renew_seconds: 15)
+
+    3.times { assert worker.work_once }
+    assert_equal ["valid"], outcomes
+    assert_equal [
+      ["failed", nil, "Job arguments are not a JSON object"],
+      ["failed", nil, "Job arguments are not a JSON object"],
+      ["succeeded", nil, ""]
+    ], @database.execute("SELECT status, arguments_json, last_error FROM facet_jobs ORDER BY id")
+  end
+
+  def test_worker_does_not_start_a_handler_when_the_lease_expires_during_payload_preparation
+    require_relative "../framework/facet/jobs/worker"
+    start = Facet::Jobs.now
+    now = start
+    store = Facet::Jobs::Store.new(@database, clock: -> { now })
+    store.enqueue("record", '{"message":"valid"}', now: start, available_at: start)
+    claim_job = store.method(:claim)
+    store.define_singleton_method(:claim) do |**options|
+      claim = claim_job.call(**options)
+      claim.define_singleton_method(:arguments_json) do
+        now = start + 60_000
+        super()
+      end
+      claim
+    end
+    handlers = {"record" => ->(_operations, _arguments) { flunk "expired handler was started" }}
     worker = Facet::Jobs::Worker.new(store, handlers, nil, poll_seconds: 1, lease_seconds: 60, renew_seconds: 15)
 
     assert worker.work_once
-    assert_equal [["failed", nil, "Job arguments are not a JSON object"]],
-      @database.execute("SELECT status, arguments_json, last_error FROM facet_jobs")
+    assert_equal start + 60_000, now
+    assert_equal [["running", 1, start + 60_000]],
+      @database.execute("SELECT status, attempt, lease_expires_at FROM facet_jobs")
   end
 
   def test_generated_commands_dispatch_before_http_startup
