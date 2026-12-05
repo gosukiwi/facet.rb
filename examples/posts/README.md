@@ -35,6 +35,7 @@ examples/posts/
   components/
     post_form.client.rbx            # Form submission and inline validation
     post_link.rbx
+  config/javascript.json            # JavaScript pins for browser adapters
   infrastructure/database.rb       # Open the configured database connection
   migrations/001_create_posts.sql   # Create the posts table
   models/post.shared.rb             # Plain Ruby data for server and browser use
@@ -59,7 +60,10 @@ field updates its count. Enhanced validation displays the server error and focus
 the first invalid field; ordinary form submission works without JavaScript.
 Choose **Show Markdown preview** to preview the draft body or **Copy preview**
 to copy the rendered text. The preview loads a version-pinned Markdown-it
-module in the browser with raw HTML disabled.
+module from jsDelivr in the browser with raw HTML disabled. The layout embeds
+the import map from [config/javascript.json](config/javascript.json) for the
+adapter's bare import. Run `facet js update markdown-it` from this directory
+to refresh the committed version within its recorded range.
 
 Shared styles live in `assets/global.css`; component-specific styles live in colocated `.module.css` files. The root layout links both generated stylesheets.
 

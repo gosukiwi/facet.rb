@@ -1,0 +1,11 @@
+{
+  "pins": {
+    "markdown-it": {
+      "requested": "^15.0.0",
+      "path": "dist/browser/markdown-it.esm.min.mjs",
+      "version": "15.0.3",
+      "url": "https://cdn.jsdelivr.net/npm/markdown-it@15.0.3/dist/browser/markdown-it.esm.min.mjs",
+      "integrity": "sha384-7yjzCPkG764NlEaGnmJUs6zIxtNw3AyINNUvcqtZzLH1ehuETg3q+sfiN30NQmaX"
+    }
+  }
+}

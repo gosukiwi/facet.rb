@@ -1,4 +1,4 @@
-const library = await import("https://cdn.jsdelivr.net/npm/markdown-it@15.0.3/dist/browser/markdown-it.esm.min.mjs")
+const library = await import("markdown-it")
   .catch((error) => console.error(error));
 const markdown = library?.default({ html: false });
 

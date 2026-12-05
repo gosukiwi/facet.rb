@@ -187,8 +187,12 @@ end
 
 Put the ES module in `assets/adapters/markdown_preview.js` in the app. Facet
 copies the module into each build and serves it from the app's origin. The
-browser loads it when its container is rendered in a mounted client
-component. The module can import a version-pinned dependency with a URL.
+browser loads it when its container is rendered in a mounted client component.
+Use a bare import for a [pinned JavaScript package](../README.md#browser-javascript-packages).
+The build embeds the app's import map wherever a server view renders
+`<JavaScriptImportMap />`. Place it once in the document head before module
+scripts. Component browser tests receive the same import map before the bridge
+loads.
 
 Export a `mount(container, options, emit)` function that initializes the
 container and returns an object with `update(options)` and `destroy()` methods.

@@ -2,14 +2,18 @@ require "fileutils"
 require "pathname"
 require_relative "rbx"
 require_relative "css_modules"
+require_relative "javascript_pins"
 
 class BuildViews
+  attr_reader :javascript_import_map
+
   def initialize(root, build)
     @root = File.realpath(root)
     @build = File.realpath(build)
     @compiled_views = {}
     @client_views = {}
     @styles = CSSModules.new(@root, @build)
+    @javascript_import_map = Facet::JavaScriptPins.new(@root).import_map_html
   end
 
   def browser_components
@@ -31,7 +35,8 @@ class BuildViews
     browser_output = "#{output}.browser.rb" if client
     @client_views[client] = nil if client # Reserve the name while resolving nested imports.
     resolve_css = ->(requested, line) { @styles.import(source, line, requested) }
-    compiled = RBX.new(File.read(source), source).compile(client: client, browser_output: browser_output, resolve_css: resolve_css) do |requested, line|
+    compiled = RBX.new(File.read(source), source).compile(client: client, browser_output: browser_output,
+                                                         resolve_css: resolve_css, javascript_import_map: @javascript_import_map) do |requested, line|
       resolve_view_import(source, output, requested, line)
     end
     @client_views[client] = compiled.browser_component if client

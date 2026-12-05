@@ -78,7 +78,7 @@ module Facet
       end
 
       modules_revision = @views.write_stylesheets
-      @page ||= TestMountPage.new(@workspace, browser_driver)
+      @page ||= TestMountPage.new(@workspace, browser_driver, javascript_import_map: @views.javascript_import_map)
       @page.append(html, modules_revision: modules_revision)
     end
 

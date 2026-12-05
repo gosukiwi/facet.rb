@@ -25,7 +25,7 @@ test("copy confirmations belong to the preview that was copied", async (t) => {
 
   const script = await readFile(new URL("../../examples/posts/assets/adapters/markdown_preview.js", import.meta.url), "utf8");
   const markdown = "data:text/javascript," + encodeURIComponent("export default () => ({ render: (source) => source })");
-  const moduleSource = script.replace(/https:\/\/cdn\.jsdelivr\.net\/[^"]+/, markdown);
+  const moduleSource = script.replace('import("markdown-it")', 'import("' + markdown + '")');
   const { mount } = await import("data:text/javascript," + encodeURIComponent(moduleSource));
   const container = {
     replaceChildren(...children) { this.children = children; },
