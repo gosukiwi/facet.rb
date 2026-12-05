@@ -72,12 +72,15 @@ class BuildRoutes
     end
     route_lines.concat(['    Response.text("Not found", 404)', "  end", "end", ""])
 
+    executable = @dev_version ? '""' : "HTTP::Production.executable_path($PROGRAM_NAME)"
+    runtime = @dev_version ? @runtime.dump : "File.dirname(EXECUTABLE)"
+    operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     entry = <<~RUBY
       require "facet"
 
       module Facet
-        EXECUTABLE = ENV["FACET_ENV"] == "production" ? HTTP::Production.executable_path($PROGRAM_NAME) : ""
-        BUILD_DIR = EXECUTABLE.empty? ? #{@runtime.dump} : File.dirname(EXECUTABLE)
+        EXECUTABLE = #{executable}
+        BUILD_DIR = #{runtime}
       end
 
     RUBY
@@ -87,13 +90,12 @@ class BuildRoutes
     entry += <<~RUBY
 
       if ARGV.first == "migrate"
-        #{migration_command(migrations)}
+        #{migration_command(migrations, operations_build)}
         exit
       end
 
     RUBY
     entry += route_lines.join("\n")
-    operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     entry += <<~RUBY
 
       if ENV["FACET_ENV"] == "production"
@@ -118,15 +120,19 @@ class BuildRoutes
 
   private
 
-  def migration_command(migrations)
+  def migration_command(migrations, build)
     return "" if migrations.empty?
 
-    entries = migrations.map { |fields| "  [#{fields.map(&:dump).join(", ")}]," }
+    entries = migrations.map { |fields| "    [#{fields.map(&:dump).join(", ")}]," }
+    # Spinel resolves the optional hook inside the respond_to? branch at compile time.
     [
-      'build = File.dirname(HTTP::Production.executable_path($PROGRAM_NAME))',
-      'Facet::SQLiteMigrations.run(Application.database(build, ARGV.drop(1)), [',
+      "if Application.respond_to?(:database)",
+      "  Facet::SQLiteMigrations.run(Application.public_send(:database, #{build}, ARGV.drop(1)), [",
       *entries,
-      '])'
+      "  ])",
+      "else",
+      '  raise "SQLite migrations require Application.database(build, args). For PostgreSQL, run facet migrate with a PostgreSQL URL."',
+      "end"
     ].join("\n  ")
   end
 

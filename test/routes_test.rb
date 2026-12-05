@@ -19,7 +19,8 @@ class RoutesTest < Minitest::Test
       end
     end
 
-    load ARGV.shift
+    $PROGRAM_NAME = ARGV.shift
+    load $PROGRAM_NAME
   RUBY
 
   def setup

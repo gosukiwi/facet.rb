@@ -59,11 +59,14 @@ and render owner directly to the WASM entry generator.
 ## SQLite migrations
 
 The native entry point embeds the ordered SQL from the app's root
-`migrations/` directory. It dispatches `migrate` before HTTP startup and
-passes the executable's directory and the arguments after `migrate` to
-`Application.database(build, args)`. The hook opens a fresh SQLite
-connection using the app's database selection and connection setup.
-Apps without root SQL files can omit the hook.
+`migrations/` directory and dispatches `migrate` before HTTP startup.
+Both `Application.database(build, args)` for migrations and
+`Application.operations(build, args)` for serving receive the directory
+containing the release executable. Development builds pass the app's
+stable `build/` directory to both hooks and serve assets from the active
+build. The database hook opens a fresh SQLite connection using the app's
+database selection and connection setup. PostgreSQL apps can omit the
+hook and use `facet migrate` with a PostgreSQL URL from the app directory.
 
 The runner uses an immediate transaction for each migration. It reads
 migration history under the write lock, and commits the SQL and the version
