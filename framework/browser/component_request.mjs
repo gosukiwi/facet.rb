@@ -41,14 +41,15 @@ export function componentRequest(root, lifetime, deliver) {
     current?.abort();
     const reservation = new AbortController();
     slots.set(slot, reservation);
-    const run = () => launch(request, method, slot, reservation);
-    run.discard = () => {
-      if (slots.get(slot) === reservation) {
-        slots.delete(slot);
-        reservation.abort();
-      }
+    return {
+      launch: () => launch(request, method, slot, reservation),
+      discard: () => {
+        if (slots.get(slot) === reservation) {
+          slots.delete(slot);
+          reservation.abort();
+        }
+      },
     };
-    return run;
   }
 
   async function launch(request, method, slot, controller) {
@@ -70,6 +71,10 @@ export function componentRequest(root, lifetime, deliver) {
   return prepare;
 }
 
+export function launchCommands(commands) {
+  for (const command of commands) command.launch().catch(console.error);
+}
+
 export function commitRequests(commit, commands) {
   try {
     commit();
@@ -77,5 +82,5 @@ export function commitRequests(commit, commands) {
     for (const command of commands) command.discard();
     throw error;
   }
-  for (const launch of commands) launch().catch(console.error);
+  launchCommands(commands);
 }

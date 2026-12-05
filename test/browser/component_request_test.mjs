@@ -17,7 +17,7 @@ function mount(t) {
   const prepare = componentRequest(root, lifetime.signal, (handler, status, body) => {
     deliveries.push([handler, status, body.text]);
   });
-  const dispatch = request => prepare(request)?.();
+  const dispatch = request => prepare(request)?.launch();
   return {
     deliveries, pending,
     search: text => dispatch({ type: "get", url: "/api/search", handler: "received", query: { q: text } }),
@@ -57,7 +57,7 @@ test("POST is independent of GET, ignores duplicates, and permits another after 
   const deliveries = [];
   t.mock.method(globalThis, "fetch", (url, options) => new Promise(resolve => pending.push({ url, options, resolve })));
   const prepare = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
-  const dispatch = request => prepare(request)?.();
+  const dispatch = request => prepare(request)?.launch();
   const first = dispatch({ type: "post", url: "/save", fields: { name: "a b" }, handler: "saved" });
   await dispatch({ type: "post", url: "/duplicate", fields: {}, handler: "saved" });
   const get = dispatch({ type: "get", url: "/find", query: {}, handler: "found" });
@@ -83,7 +83,7 @@ test("POST failures deliver status zero, and unmount suppresses a pending respon
   let postSignal;
   t.mock.method(globalThis, "fetch", (_url, options) => new Promise(resolve => { postSignal = options.signal; finish = resolve; }));
   const prepare = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
-  const dispatch = request => prepare(request)?.();
+  const dispatch = request => prepare(request)?.launch();
   await dispatch({ type: "post", url: "https://other.example/", fields: {}, handler: "saved" });
   assert.deepEqual(deliveries, [["saved", 0, null]]);
   const post = dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
@@ -101,7 +101,7 @@ test("canceling a GET leaves a pending POST active", async t => {
   const deliveries = [];
   t.mock.method(globalThis, "fetch", (_url, options) => new Promise(resolve => pending.push({ options, resolve })));
   const prepare = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
-  const dispatch = request => prepare(request)?.();
+  const dispatch = request => prepare(request)?.launch();
   const post = dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
   const get = dispatch({ type: "get", url: "/search", query: {}, handler: "found" });
   await dispatch({ type: "cancel", method: "get" });
@@ -121,7 +121,7 @@ test("a rejected POST reports failure once without replay", async t => {
   t.mock.method(console, "error", () => {});
   t.mock.method(globalThis, "fetch", () => { calls++; return Promise.reject(new Error("network failure")); });
   const prepare = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
-  const dispatch = request => prepare(request)?.();
+  const dispatch = request => prepare(request)?.launch();
   await dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(deliveries, [["saved", 0, null]]);
@@ -135,7 +135,7 @@ test("a synchronous GET failure cannot replace a POST queued in the same turn", 
   const prepare = componentRequest(root, new AbortController().signal, handler => {
     if (handler === "failed") dispatch({ type: "post", url: "/competing", fields: {}, handler: "saved" });
   });
-  const dispatch = request => prepare(request)?.();
+  const dispatch = request => prepare(request)?.launch();
   const get = dispatch({ type: "get", url: "https://other.example/", query: {}, handler: "failed" });
   const post = dispatch({ type: "post", url: "/original", fields: {}, handler: "saved" });
   await Promise.all([get, post]);
@@ -149,7 +149,7 @@ test("non-JSON and malformed JSON POST responses report failure", async t => {
   t.mock.method(console, "error", () => {});
   t.mock.method(globalThis, "fetch", async () => responses.shift());
   const prepare = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
-  const dispatch = request => prepare(request)?.();
+  const dispatch = request => prepare(request)?.launch();
   await dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
   await dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
   assert.deepEqual(deliveries, [["saved", 0, null], ["saved", 0, null]]);
@@ -163,11 +163,11 @@ test("scheduled GET turns invalidate old replies before committing and launch on
   t.mock.method(globalThis, "fetch", (url, options) => new Promise(resolve => pending.push({ url, signal: options.signal, resolve })));
   const prepare = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
   const get = q => ({ type: "get", url: "/search", query: { q }, handler: "received" });
-  const dispatch = request => prepare(request)?.();
+  const dispatch = request => prepare(request)?.launch();
   const old = dispatch(get("old"));
   const queue = effectQueue(() => true);
   const turn = request => scheduleTurn({ update: () => ({}), event: null, takeFocus: () => "", drainCommands: () => request, enqueue: queue,
-    apply: (_result, _focus, launch) => launch?.(), prepare });
+    apply: (_result, _focus, launch) => launch?.launch(), prepare });
   turn(get("middle"));
   turn(get("new"));
   pending[0].resolve(Response.json({ text: "old" }));
@@ -187,10 +187,10 @@ test("a scheduled cancel suppresses an old response before its patch", async t =
   const deliveries = [];
   t.mock.method(globalThis, "fetch", () => new Promise(resolve => { finish = resolve; }));
   const prepare = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
-  const dispatch = request => prepare(request)?.();
+  const dispatch = request => prepare(request)?.launch();
   const old = dispatch({ type: "get", url: "/search", query: {}, handler: "received" });
   scheduleTurn({ update: () => ({}), event: null, takeFocus: () => "", drainCommands: () => ({ type: "cancel", method: "get" }), enqueue: effectQueue(() => true),
-    apply: (_result, _focus, launch) => launch?.(), prepare });
+    apply: (_result, _focus, launch) => launch?.launch(), prepare });
   finish(Response.json({ text: "old" }));
   await old;
   assert.deepEqual(deliveries, []);
@@ -203,10 +203,10 @@ test("a POST prepared while another is pending stays rejected after it completes
   t.mock.method(globalThis, "fetch", (url, options) => new Promise(resolve => pending.push({ url, options, resolve })));
   const prepare = componentRequest(root, new AbortController().signal, () => {});
   const post = url => ({ type: "post", url, fields: {}, handler: "saved" });
-  const dispatch = request => prepare(request)?.();
+  const dispatch = request => prepare(request)?.launch();
   const first = dispatch(post("/first"));
   scheduleTurn({ update: () => ({}), event: null, takeFocus: () => "", drainCommands: () => post("/duplicate"), enqueue: effectQueue(() => true),
-    apply: (_result, _focus, launch) => launch?.(), prepare });
+    apply: (_result, _focus, launch) => launch?.launch(), prepare });
   pending[0].resolve(Response.json({ ok: true }));
   await first;
   await new Promise(resolve => setTimeout(resolve, 0));
@@ -228,8 +228,8 @@ test("named slots reserve independently and cancellation releases queued work", 
   const other = prepare(post("/other", "default"));
   prepare({ type: "cancel", method: "post", slot: "save" });
   const replacement = prepare(post("/replacement", "save"));
-  first();
-  const launched = [other(), replacement()];
+  first.launch();
+  const launched = [other.launch(), replacement.launch()];
   assert.deepEqual(pending.map(p => p.url.pathname), ["/other", "/replacement"]);
   assert.equal(warnings.length, 2);
   for (const warning of warnings) {
@@ -248,8 +248,8 @@ test("GET slots replace independently; targeted POST cancellation and unmount su
   const deliveries = [];
   t.mock.method(globalThis, "fetch", (url, options) => new Promise(resolve => pending.push({ url, signal: options.signal, resolve })));
   const prepare = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
-  const get = (url, slot) => prepare({ type: "get", url, slot, query: {}, handler: url })();
-  const post = (url, slot) => prepare({ type: "post", url, slot, fields: {}, handler: url })();
+  const get = (url, slot) => prepare({ type: "get", url, slot, query: {}, handler: url }).launch();
+  const post = (url, slot) => prepare({ type: "post", url, slot, fields: {}, handler: url }).launch();
   const calls = [get("/old", "search"), get("/unnamed"), get("/named-default", "default"), post("/save", "search"), get("/new", "search")];
   assert.equal(pending[0].signal.aborted, true);
   assert.equal(pending[1].signal.aborted, false);
@@ -288,7 +288,7 @@ test("a failed commit discards reservations without launching or releasing newer
   assert.equal(pending.length, 0);
   const nextPost = prepare(post("/next"));
   assert.ok(nextPost);
-  const launched = [nextPost(), newGet(), newPost()];
+  const launched = [nextPost.launch(), newGet.launch(), newPost.launch()];
   assert.deepEqual(pending.map(p => p.url.pathname), ["/next", "/new", "/new-post"]);
   pending.forEach(p => p.resolve(Response.json({ ok: true })));
   await Promise.all(launched);
