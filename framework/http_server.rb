@@ -75,6 +75,7 @@ module HTTP
 
     def finish(response, close = false, error = nil)
       @waiting = false
+      @report&.response_ready
       queue(response, !close && @keep_alive && response.code >= 200, @method)
       @report&.complete(response.code, error)
       @report = nil

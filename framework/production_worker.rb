@@ -18,6 +18,7 @@ module HTTP
       raise TypeError, "Invalid response headers" unless response.type.is_a?(String) && response.location.is_a?(String) && response.set_cookie.is_a?(String) && response.session_cookie.is_a?(String) && response.cache_control.is_a?(String)
 
       @response = response
+      @report&.response_ready
     rescue StandardError, ScriptError => error
       @response = Response.text("Internal server error", 500)
       # Keep the reporter on the handler slot so it can wait without stalling the socket loop.

@@ -14,6 +14,7 @@ module HTTP
       @config = Facet::Reporting.config
       @query_pairs = []
       @query = {}
+      @duration_ms = nil
       @completed = false
     end
 
@@ -23,13 +24,16 @@ module HTTP
       @query_pairs = []
     end
 
+    def response_ready
+      @duration_ms ||= (Process.clock_gettime(Process::CLOCK_MONOTONIC) - @received_at) * 1000
+    end
+
     def complete(status, error)
       return if @completed
 
       @completed = true
-      duration = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - @received_at) * 1000
       fields = {"request_id" => @id, "method" => @method, "route" => @route,
-                "status" => status, "duration_ms" => duration}
+                "status" => status, "duration_ms" => response_ready}
       if error
         fields["exception_class"] = Facet::Reporting.exception_class(error)
         @config.report(error, fields.merge("event" => "request"))

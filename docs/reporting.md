@@ -30,6 +30,10 @@ that accept a `Request` argument. Use the ID to find the corresponding log event
 Request completions are logged at `info`, and uncaught handler exceptions are
 logged at `error` with their `exception_class`.
 
+Request duration runs from receipt of the complete request to when Facet has a
+response ready. It includes time waiting for a handler slot and ends before
+HTTP serialization, network writes, and the error reporter callback.
+
 Matched routes use directory templates such as `/posts/[id]`. Other requests
 use the labels `asset`, `unmatched`, or `rejected`. Query logging is opt-in per
 route template. In the configuration, map each route template string to an array
