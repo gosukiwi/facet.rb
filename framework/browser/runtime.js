@@ -6,6 +6,7 @@ import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
 const mounted = new WeakMap();
+const pendingForms = new WeakMap();
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const componentSelector = "[data-ruby-component]";
@@ -78,13 +79,12 @@ function formSubmission(root, event) {
   const data = new FormData(form, submitter);
   for (const value of data.values()) if (typeof value !== "string") return;
 
-  return { form, handler, start: form.getAttribute("data-ruby-on-request-start"), url, body: new URLSearchParams(data) };
+  return { form, handler, start: form.getAttribute("data-ruby-form-request-start"), url, body: new URLSearchParams(data) };
 }
 
 function mountEvents(root, signal) {
   let previous;
   let connection;
-  const pendingForms = new WeakSet();
   const prepareRequest = componentRequest(root, signal, deliver);
   const adapters = javascriptAdapters(root, componentSelector, signal, dispatchPayload);
   const enqueue = effectQueue(() => !signal.aborted && root.isConnected);
@@ -178,11 +178,12 @@ function mountEvents(root, signal) {
   }
 
   function dispatch(event) {
+    if (event.type === "submit" && event.target instanceof HTMLFormElement &&
+        ownsNativeElement(root, event.target) && pendingForms.has(event.target)) {
+      event.preventDefault();
+      return;
+    }
     if (event.type === "submit" && connection && !event.defaultPrevented) {
-      if (event.target instanceof HTMLFormElement && ownsNativeElement(root, event.target) && pendingForms.has(event.target)) {
-        event.preventDefault();
-        return;
-      }
       const submission = formSubmission(root, event);
       if (submission) {
         event.preventDefault();
@@ -214,7 +215,15 @@ function mountEvents(root, signal) {
   }
 
   async function submit({ form, handler, start, url, body }) {
-    pendingForms.add(form);
+    const reservation = {};
+    const preventRepeat = event => { if (event.target === form) event.preventDefault(); };
+    form.addEventListener("submit", preventRepeat, { capture: true });
+    pendingForms.set(form, reservation);
+    const release = () => {
+      form.removeEventListener("submit", preventRepeat, { capture: true });
+      if (pendingForms.get(form) === reservation) pendingForms.delete(form);
+    };
+    signal.addEventListener("abort", release, { once: true });
     try {
       if (start) turn(JSON.stringify({ handler: start, type: "request-start" }));
       const [status, responseBody] = await jsonResponse(
@@ -224,7 +233,8 @@ function mountEvents(root, signal) {
       if (signal.aborted || !root.isConnected) return;
       deliver(handler, status, responseBody);
     } finally {
-      pendingForms.delete(form);
+      signal.removeEventListener("abort", release);
+      release();
     }
   }
 

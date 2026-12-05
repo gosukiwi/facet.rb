@@ -397,9 +397,13 @@ class RBX
           if type == "response" && name != "form"
             error("on_response can only be used on a form")
           end
-          @request_start_handlers << handler if type == "request-start"
-          @events << (type == "response" ? "submit" : type) unless type == "request-start"
-          key = "data-ruby-on-#{type}"
+          if key == "on_request_start"
+            @request_start_handlers << handler
+            key = "data-ruby-form-request-start"
+          else
+            @events << (type == "response" ? "submit" : type)
+            key = "data-ruby-on-#{type}"
+          end
         end
         value = handler.dump + "\n" * value.count("\n")
       end

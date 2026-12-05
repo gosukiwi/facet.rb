@@ -334,13 +334,32 @@ class RBXTest < Minitest::Test
     namespace = Module.new
     namespace.module_eval(compile(source, client: "post_form"))
     markup = namespace.const_get(:PostForm).render.markup
-    assert_includes markup, 'data-ruby-on-request-start="saving"'
+    assert_includes markup, 'data-ruby-form-request-start="saving"'
     assert_includes markup, 'data-ruby-events="submit"'
     assert_raises(RuntimeError) { compile(source.sub('def saving;', 'def saving(event);'), client: "post_form") }
     assert_raises(RuntimeError) { compile(source.sub(':saving', ':missing'), client: "post_form") }
     assert_raises(RuntimeError) { compile(source.sub(':saving', 'callback'), client: "post_form") }
     assert_raises(RuntimeError) { compile(source.sub(' on_response={:submitted}', ''), client: "post_form") }
     assert_raises(RuntimeError) { compile(source.sub('<form ', '<div ').sub('</form>', '</div>'), client: "post_form") }
+  end
+
+  def test_form_request_start_hook_and_hyphenated_custom_event_are_distinct
+    source = <<~'RBX'
+      class Form
+        def saving; end
+        def custom(event); end
+        def submitted(response); end
+        def render
+          <form on_request-start={:custom} on_request_start={:saving} on_response={:submitted}></form>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(source, client: "form"))
+    markup = namespace.const_get(:Form).render.markup
+    assert_includes markup, 'data-ruby-events="request-start submit"'
+    assert_includes markup, 'data-ruby-on-request-start="custom"'
+    assert_includes markup, 'data-ruby-form-request-start="saving"'
   end
 
   def test_client_adapter_serializes_options_and_uses_local_event_bindings
