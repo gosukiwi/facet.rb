@@ -445,6 +445,7 @@ class BuildTest < Minitest::Test
       assert_equal "wasm first", File.read(File.join(output, "assets/client/counter.wasm"))
       assert_equal "shim", File.read(File.join(output, "assets/wasi/index.js"))
       assert_equal "// Declared runtime", File.read(File.join(output, "assets/facet.js"))
+      assert_equal File.read(File.join(runtime, "browser/enhanced_form.mjs")), File.read(File.join(output, "assets/enhanced_form.mjs"))
       write(root, "app/build/posts.sqlite3", "data")
       artifacts = Dir.glob("**/*", base: output).select { |path| File.file?(File.join(output, path)) }
       before = artifacts.to_h { |path| [path, File.binread(File.join(output, path))] }

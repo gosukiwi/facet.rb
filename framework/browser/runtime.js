@@ -1,4 +1,5 @@
-import { componentRequest, commitRequests, jsonResponse, launchCommands } from "./component_request.mjs";
+import { enhancedForm } from "./enhanced_form.mjs";
+import { componentRequest, commitRequests, launchCommands } from "./component_request.mjs";
 import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript_adapters.mjs";
 import { dispatchNativeEvent, effectQueue, scheduleTurn } from "./native_event.mjs";
 import { commitWithFocus } from "./focus_ref.mjs";
@@ -59,33 +60,14 @@ function bindingFor(root, event) {
   }
 }
 
-function formSubmission(root, event) {
-  const form = event.target;
-  if (!(form instanceof HTMLFormElement) || !ownsNativeElement(root, form)) return;
-
-  const handler = form.getAttribute("data-ruby-on-response");
-  if (!handler) return;
-  const submitter = event.submitter;
-  const action = submitter?.getAttribute("formaction") ?? form.getAttribute("action");
-  const url = new URL(action || location.href, document.baseURI);
-  const method = submitter?.getAttribute("formmethod") ?? form.getAttribute("method");
-  const enctype = submitter?.getAttribute("formenctype") ?? form.getAttribute("enctype");
-  const target = submitter?.getAttribute("formtarget") ?? form.getAttribute("target") ?? document.querySelector("base[target]")?.target;
-  if (url.origin !== location.origin || method?.toLowerCase() !== "post" ||
-      (enctype && enctype.toLowerCase() !== "application/x-www-form-urlencoded") ||
-      (target && target.toLowerCase() !== "_self")) return;
-
-  const data = new FormData(form, submitter);
-  for (const value of data.values()) if (typeof value !== "string") return;
-
-  return { form, handler, url, body: new URLSearchParams(data) };
-}
-
 function mountEvents(root, signal) {
   let previous;
   let connection;
-  const pendingForms = new WeakSet();
   const prepareRequest = componentRequest(root, signal, deliver);
+  const handleSubmit = enhancedForm({
+    signal, owns: form => ownsNativeElement(root, form),
+    start: handler => turn(JSON.stringify({ handler, type: "request-start" })), deliver,
+  });
   const adapters = javascriptAdapters(root, componentSelector, signal, dispatchPayload);
   const enqueue = effectQueue(() => !signal.aborted && root.isConnected);
 
@@ -173,13 +155,10 @@ function mountEvents(root, signal) {
   }
 
   function dispatch(event) {
-    if (event.type === "submit" && connection && !event.defaultPrevented) {
-      const submission = formSubmission(root, event);
-      if (submission) {
-        event.preventDefault();
-        if (!pendingForms.has(submission.form)) submit(submission).catch(console.error);
-        return;
-      }
+    const submission = handleSubmit(event, !!connection);
+    if (submission !== undefined) {
+      submission?.catch(console.error);
+      return;
     }
 
     const handler = bindingFor(root, event);
@@ -201,20 +180,6 @@ function mountEvents(root, signal) {
       }, ready);
     } catch (error) {
       console.error(error);
-    }
-  }
-
-  async function submit({ form, handler, url, body }) {
-    pendingForms.add(form);
-    try {
-      const [status, responseBody] = await jsonResponse(
-        () => ({ url, options: { method: "POST", body } }), signal,
-      );
-
-      if (signal.aborted || !form.isConnected || !ownsNativeElement(root, form)) return;
-      deliver(handler, status, responseBody);
-    } finally {
-      pendingForms.delete(form);
     }
   }
 
