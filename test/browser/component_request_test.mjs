@@ -223,16 +223,19 @@ test("named slots reserve independently and cancellation releases queued work", 
   const prepare = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
   const post = (url, slot) => ({ type: "post", url, fields: {}, handler: url, slot });
   const first = prepare(post("/first", "save"));
-  assert.equal(prepare(post("/secret", "save")), undefined);
+  assert.equal(prepare({ ...post("/secret", "save"), fields: { private: "payload" } }), undefined);
+  assert.equal(prepare({ ...post("/secret2", "save"), fields: { private: "payload2" } }), undefined);
   const other = prepare(post("/other", "default"));
   prepare({ type: "cancel", method: "post", slot: "save" });
   const replacement = prepare(post("/replacement", "save"));
   first();
   const launched = [other(), replacement()];
   assert.deepEqual(pending.map(p => p.url.pathname), ["/other", "/replacement"]);
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /save/);
-  assert.doesNotMatch(warnings[0], /secret/);
+  assert.equal(warnings.length, 2);
+  for (const warning of warnings) {
+    assert.match(warning, /save/);
+    assert.doesNotMatch(warning, /secret|payload/);
+  }
   pending.forEach(p => p.resolve(Response.json({ ok: true })));
   await Promise.all(launched);
   assert.deepEqual(deliveries.map(d => d[0]), ["/other", "/replacement"]);

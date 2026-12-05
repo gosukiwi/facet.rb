@@ -293,7 +293,8 @@ class ClientTest < Minitest::Test
       class Lookup
         def mounted
           request.post("/save", fields: {"name" => "ruby"}, on_response: :saved, slot: :save)
-          request.post("/again", fields: {}, on_response: :saved)
+          request.post("/again", fields: {}, on_response: :saved, slot: :save)
+          request.post("/third", fields: {}, on_response: :saved, slot: :save)
           request.get("/search", as: :json, on_response: :saved)
         end
         def saved(response); end
@@ -308,7 +309,7 @@ class ClientTest < Minitest::Test
         handle = FacetClient.mount('{"value":null}')
         puts JSON.generate([JSON.parse(FacetClient.request(handle)), FacetClient.request(handle)])
       RUBY
-      assert_equal [[{"type" => "post", "url" => "/save", "handler" => "saved", "fields" => {"name" => "ruby"}, "slot" => "save"}, {"type" => "post", "url" => "/again", "handler" => "saved", "fields" => {}}, {"type" => "get", "url" => "/search", "handler" => "saved", "query" => {}}], ""], result
+      assert_equal [[{"type" => "post", "url" => "/save", "handler" => "saved", "fields" => {"name" => "ruby"}, "slot" => "save"}, {"type" => "post", "url" => "/again", "handler" => "saved", "fields" => {}, "slot" => "save"}, {"type" => "post", "url" => "/third", "handler" => "saved", "fields" => {}, "slot" => "save"}, {"type" => "get", "url" => "/search", "handler" => "saved", "query" => {}}], ""], result
     end
   end
 
