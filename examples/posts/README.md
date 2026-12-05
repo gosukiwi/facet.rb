@@ -158,10 +158,7 @@ FACET_BROWSER=chrome FACET_WEBDRIVER=/path/to/chromedriver \
 
 ## Run the release locally
 
-The posts executable supports SQLite and PostgreSQL. The native PostgreSQL
-driver is the published Spinel `pg` package declared in
-[spin.toml](spin.toml) and pinned in
-[spin.lock](spin.lock).
+The posts executable supports SQLite and PostgreSQL through Facet’s database adapters.
 Run `facet build` from the posts app directory and deploy the generated
 `build/` directory together. For SQLite, mount a persistent local volume and
 set `FACET_DATABASE` to an absolute path on it. When upgrading, gracefully
@@ -234,7 +231,7 @@ loopback and a throwaway password.
 podman run -d --name facet-posts-pg -p 127.0.0.1:5433:5432 \
   -e POSTGRES_PASSWORD=localtest -e POSTGRES_DB=facet_posts postgres:17
 until podman exec facet-posts-pg pg_isready -U postgres; do sleep 1; done
-export FACET_DATABASE=postgresql://postgres:localtest@127.0.0.1:5433/facet_posts
+export FACET_DATABASE="postgresql://postgres:localtest@127.0.0.1:5433/facet_posts?sslmode=disable"
 facet migrate
 FACET_ENV=production ./build/server
 ```
@@ -245,8 +242,13 @@ to the exact public HTTPS origin, including a nondefault port, and keep
 and Origin to the HTTP backend. With Nginx, use
 `proxy_set_header Host $http_host;` to preserve the Host header and its port.
 An HTTPS public origin enables Secure on cookies. Forwarded headers cannot
-select the public origin. The bundled database driver uses
-plain TCP and targets a trusted local PostgreSQL connection.
+select the public origin.
+
+PostgreSQL connections default to TLS `verify-full` in both development and
+production. Set `sslrootcert=/path/to/ca.crt` in the database URL to trust a
+CA. The only supported `sslmode` values are `verify-full` and `disable`; the
+local container example explicitly disables TLS. Use `facet migrate` from the
+app source directory for PostgreSQL migrations.
 
 Run the same HTTP workflow against each backend. The PostgreSQL tests use the
 pg gem in the test process. They create and remove a separate database per
@@ -254,10 +256,10 @@ test and need a role with CREATEDB.
 
 ```sh
 bundle exec ruby test/posts_http_test.rb
-FACET_TEST_PG_URL=postgresql://postgres:localtest@127.0.0.1:5433/postgres \
+FACET_TEST_PG_URL="postgresql://postgres:localtest@127.0.0.1:5433/postgres?sslmode=disable" \
   bundle exec ruby test/posts_http_test.rb
-FACET_TEST_PG_URL=postgresql://postgres:localtest@127.0.0.1:5433/postgres \
-  bundle exec ruby test/postgres_migrations_test.rb
+FACET_TEST_PG_URL="postgresql://postgres:localtest@127.0.0.1:5433/postgres?sslmode=disable" \
+  bundle exec ruby -I../../framework test/postgres_migrations_test.rb
 ```
 
 When finished with the disposable test container, run `podman rm -f facet-posts-pg`.

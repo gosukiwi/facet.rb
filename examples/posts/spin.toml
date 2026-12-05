@@ -3,4 +3,3 @@ name = "posts"
 
 [dependencies]
 facet = { path = "../../framework" }
-pg = "0.2.0"

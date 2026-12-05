@@ -122,6 +122,21 @@ For PostgreSQL, run `facet migrate` from the source app directory with a
 `postgresql://` or `postgres://` database URL. A same-named file under
 `migrations/postgresql/` supplies PostgreSQL-specific SQL.
 
+Open connections with `Facet::Postgres.open(url)` (require `facet/postgres`) or
+`Facet::SQLite.open(path)` (require `facet/sqlite`). Repositories can share
+`execute(sql, parameters)`, `get_first_row(sql, parameters)`, and
+`transaction { ... }`; PostgreSQL SQL uses `$1`, `$2`, and so on for parameters.
+The PostgreSQL adapter returns rows as arrays of text values, with SQL NULL
+represented by `nil`; `get_first_row` returns the first row or `nil`. Its
+`transaction` commits when the block completes, rolls back on failure, and
+returns the block’s value.
+
+PostgreSQL connections default to TLS `verify-full` in development and production,
+verifying the server certificate and hostname. Supply a trusted CA with the URL
+parameter `sslrootcert=/path/to/ca.crt`. The only supported `sslmode` values are
+`verify-full` and `disable`; use `?sslmode=disable` only for a trusted local
+server without TLS.
+
 ## App tests
 
 Put named tests in `*_test.rb` files under `test/operations/`, `test/routes/`,
