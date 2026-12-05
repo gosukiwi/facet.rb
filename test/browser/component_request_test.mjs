@@ -260,10 +260,36 @@ test("GET slots replace independently; targeted POST cancellation and unmount su
   pending.forEach(p => p.resolve(Response.json({ ok: true })));
   await Promise.all(calls);
   assert.deepEqual(deliveries.map(d => d[0]), ["/unnamed", "/named-default", "/new"]);
-  const last = post("/last", "another");
+  const last = [post("/last", "another"), post("/last-default"), get("/last-get", "another"), get("/last-get-default")];
   lifetime.abort();
-  assert.equal(pending[5].signal.aborted, true);
-  pending[5].resolve(Response.json({ ok: true }));
-  await last;
+  for (const request of pending.slice(5)) {
+    assert.equal(request.signal.aborted, true);
+    request.resolve(Response.json({ ok: true }));
+  }
+  await Promise.all(last);
   assert.equal(deliveries.length, 3);
+});
+
+test("a failed commit discards reservations without launching or releasing newer requests", async t => {
+  const { commitRequests } = bridge;
+  const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
+  const pending = [];
+  t.mock.method(globalThis, "fetch", (url, options) => new Promise(resolve => pending.push({ url, options, resolve })));
+  const prepare = componentRequest(root, new AbortController().signal, () => {});
+  const post = url => ({ type: "post", slot: "save", url, fields: {}, handler: "saved" });
+  const get = url => ({ type: "get", slot: "search", url, query: {}, handler: "found" });
+  const failedPost = prepare(post("/failed"));
+  const oldGet = prepare(get("/old"));
+  const oldPost = prepare({ ...post("/old-post"), slot: "other" });
+  prepare({ type: "cancel", method: "post", slot: "other" });
+  const newPost = prepare({ ...post("/new-post"), slot: "other" });
+  const newGet = prepare(get("/new"));
+  assert.throws(() => commitRequests(() => { throw new Error("patch failed"); }, [failedPost, oldGet, oldPost]), /patch failed/);
+  assert.equal(pending.length, 0);
+  const nextPost = prepare(post("/next"));
+  assert.ok(nextPost);
+  const launched = [nextPost(), newGet(), newPost()];
+  assert.deepEqual(pending.map(p => p.url.pathname), ["/next", "/new", "/new-post"]);
+  pending.forEach(p => p.resolve(Response.json({ ok: true })));
+  await Promise.all(launched);
 });
