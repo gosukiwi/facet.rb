@@ -62,6 +62,29 @@ Facet passes the app's operations object and route parameters to handlers. POST 
 
 Server views render from their arguments. A client component ends its instance `render` method with one root tag. Facet renders it on the server, marks the root, and mounts the component in the browser with its initial props. Browser events call the component's Ruby methods and the bridge applies changed markup.
 
+## Browser JavaScript packages
+
+Run these commands from the app directory to manage a browser dependency.
+
+```sh
+facet js pin markdown-it '^15.0.0' --path dist/browser/markdown-it.esm.min.mjs
+facet js update markdown-it
+facet js unpin markdown-it
+```
+
+Choose a published, self-contained ESM file relative to the package root.
+Supply an exact npm version or a quoted range. `pin` creates or replaces the
+entry. `update` resolves the recorded version or range and downloads the same
+module path. Commit `config/javascript.json` with the app. It records each
+requested version or range, its exact resolution, the jsDelivr URL, and the
+module's SHA-384 integrity hash.
+
+Place `<JavaScriptImportMap />` in the layout's `<head>` before loading
+`/assets/facet.js` or any other module scripts. In a JavaScript adapter, load
+the package by name with `import("markdown-it")`. The browser fetches the module
+when the import runs. Builds and tests read the recorded pins. Only `pin` and
+`update` contact jsDelivr from the CLI.
+
 ## Migrations
 
 Applications keep numbered SQL files in `migrations/`. The CLI applies them in numeric order, recording each successful version in the same transaction. After a failure, fix the file and rerun `facet migrate`. A same-named file under `migrations/postgresql/` supplies PostgreSQL-specific SQL.

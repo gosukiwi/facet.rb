@@ -23,8 +23,9 @@ class RBX
 
   Compilation = Data.define(:server_source, :browser_component)
 
-  def compile(client: nil, browser_output: nil, resolve_css: nil, &resolve_import)
+  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: "", &resolve_import)
     @client = client
+    @javascript_import_map = javascript_import_map
     output, roots = lower_markup
     parsed = Prism.parse(output)
     unless parsed.success?
@@ -336,6 +337,12 @@ class RBX
     end
 
     closed = expect(%r{\s*/?>}).end_with?("/>")
+    if name == "JavaScriptImportMap"
+      error("JavaScriptImportMap requires a server view") if @client
+      error("JavaScriptImportMap must be self-closing with no props") unless closed && attributes.empty?
+      return "HTML::Fragment.new(#{@javascript_import_map.dump})"
+    end
+
     if component
       error("components must be self-closing") unless closed
       args = attributes.map do |key, value|

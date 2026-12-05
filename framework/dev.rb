@@ -3,6 +3,7 @@ require "net/http"
 require "tmpdir"
 require "securerandom"
 require "timeout"
+require_relative "javascript_pins"
 
 module Facet
   class Dev
@@ -11,6 +12,7 @@ module Facet
 
     def initialize(app, port)
       @app = File.realpath(app)
+      @javascript_config = File.join(@app, JavaScriptPins::PATH)
       @port = Integer(port)
       raise ArgumentError, "port must be between 1 and 65535" unless (1..65_535).cover?(@port)
     end
@@ -34,7 +36,8 @@ module Facet
 
             visited[directory] = true
             pending.concat(Dir.children(directory).map { |name| File.join(directory, name) })
-          elsif %w[.rb .rbx .css .js .mjs .c].include?(File.extname(path)) || %w[spin.toml spin.lock].include?(File.basename(path))
+          elsif path == @javascript_config || %w[.rb .rbx .css .js .mjs .c].include?(File.extname(path)) ||
+                %w[spin.toml spin.lock].include?(File.basename(path))
             files[path] = File.symlink?(path) ? [File.realpath(path), stat.mtime] : stat.mtime
           end
         rescue Errno::ENOENT, Errno::ENOTDIR, Errno::ELOOP, Errno::EACCES

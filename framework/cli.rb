@@ -1,6 +1,11 @@
 module Facet
   module CLI
-    USAGE = "Usage: facet migrate [database] | facet build | facet dev [port] | facet test [path] | facet runtime-path"
+    USAGE = <<~USAGE
+      Usage: facet migrate [database] | facet build | facet dev [port] | facet test [path] | facet runtime-path
+             facet js pin PACKAGE VERSION --path PATH
+             facet js update PACKAGE
+             facet js unpin PACKAGE
+    USAGE
 
     def self.run(argv)
       case argv
@@ -20,6 +25,18 @@ module Facet
         dev.run
       in ["runtime-path"]
         puts __dir__
+      in ["js", "pin", package, requested, "--path", path]
+        require_relative "javascript_pins"
+        pin = JavaScriptPins.new(Dir.pwd).pin(package, requested, path)
+        puts "Pinned #{package} at #{pin.fetch('version')}"
+      in ["js", "update", package]
+        require_relative "javascript_pins"
+        pin = JavaScriptPins.new(Dir.pwd).update(package)
+        puts "Updated #{package} to #{pin.fetch('version')}"
+      in ["js", "unpin", package]
+        require_relative "javascript_pins"
+        JavaScriptPins.new(Dir.pwd).unpin(package)
+        puts "Unpinned #{package}"
       in ["--help"] | ["-h"]
         puts USAGE
       else

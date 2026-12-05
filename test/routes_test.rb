@@ -38,6 +38,52 @@ class RoutesTest < Minitest::Test
     FileUtils.remove_entry(@root)
   end
 
+  def test_layout_embeds_the_recorded_import_map_before_the_module_script
+    page("app/page.rbx", "HomePage", "<p>Home</p>")
+    write("app/layout.rbx", <<~RBX)
+      module RootLayout
+        def self.render(content)
+          <html>
+            <head>
+              <JavaScriptImportMap />
+              <script type="module" src="/assets/facet.js"></script>
+            </head>
+            <body>{content}</body>
+          </html>
+        end
+      end
+    RBX
+    url = "https://cdn.jsdelivr.net/npm/sample@1.2.3/main.mjs"
+    integrity = "sha384-" + "A" * 64
+    write("config/javascript.json", JSON.generate("pins" => {"sample" => {
+      "requested" => "^1.0.0", "path" => "main.mjs", "version" => "1.2.3", "url" => url, "integrity" => integrity
+    }}))
+
+    build!
+    File.unlink(File.join(@root, "config/javascript.json"))
+    _, _, html = dispatch("GET", "/")
+    scripts = html.scan(%r{<script\b[^>]*>.*?</script>})
+    assert_equal 2, scripts.size
+    json = scripts.first[%r{\A<script type="importmap">(.+)</script>\z}, 1]
+    assert_equal({"imports" => {"sample" => url}, "integrity" => {url => integrity}}, JSON.parse(json))
+    assert_equal '<script type="module" src="/assets/facet.js"></script>', scripts.last
+
+    build!
+    _, _, html = dispatch("GET", "/")
+    refute_includes html, 'type="importmap"'
+  end
+
+  def test_build_rejects_a_tampered_import_map_url
+    write("config/javascript.json", JSON.generate("pins" => {"sample" => {
+      "requested" => "1.2.3", "path" => "main.mjs", "version" => "1.2.3",
+      "url" => "</script><script>unexpected</script>", "integrity" => "sha384-" + "A" * 64
+    }}))
+
+    output, status = build
+    refute status.success?
+    assert_includes output, 'config/javascript.json: Invalid URL or integrity for "sample"'
+  end
+
   def test_pages_use_components_and_wrap_inner_then_outer_layouts
     write("components/label.rbx", <<~RUBY)
       require_relative "format"

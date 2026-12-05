@@ -26,6 +26,7 @@ module Facet
             originalError(...args);
           };
         </script>
+        <!-- import map -->
         <script type="module" src="/assets/facet.js"></script>
       </head>
       <body></body>
@@ -68,9 +69,10 @@ module Facet
       append().catch(error => done(String(error)));
     JS
 
-    def initialize(build, driver)
+    def initialize(build, driver, javascript_import_map:)
       @build = build
       @driver = driver
+      @page = PAGE.sub("<!-- import map -->") { javascript_import_map }
       @next_id = 1
       @server = TCPServer.new("127.0.0.1", 0)
       @origin = "http://127.0.0.1:#{@server.addr[1]}"
@@ -102,7 +104,7 @@ module Facet
         if File.file?(File.join(@build, "assets/modules.css"))
           stylesheets << '<link rel="stylesheet" href="/assets/modules.css" id="facet-test-modules">'
         end
-        return Response.new(200, "text/html; charset=utf-8", PAGE.sub("<!-- stylesheets -->", stylesheets.join("\n")))
+        return Response.new(200, "text/html; charset=utf-8", @page.sub("<!-- stylesheets -->", stylesheets.join("\n")))
       end
 
       Response.text("Not found", 404)

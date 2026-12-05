@@ -11,6 +11,7 @@ module RootLayout
         <title>Facet.rb Posts</title>
         <link rel="stylesheet" href="/assets/global.css" />
         <link rel="stylesheet" href="/assets/modules.css" />
+        <JavaScriptImportMap />
         <script type="module" src="/assets/facet.js"></script>
       </head>
       <body>
