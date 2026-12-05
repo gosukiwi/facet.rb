@@ -11,8 +11,9 @@ class AuthenticationResult
 end
 
 class AccountOperations
-  def initialize(repository)
+  def initialize(repository, welcome_jobs: nil)
     @repository = repository
+    @welcome_jobs = welcome_jobs
   end
 
   def signup(email, password)
@@ -24,7 +25,17 @@ class AccountOperations
       return AuthenticationResult.new("", "Use at least 8 characters and at most 1024 bytes for your password.")
     end
     salt = SecureRandom.hex(16)
-    id = @repository.register(email, salt, password_hash(password, salt))
+    hash = password_hash(password, salt)
+    if @welcome_jobs
+      id = @repository.register(email, salt, hash) do |author_id|
+        @welcome_jobs.enqueue("authors.welcome", {
+          "author_id" => author_id,
+          "message_id" => "<#{SecureRandom.hex(16)}@posts.facet.invalid>"
+        })
+      end
+    else
+      id = @repository.register(email, salt, hash)
+    end
     return AuthenticationResult.new("", "That email address already has an account.") if id == 0
 
     AuthenticationResult.new(id, "")
