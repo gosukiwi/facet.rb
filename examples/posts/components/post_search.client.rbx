@@ -17,7 +17,7 @@ class PostSearch
     @open = false
     @message = ""
     if @query.strip.empty?
-      request.cancel
+      request.cancel(method: :get)
     else
       request.get("/api/search", query: {"q" => @query}, as: :json, on_response: :received)
     end
@@ -62,14 +62,14 @@ class PostSearch
         @suggestions = []
         @highlight = -1
         @open = false
-        request.cancel
+        request.cancel(method: :get)
         event.prevent_default
       end
     when "Escape"
       if @open
         @open = false
         @highlight = -1
-        request.cancel
+        request.cancel(method: :get)
         event.prevent_default
       end
     end

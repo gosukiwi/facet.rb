@@ -1,4 +1,4 @@
-import { componentRequest, jsonResponse } from "./component_request.mjs";
+import { componentRequest, commitRequests, jsonResponse, launchCommands } from "./component_request.mjs";
 import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript_adapters.mjs";
 import { dispatchNativeEvent, effectQueue, scheduleTurn } from "./native_event.mjs";
 import { commitWithFocus } from "./focus_ref.mjs";
@@ -98,10 +98,6 @@ function mountEvents(root, signal) {
     return commands ? JSON.parse(commands).map(prepareRequest).filter(Boolean) : [];
   }
 
-  function launchCommands(commands) {
-    for (const launch of commands) launch().catch(console.error);
-  }
-
   function runRequestedCommands() {
     launchCommands(prepareCommands(drainCommands()));
   }
@@ -119,8 +115,7 @@ function mountEvents(root, signal) {
       drainCommands,
       enqueue,
       apply: (result, focus, commands) => {
-        commitWithFocus(root, signal, () => focus, () => patch(result.markup, morphdom));
-        launchCommands(commands);
+        commitRequests(() => commitWithFocus(root, signal, () => focus, () => patch(result.markup, morphdom)), commands);
         if (result.destination && result.destination.origin === location.origin) location.assign(result.destination);
       },
       prepare: prepareCommands,
