@@ -1,4 +1,5 @@
-import { componentRequest, jsonResponse } from "./component_request.mjs";
+import { enhancedForm } from "./enhanced_form.mjs";
+import { componentRequest } from "./component_request.mjs";
 import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript_adapters.mjs";
 import { dispatchNativeEvent, effectQueue, scheduleTurn } from "./native_event.mjs";
 import { commitWithFocus } from "./focus_ref.mjs";
@@ -6,7 +7,6 @@ import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
 const mounted = new WeakMap();
-const pendingForms = new WeakMap();
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const componentSelector = "[data-ruby-component]";
@@ -60,32 +60,14 @@ function bindingFor(root, event) {
   }
 }
 
-function formSubmission(root, event) {
-  const form = event.target;
-  if (!(form instanceof HTMLFormElement) || !ownsNativeElement(root, form)) return;
-
-  const handler = form.getAttribute("data-ruby-on-response");
-  if (!handler) return;
-  const submitter = event.submitter;
-  const action = submitter?.getAttribute("formaction") ?? form.getAttribute("action");
-  const url = new URL(action || location.href, document.baseURI);
-  const method = submitter?.getAttribute("formmethod") ?? form.getAttribute("method");
-  const enctype = submitter?.getAttribute("formenctype") ?? form.getAttribute("enctype");
-  const target = submitter?.getAttribute("formtarget") ?? form.getAttribute("target") ?? document.querySelector("base[target]")?.target;
-  if (url.origin !== location.origin || method?.toLowerCase() !== "post" ||
-      (enctype && enctype.toLowerCase() !== "application/x-www-form-urlencoded") ||
-      (target && target.toLowerCase() !== "_self")) return;
-
-  const data = new FormData(form, submitter);
-  for (const value of data.values()) if (typeof value !== "string") return;
-
-  return { form, handler, start: form.getAttribute("data-ruby-form-request-start"), url, body: new URLSearchParams(data) };
-}
-
 function mountEvents(root, signal) {
   let previous;
   let connection;
   const prepareRequest = componentRequest(root, signal, deliver);
+  const handleSubmit = enhancedForm({
+    signal, owns: form => ownsNativeElement(root, form),
+    start: handler => turn(JSON.stringify({ handler, type: "request-start" })), deliver,
+  });
   const adapters = javascriptAdapters(root, componentSelector, signal, dispatchPayload);
   const enqueue = effectQueue(() => !signal.aborted && root.isConnected);
 
@@ -178,18 +160,10 @@ function mountEvents(root, signal) {
   }
 
   function dispatch(event) {
-    if (event.type === "submit" && event.target instanceof HTMLFormElement &&
-        ownsNativeElement(root, event.target) && pendingForms.has(event.target)) {
-      event.preventDefault();
+    const submission = handleSubmit(event, !!connection);
+    if (submission !== undefined) {
+      submission?.catch(console.error);
       return;
-    }
-    if (event.type === "submit" && connection && !event.defaultPrevented) {
-      const submission = formSubmission(root, event);
-      if (submission) {
-        event.preventDefault();
-        submit(submission).catch(console.error);
-        return;
-      }
     }
 
     const handler = bindingFor(root, event);
@@ -211,30 +185,6 @@ function mountEvents(root, signal) {
       }, ready);
     } catch (error) {
       console.error(error);
-    }
-  }
-
-  async function submit({ form, handler, start, url, body }) {
-    const reservation = {};
-    const preventRepeat = event => { if (event.target === form) event.preventDefault(); };
-    EventTarget.prototype.addEventListener.call(form, "submit", preventRepeat, { capture: true });
-    pendingForms.set(form, reservation);
-    const release = () => {
-      EventTarget.prototype.removeEventListener.call(form, "submit", preventRepeat, { capture: true });
-      if (pendingForms.get(form) === reservation) pendingForms.delete(form);
-    };
-    signal.addEventListener("abort", release, { once: true });
-    try {
-      if (start) turn(JSON.stringify({ handler: start, type: "request-start" }));
-      const [status, responseBody] = await jsonResponse(
-        () => ({ url, options: { method: "POST", body } }), signal,
-      );
-
-      if (signal.aborted || !root.isConnected) return;
-      deliver(handler, status, responseBody);
-    } finally {
-      signal.removeEventListener("abort", release);
-      release();
     }
   }
 

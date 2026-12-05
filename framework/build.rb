@@ -198,7 +198,7 @@ module Facet
       raise "Missing browser assets in the declared Facet package. Run npm ci for a source checkout." unless File.file?(File.join(shim, "index.js")) && File.file?(morphdom)
 
       FileUtils.mkdir_p([File.join(assets, "client"), File.join(assets, "wasi")])
-      %w[component_request.mjs focus_ref.mjs javascript_adapters.mjs native_event.mjs].each do |script|
+      %w[enhanced_form.mjs component_request.mjs focus_ref.mjs javascript_adapters.mjs native_event.mjs].each do |script|
         FileUtils.cp(File.join(browser, script), assets)
       end
       FileUtils.cp(File.join(browser, "runtime.js"), File.join(assets, "facet.js"))
