@@ -52,7 +52,10 @@ class BuildRoutes
         usual_arity = method == :get ? 2 : 3
         parameters = definition.parameters
         body = if parameters && parameters.requireds.length + parameters.optionals.length + parameters.posts.length > usual_arity
-          ["request = Request.new(accept, cookies, slot.session_config)", "return request.commit_session(#{name}.#{method}(#{args}, request))"]
+          [
+            "request = report ? Request.new(accept, cookies, slot.session_config, report.id) : Request.new(accept, cookies, slot.session_config)",
+            "return request.commit_session(#{name}.#{method}(#{args}, request))"
+          ]
         else
           ["return #{name}.#{method}(#{args})"]
         end
@@ -77,13 +80,18 @@ class BuildRoutes
           HandlerSlot.new(operations, config)
         end
 
-        def self.dispatch(method, path, form, slot, accept = "", cookies = "")
+        def self.dispatch(method, path, form, slot, accept = "", cookies = "", report = nil)
           parts = Request.path_segments(path)
-          return Response.text("Bad request", 400) if parts.nil?
+          if parts.nil?
+            report.route = "rejected" if report
+            return Response.text("Bad request", 400)
+          end
           operations = slot.operations
     RUBY
-    ordered(routes).each do |(method, condition), (_, body)|
+    ordered(routes).each do |(method, condition), (path, body)|
+      route = "/" + segments(File.dirname(path)).join("/")
       route_lines << "    if method == #{method.dump} && #{condition}"
+      route_lines << "      report.match(#{route.dump}) if report"
       route_lines.concat(body.map { |line| "      #{line}" })
       route_lines << "    end"
     end
@@ -103,6 +111,13 @@ class BuildRoutes
     entry += imports.map { |path| "require_relative #{path.dump}" }.join("\n")
     entry += "\n"
     entry += migration
+    entry += <<~RUBY
+
+      if defined?(Facet::Reporting)
+        Facet::Reporting.configure(Application.respond_to?(:reporting) ? Application.public_send(:reporting) : nil)
+      end
+
+    RUBY
     entry += jobs_entry(operations_build)
     entry += route_lines.join("\n")
     entry += <<~RUBY

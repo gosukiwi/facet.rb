@@ -1,4 +1,5 @@
 require "minitest/autorun"
+require "json"
 require "socket"
 require "timeout"
 require_relative "../framework/build"
@@ -6,6 +7,36 @@ require_relative "../framework/production"
 
 class ProductionTest < Minitest::Test
   HOST = "127.0.0.1"
+
+  def test_compiled_request_reporting_in_development_and_production
+    skip "Set SPINEL_DIR for the compiled reporting test" unless ENV["SPINEL_DIR"]
+
+    Dir.mktmpdir("facet-request-reporting") do |directory|
+      app = File.join(directory, "source")
+      FileUtils.mkdir_p(app)
+      write_app(app)
+      write_reporting_routes(app)
+      Facet::Build.new(app).run
+      build = File.join(app, "build")
+
+      with_server(app, build, workers: "1", shutdown_timeout: "2") do |_pid, port|
+        check_request_reporting(app, port, keep_alive_after_error: true)
+      end
+
+      log = File.join(app, "server.log")
+      env = {"FACET_ENV" => "development", "FIXTURE_DIRECTORY" => app}
+      pid = Process.spawn(env, File.join(build, "server"), "0", out: log, err: [:child, :out])
+      begin
+        Timeout.timeout(10) do
+          port = nil
+          wait_until { port = File.read(log)[/^Facet\.rb at http:\/\/127\.0\.0\.1:(\d+)$/, 1] }
+          check_request_reporting(app, port.to_i, keep_alive_after_error: false)
+        end
+      ensure
+        stop_server(pid)
+      end
+    end
+  end
 
   def test_compiled_release_serves_from_new_location_and_supervises_workers
     skip "Set SPINEL_DIR for the compiled production test" unless ENV["SPINEL_DIR"]
@@ -27,6 +58,7 @@ class ProductionTest < Minitest::Test
       File.binwrite(File.join(build, "assets/client/sample.wasm"), asset)
 
       with_server(directory, build, workers: nil, shutdown_timeout: "5") do |pid, port|
+        check_default_request_reporting(directory, port)
         check_binary_response_headers(port)
         check_invalid_responses(port)
         check_pipelined_asset(port, asset)
@@ -115,6 +147,113 @@ class ProductionTest < Minitest::Test
   end
 
   private
+
+  def check_default_request_reporting(directory, port)
+    client = request(port, "/?tag=private-default")
+    status, body, headers = response_with_headers(client)
+    assert_equal [200, "ready"], [status, body]
+    record = request_events(directory).find { |event| event["request_id"] == headers.fetch("x-request-id") }
+    refute_nil record
+    assert_equal ["info", "/", 200], record.values_at("level", "route", "status")
+    refute record.key?("query")
+  ensure
+    client&.close
+  end
+
+  def check_request_reporting(directory, port, keep_alive_after_error:)
+    host = "#{HOST}:#{port}"
+    request_ids = []
+    TCPSocket.open(HOST, port) do |client|
+      client.write("GET /items/private-path?tag=a+b&ignored=private-query&tag=c%2Bd HTTP/1.1\r\n" \
+                   "Host: #{host}\r\nCookie: session=private-cookie\r\nX-Request-Id: inbound-id\r\n\r\n" \
+                   "GET / HTTP/1.1\r\nHost: #{host}\r\n\r\n")
+      status, body, headers = response_with_headers(client)
+      assert_equal 200, status
+      request_ids << headers.fetch("x-request-id")
+      assert_match(/\A[0-9a-f]{32}\z/, request_ids.last)
+      assert_equal request_ids.last, body
+      status, body, headers = response_with_headers(client)
+      assert_equal [200, "ready"], [status, body]
+      request_ids << headers.fetch("x-request-id")
+      client.write("GET /items/exception?tag=error-tag&ignored=private-exception-query HTTP/1.1\r\nHost: #{host}\r\n\r\n")
+      status, body, headers = response_with_headers(client)
+      assert_equal [500, "Internal server error"], [status, body]
+      request_ids << headers.fetch("x-request-id")
+      assert_equal(keep_alive_after_error ? "keep-alive" : "close", headers.fetch("connection"))
+    end
+    ["/items/intentional", "/unknown/private-target?tag=private-unmatched", "/assets/private-asset"].each do |path|
+      client = request(port, path)
+      _status, _body, headers = response_with_headers(client)
+      request_ids << headers.fetch("x-request-id")
+    ensure
+      client&.close
+    end
+    TCPSocket.open(HOST, port) do |client|
+      client.write("POST /items/private-path?tag=private-rejected HTTP/1.1\r\nHost: #{host}\r\n" \
+                   "Origin: http://wrong.test\r\nContent-Type: application/x-www-form-urlencoded\r\n" \
+                   "Content-Length: 12\r\n\r\nprivate-body")
+      status, _body, headers = response_with_headers(client)
+      assert_equal 403, status
+      request_ids << headers.fetch("x-request-id")
+    end
+    assert_equal request_ids, request_ids.uniq
+
+    log = File.read(File.join(directory, "server.log"))
+    records = log.lines.filter_map { |line| JSON.parse(line) if line.start_with?("{") }
+    events = records.select { |entry| entry["event"] == "request" }
+    assert_equal request_ids, events.map { |entry| entry.fetch("request_id") }
+    assert_equal ["/items/[id]", "/", "/items/[id]", "/items/[id]", "unmatched", "asset", "rejected"],
+                 events.map { |entry| entry.fetch("route") }
+    assert_equal [200, 200, 500, 500, 404, 404, 403], events.map { |entry| entry.fetch("status") }
+    assert_equal ["GET"] * 6 + ["POST"], events.map { |entry| entry.fetch("method") }
+    assert_equal "info", events.first.fetch("level")
+    assert_equal({"tag" => ["a b", "c+d"]}, events.first.fetch("query"))
+    assert_equal({"tag" => "error-tag"}, events[2].fetch("query"))
+    [events[1], *events.drop(3)].each { |entry| refute entry.key?("query") }
+    events.each { |entry| assert_operator entry.fetch("duration_ms"), :>=, 0 }
+    refute_match(/private-|inbound-id/, log)
+
+    assert_equal 1, records.count { |entry| entry["event"] == "reporter_failed" }
+    reports = records.select { |entry| entry["event"] == "fixture_report" }
+    assert_equal 1, reports.length
+    report = reports.first
+    assert_equal "ArgumentError", report.fetch("exception_class")
+    assert_equal request_ids[2], report.fetch("request_id")
+    assert_equal "/items/[id]", report.fetch("route")
+    assert_equal 500, report.fetch("status")
+    refute report.key?("query")
+  end
+
+  def write_reporting_routes(app)
+    File.open(File.join(app, "application.rb"), "a") do |file|
+      file.write(<<~'RUBY')
+        require "facet/reporting"
+
+        module Application
+          def self.reporting
+            reporter = ->(error, context) do
+              fields = context.merge("event" => "fixture_report", "exception_class" => error.class.name)
+              puts JSON.generate(fields)
+              raise "private-reporter-failure"
+            end
+            Facet::Reporting::Config.new(reporter: reporter, query: {"/items/[id]" => ["tag"]})
+          end
+        end
+      RUBY
+    end
+    FileUtils.mkdir_p(File.join(app, "app/items/[id]"))
+    File.write(File.join(app, "app/items/[id]/route.rb"), <<~'RUBY')
+      module ItemRoute
+        def self.get(_directory, params, request)
+          case params.fetch("id")
+          when "exception" then raise ArgumentError, "private-exception-message"
+          when "intentional" then Response.text("intentional", 500)
+          else Response.text(request.id.frozen? ? request.id : "mutable-id")
+          end
+        end
+      end
+    RUBY
+  end
 
   def check_binary_response_headers(port)
     client = request(port, "/binary_headers")
@@ -269,7 +408,7 @@ class ProductionTest < Minitest::Test
     disconnected.setsockopt(Socket::SOL_SOCKET, Socket::SO_LINGER, [1, 0].pack("ii"))
     disconnected.close
 
-    check_queue(port)
+    check_queue(directory, port)
 
     waiting = request(port, "/")
     refute IO.select([waiting], nil, nil, 0.1)
@@ -299,7 +438,7 @@ class ProductionTest < Minitest::Test
     held&.each(&:close)
   end
 
-  def check_queue(port)
+  def check_queue(directory, port)
     started = monotonic
     pending = []
     2.times { pending << request(port, "/") }
@@ -308,11 +447,21 @@ class ProductionTest < Minitest::Test
     refute_nil ready, "the full queue should reject a request before the queue timeout"
     assert_equal 1, ready.first.length, "only the overflow request should be ready"
     rejected = ready.first.first
-    assert_equal 503, response(rejected).first
+    status, _body, rejected_headers = response_with_headers(rejected)
+    assert_equal 503, status
 
     waiting = (pending - [rejected]).first
-    assert_equal 503, response(waiting).first
+    status, _body, waiting_headers = response_with_headers(waiting)
+    assert_equal 503, status
     assert_operator monotonic - started, :>=, 1.75, "one request should wait for the two-second queue timeout"
+    records = request_events(directory).to_h { |entry| [entry.fetch("request_id"), entry] }
+    rejected_event = records.fetch(rejected_headers.fetch("x-request-id"))
+    waiting_event = records.fetch(waiting_headers.fetch("x-request-id"))
+    [rejected_event, waiting_event].each do |event|
+      assert_equal ["rejected", 503], event.values_at("route", "status")
+      refute event.key?("query")
+    end
+    assert_operator waiting_event.fetch("duration_ms"), :>=, 1750
   ensure
     pending&.each(&:close)
   end
@@ -385,14 +534,25 @@ class ProductionTest < Minitest::Test
   end
 
   def response(socket)
+    response_with_headers(socket).first(2)
+  end
+
+  def response_with_headers(socket)
     status = socket.gets
     refute_nil status, "connection closed before a response"
-    length = 0
+    headers = {}
     while (line = socket.gets) && line != "\r\n"
       name, value = line.split(":", 2)
-      length = value.to_i if name.downcase == "content-length"
+      headers[name.downcase] = value.strip
     end
-    [status.split.fetch(1).to_i, socket.read(length).b]
+    [status.split.fetch(1).to_i, socket.read(headers.fetch("content-length", "0").to_i).b, headers]
+  end
+
+  def request_events(directory)
+    File.readlines(File.join(directory, "server.log")).filter_map do |line|
+      event = JSON.parse(line) if line.start_with?("{")
+      event if event && event["event"] == "request"
+    end
   end
 
   def listening?(port)

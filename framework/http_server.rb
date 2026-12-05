@@ -3,7 +3,7 @@ module HTTP
     TIMEOUT = 5.0
     MAX_REQUESTS = 1000
 
-    attr_reader :socket, :deadline
+    attr_reader :socket, :deadline, :report
 
     def initialize(socket, build, origin, operations, dev_version, pool, now)
       @socket = socket
@@ -19,6 +19,8 @@ module HTTP
       @closing = false
       @waiting = false
       @method = ""
+      @report = nil
+      @received_at = now
       @keep_alive = false
       @deadline = now + TIMEOUT
     end
@@ -41,7 +43,8 @@ module HTTP
           write
         end
       elsif bytes.is_a?(String)
-        @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TIMEOUT if @input.empty? && !bytes.empty?
+        @received_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        @deadline = @received_at + TIMEOUT if @input.empty? && !bytes.empty?
         @input.append(bytes)
         prepare
         write if writing?
@@ -70,10 +73,11 @@ module HTTP
       @socket.close
     end
 
-    def finish(response, close = false)
+    def finish(response, close = false, error = nil)
       @waiting = false
-      puts "request status=#{response.code}" if @pool
       queue(response, !close && @keep_alive && response.code >= 200, @method)
+      @report&.complete(response.code, error)
+      @report = nil
     end
 
     private
@@ -84,6 +88,7 @@ module HTTP
 
       @requests += 1
       @method = head.method
+      @report = RequestReport.new(@method, @received_at, head.error) unless @method.empty?
       @keep_alive = head.keep_alive? && @requests < MAX_REQUESTS
       if head.error
         finish(head.error)
@@ -94,20 +99,19 @@ module HTTP
         @waiting = true
         @pool.schedule(self, head, body)
       else
-        finish(HTTP.dispatch(head, body, @build, @operations, @dev_version))
+        finish(HTTP.dispatch(head, body, @build, @operations, @dev_version, Routes, @report))
       end
     rescue StandardError => error
       # Production handlers contain route errors in their own thread.
       raise if @pool
 
-      warn(error.message)
-      queue(Response.text("Internal server error", 500), false, "")
+      finish(Response.text("Internal server error", 500), true, error)
     end
 
     def queue(response, keep_alive, method)
       @closing = !keep_alive
       @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TIMEOUT
-      @output = HTTP.response_head(response, keep_alive, @secure_cookies)
+      @output = HTTP.response_head(response, keep_alive, @secure_cookies, @report&.id)
       @output << response.body.b if method != "HEAD" && HTTP.response_has_body?(response)
     end
   end

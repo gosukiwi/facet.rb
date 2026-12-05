@@ -1,0 +1,38 @@
+require "securerandom"
+require_relative "facet/reporting"
+
+module HTTP
+  class RequestReport
+    attr_reader :id
+    attr_writer :route, :query_pairs
+
+    def initialize(method, received_at, rejected)
+      @id = SecureRandom.hex(16).freeze
+      @method = method.byteslice(0, 64).freeze
+      @received_at = received_at
+      @route = rejected ? "rejected" : "unmatched"
+      @config = Facet::Reporting.config
+      @query_pairs = []
+      @query = {}
+    end
+
+    def match(route)
+      @route = route.freeze
+      @query = @config.query_values(route, @query_pairs)
+      @query_pairs = []
+    end
+
+    def complete(status, error)
+      duration = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - @received_at) * 1000
+      fields = {"request_id" => @id, "method" => @method, "route" => @route,
+                "status" => status, "duration_ms" => duration}
+      if error
+        name = error.class.name.to_s.byteslice(0, 128).dup.force_encoding("UTF-8").scrub("").freeze
+        fields["exception_class"] = name
+        @config.report(error, fields.merge("event" => "request"))
+      end
+      fields["query"] = @query unless @query.empty?
+      @config.emit(error ? :error : :info, "request", fields)
+    end
+  end
+end

@@ -7,7 +7,7 @@ require_relative "../framework/http"
 require_relative "../framework/response"
 
 module Routes
-  def self.dispatch(method, path, form, operations, accept, cookies)
+  def self.dispatch(method, path, form, operations, accept, cookies, _report = nil)
     return Response.text(Request.new(accept, cookies).cookie("session")) if path == "/cookie"
     return Response.text("ignored", 204) if path == "/no-content"
     if path == "/tags"

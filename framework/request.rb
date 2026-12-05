@@ -2,6 +2,8 @@ require "uri"
 require_relative "session"
 
 class Request
+  attr_reader :id
+
   def self.path_segments(path)
     raw = path.delete_prefix("/")
     # Plain ASCII paths have no escapes to decode or UTF-8 to validate.
@@ -15,10 +17,11 @@ class Request
     nil
   end
 
-  def initialize(accept, cookies = "", session_config = nil)
+  def initialize(accept, cookies = "", session_config = nil, id = nil)
     @accept = accept
     @cookies = cookies
     @session_config = session_config
+    @id = id
     @session = nil
   end
 

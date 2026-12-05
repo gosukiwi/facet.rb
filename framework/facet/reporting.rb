@@ -2,6 +2,14 @@ require "json"
 
 module Facet
   module Reporting
+    def self.configure(config)
+      @config = config || Config.new
+    end
+
+    def self.config
+      @config ||= Config.new
+    end
+
     class Config
       LEVELS = {"debug" => 0, "info" => 1, "warn" => 2, "error" => 3}.freeze
       VALUE_BYTES = 256
