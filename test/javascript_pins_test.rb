@@ -25,7 +25,7 @@ class JavaScriptPinsTest < Minitest::Test
       end)
       config = File.join(app, "config/javascript.json")
 
-      pins.pin("@sample/module", "^1.2.0", "dist/module.mjs")
+      pins.pin("@sample/module", "^1.2.0", "./dist/module.mjs")
       assert_equal [
         "https://data.jsdelivr.com/v1/packages/npm/%40sample%2Fmodule/resolved?specifier=%5E1.2.0",
         "https://cdn.jsdelivr.net/npm/@sample/module@1.2.3/dist/module.mjs"
@@ -43,6 +43,20 @@ class JavaScriptPinsTest < Minitest::Test
       pins.unpin("@sample/module")
       assert_equal 4, requests.length
       assert_empty JSON.parse(File.read(config)).fetch("pins")
+    end
+  end
+
+  def test_preserves_tabs_in_an_npm_comparator_range
+    Dir.mktmpdir do |app|
+      requests = []
+      pins = Facet::JavaScriptPins.new(app, fetch: lambda do |url|
+        requests << url
+        url.start_with?("https://data.") ? '{"version":"1.2.3"}' : "export {};"
+      end)
+
+      pin = pins.pin("sample", ">=1.0.0\t<2.0.0", "main.js")
+      assert_equal ">=1.0.0\t<2.0.0", pin.fetch("requested")
+      assert_equal "https://data.jsdelivr.com/v1/packages/npm/sample/resolved?specifier=%3E%3D1.0.0%09%3C2.0.0", requests.first
     end
   end
 

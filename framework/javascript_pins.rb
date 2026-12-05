@@ -18,8 +18,8 @@ module Facet
     VERSION = /\A#{NUMBER}\.#{NUMBER}\.#{NUMBER}#{PRERELEASE}#{BUILD}\z/
     PARTIAL_NUMBER = /(?:#{NUMBER}|[xX*])/
     PARTIAL = /v?#{PARTIAL_NUMBER}(?:\.#{PARTIAL_NUMBER}(?:\.#{PARTIAL_NUMBER}#{PRERELEASE}#{BUILD})?)?/
-    COMPARATOR = /(?:(?:[<>]=?|=|\^|~>?) *)?#{PARTIAL}/
-    RANGE = /\A *(?:#{PARTIAL} +- +#{PARTIAL}|#{COMPARATOR}(?: +#{COMPARATOR})*) *\z/
+    COMPARATOR = /(?:(?:[<>]=?|=|\^|~>?)[ \t]*)?#{PARTIAL}/
+    RANGE = /\A[ \t]*(?:#{PARTIAL}[ \t]+-[ \t]+#{PARTIAL}|#{COMPARATOR}(?:[ \t]+#{COMPARATOR})*)[ \t]*\z/
     INTEGRITY = /\Asha384-[A-Za-z0-9+\/]{64}\z/
 
     def initialize(app, fetch: method(:fetch))
@@ -29,6 +29,7 @@ module Facet
     end
 
     def pin(package, requested, path)
+      path = path.delete_prefix("./") if path.is_a?(String)
       validate_request(package, requested, path)
       edit { |pins| pins[package] = resolve(package, requested, path) }
     end
