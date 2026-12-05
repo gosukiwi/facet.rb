@@ -1,5 +1,6 @@
 require "pathname"
 require_relative "build_views"
+require_relative "migrate"
 
 class BuildRoutes
   PARAMETER_SEGMENT = /\A\[([a-z_]\w*)\]\z/
@@ -14,6 +15,9 @@ class BuildRoutes
   end
 
   def run
+    migrations = Facet::Migrate.files(@root).map do |version, path|
+      [version.to_s, File.basename(path), File.read(path)]
+    end
     views = Dir.glob("**/{layout,page}.rbx", base: @app).to_h do |path|
       source = File.join(@app, path)
       @views.compile(source)
@@ -78,7 +82,17 @@ class BuildRoutes
 
     RUBY
     entry += imports.map { |path| "require_relative #{path.dump}" }.join("\n")
-    entry += "\n\n" + route_lines.join("\n")
+    entry += "\n"
+    entry += "require \"facet/sqlite_migrations\"\n" unless migrations.empty?
+    entry += <<~RUBY
+
+      if ARGV.first == "migrate"
+        #{migration_command(migrations)}
+        exit
+      end
+
+    RUBY
+    entry += route_lines.join("\n")
     operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     entry += <<~RUBY
 
@@ -103,6 +117,18 @@ class BuildRoutes
   end
 
   private
+
+  def migration_command(migrations)
+    return "" if migrations.empty?
+
+    entries = migrations.map { |fields| "  [#{fields.map(&:dump).join(", ")}]," }
+    [
+      'build = File.dirname(HTTP::Production.executable_path($PROGRAM_NAME))',
+      'Facet::SQLiteMigrations.run(Application.database(build, ARGV.drop(1)), [',
+      *entries,
+      '])'
+    ].join("\n  ")
+  end
 
   def module_name(path)
     File.read(path)[/^module ([A-Z]\w*)$/, 1] || raise("expected a named module in #{path}")

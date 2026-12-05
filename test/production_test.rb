@@ -18,6 +18,10 @@ class ProductionTest < Minitest::Test
 
       build = File.join(directory, "release build")
       File.rename(File.join(app, "build"), build)
+      environment = {"FACET_ENV" => "production", "FACET_WORKER" => "1"}
+      output, status = Open3.capture2e(environment, File.join(build, "server"), "migrate", chdir: directory)
+      assert status.success?, output
+
       asset = (0..255).to_a.pack("C*") * 1024
       FileUtils.mkdir_p(File.join(build, "assets/client"))
       File.binwrite(File.join(build, "assets/client/sample.wasm"), asset)

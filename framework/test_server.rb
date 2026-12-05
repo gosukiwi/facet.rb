@@ -1,6 +1,5 @@
 require "timeout"
 require_relative "build"
-require_relative "migrate"
 
 module Facet
   class TestServer
@@ -16,11 +15,11 @@ module Facet
 
     def run
       Build.new(@app).run(@build)
-      Migrate.new(@app, @database).run unless Dir.glob("migrations/*.sql", base: @app).empty?
-
       env = {"FACET_ENV" => "test", "FACET_DATABASE" => @database,
              "FACET_BIND" => nil, "FACET_PORT" => nil, "FACET_ORIGIN" => nil}
       executable = File.join(@build, "server")
+      raise "Test database migration failed" unless system(env, executable, "migrate", @database, chdir: @app)
+
       @pid = Process.spawn(env, executable, "0", @database, chdir: @app, out: @log, err: [:child, :out])
       yield wait_for_origin
     ensure

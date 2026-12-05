@@ -9,11 +9,12 @@ Install the [Facet CLI and pinned Spinel toolchain](../../README.md#install-the-
 Run commands in this README from the posts app directory. In the repository, that is `examples/posts/`, whose manifest already points to the local framework. If you copy the app elsewhere, omit `build/`, change the `facet` dependency path in `spin.toml` to the output of `facet runtime-path`, and run `spin lock`.
 
 ```sh
+facet build
 facet migrate
 facet dev
 ```
 
-Open [Posts](http://127.0.0.1:3000/posts). Use `facet dev 4000` to choose another port. For a standalone build, run `facet build` followed by `./build/server`.
+Open [Posts](http://127.0.0.1:3000/posts). Use `facet dev 4000` to choose another port. To serve the compiled release, run `./build/server`.
 
 Start with a fresh database. Older prototype posts have no author IDs. To keep a local database outside `build/`, set `FACET_DATABASE` before running the migration command and starting the app.
 
@@ -118,6 +119,7 @@ and run the commands below from `examples/posts`.
 To try the workflow with sample content, create a disposable database.
 
 ```sh
+facet build
 demo=$(mktemp -d)
 bundle exec bin/seed-demo "$demo/posts.sqlite3"
 ./build/server 3000 "$demo/posts.sqlite3"
@@ -142,18 +144,13 @@ The posts executable supports SQLite and PostgreSQL. The native PostgreSQL
 driver is the published Spinel `pg` package declared in
 [spin.toml](spin.toml) and pinned in
 [spin.lock](spin.lock).
-Apply migrations and build the app from the posts app directory.
+Run `facet build` from the posts app directory and deploy the generated
+`build/` directory together. On the server, set `FACET_DATABASE` to the
+SQLite database and apply the release's migrations before starting HTTP.
 
 ```sh
 export FACET_DATABASE="$PWD/posts.sqlite3"
-facet migrate
-facet build
-```
-
-Keep the generated `build/` directory together when deploying. On the server,
-set `FACET_DATABASE` to the migrated database and run the executable.
-
-```sh
+FACET_ENV=production ./build/server migrate
 export FACET_BIND=127.0.0.1 FACET_PORT=3000
 export FACET_ORIGIN=http://127.0.0.1:3000
 FACET_ENV=production ./build/server
@@ -181,9 +178,9 @@ On SIGTERM or Ctrl-C the server stops accepting new requests and gives active
 requests time to finish before it stops the workers. If a worker exits
 unexpectedly, the server exits with an error so a service manager can restart it.
 
-For PostgreSQL, start a local disposable Podman container before the migration
-step. This example binds its database port only on loopback and uses a
-throwaway password.
+For PostgreSQL, run `facet migrate` from the app source directory. This local
+example starts a disposable Podman container with its database port bound to
+loopback and a throwaway password.
 
 ```sh
 podman run -d --name facet-posts-pg -p 127.0.0.1:5433:5432 \

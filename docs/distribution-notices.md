@@ -16,8 +16,6 @@ under `framework/browser/vendor/`.
   is distributed under the MIT license and includes Lexbor.
 - [pg 1.7.0](https://rubygems.org/gems/pg/versions/1.7.0-arm64-darwin)
   includes PostgreSQL's libpq and OpenSSL in its binary gem.
-- [sqlite3 2.10.2](https://rubygems.org/gems/sqlite3/versions/2.10.2-arm64-darwin)
-  includes SQLite, which is dedicated to the public domain.
 - [browser_wasi_shim](https://www.npmjs.com/package/@bjorn3/browser_wasi_shim)
   and [morphdom](https://www.npmjs.com/package/morphdom) use the versions
   pinned in Facet's npm lockfile.

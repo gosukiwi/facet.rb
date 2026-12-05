@@ -15,7 +15,7 @@ curl -fsSL https://raw.githubusercontent.com/gosukiwi/facet.rb/main/install.sh |
 
 Append `-s -- 0.1.0` to `bash` to install a specific release. The installer
 puts the launcher in `~/.local/bin`. It verifies the release archive and
-installs the Ruby, database gems, browser libraries, and cross compiler
+installs Ruby, the PostgreSQL gem, browser libraries, and the cross compiler
 bundled with it. You can also download a release archive and extract it
 yourself. See [packaging the CLI](docs/distribution.md) for source builds.
 
@@ -29,7 +29,8 @@ The app declares the Facet runtime in `spin.toml` and commits its resolved depen
 
 ```sh
 spin lock          # after changing the manifest
-facet migrate      # apply pending SQL migrations
+facet build        # compile the release
+facet migrate      # apply the release's SQLite migrations
 facet dev          # serve on 127.0.0.1:3000 and rebuild on edits
 facet test         # run the app tests
 ```
@@ -64,9 +65,25 @@ Server views render from their arguments. A client component ends its instance `
 
 ## Migrations
 
-Applications keep numbered SQL files in `migrations/`. The CLI applies them in numeric order, recording each successful version in the same transaction. After a failure, fix the file and rerun `facet migrate`. A same-named file under `migrations/postgresql/` supplies PostgreSQL-specific SQL.
+Put SQLite migrations in `migrations/` with names such as
+`001_create_posts.sql`. `facet build` checks the names and embeds the SQL
+in numeric order. Use a unique version number for each file, including when
+numbers have different amounts of zero padding.
 
-Select a database with `facet migrate [database]` or `FACET_DATABASE`. The default is `build/app.sqlite3`. Applications own their connection setup in `application.rb`.
+Run `facet migrate [database]` from the app directory to apply the migrations
+in the existing build. On a deployed release, run `./build/server migrate`
+with the app's database configuration before starting the server. Each
+migration and its version record commit together. After repairing a failed
+migration, rebuild and run the command again.
+
+Apps with SQLite migrations define `Application.database(build, args)` to
+open a configured Spinel SQLite connection. Serving and migration can share
+this method. The posts example accepts a database path argument or
+`FACET_DATABASE` and defaults to `build/app.sqlite3` for local development.
+
+For PostgreSQL, run `facet migrate` from the source app directory with a
+`postgresql://` or `postgres://` database URL. A same-named file under
+`migrations/postgresql/` supplies PostgreSQL-specific SQL.
 
 ## App tests
 
@@ -84,8 +101,9 @@ Each call to `browser_session` gives a client with its own cookies. Use
 `session.get("/path")` or `session.post("/path", form: {"field" => "value"})`.
 Both methods accept `accept: :json`. Inspect the response's integer
 `status`, text `body`, or parsed `json`.
-Facet gives the server a temporary SQLite database through `FACET_DATABASE`,
-applies the app's SQLite migrations, and cleans up after the suite.
+Facet sets `FACET_DATABASE` to a temporary SQLite database, runs the compiled
+server's migration command, and starts the server against that database.
+It removes the temporary database after the suite.
 
 ### Component tests
 
@@ -124,10 +142,9 @@ From a framework checkout with Node.js 20+ and CRuby 3.4+, run
 use the native Lightning CSS compiler installed by npm on Apple Silicon macOS
 and x86-64 Linux.
 The suite uses temporary app fixtures to exercise RBX compilation, route
-generation, HTTP request handling, client instance state, and migrations. It runs without building Spinel,
-installing the WASI SDK, or starting the example app.
-With `SPINEL_DIR` and `WASI_SDK` set, the suite
-also checks WASM reuse and invalidation with the pinned toolchain. Setting
-`SPINEL_DIR` enables native integration tests for `facet test` and the production server.
+generation, HTTP request handling, and client instance state without starting
+the example app. Set `SPINEL_DIR` to enable native integration tests for
+migrations, `facet test`, and the production server. Set `WASI_SDK` as well to
+check WASM reuse and invalidation with the pinned toolchain.
 
 The [internal framework notes](docs/framework.md) cover the compiler, router, and browser bridge. The [distribution guide](docs/distribution.md) covers developing from a checkout and packaging the CLI.

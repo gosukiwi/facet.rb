@@ -14,7 +14,6 @@ mkdir -p "$PWD/build/gem-cache"
   cd "$PWD/build/gem-cache"
   gem fetch nokolexbor --version 0.8.0 --platform arm64-darwin
   gem fetch pg --version 1.7.0 --platform arm64-darwin
-  gem fetch sqlite3 --version 2.10.2 --platform arm64-darwin
 )
 ```
 
@@ -92,5 +91,6 @@ Use the pinned installed Spinel with `spin` and `spinel` on `PATH`, or set
 `SPINEL_DIR` to the root of a built Spinel checkout. To use a checkout, run
 `make deps`, `make`, and `make wasm-rt` there. Export `WASI_SDK` with the
 absolute path to the SDK. Run the same commands from the app directory with
-`bundle exec facet`, for example `bundle exec facet migrate`.
+`bundle exec facet`, for example `bundle exec facet build` followed by
+`bundle exec facet migrate`.
 The posts example in the checkout already declares the local runtime.

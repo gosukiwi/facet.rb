@@ -51,14 +51,20 @@ class AppTest < Minitest::Test
         require "sqlite3"
 
         module Application
-          def self.operations(_build, _args)
-            SQLite3::Database.new(ENV.fetch("FACET_DATABASE"))
+          def self.database(_build, _args)
+            db = SQLite3::Database.new(ENV.fetch("FACET_DATABASE"))
+            db.execute("PRAGMA user_version = 77")
+            db
+          end
+
+          def self.operations(build, args)
+            database(build, args)
           end
         end
       RUBY
       write(app, "migrations/001_create_messages.sql", <<~SQL)
         CREATE TABLE messages (body TEXT);
-        INSERT INTO messages (body) VALUES ('Fixture');
+        INSERT INTO messages (body) VALUES ('Fixture ' || (SELECT user_version FROM pragma_user_version));
       SQL
       write(app, "app/route.rb", <<~RUBY)
         module IndexRoute
@@ -103,7 +109,7 @@ class AppTest < Minitest::Test
           response = author.get("/", accept: :json)
           assert_equal 200, response.status
           assert_includes response.body, "Fixture"
-          assert_equal "Fixture", response.json.fetch("body")
+          assert_equal "Fixture 77", response.json.fetch("body")
         end
 
         test "stops sending expired session cookies" do
