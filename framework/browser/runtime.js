@@ -217,10 +217,10 @@ function mountEvents(root, signal) {
   async function submit({ form, handler, start, url, body }) {
     const reservation = {};
     const preventRepeat = event => { if (event.target === form) event.preventDefault(); };
-    form.addEventListener("submit", preventRepeat, { capture: true });
+    EventTarget.prototype.addEventListener.call(form, "submit", preventRepeat, { capture: true });
     pendingForms.set(form, reservation);
     const release = () => {
-      form.removeEventListener("submit", preventRepeat, { capture: true });
+      EventTarget.prototype.removeEventListener.call(form, "submit", preventRepeat, { capture: true });
       if (pendingForms.get(form) === reservation) pendingForms.delete(form);
     };
     signal.addEventListener("abort", release, { once: true });

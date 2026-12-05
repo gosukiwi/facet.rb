@@ -23,8 +23,13 @@ test("enhanced submissions snapshot once and deliver to their original mounted i
 
     let observer;
     globalThis.MutationObserver = class { constructor(callback) { observer = callback; } observe() {} };
-    class Element {
-      constructor(attrs = {}) { this.attrs = attrs; this.isConnected = true; this.parentElement = null; }
+    globalThis.EventTarget = class {
+      constructor() { this.listeners = new Set(); }
+      addEventListener(_type, listener) { this.listeners.add(listener); }
+      removeEventListener(_type, listener) { this.listeners.delete(listener); }
+    };
+    class Element extends EventTarget {
+      constructor(attrs = {}) { super(); this.attrs = attrs; this.isConnected = true; this.parentElement = null; }
       getAttribute(name) { return this.attrs[name] ?? null; }
       matches(selector) { return selector === "[data-ruby-component]" && !!this.dataset?.rubyComponent; }
       closest(selector) {
@@ -33,11 +38,7 @@ test("enhanced submissions snapshot once and deliver to their original mounted i
       }
       querySelectorAll() { return []; }
     }
-    class Form extends Element {
-      constructor(attrs, fields) { super(attrs); this.fields = fields; this.listeners = new Set(); }
-      addEventListener(_type, listener) { this.listeners.add(listener); }
-      removeEventListener(_type, listener) { this.listeners.delete(listener); }
-    }
+    class Form extends Element { constructor(attrs, fields) { super(attrs); this.fields = fields; } }
     globalThis.Element = Element;
     globalThis.HTMLFormElement = Form;
     globalThis.FormData = class extends URLSearchParams {
@@ -88,6 +89,8 @@ test("enhanced submissions snapshot once and deliver to their original mounted i
       return event;
     }
     const first = form();
+    first.addEventListener = { name: "addEventListener" };
+    first.removeEventListener = { name: "removeEventListener" };
     first.attrs["data-ruby-on-submit"] = "native_submit";
     const button = new Element({ formaction: "/override", formmethod: "post" });
     button.name = "intent"; button.value = "publish";
@@ -120,6 +123,7 @@ test("enhanced submissions snapshot once and deliver to their original mounted i
     requests[0].resolveResponse({ status: 422, headers: new Headers({ "Content-Type": "application/json" }), json: async () => ({ error: "invalid" }) });
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.deepEqual(calls.filter(call => call.handler === "submitted").map(call => [call.handle, call.status, call.body]), [[1, 422, { error: "invalid" }]]);
+    assert.equal(first.listeners.size, 0, "the temporary listener is removed despite a named control");
 
     const second = form(false);
     submit(second);
