@@ -2,7 +2,7 @@ module Facet
   module CLI
     USAGE = <<~USAGE
       Usage: facet migrate [database] | facet build | facet dev [port] | facet test [path] | facet runtime-path
-             facet jobs install
+             facet jobs install | facet cache install
              facet js pin PACKAGE VERSION --path PATH
              facet js update PACKAGE
              facet js unpin PACKAGE
@@ -27,6 +27,9 @@ module Facet
       in ["jobs", "install"]
         require_relative "jobs_install"
         JobsInstall.new(Dir.pwd).run
+      in ["cache", "install"]
+        require_relative "schema_install"
+        SchemaInstall.new(Dir.pwd, :cache).run
       in ["runtime-path"]
         puts __dir__
       in ["js", "pin", package, requested, "--path", path]
