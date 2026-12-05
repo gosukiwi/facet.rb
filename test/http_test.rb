@@ -101,6 +101,14 @@ class HTTPTest < Minitest::Test
     assert_equal "application/json", JSON.parse(response.body).fetch("accept")
   end
 
+  def test_unescaped_form_keeps_literal_equals_and_empty_fields
+    assert_equal({"title" => "a=b"}, JSON.parse(post("title=a=b").body).fetch("form"))
+    assert_equal({"title" => ""}, JSON.parse(post("title").body).fetch("form"))
+    assert_equal({"" => ""}, JSON.parse(post("=").body).fetch("form"))
+    response = read("GET /items?title=a=b HTTP/1.1\r\nHost: #{HOST}\r\n\r\n")
+    assert_equal({"title" => "a=b"}, JSON.parse(response.body).fetch("form"))
+  end
+
   def test_get_all_reads_the_original_submission_after_a_scalar_edit
     form = Facet::FormData.new([["tag", +" one "], ["tag", +" two "]])
     form["tag"].strip!

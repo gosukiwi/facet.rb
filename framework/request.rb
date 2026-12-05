@@ -2,7 +2,11 @@ require "uri"
 
 class Request
   def self.path_segments(path)
-    segments = path.delete_prefix("/").split("/", -1).map { |segment| URI.decode_uri_component(segment) }
+    raw = path.delete_prefix("/")
+    # Plain ASCII paths have no escapes to decode or UTF-8 to validate.
+    return raw.force_encoding(Encoding::UTF_8).split("/", -1) if raw.ascii_only? && !raw.include?("%")
+
+    segments = raw.split("/", -1).map { |segment| URI.decode_uri_component(segment) }
     return nil unless segments.all? { |segment| segment.valid_encoding? }
 
     segments

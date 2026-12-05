@@ -3,6 +3,8 @@ require "json"
 class Response
   attr_reader :code, :type, :body, :location, :set_cookie, :cache_control
 
+  EMPTY_HEADER = "".freeze
+
   def initialize(code, type, body, location = "", set_cookie = "", cache_control = "")
     @code = code
     @type = header_value("Content-Type", type)
@@ -39,11 +41,11 @@ class Response
   private
 
   def header_value(name, value)
+    return EMPTY_HEADER if value.empty?
+
     snapshot = value.dup.freeze
-    snapshot.each_byte do |byte|
-      if (byte < 32 && byte != 9) || byte == 127
-        raise ArgumentError, "#{name} response header contains a control character"
-      end
+    if snapshot.b.match?(/[\x00-\x08\x0a-\x1f\x7f]/)
+      raise ArgumentError, "#{name} response header contains a control character"
     end
     snapshot
   end

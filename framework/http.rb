@@ -59,7 +59,7 @@ module HTTP
 
     if method == "POST"
       begin
-        form = Facet::FormData.new(URI.decode_www_form(body))
+        form = Facet::FormData.new(form_pairs(body))
       rescue ArgumentError
         return Response.text("Invalid form data", 400)
       end
@@ -69,12 +69,21 @@ module HTTP
     return asset(build, path.delete_prefix("/assets/")) if method == "GET" && path.start_with?("/assets/")
 
     begin
-      fields = URI.decode_www_form(query.to_s).to_h
+      fields = query.nil? ? {} : form_pairs(query).to_h
     rescue ArgumentError
       return Response.text("Invalid query", 400)
     end
     response = routes.dispatch(method, path, fields, operations, accept, cookie)
     method == "GET" && !dev_version.empty? ? with_live_reload(response, dev_version) : response
+  end
+
+  def self.form_pairs(encoded)
+    return [] if encoded.empty?
+    return URI.decode_www_form(encoded) unless encoded.ascii_only? && !encoded.match?(/[&+%]/)
+
+    # For one unescaped field, splitting once preserves literal "=" signs.
+    key, value = encoded.split("=", 2)
+    [[key.force_encoding(Encoding::UTF_8), (value || +"").force_encoding(Encoding::UTF_8)]]
   end
 
   def self.with_live_reload(response, version)
@@ -121,11 +130,11 @@ module HTTP
   def self.response_head(response, keep_alive)
     reason = REASONS.fetch(response.code, "")
     head = "HTTP/1.1 #{response.code} #{reason}\r\nContent-Type: #{response.type}\r\n"
-    head += "Content-Length: #{response.body.bytesize}\r\n" if response_has_body?(response)
-    head += "X-Content-Type-Options: nosniff\r\nConnection: #{keep_alive ? 'keep-alive' : 'close'}\r\n"
-    head += "Location: #{response.location}\r\n" unless response.location.empty?
-    head += "Set-Cookie: #{response.set_cookie}\r\n" unless response.set_cookie.empty?
-    head += "Cache-Control: #{response.cache_control}\r\n" unless response.cache_control.empty?
-    head + "\r\n"
+    head << "Content-Length: #{response.body.bytesize}\r\n" if response_has_body?(response)
+    head << "X-Content-Type-Options: nosniff\r\nConnection: #{keep_alive ? 'keep-alive' : 'close'}\r\n"
+    head << "Location: #{response.location}\r\n" unless response.location.empty?
+    head << "Set-Cookie: #{response.set_cookie}\r\n" unless response.set_cookie.empty?
+    head << "Cache-Control: #{response.cache_control}\r\n" unless response.cache_control.empty?
+    head << "\r\n"
   end
 end
