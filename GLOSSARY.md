@@ -15,6 +15,8 @@
 | CLI | The `facet` executable that builds, tests, serves during development, and migrates the app in the current directory. |
 | Operation test | An app test that calls an operation directly in a native Spinel program. |
 | Route test | An app test that makes HTTP requests to the compiled app. |
+| **Session** | Server-side state associated with a client across requests. |
+| **Session store** | The app-supplied backend that persists **Sessions**. |
 | Browser session | An HTTP client with its own cookies in a route test. |
 | Migration | An app-owned, numbered SQL file. The CLI records its version when the transaction succeeds. |
 
