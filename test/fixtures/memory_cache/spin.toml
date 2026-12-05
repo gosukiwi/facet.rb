@@ -1,0 +1,5 @@
+[package]
+name = "memory_cache"
+
+[dependencies]
+facet = { path = "../../../framework" }
