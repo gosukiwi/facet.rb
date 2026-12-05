@@ -34,6 +34,7 @@ class SessionStoreTest < Minitest::Test
     end
     PostsSessionStore.new(database).update_if_active("old", {"first" => [true, 1]}, 50)
 
+    assert database.interleaved?
     assert_equal({"author_id" => 1, "first" => 1, "second" => 2}, @store.load("old")["data"])
     assert_equal 100, @store.load("old")["expires_at"]
   end
@@ -57,12 +58,17 @@ class SessionStoreTest < Minitest::Test
       @interleave = interleave
     end
 
+    def interleaved?
+      @interleaved == true
+    end
+
     def get_first_row(sql, parameters)
       row = @database.get_first_row(sql, parameters)
-      if @interleave && sql.start_with?("SELECT data, expires_at")
+      if @interleave
         interleave = @interleave
         @interleave = nil
         interleave.call
+        @interleaved = true
       end
       row
     end
