@@ -159,6 +159,27 @@ class HTTPTest < Minitest::Test
     end
   end
 
+  def test_serves_the_two_css_assets_only_when_built
+    Dir.mktmpdir("facet-style-assets") do |build|
+      FileUtils.mkdir_p(File.join(build, "assets"))
+      request = ->(name) do
+        stream = StringIO.new("GET /assets/#{name} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n")
+        HTTP.read_request(stream, build, ORIGIN, "fixture")
+      end
+
+      %w[global.css modules.css].each do |name|
+        assert_equal 404, request.call(name).code
+        File.write(File.join(build, "assets", name), "body { color: red }")
+        response = request.call(name)
+        assert_equal 200, response.code
+        assert_equal "text/css; charset=utf-8", response.type
+        assert_equal "body { color: red }", response.body
+      end
+      File.write(File.join(build, "assets", "other.css"), "body { color: blue }")
+      assert_equal 404, request.call("other.css").code
+    end
+  end
+
   def test_writes_the_byte_length_and_location
     socket = StringIO.new
     HTTP.write_response(socket, Response.text("café", 201))

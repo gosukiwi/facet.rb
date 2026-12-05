@@ -77,6 +77,98 @@ class RoutesTest < Minitest::Test
     refute_path_exists File.join(@root, "build", "views", "components", "unused.rb")
   end
 
+  def test_css_modules_scope_classes_per_file_and_use_the_same_class_in_browser_output
+    write("components/label.module.css", ".field { color: blue }")
+    write("components/badge.module.css", ".base { font-weight: bold } .field { composes: base; color: red }")
+    write("components/label.rbx", <<~RBX)
+      import_css "./label.module.css", as: Styles
+      module StyledLabel
+        def self.render
+          <p class={Styles.field}>Label</p>
+        end
+      end
+    RBX
+    write("components/badge.client.rbx", <<~RBX)
+      import_css "./badge.module.css", as: Styles
+      class Badge
+        def render(classes: Styles.field)
+          <p class={classes}>Badge</p>
+        end
+      end
+    RBX
+    write("app/page.rbx", <<~RBX)
+      require_relative "../components/label.rbx"
+      require_relative "../components/badge.client.rbx"
+      module HomePage
+        def self.render(_operations, _params)
+          <main><StyledLabel /><Badge /></main>
+        end
+      end
+    RBX
+
+    build!
+    status, _, html, = dispatch("GET", "/")
+    assert_equal 200, status
+    label_class, badge_classes = html.scan(/class="([^"]+)"/).flatten
+    assert_equal 1, label_class.split.size
+    assert_equal 2, badge_classes.split.size
+    refute_includes badge_classes.split, label_class
+    css = File.read(File.join(@root, "build/assets/modules.css"))
+    assert_match(/\.#{Regexp.escape(label_class)} \{\s*color: #00f;/, css)
+    badge_field, badge_base = badge_classes.split
+    assert_match(/\.#{Regexp.escape(badge_field)} \{\s*color: red;/, css)
+    assert_match(/\.#{Regexp.escape(badge_base)} \{\s*font-weight: bold;/, css)
+    browser = File.join(@root, "build/views/components/badge.client.rb.browser.rb")
+    program = 'require "facet"; load ARGV.first; puts Badge.new.render.markup'
+    rendered, browser_status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK, "-e", program, browser)
+    assert browser_status.success?, rendered
+    assert_equal badge_classes, rendered[/class="([^"]+)"/, 1]
+  end
+
+  def test_css_import_reports_a_missing_source_at_the_declaration
+    write("app/page.rbx", <<~RBX)
+      # source view
+      import_css "./missing.module.css", as: Sheet
+      module HomePage
+      end
+    RBX
+
+    output, status = build
+
+    refute status.success?
+    assert_includes output, 'app/page.rbx:2: cannot find CSS module "./missing.module.css"'
+  end
+
+  def test_css_import_reports_an_unknown_export_at_the_use
+    write("app/present.module.css", ".present { color: red }")
+    write("app/page.rbx", <<~RBX)
+      import_css "./present.module.css", as: Sheet
+      module HomePage
+        def self.render(_operations, _params)
+          <p class={Sheet.missing}>Example</p>
+        end
+      end
+    RBX
+
+    output, status = build
+
+    refute status.success?
+    assert_match(/app\/page\.rbx:4: CSS module .*present\.module\.css.*has no export "missing"/, output)
+  end
+
+  def test_css_import_requires_a_literal_top_level_declaration
+    write("app/page.rbx", <<~RBX)
+      module HomePage
+        import_css "./present.module.css", as: Styles
+      end
+    RBX
+
+    output, status = build
+
+    refute status.success?
+    assert_includes output, 'app/page.rbx:2: import_css must be a top-level declaration'
+  end
+
   def test_reports_missing_rbx_imports_at_the_source_line
     write("app/page.rbx", <<~RUBY)
       # source view

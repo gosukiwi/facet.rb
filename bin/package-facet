@@ -14,10 +14,12 @@ unset RUBYLIB RUBYOPT
 case "$(uname -s):$(uname -m)" in
   Darwin:arm64)
     platform=arm64-darwin
+    css_package=lightningcss-cli-darwin-arm64
     gems="nokolexbor-0.8.0-arm64-darwin pg-1.7.0-arm64-darwin sqlite3-2.10.2-arm64-darwin"
     ;;
   Linux:x86_64)
     platform=x86_64-linux
+    css_package=lightningcss-cli-linux-x64-gnu
     gems="nokolexbor-0.8.0-x86_64-linux pg-1.7.0-x86_64-linux sqlite3-2.10.2-x86_64-linux-gnu"
     ;;
   *) echo "Package on Apple Silicon macOS or Linux x86_64" >&2; exit 1 ;;
@@ -72,6 +74,8 @@ GEM_HOME="$gem_dir" GEM_PATH="$gem_dir" "$ruby" -e 'require "prism"; require "ri
 cp "$root/package.json" "$root/package-lock.json" "$stage/npm/"
 "$FACET_NODE" "$FACET_NPM" ci --prefix "$stage/npm" --ignore-scripts --no-audit --no-fund
 modules="$stage/npm/node_modules"
+install -m 755 "$modules/$css_package/lightningcss" "$prefix/libexec/lightningcss"
+cp "$modules/$css_package/LICENSE" "$prefix/licenses/lightningcss-LICENSE"
 vendor="$prefix/framework/browser/vendor"
 mkdir -p "$vendor/wasi"
 cp "$modules/@bjorn3/browser_wasi_shim/dist/"*.js "$vendor/wasi/"

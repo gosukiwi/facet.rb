@@ -11,6 +11,7 @@ module Facet
       <head>
         <meta charset="utf-8">
         <title>Facet component tests</title>
+        <!-- stylesheets -->
         <script>
           window.facetTestErrors = [];
           window.addEventListener("error", event => {
@@ -32,8 +33,29 @@ module Facet
     HTML
 
     APPEND = <<~JS
-      const [id, markup, done] = arguments;
-      import("/assets/facet.js").then(async ({ componentReady }) => {
+      const [id, markup, stylesheet, done] = arguments;
+
+      async function append() {
+        if (stylesheet) {
+          const previous = document.getElementById("facet-test-modules");
+          await new Promise((resolve, reject) => {
+            const link = document.createElement("link");
+            link.rel = "stylesheet";
+            link.href = stylesheet;
+            link.onload = () => {
+              previous?.remove();
+              link.id = "facet-test-modules";
+              resolve();
+            };
+            link.onerror = () => {
+              link.remove();
+              reject(new Error("Could not load " + stylesheet));
+            };
+            document.head.append(link);
+          });
+        }
+
+        const { componentReady } = await import("/assets/facet.js");
         const component = document.createElement("div");
         component.id = id;
         component.innerHTML = markup;
@@ -44,7 +66,9 @@ module Facet
         const roots = component.querySelectorAll("[data-ruby-component]");
         await Promise.all(Array.from(roots, componentReady));
         done(null);
-      }).catch(error => done(String(error)));
+      }
+
+      append().catch(error => done(String(error)));
     JS
 
     def initialize(build, driver)
@@ -56,18 +80,33 @@ module Facet
       @thread = Thread.new { serve }
     end
 
-    def append(markup)
-      @driver.navigate(@origin) if @next_id == 1
+    def append(markup, modules_revision:)
+      if @next_id == 1
+        @driver.navigate(@origin)
+      elsif modules_revision.positive? && modules_revision != @modules_revision
+        stylesheet = "/assets/modules.css?v=#{modules_revision}"
+      end
       id = "facet-component-#{@next_id}"
       @next_id += 1
-      error = @driver.evaluate(APPEND, id, markup, async: true)
+      error = @driver.evaluate(APPEND, id, markup, stylesheet, async: true)
       raise error if error
+
+      @modules_revision = modules_revision
 
       TestMountedComponent.new(@driver, id)
     end
 
     def dispatch(method, path, _form, _operations, _accept, _cookies)
-      return Response.new(200, "text/html; charset=utf-8", PAGE) if method == "GET" && path == "/"
+      if method == "GET" && path == "/"
+        stylesheets = []
+        if File.file?(File.join(@build, "assets/global.css"))
+          stylesheets << '<link rel="stylesheet" href="/assets/global.css">'
+        end
+        if File.file?(File.join(@build, "assets/modules.css"))
+          stylesheets << '<link rel="stylesheet" href="/assets/modules.css" id="facet-test-modules">'
+        end
+        return Response.new(200, "text/html; charset=utf-8", PAGE.sub("<!-- stylesheets -->", stylesheets.join("\n")))
+      end
 
       Response.text("Not found", 404)
     end

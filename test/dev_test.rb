@@ -143,6 +143,34 @@ class DevTest < Minitest::Test
     end
   end
 
+  def test_rebuilds_global_css_for_an_app_without_browser_components
+    Dir.mktmpdir do |app|
+      File.write(File.join(app, "application.rb"), "module Application; def self.operations(*); end; end")
+      File.write(File.join(app, "spin.toml"), "[package]\nname = \"fixture\"\n")
+      File.write(File.join(app, "startup.rb"), "")
+      FileUtils.mkdir_p(File.join(app, "assets"))
+      css = File.join(app, "assets/global.css")
+      File.write(css, "body { color: red }")
+      write_stub_compiler(app)
+      port = available_port
+      env = {"SPINEL_DIR" => app, "FIXTURE_STARTUP" => File.join(app, "startup.rb")}
+      command = [File.expand_path("../bin/facet", __dir__), "dev", port.to_s]
+
+      Open3.popen2e(env, *command, chdir: app) do |input, log, dev|
+        input.close
+        begin
+          assert_match(/Rebuilt in/, next_build_result(log))
+          assert_equal "body { color: red }", get(port, "/assets/global.css")
+          File.write(css, "body { color: blue }")
+          assert_match(/Rebuilt in/, next_build_result(log))
+          assert_equal "body { color: blue }", get(port, "/assets/global.css")
+        ensure
+          Process.kill("TERM", dev.pid) if dev.alive?
+        end
+      end
+    end
+  end
+
   def test_restores_the_previous_version_when_a_candidate_never_listens
     Dir.mktmpdir do |root|
       app = File.join(root, "app")

@@ -77,8 +77,9 @@ module Facet
         @built = components
       end
 
+      modules_revision = @views.write_stylesheets
       @page ||= TestMountPage.new(@workspace, browser_driver)
-      @page.append(html)
+      @page.append(html, modules_revision: modules_revision)
     end
 
     def close_page
