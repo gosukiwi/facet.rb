@@ -117,6 +117,21 @@ class CacheTest < Minitest::Test
     assert_equal "previous", cache.read("key")
   end
 
+  def test_write_rejects_duplicate_json_object_keys_after_encoding
+    cache = Facet::Cache::MemoryStore.new
+    latin_key = "é".encode("ISO-8859-1")
+    identity_hash = {}.compare_by_identity
+    identity_hash[+"same"] = nil
+    identity_hash[+"same"] = 2
+
+    latin_value = "café".encode("ISO-8859-1")
+    assert cache.write("key", {latin_key => latin_value}, expires_in: 10)
+    [{"é" => nil, latin_key => 2}, identity_hash].each do |object|
+      assert_raises(ArgumentError) { cache.write("key", object, expires_in: 10) }
+      assert_equal({"é" => "café"}, cache.read("key"))
+    end
+  end
+
   def test_write_serializes_data_without_calling_custom_json_methods
     cache = Facet::Cache::MemoryStore.new
     text = +"café"
