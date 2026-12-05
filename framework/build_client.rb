@@ -47,8 +47,9 @@ module Facet
               instance.facet_dispatch(handler, response)
               return JSON.generate({"markup" => instance.facet_html, "location" => response.location})
             end
-            instance.facet_dispatch(handler, FacetEvent.new(payload))
-            instance.facet_html
+            event = FacetEvent.new(payload)
+            instance.facet_dispatch(handler, event)
+            JSON.generate({"markup" => instance.facet_html, "prevent_default" => event.default_prevented?})
           end
 
           #: (Integer) -> void

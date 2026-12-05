@@ -1,5 +1,6 @@
-import { componentRequest, componentTurn, jsonResponse } from "./component_request.mjs";
+import { componentRequest, jsonResponse } from "./component_request.mjs";
 import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript_adapters.mjs";
+import { dispatchNativeEvent, effectQueue, scheduleTurn } from "./native_event.mjs";
 import { commitWithFocus } from "./focus_ref.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
@@ -84,40 +85,56 @@ function mountEvents(root, signal) {
   let previous;
   let connection;
   const pendingForms = new WeakSet();
-  const dispatchRequest = componentRequest(root, signal, deliver);
+  const prepareRequest = componentRequest(root, signal, deliver);
   const adapters = javascriptAdapters(root, componentSelector, signal, dispatchPayload);
+  const enqueue = effectQueue(() => !signal.aborted && root.isConnected);
 
   function drainCommands() {
     const { ruby, handle } = connection;
     return readOutput(ruby, ruby.request(handle));
   }
 
-  function dispatchCommands(command) {
-    for (const request of JSON.parse(command)) dispatchRequest(request).catch(console.error);
+  function prepareCommands(commands) {
+    return commands ? JSON.parse(commands).map(prepareRequest).filter(Boolean) : [];
+  }
+
+  function launchCommands(commands) {
+    for (const launch of commands) launch().catch(console.error);
   }
 
   function runRequestedCommands() {
-    const command = drainCommands();
-    if (command) dispatchCommands(command);
+    launchCommands(prepareCommands(drainCommands()));
+  }
+
+  function turn(payload, event = null) {
+    const { ruby, handle, morphdom } = connection;
+    scheduleTurn({
+      update: () => {
+        const result = JSON.parse(readOutput(ruby, ruby.update(handle, writeInput(ruby, payload))));
+        if (result.location) result.destination = new URL(result.location, location.href);
+        return result;
+      },
+      event,
+      takeFocus: () => readOutput(ruby, ruby.focus(handle)),
+      drainCommands,
+      enqueue,
+      apply: (result, focus, commands) => {
+        commitWithFocus(root, signal, () => focus, () => patch(result.markup, morphdom));
+        launchCommands(commands);
+        if (result.destination && result.destination.origin === location.origin) location.assign(result.destination);
+      },
+      prepare: prepareCommands,
+    });
   }
 
   function deliver(handler, status, body) {
     if (signal.aborted || !root.isConnected) return;
-    const { ruby, handle, morphdom } = connection;
+    const { ruby } = connection;
     let payload = JSON.stringify({ kind: "response", handler, status, body });
     if (encoder.encode(payload).length > ruby.input_capacity()) {
       payload = JSON.stringify({ kind: "response", handler, status: 0, body: null });
     }
-    const result = componentTurn(() => {
-      const pointer = ruby.update(handle, writeInput(ruby, payload));
-      const result = JSON.parse(readOutput(ruby, pointer));
-      commit(result.markup, ruby, handle, morphdom);
-      return result;
-    }, drainCommands, dispatchCommands);
-    if (result.location) {
-      const destination = new URL(result.location, location.href);
-      if (destination.origin === location.origin) location.assign(destination);
-    }
+    turn(payload);
   }
 
   function commit(markup, ruby, handle, morphdom) {
@@ -157,11 +174,7 @@ function mountEvents(root, signal) {
   }
 
   function dispatchPayload(payload) {
-    const { ruby, handle, morphdom } = connection;
-    componentTurn(() => {
-      const pointer = ruby.update(handle, writeInput(ruby, payload));
-      commit(readOutput(ruby, pointer), ruby, handle, morphdom);
-    }, drainCommands, dispatchCommands);
+    turn(payload);
   }
 
   function dispatch(event) {
@@ -186,10 +199,14 @@ function mountEvents(root, signal) {
       key: event.key ?? "",
     });
 
-    ready.then((state) => {
-      if (!state || signal.aborted || !root.isConnected) return;
-      dispatchPayload(payload);
-    }).catch(console.error);
+    try {
+      dispatchNativeEvent(event, !!connection, nativeEvent => {
+        if (signal.aborted || !root.isConnected) return;
+        turn(payload, nativeEvent);
+      }, ready);
+    } catch (error) {
+      console.error(error);
+    }
   }
 
   async function submit({ form, handler, url, body }) {
@@ -209,20 +226,20 @@ function mountEvents(root, signal) {
   const ready = Promise.all([componentFor(root), import("./morphdom.js")]).then(([ruby, library]) => {
     if (signal.aborted || !root.isConnected) return;
     const handle = ruby.mount(writeInput(ruby, root.dataset.rubyProps));
-    connection = { ruby, handle, morphdom: library.default };
     try {
       commit(readOutput(ruby, ruby.value(handle)), ruby, handle, library.default);
+      connection = { ruby, handle, morphdom: library.default };
+      runRequestedCommands();
     } catch (error) {
       connection = undefined;
       ruby.unmount(handle);
       throw error;
     }
-    runRequestedCommands();
     return connection;
   });
   ready.catch(console.error);
   for (const type of root.dataset.rubyEvents.split(" ").filter(Boolean)) {
-    root.addEventListener(type, dispatch, { capture: type !== "submit", signal });
+    root.addEventListener(type, dispatch, { capture: type !== "submit", passive: false, signal });
   }
 
   return {

@@ -168,7 +168,11 @@ end
 
 The [event object](../framework/browser/event.rb) exposes `type` (the browser
 event name), `value` (the target field's value or an empty string), `checked`
-(a boolean), and `key` (the key name or an empty string).
+(a boolean), and `key` (the key name or an empty string). Call `event.prevent_default` in a
+native event handler to cancel the browser's default action when the event is
+cancelable and the component is ready. Events received while the component is
+mounting are delivered after it is ready, too late to cancel their default action.
+Adapter emissions also receive an event object, but cannot cancel a DOM event.
 
 - `mounted` is optional. It runs in the browser after the Ruby object is
   created and before its first browser render.

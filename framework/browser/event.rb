@@ -7,5 +7,13 @@ class FacetEvent
     @checked = payload["checked"] == true
     @key = payload["key"].to_s
     @detail = payload["detail"]
+    @default_prevented = false
+  end
+  def prevent_default
+    @default_prevented = true
+  end
+
+  def default_prevented?
+    @default_prevented
   end
 end
