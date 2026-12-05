@@ -10,7 +10,9 @@ require_relative "build_client"
 module Facet
   class Build
     ROOT = File.expand_path("..", __dir__)
-    VERSION = "spinel 2026.11.29 (355f03cb)"
+    SPINEL_RELEASE = "2026.11.29"
+    SPINEL_COMMIT = "355f03cb3c2b2fa2ce345dce8986419a0e8b815d"
+    VERSION = "spinel #{SPINEL_RELEASE} (#{SPINEL_COMMIT[0, 8]})"
     EXPORTS = %w[mount value request focus update unmount].map { |name| "FacetClient.#{name}" }.join(",")
     ARTIFACTS = %w[views generated assets server.rb server].freeze
 
@@ -27,6 +29,8 @@ module Facet
         @spinel_dir = File.dirname(File.realpath(@spinel))
       end
       @sdk = File.expand_path(env.fetch("WASI_SDK", File.join(ROOT, "libexec/wasi-sdk")))
+      packaged_sqlite = File.join(ROOT, "libexec/sqlite")
+      @sqlite_libdir = env["FACET_SQLITE_LIBDIR"] || (packaged_sqlite if File.directory?(packaged_sqlite))
     end
 
     def run(output = File.join(@app, "build"), dev_version: nil, cache: nil)
@@ -47,7 +51,9 @@ module Facet
 
     def compile_operation_test(source, executable)
       verify_toolchain
-      command(@spinel, "-O1", *package_flags, "-I", @app, source, "-o", executable)
+      with_sqlite_link_flags do |sqlite|
+        command(@spinel, "-O1", *sqlite, *package_flags, "-I", @app, source, "-o", executable)
+      end
     end
 
     def build_browser(output, components)
@@ -59,7 +65,10 @@ module Facet
 
     def verify_toolchain
       version, status = Open3.capture2(@spinel, "--version")
-      raise "Expected #{VERSION}, got #{version.strip}" unless status.success? && version.start_with?(VERSION)
+      revision = version[/\Aspinel #{Regexp.escape(SPINEL_RELEASE)} \(([0-9a-f]{8,40})\)(?:\s|\z)/, 1]
+      unless status.success? && revision && SPINEL_COMMIT.start_with?(revision)
+        raise "Expected #{VERSION}, got #{version.strip}"
+      end
     end
 
     def installed_command(name, env)
@@ -119,12 +128,30 @@ module Facet
       end
     end
 
+    def with_sqlite_link_flags
+      return yield [] unless @sqlite_libdir
+
+      raise "FACET_SQLITE_LIBDIR must name a directory containing libsqlite3.a" if @sqlite_libdir.empty?
+
+      archive = File.expand_path("libsqlite3.a", @sqlite_libdir)
+      raise "SQLite archive missing at #{archive}" unless File.file?(archive)
+
+      archive = File.realpath(archive)
+      # Give Spinel's shell command a controlled path containing only SQLite's archive.
+      Dir.mktmpdir("facet-sqlite-", "/tmp") do |directory|
+        File.symlink(archive, File.join(directory, "libsqlite3.a"))
+        yield ["--link", "-L#{directory}"]
+      end
+    end
+
     def compile(stage, output, dev_version, cache)
       components = BuildRoutes.new(@app, stage, output, dev_version).run
       packages = package_flags
       flags = dev_version ? %w[--incremental --no-line-map -O0] : []
       environment = cache ? {"SPINEL_CACHE_DIR" => File.join(cache, "native")} : {}
-      command(environment, @spinel, *flags, *packages, File.join(stage, "server.rb"), "-o", File.join(stage, "server"))
+      with_sqlite_link_flags do |sqlite|
+        command(environment, @spinel, *flags, *sqlite, *packages, File.join(stage, "server.rb"), "-o", File.join(stage, "server"))
+      end
       raise "Spinel did not write the server executable" unless File.file?(File.join(stage, "server"))
       compile_browser(stage, components, packages, cache)
     end

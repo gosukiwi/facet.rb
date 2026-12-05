@@ -1,0 +1,125 @@
+require "tmpdir"
+require_relative "../../infrastructure/database"
+
+if ARGV.first == "--open-sqlite"
+  puts "ready"
+  STDOUT.flush
+  begin
+    database = Infrastructure::Database.open(ARGV.fetch(1))
+    assert_equal "wal", database.get_first_value("PRAGMA journal_mode")
+    database.close
+    exit 0
+  rescue SQLite3::BusyException
+    puts "SQLite3::BusyException"
+    exit 1
+  end
+end
+
+test "configures SQLite connections using the runtime engine version" do
+  ENV.delete("POSTS_SQLITE_SYNCHRONOUS")
+  Dir.mktmpdir("posts-sqlite") do |directory|
+    database = Infrastructure::Database.open(File.join(directory, "posts.sqlite3"))
+    wal_supported = SQLite3.libversion >= 3_051_003
+    assert_equal wal_supported ? "wal" : "delete", database.get_first_value("PRAGMA journal_mode")
+    assert_equal 1, database.get_first_value("PRAGMA foreign_keys")
+    if wal_supported
+      assert_equal 2, database.get_first_value("PRAGMA synchronous")
+      assert_equal 1000, database.get_first_value("PRAGMA wal_autocheckpoint")
+    end
+  ensure
+    database.close if database
+  end
+end
+
+test "allows NORMAL durability and rejects unsupported SQLite settings" do
+  Dir.mktmpdir("posts-sqlite") do |directory|
+    path = File.join(directory, "posts.sqlite3")
+    ENV["POSTS_SQLITE_SYNCHRONOUS"] = "NORMAL"
+    database = Infrastructure::Database.open(path)
+    if SQLite3.libversion >= 3_051_003
+      assert_equal 1, database.get_first_value("PRAGMA synchronous")
+    end
+    database.close
+
+    ENV["POSTS_SQLITE_SYNCHRONOUS"] = "OFF"
+    message = begin
+      extra_database = Infrastructure::Database.open(path)
+      extra_database.close
+      ""
+    rescue ArgumentError => error
+      error.message
+    end
+    assert_includes message, "POSTS_SQLITE_SYNCHRONOUS"
+  end
+end
+
+test "keeps in-memory SQLite databases in memory journal mode" do
+  ENV.delete("POSTS_SQLITE_SYNCHRONOUS")
+  database = Infrastructure::Database.open(":memory:")
+  assert_equal "memory", database.get_first_value("PRAGMA journal_mode")
+ensure
+  database.close if database
+end
+
+def with_previous_sqlite_writer
+  Dir.mktmpdir("posts-sqlite") do |directory|
+    path = File.join(directory, "posts.sqlite3")
+    existing = SQLite3::Database.new(path)
+    assert_equal "delete", existing.get_first_value("PRAGMA journal_mode")
+    existing.execute("CREATE TABLE old_data (id INTEGER)")
+    existing.execute("BEGIN IMMEDIATE")
+    ready, signal = IO.pipe
+    pid = Process.spawn([$PROGRAM_NAME, $PROGRAM_NAME], "--open-sqlite", path, out: signal)
+    signal.close
+    raise "SQLite opener did not start" unless IO.select([ready], nil, nil, 5)
+
+    assert_equal "ready\n", ready.gets
+    yield existing, pid, ready
+  ensure
+    if pid
+      begin
+        unless Process.waitpid(pid, Process::WNOHANG)
+          Process.kill("KILL", pid)
+          Process.waitpid(pid)
+        end
+      rescue Errno::ECHILD
+        # The test already reaped the child.
+      end
+    end
+    signal.close if signal && !signal.closed?
+    ready.close if ready
+    existing.close if existing
+  end
+end
+
+def wait_for_sqlite_opener(pid)
+  deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 8
+  loop do
+    result = Process.waitpid2(pid, Process::WNOHANG)
+    return result[1] if result
+    raise "SQLite opener exceeded its wait budget" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+    sleep 0.025
+  end
+end
+
+if SQLite3.libversion >= 3_051_003
+  test "waits for a previous writer before enabling WAL" do
+    with_previous_sqlite_writer do |existing, pid, _ready|
+      sleep 0.4
+      existing.rollback
+      assert_equal true, wait_for_sqlite_opener(pid).success?
+    end
+  end
+
+  test "preserves the original journal when a writer outlasts WAL setup" do
+    with_previous_sqlite_writer do |existing, pid, ready|
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      assert_equal 1, wait_for_sqlite_opener(pid).exitstatus
+      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      assert_equal true, elapsed.between?(4.5, 7.5)
+      assert_equal "SQLite3::BusyException\n", ready.gets
+      assert_equal "delete", existing.get_first_value("PRAGMA journal_mode")
+    end
+  end
+end
