@@ -1,4 +1,4 @@
-import { componentRequest, componentTurn } from "./component_request.mjs";
+import { componentRequest, componentTurn, jsonResponse } from "./component_request.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
@@ -164,21 +164,9 @@ function mountEvents(root, signal) {
   async function submit({ form, handler, url, body }) {
     pendingForms.add(form);
     try {
-      let status = 0;
-      let responseBody = null;
-      try {
-        const response = await fetch(url, {
-          method: "POST", body, headers: { Accept: "application/json" }, redirect: "error", signal,
-        });
-        const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
-        if (type === "application/json") {
-          responseBody = await response.json();
-          status = response.status;
-        }
-      } catch (error) {
-        if (signal.aborted) return;
-        console.error(error);
-      }
+      const [status, responseBody] = await jsonResponse(
+        () => ({ url, options: { method: "POST", body } }), signal,
+      );
 
       if (signal.aborted || !form.isConnected || form.closest(componentSelector) !== root) return;
       deliver(handler, status, responseBody);

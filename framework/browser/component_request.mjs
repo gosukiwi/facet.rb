@@ -1,3 +1,19 @@
+export async function jsonResponse(prepare, signal) {
+  try {
+    const request = prepare();
+    if (!request) return [0, null];
+    const response = await fetch(request.url, {
+      ...request.options, headers: { Accept: "application/json" }, redirect: "error", signal,
+    });
+    if (response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() === "application/json") {
+      return [response.status, await response.json()];
+    }
+  } catch (error) {
+    if (!signal.aborted) console.error(error);
+  }
+  return [0, null];
+}
+
 export function componentRequest(root, lifetime, deliver) {
   let pendingGet;
   let pendingPost;
@@ -7,37 +23,23 @@ export function componentRequest(root, lifetime, deliver) {
   }, { once: true });
 
   return async function dispatch(request) {
-    const isPost = request?.type === "post";
+    const isPost = request.type === "post";
     if (isPost) {
       if (pendingPost || lifetime.aborted) return;
     } else {
       pendingGet?.abort();
-      if (!request || request.type === "cancel" || lifetime.aborted) return;
+      if (request.type === "cancel" || lifetime.aborted) return;
     }
     const controller = new AbortController();
     if (isPost) pendingPost = controller;
     else pendingGet = controller;
-    let status = 0;
-    let body = null;
-    try {
+    const [status, body] = await jsonResponse(() => {
       const url = new URL(request.url, root.baseURI);
       if (!isPost) for (const [key, value] of Object.entries(request.query)) url.searchParams.set(key, value);
-      if (url.origin === root.ownerDocument.location.origin && /^https?:$/.test(url.protocol)) {
-        const options = { headers: { Accept: "application/json" }, redirect: "error", signal: controller.signal };
-        if (isPost) {
-          options.method = "POST";
-          options.body = new URLSearchParams(request.fields);
-        }
-        const response = await fetch(url, options);
-        if (response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() === "application/json") {
-          body = await response.json();
-          status = response.status;
-        }
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) console.error(error);
-    }
-    await Promise.resolve();
+      if (url.origin !== root.ownerDocument.location.origin || !/^https?:$/.test(url.protocol)) return;
+      const options = isPost ? { method: "POST", body: new URLSearchParams(request.fields) } : {};
+      return { url, options };
+    }, controller.signal);
     if (isPost) {
       if (pendingPost === controller) pendingPost = undefined;
     } else if (pendingGet === controller) pendingGet = undefined;

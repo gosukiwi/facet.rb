@@ -19,8 +19,8 @@ function mount(t) {
   });
   return {
     deliveries, pending,
-    search: text => dispatch({ url: "/api/search", handler: "received", query: { q: text } }),
-    clear: () => dispatch(null),
+    search: text => dispatch({ type: "get", url: "/api/search", handler: "received", query: { q: text } }),
+    clear: () => dispatch({ type: "cancel" }),
     unmount: () => lifetime.abort(),
   };
 }
