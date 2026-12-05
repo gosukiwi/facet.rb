@@ -18,6 +18,7 @@ class RBX
     @line_number = 1
     @line_offset = 0
     @handlers = []
+    @request_start_handlers = []
     @events = []
   end
 
@@ -216,6 +217,11 @@ class RBX
       raise "#{@path}: unknown event handler #{handler}" unless methods.key?(handler.to_sym)
     end
 
+    @request_start_handlers.each do |handler|
+      parameters = methods.fetch(handler.to_sym).parameters
+      raise "#{@path}: on_request_start handler #{handler} must take no parameters" if parameters && !parameters.compact_child_nodes.empty?
+    end
+
     mount = mount_edit(render, roots, client)
     mount[2] += ' + HTML.attribute("data-ruby-props", @facet_data)'
     mount[2] += " + HTML.attribute(\"data-ruby-events\", #{@events.uniq.join(' ').dump})"
@@ -361,6 +367,10 @@ class RBX
       end
     end
 
+    if @client && !adapter && attributes.any? { |key, _, _| key == "on_request_start" }
+      error("on_request_start requires a form with on_response") unless name == "form" && attributes.any? { |key, _, _| key == "on_response" }
+    end
+
     opening = [("<" + name).dump]
     attributes.each do |key, value, literal|
       if adapter && key == "js_adapter"
@@ -387,7 +397,8 @@ class RBX
           if type == "response" && name != "form"
             error("on_response can only be used on a form")
           end
-          @events << (type == "response" ? "submit" : type)
+          @request_start_handlers << handler if type == "request-start"
+          @events << (type == "response" ? "submit" : type) unless type == "request-start"
           key = "data-ruby-on-#{type}"
         end
         value = handler.dump + "\n" * value.count("\n")

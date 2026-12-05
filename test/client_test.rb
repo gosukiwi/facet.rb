@@ -146,6 +146,41 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_form_request_start_and_response_update_only_the_submitting_instance
+    source = <<~'RBX'
+      class Form
+        def initialize
+          @pending = false
+          @message = ""
+        end
+        def saving
+          @pending = true
+        end
+        def submitted(response)
+          @pending = false
+          @message = response.status.to_s
+        end
+        def render
+          <form method="post" on_request_start={:saving} on_response={:submitted}><button disabled={@pending}>{@pending ? "Saving" : "Save"}</button><p>{@message}</p></form>
+        end
+      end
+    RBX
+    Dir.mktmpdir("facet-form-start") do |directory|
+      compiled = RBX.new(source, "form.client.rbx").compile(client: "form", browser_output: File.join(directory, "form.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        first = FacetClient.mount(JSON.generate({"value" => nil}))
+        second = FacetClient.mount(JSON.generate({"value" => nil}))
+        started = JSON.parse(FacetClient.update(first, '{"handler":"saving","type":"request-start"}'))
+        untouched = FacetClient.value(second)
+        finished = JSON.parse(FacetClient.update(first, '{"kind":"response","handler":"submitted","status":422,"body":null}'))
+        puts JSON.generate([started.fetch("markup"), untouched, finished.fetch("markup")])
+      RUBY
+      assert_includes result[0], '<button disabled>Saving</button>'
+      assert_includes result[1], '<button>Save</button>'
+      assert_includes result[2], '<button>Save</button><p>422</p>'
+    end
+  end
+
   def test_on_response_passes_status_and_json_to_the_component
     source = <<~'RBX'
       class Form

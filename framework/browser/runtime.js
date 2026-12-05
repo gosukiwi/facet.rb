@@ -78,7 +78,7 @@ function formSubmission(root, event) {
   const data = new FormData(form, submitter);
   for (const value of data.values()) if (typeof value !== "string") return;
 
-  return { form, handler, url, body: new URLSearchParams(data) };
+  return { form, handler, start: form.getAttribute("data-ruby-on-request-start"), url, body: new URLSearchParams(data) };
 }
 
 function mountEvents(root, signal) {
@@ -179,10 +179,14 @@ function mountEvents(root, signal) {
 
   function dispatch(event) {
     if (event.type === "submit" && connection && !event.defaultPrevented) {
+      if (event.target instanceof HTMLFormElement && ownsNativeElement(root, event.target) && pendingForms.has(event.target)) {
+        event.preventDefault();
+        return;
+      }
       const submission = formSubmission(root, event);
       if (submission) {
         event.preventDefault();
-        if (!pendingForms.has(submission.form)) submit(submission).catch(console.error);
+        submit(submission).catch(console.error);
         return;
       }
     }
@@ -209,14 +213,15 @@ function mountEvents(root, signal) {
     }
   }
 
-  async function submit({ form, handler, url, body }) {
+  async function submit({ form, handler, start, url, body }) {
     pendingForms.add(form);
     try {
+      if (start) turn(JSON.stringify({ handler: start, type: "request-start" }));
       const [status, responseBody] = await jsonResponse(
         () => ({ url, options: { method: "POST", body } }), signal,
       );
 
-      if (signal.aborted || !form.isConnected || !ownsNativeElement(root, form)) return;
+      if (signal.aborted || !root.isConnected) return;
       deliver(handler, status, responseBody);
     } finally {
       pendingForms.delete(form);

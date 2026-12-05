@@ -255,6 +255,14 @@ sends the URL-encoded fields to the form's same-origin action URL with
 `Accept: application/json`. A form without the binding or with an unavailable
 client component submits normally.
 
+Optionally add `on_request_start={:saving}` beside `on_response` on the form.
+The literal symbol names an instance method with no parameters. It runs once
+when an eligible submission is accepted, after the browser captures the fields
+and submitter overrides. Repeated submissions of the pending form are ignored.
+Use the hook to set per-instance pending state and clear it in the response
+handler. The response goes to the submitting component instance even if its
+form is removed, replaced, or moved; unmounting the instance suppresses it.
+
 A `route.rb` POST handler can accept `request` as its fourth argument and
 check `request.accepts_json?`. Return `Response.json` for the enhanced form
 and a native response for the ordinary form. Both paths can use the same
