@@ -23,7 +23,6 @@ class BuildRoutes
       @views.compile(source)
       [path, module_name(source)]
     end
-    @views.validate_mail_components
     @views.write_stylesheets
     endpoints = Dir.glob("**/route.rb", base: @app)
     app = Pathname.new(@root).relative_path_from(Pathname.new(@build).realpath).to_s

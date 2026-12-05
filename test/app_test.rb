@@ -63,6 +63,93 @@ class AppTest < Minitest::Test
     end
   end
 
+  def test_mail_view_checks_the_resolved_component_on_a_native_request
+    skip "Set SPINEL_DIR and WASI_SDK to build the native app and client" unless ENV["SPINEL_DIR"] && ENV["WASI_SDK"]
+
+    with_app do |app|
+      write(app, "application.rb", <<~RUBY)
+        module Application
+          def self.operations(_build, _args)
+            "fixture"
+          end
+        end
+      RUBY
+      write(app, "client/tally.client.rbx", <<~RBX)
+        module EmailScope
+        end
+
+        class EmailScope::Counter
+          def render
+            <button>Client counter</button>
+          end
+        end
+      RBX
+      write(app, "app/home/page.rbx", <<~RBX)
+        require_relative "../../client/tally.client.rbx"
+
+        module HomePage
+          def self.render(_operations, _params)
+            <p>Home</p>
+          end
+        end
+      RBX
+      write(app, "mailers/welcome.rbx", <<~RBX)
+        module EmailScope
+          module WelcomeMail
+            def self.render
+              <div>
+                <Counter />
+              </div>
+            end
+          end
+        end
+
+        module PreviewScope
+          module Counter
+            def self.render
+              <p>Server counter</p>
+            end
+          end
+
+          module WelcomeMail
+            def self.render
+              <Counter />
+            end
+          end
+        end
+      RBX
+      write(app, "app/route.rb", <<~RUBY)
+        module MailRoute
+          def self.get(_operations, params)
+            if params["client"]
+              Response.text(EmailScope::WelcomeMail.render.markup)
+            else
+              Response.text(PreviewScope::WelcomeMail.render.markup)
+            end
+          rescue RuntimeError => error
+            Response.text(error.message, 422)
+          end
+        end
+      RUBY
+      write(app, "test/routes/mail_test.rb", <<~RUBY)
+        test "rejects the namespaced client but renders the sibling server component" do
+          browser = browser_session
+          client = browser.get("/?client=1")
+          assert_includes client.body, "mailers/welcome.rbx:5: client component <Counter> is not allowed in mail views"
+          assert_equal 422, client.status
+
+          preview = browser.get("/")
+          assert_equal 200, preview.status
+          assert_equal "<p>Server counter</p>", preview.body
+        end
+      RUBY
+
+      output, status = facet_test(app, "test/routes/mail_test.rb")
+      assert status.success?, output
+      assert_includes output, "PASS rejects the namespaced client but renders the sibling server component"
+    end
+  end
+
   def test_mail_view_rejects_a_transitive_client_import
     skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
 

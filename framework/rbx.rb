@@ -23,10 +23,10 @@ class RBX
 
   Compilation = Data.define(:server_source, :browser_component)
 
-  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: "", on_component_tag: nil, &resolve_import)
+  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: "", mail: false, &resolve_import)
     @client = client
     @javascript_import_map = javascript_import_map
-    @on_component_tag = on_component_tag
+    @mail = mail
     output, roots = lower_markup
     parsed = Prism.parse(output)
     unless parsed.success?
@@ -236,6 +236,10 @@ class RBX
     edits << [output.bytesize, 0, <<~RUBY]
 
       class #{owner.constant_path.slice}
+        def self.facet_client_component?
+          true
+        end
+
         def self.render(value: nil, **props)
           instance = value.nil? ? new : new(value)
           instance.facet_initial_render(value, **props)
@@ -326,7 +330,7 @@ class RBX
     expect(/</)
     name = expect(/[A-Za-z][\w-]*/)
     component = name.match?(/\A[A-Z]/)
-    @on_component_tag&.call(name, line) if component && name != "JavaScriptImportMap"
+    tag_line = line if @mail && component
     attributes = []
     until @input.check(%r{\s*/?>})
       expect(/\s+/)
@@ -341,7 +345,7 @@ class RBX
 
     closed = expect(%r{\s*/?>}).end_with?("/>")
     if name == "JavaScriptImportMap"
-      error("JavaScriptImportMap is not allowed in mail views") if @javascript_import_map.nil?
+      error("JavaScriptImportMap is not allowed in mail views") if @mail
       error("JavaScriptImportMap requires a server view") if @client
       error("JavaScriptImportMap must be self-closing with no props") unless closed && attributes.empty?
       return "HTML::Fragment.new(#{@javascript_import_map.dump})"
@@ -353,7 +357,11 @@ class RBX
         error("invalid component prop #{key}") unless key.match?(/\A[a-z_]\w*\z/)
         "#{key}: #{value}"
       end
-      return "#{name}.render(#{args.join(', ')})"
+      render = "#{name}.render(#{args.join(', ')})"
+      return render unless @mail
+
+      diagnostic = "#{@path}:#{tag_line}: client component <#{name}> is not allowed in mail views"
+      return "(if #{name}.respond_to?(:facet_client_component?) then raise #{diagnostic.dump} else #{render} end)"
     end
 
     adapter = attributes.find { |key, _, _| key == "js_adapter" }

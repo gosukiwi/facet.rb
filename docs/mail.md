@@ -27,8 +27,9 @@ module's `render` method with ordinary Ruby arguments and pass the fragment's
 `markup` to the message. RBX escapes interpolated HTML text and attributes.
 Templates can import other server RBX files with literal `require_relative`
 paths. Mail views support inline styles and plain HTML. The compiler rejects
-client components, CSS module imports, and `JavaScriptImportMap` in mail views
-and their RBX imports.
+`.client.rbx` imports, CSS module imports, and `JavaScriptImportMap` throughout
+the mail view graph. Rendering also rejects a tag that resolves to a browser
+component loaded by a web view.
 
 In `mailers/welcome.rbx`:
 
