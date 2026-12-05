@@ -6,18 +6,12 @@ the job when it becomes available, even if the HTTP server has restarted.
 
 ## Set up the app
 
-Copy the SQLite schema into the app's migrations using the next free version.
-For PostgreSQL, also copy the PostgreSQL schema into the override directory
-with the same filename.
+Install the SQLite migration and its PostgreSQL override using the app's
+resolved Facet package. The command chooses the next migration version and is
+safe to run again.
 
 ```sh
-runtime="$(facet runtime-path)"
-mkdir -p migrations
-cp "$runtime/facet/jobs/schema/sqlite.sql" migrations/005_background_jobs.sql
-
-# Add this override if the app runs on PostgreSQL.
-mkdir -p migrations/postgresql
-cp "$runtime/facet/jobs/schema/postgresql.sql" migrations/postgresql/005_background_jobs.sql
+facet jobs install
 ```
 
 Build and migrate before starting the server or worker. For SQLite, run

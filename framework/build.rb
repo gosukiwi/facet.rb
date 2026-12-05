@@ -56,6 +56,12 @@ module Facet
       end
     end
 
+    def facet_runtime
+      includes = package_flags.each_cons(2).select { |flag, _path| flag == "-I" }.map(&:last)
+      includes.find { |path| File.file?(File.join(path, "facet/browser.rb")) } ||
+        raise("The app's Facet package must provide facet/browser")
+    end
+
     def build_browser(output, components)
       verify_toolchain
       compile_browser(output, components, package_flags)

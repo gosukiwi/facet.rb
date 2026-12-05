@@ -81,9 +81,7 @@ class JobsProcessTest < Minitest::Test
         CREATE TABLE requests (name TEXT PRIMARY KEY);
         CREATE TABLE deliveries (name TEXT, data TEXT);
       SQL
-      schemas = File.join(ROOT, "framework/facet/jobs/schema")
-      FileUtils.cp(File.join(schemas, "sqlite.sql"), File.join(migrations, "002_jobs.sql"))
-      FileUtils.cp(File.join(schemas, "postgresql.sql"), File.join(migrations, "postgresql/002_jobs.sql"))
+      command(File.join(ROOT, "bin/facet"), "jobs", "install")
       Facet::Build.new(@app).run
       yield
     ensure
