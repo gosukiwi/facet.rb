@@ -189,7 +189,8 @@ class PostsHTTPTest < Minitest::Test
   end
 
   def migrate_database
-    output, status = Open3.capture2e("facet", "migrate", @database, chdir: APP)
+    command = ENV["FACET_TEST_PG_URL"] ? "facet" : SERVER
+    output, status = Open3.capture2e(command, "migrate", @database, chdir: APP)
     assert status.success?, output
   end
 

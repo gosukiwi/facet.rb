@@ -11,7 +11,7 @@ module Facet
       case argv
       in ["migrate", *args] if args.size <= 1
         require_relative "migrate"
-        Migrate.new(Dir.pwd, args.first || ENV["FACET_DATABASE"]).run
+        Migrate.run(Dir.pwd, args)
       in ["build"]
         require_relative "build"
         Build.new(Dir.pwd).run
@@ -43,7 +43,7 @@ module Facet
         abort USAGE
       end
     rescue LoadError => error
-      raise unless %w[pg sqlite3].include?(error.path)
+      raise unless error.path == "pg"
 
       abort "Missing Ruby database driver: #{error.path}"
     rescue StandardError => error

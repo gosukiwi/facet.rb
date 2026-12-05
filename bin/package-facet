@@ -15,12 +15,12 @@ case "$(uname -s):$(uname -m)" in
   Darwin:arm64)
     platform=arm64-darwin
     css_package=lightningcss-cli-darwin-arm64
-    gems="nokolexbor-0.8.0-arm64-darwin pg-1.7.0-arm64-darwin sqlite3-2.10.2-arm64-darwin"
+    gems="nokolexbor-0.8.0-arm64-darwin pg-1.7.0-arm64-darwin"
     ;;
   Linux:x86_64)
     platform=x86_64-linux
     css_package=lightningcss-cli-linux-x64-gnu
-    gems="nokolexbor-0.8.0-x86_64-linux pg-1.7.0-x86_64-linux sqlite3-2.10.2-x86_64-linux-gnu"
+    gems="nokolexbor-0.8.0-x86_64-linux pg-1.7.0-x86_64-linux"
     ;;
   *) echo "Package on Apple Silicon macOS or Linux x86_64" >&2; exit 1 ;;
 esac
@@ -69,7 +69,7 @@ for gem in $gems; do
 done
 rm "$prefix/libexec/ruby/bin/gem"
 rm -r "$gem_dir/cache"
-GEM_HOME="$gem_dir" GEM_PATH="$gem_dir" "$ruby" -e 'require "prism"; require "ripper"; require "pg"; require "sqlite3"; require "net/http"; require "nokolexbor"'
+GEM_HOME="$gem_dir" GEM_PATH="$gem_dir" "$ruby" -e 'require "prism"; require "ripper"; require "pg"; require "net/http"; require "nokolexbor"'
 
 cp "$root/package.json" "$root/package-lock.json" "$stage/npm/"
 "$FACET_NODE" "$FACET_NPM" ci --prefix "$stage/npm" --ignore-scripts --no-audit --no-fund

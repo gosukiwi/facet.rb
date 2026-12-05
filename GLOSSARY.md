@@ -20,6 +20,6 @@
 | **Session** | Server-side state associated with a client across requests. |
 | **Session store** | The app-supplied backend that persists **Sessions**. |
 | Browser session | An HTTP client with its own cookies in a route test. |
-| Migration | An app-owned, numbered SQL file. The CLI records its version when the transaction succeeds. |
+| Migration | An app-owned, numbered SQL file. The compiled release includes its SQLite migrations and commits each version with its SQL. |
 
 See the [framework README](README.md) for setup and usage.

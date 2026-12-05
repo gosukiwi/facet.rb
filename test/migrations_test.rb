@@ -1,27 +1,55 @@
 require "minitest/autorun"
 require "fileutils"
+require "net/http"
 require "open3"
 require "sqlite3"
+require "timeout"
 require "tmpdir"
 
 class MigrationsTest < Minitest::Test
   COMMAND = File.expand_path("../bin/facet", __dir__)
+  RUNTIME = File.expand_path("../framework", __dir__)
 
   def setup
+    skip "Set SPINEL_DIR to test native migrations" unless ENV["SPINEL_DIR"]
+
     @app = Dir.mktmpdir("facet-migrations-")
+    File.write(File.join(@app, "spin.toml"), <<~TOML)
+      [package]
+      name = "migration-fixture"
+
+      [dependencies]
+      facet = { path = #{RUNTIME.dump} }
+    TOML
+    File.write(File.join(@app, "application.rb"), <<~RUBY)
+      require "sqlite3"
+
+      module Application
+        def self.database(build, args)
+          db = SQLite3::Database.new(args.fetch(0, ENV.fetch("FACET_DATABASE", File.join(build, "app.sqlite3"))))
+          db.execute("PRAGMA foreign_keys = ON")
+          db
+        end
+
+        def self.operations(_build, _args)
+          raise "Migrations must run before creating operations"
+        end
+      end
+    RUBY
     @migrations = File.join(@app, "migrations")
     Dir.mkdir(@migrations)
     @database = File.join(@app, "custom database.sqlite3")
   end
 
   def teardown
-    FileUtils.remove_entry(@app)
+    FileUtils.remove_entry(@app) if @app
   end
 
   def test_migrations_run_in_numeric_order_and_only_once
     write_migration("10_seed.sql", "INSERT INTO posts VALUES ('first');")
     write_migration("2_create_posts.sql", "CREATE TABLE posts (title TEXT);")
 
+    build
     migrate
     SQLite3::Database.new(@database) do |db|
       assert_equal [["first"]], db.execute("SELECT title FROM posts")
@@ -41,6 +69,7 @@ class MigrationsTest < Minitest::Test
       INSERT INTO posts VALUES ('partial', 1);
       INSERT INTO missing_table VALUES (42);
     SQL
+    build
     _output, error, status = run_migrations
     refute status.success?
     assert_includes error, "2_publish.sql"
@@ -51,6 +80,7 @@ class MigrationsTest < Minitest::Test
     end
 
     write_migration("2_publish.sql", "ALTER TABLE posts ADD COLUMN published BOOLEAN;")
+    build
     migrate
     SQLite3::Database.new(@database) do |db|
       assert_equal [["1"], ["2"]], db.execute("SELECT version FROM facet_schema_migrations ORDER BY version")
@@ -63,6 +93,7 @@ class MigrationsTest < Minitest::Test
       CREATE TABLE posts (title TEXT);
       COMMIT;
     SQL
+    build
     _output, error, status = run_migrations
     refute status.success?
     assert_includes error, "1_create_posts.sql"
@@ -71,12 +102,38 @@ class MigrationsTest < Minitest::Test
     end
   end
 
+  def test_migration_cannot_open_a_savepoint
+    write_migration("1_create_posts.sql", <<~SQL)
+      CREATE TABLE posts (title TEXT);
+      SAVEPOINT nested;
+      RELEASE nested;
+    SQL
+    build
+    _output, error, status = run_migrations
+    refute status.success?
+    assert_includes error, "1_create_posts.sql"
+    SQLite3::Database.new(@database) do |db|
+      assert_empty db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    end
+  end
+
+  def test_migration_cannot_create_an_attached_database
+    attached = File.join(@app, "attached.sqlite3")
+    write_migration("1_attach.sql", "ATTACH DATABASE 'attached.sqlite3' AS attached;")
+    build
+    _output, error, status = run_migrations
+    refute status.success?
+    assert_includes error, "1_attach.sql"
+    refute File.exist?(attached)
+  end
+
   def test_competing_commands_apply_each_migration_once
     write_migration("1_create_posts.sql", <<~SQL)
       CREATE TABLE posts (title TEXT);
       INSERT INTO posts VALUES ('first');
     SQL
 
+    build
     commands = 2.times.map do
       Open3.popen2e(COMMAND, "migrate", @database, chdir: @app)
     end
@@ -96,16 +153,18 @@ class MigrationsTest < Minitest::Test
   def test_default_database_is_separate_from_earlier_posts_prototype
     app = File.join(@app, "posts [test]")
     Dir.mkdir(app)
+    FileUtils.cp(%w[application.rb spin.toml].map { |file| File.join(@app, file) }, app)
     FileUtils.mv(@migrations, app)
-    build = File.join(app, "build")
-    FileUtils.mkdir_p(build)
-    legacy_path = File.join(build, "prototype-posts.sqlite3")
+    output = File.join(app, "build")
+    FileUtils.mkdir_p(output)
+    legacy_path = File.join(output, "prototype-posts.sqlite3")
     SQLite3::Database.new(legacy_path) { |db| db.execute("CREATE TABLE legacy (title TEXT)") }
     File.write(File.join(app, "migrations", "1_create_posts.sql"), "CREATE TABLE posts (title TEXT);")
 
+    build(app)
     _output, error, status = Open3.capture3({"FACET_DATABASE" => nil}, COMMAND, "migrate", chdir: app)
     assert status.success?, error
-    SQLite3::Database.new(File.join(build, "app.sqlite3")) do |db|
+    SQLite3::Database.new(File.join(output, "app.sqlite3")) do |db|
       assert_equal "posts", db.get_first_value("SELECT name FROM sqlite_master WHERE name = 'posts'")
     end
     SQLite3::Database.new(legacy_path) do |db|
@@ -115,6 +174,7 @@ class MigrationsTest < Minitest::Test
 
   def test_explicit_database_overrides_environment_in_external_app
     write_migration("1_create_posts.sql", "CREATE TABLE posts (title TEXT);")
+    build
     env = {"FACET_DATABASE" => "configured.sqlite3"}
     _output, error, status = Open3.capture3(env, COMMAND, "migrate", "explicit database.sqlite3", chdir: @app)
     assert status.success?, error
@@ -128,7 +188,110 @@ class MigrationsTest < Minitest::Test
     end
   end
 
+  def test_release_migrates_from_another_directory_using_only_its_own_sql
+    write_migration("1_create_posts.sql", "CREATE TABLE posts (title TEXT);")
+    build
+    Dir.mktmpdir("deployed release ") do |release|
+      FileUtils.mv(File.join(@app, "build/server"), release)
+      write_migration("1_create_posts.sql", "CREATE TABLE replacement (title TEXT);")
+      write_migration("2_seed.sql", "INSERT INTO posts VALUES ('new release');")
+      env = {"FACET_ENV" => "production", "FACET_WORKER" => "1", "FACET_DATABASE" => @database}
+      output, status = Open3.capture2e(env, File.join(release, "server"), "migrate", chdir: Dir.tmpdir)
+      assert status.success?, output
+      SQLite3::Database.new(@database) do |db|
+        assert_empty db.execute("SELECT title FROM posts")
+        assert_equal [["1"]], db.execute("SELECT version FROM facet_schema_migrations")
+      end
+    end
+  end
+
+  def test_relocated_release_serves_from_its_migrated_default_database
+    application = File.join(@app, "application.rb")
+    File.open(application, "a") do |file|
+      file.write(<<~RUBY)
+        module Application
+          def self.operations(build, args)
+            self.database(build, args)
+          end
+        end
+      RUBY
+    end
+    Dir.mkdir(File.join(@app, "app"))
+    File.write(File.join(@app, "app", "route.rb"), <<~RUBY)
+      module Index
+        def self.get(database, _params)
+          Response.text(database.execute("SELECT title FROM posts").first.first)
+        end
+      end
+    RUBY
+    write_migration("1_create_posts.sql", <<~SQL)
+      CREATE TABLE posts (title TEXT);
+      INSERT INTO posts VALUES ('From the release database');
+    SQL
+    build
+
+    release = File.join(@app, "deployed release")
+    Dir.mkdir(release)
+    FileUtils.mv(File.join(@app, "build", "server"), release)
+    executable = File.join(release, "server")
+    env = {"FACET_ENV" => nil, "FACET_DATABASE" => nil}
+    output, status = Open3.capture2e(env, executable, "migrate", chdir: Dir.tmpdir)
+    assert status.success?, output
+
+    Open3.popen2e(env, executable, "0", chdir: Dir.tmpdir) do |input, log, server|
+      input.close
+      begin
+        Timeout.timeout(5) do
+          address = log.gets
+          assert_match(%r{\AFacet\.rb at http://127\.0\.0\.1:(\d+)}, address)
+          port = address.split(":").last.to_i
+          response = Net::HTTP.new("127.0.0.1", port, nil).get("/")
+          assert_equal "200", response.code
+          assert_equal "From the release database", response.body
+        end
+      ensure
+        Process.kill("TERM", server.pid) if server.alive?
+      end
+    end
+  end
+
+  def test_application_with_only_operations_can_build_with_postgresql_migrations
+    File.write(File.join(@app, "application.rb"), <<~RUBY)
+      module Application
+        def self.operations(_build, _args)
+          "PostgreSQL operations"
+        end
+      end
+    RUBY
+    write_migration("1_create_posts.sql", "CREATE TABLE posts (id BIGSERIAL PRIMARY KEY);")
+
+    build
+    executable = File.join(@app, "build", "server")
+    output, status = Open3.capture2e(executable, "migrate", chdir: @app)
+    refute status.success?, output
+    assert_includes output, "SQLite migrations require Application.database(build, args)"
+  end
+
+  def test_build_rejects_invalid_names_and_duplicate_numeric_versions
+    write_migration("bad.sql", "SELECT 1;")
+    output, status = Open3.capture2e(COMMAND, "build", chdir: @app)
+    refute status.success?, output
+    assert_includes output, "Invalid migration filename bad.sql"
+    File.unlink(File.join(@migrations, "bad.sql"))
+    write_migration("1_a.sql", "SELECT 1;")
+    write_migration("001_b.sql", "SELECT 2;")
+    output, status = Open3.capture2e(COMMAND, "build", chdir: @app)
+    refute status.success?, output
+    assert_includes output, "Duplicate migration version 1"
+    refute File.exist?(File.join(@app, "build", "server"))
+  end
+
   private
+
+  def build(app = @app)
+    output, status = Open3.capture2e(COMMAND, "build", chdir: app)
+    assert status.success?, output
+  end
 
   def write_migration(filename, sql)
     File.write(File.join(@migrations, filename), sql)

@@ -56,6 +56,23 @@ RBX compilation produces server source and an optional browser component
 descriptor. The descriptor carries the generated Ruby path, component name,
 and render owner directly to the WASM entry generator.
 
+## SQLite migrations
+
+The native entry point embeds the ordered SQL from the app's root
+`migrations/` directory and dispatches `migrate` before HTTP startup.
+Both `Application.database(build, args)` for migrations and
+`Application.operations(build, args)` for serving receive the directory
+containing the release executable. Development builds pass the app's
+stable `build/` directory to both hooks and serve assets from the active
+build. The database hook opens a fresh SQLite connection using the app's
+database selection and connection setup. PostgreSQL apps can omit the
+hook and use `facet migrate` with a PostgreSQL URL from the app directory.
+
+The runner uses an immediate transaction for each migration. It reads
+migration history under the write lock, and commits the SQL and the version
+record together. It uses SQLite's authorizer to block transaction control,
+savepoints, and attaching or detaching databases during migration SQL.
+
 ## Stylesheets
 
 Put shared styles in `assets/global.css` and link `/assets/global.css` from the

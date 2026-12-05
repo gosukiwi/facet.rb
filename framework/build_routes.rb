@@ -1,5 +1,6 @@
 require "pathname"
 require_relative "build_views"
+require_relative "migrate"
 
 class BuildRoutes
   PARAMETER_SEGMENT = /\A\[([a-z_]\w*)\]\z/
@@ -14,6 +15,8 @@ class BuildRoutes
   end
 
   def run
+    operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
+    migration = migration_entry(operations_build)
     views = Dir.glob("**/{layout,page}.rbx", base: @app).to_h do |path|
       source = File.join(@app, path)
       @views.compile(source)
@@ -86,18 +89,21 @@ class BuildRoutes
     end
     route_lines.concat(['    Response.text("Not found", 404)', "  end", "end", ""])
 
+    executable = @dev_version ? '""' : "HTTP::Production.executable_path($PROGRAM_NAME)"
+    runtime = @dev_version ? @runtime.dump : "File.dirname(EXECUTABLE)"
     entry = <<~RUBY
       require "facet"
 
       module Facet
-        EXECUTABLE = ENV["FACET_ENV"] == "production" ? HTTP::Production.executable_path($PROGRAM_NAME) : ""
-        BUILD_DIR = EXECUTABLE.empty? ? #{@runtime.dump} : File.dirname(EXECUTABLE)
+        EXECUTABLE = #{executable}
+        BUILD_DIR = #{runtime}
       end
 
     RUBY
     entry += imports.map { |path| "require_relative #{path.dump}" }.join("\n")
-    entry += "\n\n" + route_lines.join("\n")
-    operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
+    entry += "\n"
+    entry += migration
+    entry += route_lines.join("\n")
     entry += <<~RUBY
 
       if ENV["FACET_ENV"] == "production"
@@ -121,6 +127,32 @@ class BuildRoutes
   end
 
   private
+
+  def migration_entry(operations_build)
+    migrations = Facet::Migrate.files(@root)
+    return "\nexit if ARGV.first == \"migrate\"\n\n" if migrations.empty?
+
+    entries = migrations.map do |version, path|
+      fields = [version.to_s, File.basename(path), File.read(path)]
+      "      [#{fields.map(&:dump).join(", ")}],"
+    end
+    # Spinel resolves the optional hook inside the respond_to? branch at compile time.
+    <<~RUBY
+      require "facet/sqlite_migrations"
+
+      if ARGV.first == "migrate"
+        if Application.respond_to?(:database)
+          Facet::SQLiteMigrations.run(Application.public_send(:database, #{operations_build}, ARGV.drop(1)), [
+      #{entries.join("\n")}
+          ])
+        else
+          raise "SQLite migrations require Application.database(build, args). For PostgreSQL, run facet migrate with a PostgreSQL URL."
+        end
+        exit
+      end
+
+    RUBY
+  end
 
   def module_name(path)
     File.read(path)[/^module ([A-Z]\w*)$/, 1] || raise("expected a named module in #{path}")
