@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { javascriptAdapters } from "../../framework/browser/javascript_adapters.mjs";
+
+function fixture(load) {
+  const owner = {};
+  const otherOwner = {};
+  const attributes = new Map([
+    ["data-ruby-adapter", "preview"],
+    ["data-ruby-adapter-options", '{"source":"initial"}'],
+    ["data-ruby-adapter-on-copied", "received"],
+  ]);
+  const container = {
+    isConnected: true,
+    closest: () => owner,
+    getAttribute: (name) => attributes.get(name) ?? null,
+  };
+  const nested = { ...container, closest: () => otherOwner };
+  const root = Object.assign(owner, {
+    matches: () => false,
+    querySelectorAll: () => [container, nested],
+  });
+  const controller = new AbortController();
+  const delivered = [];
+  const adapters = javascriptAdapters(root, "[data-ruby-component]", controller.signal, (payload) => {
+    delivered.push(JSON.parse(payload));
+  }, load);
+  return { attributes, container, controller, delivered, adapters };
+}
+
+test("loads only owned adapters, uses fresh options, updates in place, and scopes events", async () => {
+  const calls = [];
+  let imported;
+  let emit;
+  const { attributes, container, controller, delivered, adapters } = fixture((name) => {
+    calls.push(["import", name]);
+    return new Promise((resolve) => { imported = resolve; });
+  });
+  assert.deepEqual(calls, []);
+  adapters.sync();
+  attributes.set("data-ruby-adapter-options", '{"source":"latest"}');
+  adapters.sync();
+  imported({
+    mount(element, options, callback) {
+      assert.equal(element, container);
+      calls.push(["mount", options]);
+      emit = callback;
+      return {
+        update(options) { calls.push(["update", options]); },
+        destroy() { calls.push(["destroy"]); },
+      };
+    },
+  });
+  await Promise.resolve();
+  adapters.sync();
+  adapters.sync();
+  assert.equal(adapters.preservesChildren(container, container), true);
+  attributes.set("data-ruby-adapter-options", '{"source":"changed"}');
+  adapters.sync();
+  emit("unbound", { text: "ignored" });
+  emit("copied", { text: "You copied this." });
+  await Promise.resolve();
+  emit("copied", { text: "stale" });
+  controller.abort();
+  await Promise.resolve();
+
+  assert.deepEqual(calls, [
+    ["import", "preview"],
+    ["mount", { source: "latest" }],
+    ["update", { source: "changed" }],
+    ["destroy"],
+  ]);
+  assert.deepEqual(delivered, [
+    { handler: "received", type: "copied", detail: { text: "You copied this." } },
+  ]);
+});
+
+test("ignores a late import after its container disappears and mounts when it returns", async () => {
+  const imports = [];
+  const { container, adapters } = fixture(() => new Promise((resolve) => imports.push(resolve)));
+  const calls = [];
+  const library = { mount() {
+    calls.push("mount");
+    return { update() {}, destroy() { calls.push("destroy"); } };
+  } };
+
+  adapters.sync();
+  container.isConnected = false;
+  adapters.sync();
+  imports[0](library);
+  await Promise.resolve();
+  assert.deepEqual(calls, []);
+
+  container.isConnected = true;
+  adapters.sync();
+  imports[1](library);
+  await Promise.resolve();
+  container.isConnected = false;
+  adapters.sweep();
+  assert.deepEqual(calls, ["mount", "destroy"]);
+});

@@ -17,10 +17,9 @@ begin
 
   email = "demo@example.test"
   password = SecureRandom.hex(16)
-  account = operations.accounts.signup(email, password, "")
+  account = operations.accounts.signup(email, password)
   abort account.error unless account.error.empty?
-  author_id = operations.accounts.author_id(account.token)
-  operations.accounts.logout(account.token)
+  author_id = account.author_id
 
   draft = operations.posts.create_draft(author_id, "Private writing notes", "Only the demo author can read this draft.")
   abort draft.error unless draft.status == 201

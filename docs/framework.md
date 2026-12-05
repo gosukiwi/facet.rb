@@ -182,6 +182,16 @@ compares the new HTML with the previous rendered HTML and skips patching
 when they match. For changed HTML, morphdom updates the existing DOM. The
 bridge can also skip individual subtrees when they match.
 
+Use `ref={:title}` on a native HTML element in a client component, then call
+`ref(:title).focus` from `mounted`, an event handler, or a response handler.
+The name must be a literal simple Ruby symbol. Focus runs after the component's
+next render and DOM update, including when the markup did not change. Multiple
+focus requests in one update keep only the last. The component can target its
+root or its own descendants; elements inside nested components belong to those
+components. A missing, ambiguous, detached, or non-focusable target is ignored,
+and the request is discarded rather than retried on a later render. Each mounted
+instance has its own requests.
+
 Use `puts` in a client component to log to the browser console. The Wasm
 loader forwards standard output to `console.log` and standard error to
 `console.error`.
@@ -189,6 +199,45 @@ loader forwards standard output to `console.log` and standard error to
 ```ruby
 puts "type=#{event.type} value=#{event.value.inspect} checked=#{event.checked} key=#{event.key.inspect}"
 ```
+
+## JavaScript adapters
+
+A client component can give a JavaScript library ownership of an HTML
+container's descendants. Declare the adapter with a literal name that starts
+with a lowercase letter and contains only lowercase letters, digits and
+underscores.
+
+```ruby
+def render
+  <div js_adapter="markdown_preview" options={{"source" => @body}} on_copied={:preview_copied}></div>
+end
+
+def preview_copied(event)
+  @copied = event.detail.fetch("copied")
+end
+```
+
+Put the ES module in `assets/adapters/markdown_preview.js` in the app. Facet
+copies the module into each build and serves it from the app's origin. The
+browser loads it when its container is rendered in a mounted client
+component. The module can import a version-pinned dependency with a URL.
+
+Export a `mount(container, options, emit)` function that initializes the
+container and returns an object with `update(options)` and `destroy()` methods.
+Use `update` to react to changes in the JSON-serialized options and
+`destroy` to release listeners and other resources. The default options are
+an empty object. Ruby can patch the container's attributes while it is
+mounted. Keep markup that Ruby needs to update outside the container.
+
+Call `emit("copied", { copied: true })` to deliver a JSON payload to a handler
+declared on that same container. Bindings on an adapter container listen for
+adapter emissions. Native event bindings belong on other elements. Use a
+hyphenated JavaScript event name for an underscored RBX binding, such as
+`emit("item-picked", payload)` with `on_item_picked={:picked}`.
+
+Facet destroys the adapter when the container disappears, the adapter name
+changes or the owning component unmounts. Use the container passed to
+`mount` to scope DOM changes to that adapter instance.
 
 ## Form responses
 
@@ -228,7 +277,7 @@ recipe, runtime archive, and package objects match. The cache keeps the latest
 successful link for each component. Restart the dev server after replacing the
 toolchain. `facet build` uses Spinel’s release defaults.
 
-## JSON GET requests
+## Component requests
 
 In a client component, call `request.get("/api/search", query: {"q" => text}, as: :json, on_response: :received)`
 from an event handler or from `mounted`. The browser encodes the optional
@@ -237,9 +286,23 @@ as an instance method taking a response. Its `status` and `body` follow the form
 response convention, including status zero and a nil body for failures.
 The component renders again after the callback.
 
-Each instance has one active GET. A new GET replaces its predecessor, and
-`request.cancel` cancels it explicitly. Unmounting also cancels the active GET.
-Use initial server props for data already present in the page.
+For a write, call `request.post("/api/posts/42", fields: {"action" => "publish"}, on_response: :published)`
+from a mounted component. The browser sends the fields as an
+`application/x-www-form-urlencoded` body using `URLSearchParams` and asks for
+JSON. The named instance method receives the same response interface as GET.
+For parsed JSON, the response retains the HTTP status, including `422`. The
+component renders again after the callback. Use `response.navigate(path)`
+for same-origin navigation after success. Keep a native form action and submit
+button in initial HTML when a request needs to work without Wasm.
+
+Each instance has one active GET and one active POST. A new GET replaces its
+predecessor. `request.cancel` cancels the active GET and leaves the POST running.
+While a POST is pending, further POST requests from that instance are ignored.
+The bridge sends each accepted write once. Track pending state in the component to disable the control and
+prevent duplicate actions, then clear it in the callback. Unmounting cancels
+both requests and prevents their callbacks. An aborted POST cannot roll back a
+write the server has already received. Use initial server props for data already
+present in the page.
 
 GET pages and route handlers receive decoded query fields in their params
 hash. A path parameter takes precedence over a query field with the same name.
@@ -256,3 +319,48 @@ identity. The HTTP adapter checks Host and requires the configured public Origin
 every POST, including sign-in and sign-out. In production, an HTTPS public
 origin adds Secure to response cookies even when the proxy reaches the app
 over HTTP.
+
+## Sessions
+
+An application opts into sessions by defining `Application.session_config(operations)`
+and returning a `Facet::SessionConfig` with a durable store and a positive integer
+lifetime in seconds. Facet calls the hook once for each handler slot.
+
+```ruby
+def self.session_config(operations)
+  Facet::SessionConfig.new(operations.session_store, 14 * 24 * 60 * 60)
+end
+```
+
+In a route, use `request.session["key"]`, `request.session["key"] = value`,
+`request.session.delete("key")`, `request.session.regenerate`, and
+`request.session.destroy`. Keys are strings and values must be supported by
+the store's serialization. Regenerate clears the data and rotates the token.
+Call it before setting identity after sign-in. Destroy revokes the session and
+clears the cookie. Facet reserves the `session` cookie for these operations.
+
+Use `request.session.fetch("key")` for a required value. A missing key raises
+`KeyError`. With `fetch("key", default)` or `fetch("key") { |key| ... }`, a
+missing key returns the fallback without storing it. Stored `nil` and `false`
+are returned as written.
+
+Facet saves changes automatically after the handler returns, including when it
+returns a redirect. Reads leave the store unchanged. Expiry is fixed when
+Facet creates the session. A handler's own writes may persist even if the
+subsequent session save fails.
+
+The store implements four methods.
+
+- `load(digest)` returns nil or a hash with `"data"` (a hash) and
+  `"expires_at"` (an integer timestamp).
+- `replace(old_digest, new_digest, data, expires_at)` atomically deletes the
+  old record, if present, and inserts the new one.
+- `update_if_active(digest, changes, now)` applies the supplied string-keyed
+  changes to an existing unexpired record and preserves its expiry. An entry
+  is `[true, value]` to set a key or `[false, nil]` to delete it. Updates must
+  merge independent changes and never recreate a revoked or expired record.
+- `delete(digest)` revokes the session.
+
+Digests are SHA-256 hashes of opaque cookie tokens. Stores must be shared by
+all workers and survive restarts. The posts example stores session data as
+JSON in SQLite or PostgreSQL.
