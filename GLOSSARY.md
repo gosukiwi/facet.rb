@@ -18,6 +18,7 @@
 | Background job | A request to run an app operation independently of an HTTP request, at or after its scheduled time. |
 | Background worker | A process that runs available **background jobs**. |
 | Job attempt | One try by a **background worker** to run a **background job**. A job may have multiple attempts before it finishes. |
+| Memory cache | An app-owned, per-process store for temporary values used by operations. |
 | Runtime | The Spinel package named `facet` that provides types such as `Request` and `Response` to compiled applications. |
 | CLI | The `facet` executable that builds, tests, serves during development, and migrates the app in the current directory. |
 | Operation test | An app test that calls an operation directly in a native Spinel program. |
