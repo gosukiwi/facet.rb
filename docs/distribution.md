@@ -1,4 +1,6 @@
-# Package the Facet CLI on Apple Silicon macOS
+# Package and release the Facet CLI
+
+## macOS arm64
 
 Use Apple's Command Line Tools, Node.js with npm, and the extracted
 [WASI SDK 34 for arm64 macOS](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-34).
@@ -48,6 +50,33 @@ into an isolated directory, and uses
 `build/facet-0.1.0-arm64-darwin.tar.gz`. The archive can be unpacked to a new
 location. If an app declares the runtime by an absolute path, update its
 `spin.toml` and run `spin lock` after moving that runtime.
+
+## Linux x86_64
+
+Run the same packager in a Linux container from macOS or Linux. Use a running
+Podman machine on macOS and the same `FACET_NOTICES` directory as above.
+
+```sh
+FACET_NOTICES=/absolute/path/to/upstream-notices bin/package-facet-linux
+```
+
+This writes `build/facet-0.1.0-x86_64-linux.tar.gz`. The Linux archive targets
+glibc 2.39 or newer, as used by Ubuntu 24.04. When building on Apple Silicon,
+the Podman machine needs x86_64 emulation enabled. A native Linux x86_64 machine
+can run the same recipe.
+
+## Assemble a release
+
+With the macOS build inputs configured as above and Podman running, run
+`bin/publish 0.1.0` from an Apple Silicon Mac. Use the version in
+`framework/spin.toml`. The script builds both archives and their SHA-256
+files into `build/release-v0.1.0/`.
+
+From a clean checkout of the latest `main` and with the GitHub CLI signed in,
+`bin/publish 0.1.0 --draft` builds and attaches both sets of files to a GitHub
+draft release for that commit. Publish the draft after testing the archives.
+Once the repository is public, the installer can download the release assets
+without GitHub credentials.
 
 ## Develop from a checkout
 
