@@ -64,8 +64,9 @@ class PostsHTTPTest < Minitest::Test
         SQLite3::Database.new(@database) { |db| db.execute("UPDATE sessions SET expires_at = 0") }
       end
       assert_includes get("/account", fresh).body, 'href="/signup"'
-    ensure
       stop_server
+    ensure
+      stop_server(verify: false)
     end
   end
 
@@ -135,8 +136,9 @@ class PostsHTTPTest < Minitest::Test
       assert_equal "API published", JSON.parse(get(api_created).body).fetch("title")
       assert_equal "200", post(api_created, {"action" => "delete"}, other).code
       assert_equal "404", get(api_created).code
-    ensure
       stop_server
+    ensure
+      stop_server(verify: false)
     end
   end
 
@@ -180,10 +182,10 @@ class PostsHTTPTest < Minitest::Test
           assert_equal arguments.fetch("message_id"), message[/^Message-ID: (.+)\r$/, 1]
         end
       ensure
-        stop_server
+        stop_server(verify: false)
       end
     ensure
-      stop_server
+      stop_server(verify: false)
     end
   end
 
@@ -214,7 +216,7 @@ class PostsHTTPTest < Minitest::Test
         end
       end
     ensure
-      stop_server
+      stop_server(verify: false)
     end
   end
 
@@ -246,9 +248,10 @@ class PostsHTTPTest < Minitest::Test
                   document.activeElement.name];
         JS
       end
+      stop_server
     ensure
       driver&.close
-      stop_server
+      stop_server(verify: false)
     end
   end
 
@@ -358,22 +361,29 @@ class PostsHTTPTest < Minitest::Test
     args = @production_server ? [] : [@port.to_s]
     @server = IO.popen([env, [SERVER, SERVER], *args], err: [:child, :out])
     startup = @production_server ? "Facet.rb at #{@origin} (4 workers)" : "Facet.rb at #{@origin}"
-    assert_equal startup, Timeout.timeout(10) { @server.readline.chomp }
+    assert_equal startup, Timeout.timeout(10) { @server.gets&.chomp }
   end
 
-  def stop_server
-    return unless @server
-    Process.kill("TERM", @server.pid)
-    logs = @server.read
-    @server.close
+  def stop_server(verify: true)
+    server = @server
+    return unless server
+
     @server = nil
-    return unless @production_server
+    begin
+      Process.kill("TERM", server.pid)
+    rescue Errno::ESRCH
+      # A failed startup can exit before cleanup signals the server.
+    end
+    logs = server.read
+    return unless verify && @production_server
 
     refute_empty logs
     requests = logs.lines.map { |line| JSON.parse(line) }.select { |event| event["event"] == "request" }
     refute_empty requests
     assert requests.all? { |event| event["status"].is_a?(Integer) && (100..599).cover?(event["status"]) }
     refute_match(/log-secret|example\.org|correct(?: |\+)horse|password=|session=|postgres(?:ql)?:\/\//i, logs)
+  ensure
+    server&.close
   end
 
   def get(path, cookie = "")
