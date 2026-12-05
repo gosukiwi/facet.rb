@@ -43,7 +43,6 @@ module Facet
 
       @connection.exec("BEGIN")
       @in_transaction = true
-      committed = false
       begin
         result = yield
         # PostgreSQL reports COMMIT on a failed transaction as a successful ROLLBACK.
@@ -51,14 +50,11 @@ module Facet
           raise "PostgreSQL transaction was aborted"
         end
         @connection.exec("COMMIT")
-        committed = true
         result
       ensure
         begin
-          unless committed
-            status = @connection.transaction_status
-            @connection.exec("ROLLBACK") if status == PG::PQTRANS_INTRANS || status == PG::PQTRANS_INERROR
-          end
+          status = @connection.transaction_status
+          @connection.exec("ROLLBACK") if status == PG::PQTRANS_INTRANS || status == PG::PQTRANS_INERROR
         rescue StandardError
           # Preserve the original error or nonlocal exit if the connection is lost.
         ensure
