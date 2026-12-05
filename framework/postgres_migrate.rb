@@ -14,7 +14,7 @@ module Facet
         db = PG.connect(host: config.host, port: config.port, dbname: config.database,
         user: config.user, password: config.password, sslmode: config.sslmode,
         sslrootcert: config.sslrootcert || (config.sslmode == "disable" ? "" : "system"),
-        gssencmode: "disable", passfile: "", sslcert: "", sslkey: "")
+        gssencmode: "disable", passfile: File::NULL, sslcertmode: "disable")
       ensure
         environment.each { |name, value| ENV[name] = value }
       end

@@ -18,7 +18,7 @@ class PostgresMigratePolicyTest < Minitest::Test
     end
     assert_nil captured[1]
     assert_equal({host: "db.example", port: 5432, dbname: "db", user: "alice", password: nil,
-      sslmode: "verify-full", sslrootcert: "system", gssencmode: "disable", passfile: "", sslcert: "", sslkey: ""}, captured[0])
+      sslmode: "verify-full", sslrootcert: "system", gssencmode: "disable", passfile: File::NULL, sslcertmode: "disable"}, captured[0])
   end
 
   def test_ambient_libpq_settings_do_not_affect_connection_and_are_restored
@@ -34,7 +34,8 @@ class PostgresMigratePolicyTest < Minitest::Test
     begin
       Facet::PostgresMigrate.run("postgres://alice@db.example/db", [])
       assert_equal names.to_h { |name| [name, nil] }, captured[1]
-      assert_equal "", captured[0][:passfile]
+      assert_equal File::NULL, captured[0][:passfile]
+      assert_equal "disable", captured[0][:sslcertmode]
       assert_equal names.to_h { |name| [name, "ambient"] }, names.to_h { |name| [name, ENV[name]] }
     ensure
       PG.define_singleton_method(:connect, original)
