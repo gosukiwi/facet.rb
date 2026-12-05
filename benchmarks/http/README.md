@@ -40,7 +40,8 @@ The runner exits with an error if any response or database check fails.
   how many connections it opened. It resets completed sockets when done
   to keep localhost trials from exhausting macOS's temporary TCP ports.
 - Both use one prepared insert on one SQLite connection and commit each
-  request separately. Both use WAL mode and `synchronous = FULL`.
+  request separately. The current fixtures use WAL, `synchronous = FULL`,
+  `checkpoint_fullfsync = ON`, and `auto_vacuum = NONE` on both servers.
   The client sends the same form body to both servers. An independent SQLite
   connection checks that the row count and payload match every successful
   write, including warm-up. Each database lives in a temporary directory.
@@ -51,6 +52,10 @@ The runner exits with an error if any response or database check fails.
   recorded in each trial as a percentage of one logical CPU. This is a
   local HTTP comparison of two small fixtures. A deployment with remote
   clients, persistent connections, or full app routes can have different results.
+
+The historical measurements below used each SQLite build's default
+`checkpoint_fullfsync` and `auto_vacuum` settings. See the provider comparison
+for the explicitly matched settings.
 
 ## Original connection-close results
 
@@ -128,3 +133,68 @@ The longer write medians were close. Facet's three write trials ranged
 from 8,996 to 18,720 writes/s, and one had a p99 of 55.87 ms. A single
 throughput number hides the variation at this concurrency. All 12 trials
 passed the HTTP and database checks. [Longer-run data](results/keepalive-reuse-64-longer-apple-a18-pro.json)
+
+
+## SQLite provider comparison on macOS
+
+Apple's SQLite 3.51.0 reports `DEFAULT_CKPTFULLFSYNC` and starts with
+`checkpoint_fullfsync = 1`. Node v24.14.1's SQLite 3.51.2 starts with that
+flag off. `synchronous = FULL` controls when SQLite syncs, while
+`checkpoint_fullfsync` controls whether it requests `F_FULLFSYNC` during
+checkpoints on macOS. The earlier results matched the first setting and
+left the second to each build's default. [SQLite checkpoint PRAGMA](https://www.sqlite.org/pragma.html#pragma_checkpoint_fullfsync)
+
+Timing calls around the prepared statement found 30 Facet writes above 10 ms
+across two instrumented trials with automatic checkpoints. The slowest call
+took 1.14 s. Disabling automatic checkpoints in two disposable trials removed
+those long calls. That was a diagnostic test. It leaves routine checkpoints
+unscheduled, so the WAL can grow. A second connection running passive
+checkpoints still produced a 645 ms checkpoint that overlapped a 692 ms
+writer call. [SQLite WAL checkpoints](https://sqlite.org/wal.html)
+
+The current benchmark preserves durable per-request commits and enables the
+same checkpoint setting on both servers. It compares the same optimized Facet
+code linked against Apple's SQLite and against stock SQLite 3.51.2. The
+optional stock build uses a pinned source archive and the normal Facet build
+with the archive directory on the compiler's library search path. The
+ordinary build still uses the system library.
+
+```sh
+npm run build:facet
+cp facet/build/server build/facet-system
+sqlite_lib=$(./build-stock-sqlite)
+LIBRARY_PATH="$sqlite_lib" npm run build:facet
+cp facet/build/server build/facet-stock
+cp build/facet-system facet/build/server
+npm run benchmark -- --compare-facet build/facet-stock --connection reuse \
+  --concurrency 8,64 --rounds 3 --warmup 0.4 --seconds 2
+```
+
+The runner labels the stock binary `comparison`. Supply a previous Facet
+executable with the same flag for a before-and-after HTTP run. With three
+servers, their order rotates each round.
+
+On the same Apple A18 Pro, each value is the median requests/s from three
+trials. Facet's stock build and Express both used SQLite 3.51.2. The system
+build used Apple's SQLite 3.51.0. These are local measurements on one machine.
+
+| Workload | In flight | System SQLite Facet | Stock SQLite Facet | Express |
+| --- | ---: | ---: | ---: | ---: |
+| Hello | 8 | 57,442 | 57,394 | 45,306 |
+| Hello | 64 | 58,359 | 58,650 | 49,318 |
+| SQLite write | 8 | 8,167 | 16,644 | 15,114 |
+| SQLite write | 64 | 3,574 | 16,818 | 14,864 |
+
+At 64 in flight, the optimized system build handled 18% more
+plain responses per second than Express. In a separate rotating run, the
+same plain workload went from 54,911 replies/s before the request-path
+changes to 60,597 after them. [Before-and-after HTTP measurements](results/http-request-path-macos-arm64.json)
+
+The stock build handled 13% more writes/s than Express at 64 in flight.
+Individual stock trials ranged from 16,152 to 17,421
+writes/s. The system build ranged from 3,305 to 3,899.
+This comparison isolates the choice of SQLite build inside Facet. It does
+not identify which upstream or Apple-specific SQLite implementation detail
+accounts for the remaining difference.
+
+All 36 trials passed the HTTP and database checks. [Raw measurements](results/sqlite-provider-macos-arm64.json)

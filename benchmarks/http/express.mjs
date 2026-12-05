@@ -3,8 +3,10 @@ import { DatabaseSync } from "node:sqlite";
 
 const database = new DatabaseSync(process.argv[2]);
 database.exec(`
+  PRAGMA auto_vacuum = NONE;
   PRAGMA journal_mode = WAL;
   PRAGMA synchronous = FULL;
+  PRAGMA checkpoint_fullfsync = ON;
   CREATE TABLE writes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
 `);
 const insert = database.prepare("INSERT INTO writes (body) VALUES (?)");
@@ -35,6 +37,8 @@ app.post("/writes", (request, response, next) => {
 const server = app.listen(0, "127.0.0.1", () => {
   const { version } = database.prepare("SELECT sqlite_version() AS version").get();
   console.log(`SQLite ${version}`);
+  const { checkpoint_fullfsync } = database.prepare("PRAGMA checkpoint_fullfsync").get();
+  console.log(`SQLite checkpoint_fullfsync=${checkpoint_fullfsync}`);
   console.log(`Express at http://127.0.0.1:${server.address().port}`);
 });
 server.maxRequestsPerSocket = 1000;

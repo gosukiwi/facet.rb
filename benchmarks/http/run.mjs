@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { arch, cpus, platform, release, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -13,10 +13,12 @@ import { parseArgs } from "node:util";
 const { values } = parseArgs({
   options: {
     connection: { type: "string", default: "close" },
+    "compare-facet": { type: "string" },
     concurrency: { type: "string", default: "1,8,32,64" },
     rounds: { type: "string", default: "3" },
     seconds: { type: "string", default: "3" },
     warmup: { type: "string", default: "1" },
+    workload: { type: "string" },
     output: { type: "string" },
   },
 });
@@ -36,6 +38,10 @@ const servers = {
   express: fileURLToPath(new URL("./express.mjs", import.meta.url)),
 };
 if (!existsSync(servers.facet)) throw new Error("Run npm run build:facet first");
+if (values["compare-facet"]) {
+  servers.comparison = resolve(values["compare-facet"]);
+  if (!existsSync(servers.comparison)) throw new Error("Pass a Facet benchmark server to --compare-facet");
+}
 
 const writePayload = "a".repeat(64);
 const workloads = {
@@ -45,6 +51,12 @@ const workloads = {
     body: `body=${writePayload}`,
   },
 };
+
+const selectedWorkloads = values.workload ? [values.workload] : Object.keys(workloads);
+if (!selectedWorkloads.every((name) => Object.hasOwn(workloads, name))) {
+  throw new Error("Pass --workload hello or writes");
+}
+
 
 let server;
 let workspace;
@@ -57,8 +69,8 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 }
 
 async function start(kind, database) {
-  const args = kind === "facet" ? ["0", database] : [servers.express, database];
-  const command = kind === "facet" ? servers.facet : process.execPath;
+  const args = kind === "express" ? [servers.express, database] : ["0", database];
+  const command = kind === "express" ? process.execPath : servers[kind];
   server = spawn(command, args, {
     env: { ...process.env, FACET_ENV: "" },
     stdio: ["ignore", "pipe", "inherit"],
@@ -69,6 +81,7 @@ async function start(kind, database) {
   try {
     return await new Promise((resolve, reject) => {
       let sqlite;
+      let checkpointFullfsync;
       const timer = setTimeout(() => finish(new Error(`${kind} did not start`)), 10_000);
       const onError = (error) => finish(error);
       const onExit = (code, signal) => finish(new Error(`${kind} exited before startup (${code ?? signal})`));
@@ -85,11 +98,18 @@ async function start(kind, database) {
       child.once("exit", onExit);
       lines.on("line", (line) => {
         const version = /^SQLite (\S+)$/.exec(line);
-        if (version) sqlite = version[1];
+        if (version && !version[1].includes("=")) sqlite = version[1];
+        const setting = /^SQLite checkpoint_fullfsync=(0|1)$/.exec(line);
+        if (setting) checkpointFullfsync = Number(setting[1]);
         const ready = /^(?:Facet\.rb|Express) at (http:\/\/127\.0\.0\.1:\d+)$/.exec(line);
-        if (ready) finish(sqlite ? null : new Error(`${kind} did not report SQLite version`), {
-          origin: ready[1], sqlite,
-        });
+        if (ready) {
+          const olderComparison = kind === "comparison" && checkpointFullfsync === undefined;
+          if (!sqlite || (!olderComparison && checkpointFullfsync !== 1)) {
+            finish(new Error(`${kind} did not report SQLite version and checkpoint_fullfsync=1`));
+          } else {
+            finish(null, { origin: ready[1], sqlite, checkpointFullfsync });
+          }
+        }
       });
     });
   } finally {
@@ -229,7 +249,7 @@ async function trial(kind, name, concurrency, round) {
   workspace = mkdtempSync(join(tmpdir(), "facet-benchmark-"));
   const database = join(workspace, "writes.sqlite3");
   try {
-    const { origin, sqlite } = await start(kind, database);
+    const { origin, sqlite, checkpointFullfsync } = await start(kind, database);
     const workload = workloads[name];
     const warmed = await load(origin, workload, concurrency, warmup);
     const measured = await load(origin, workload, concurrency, seconds);
@@ -248,7 +268,7 @@ async function trial(kind, name, concurrency, round) {
       !warmed.errors && !measured.errors && rows === expectedRows && matchingRows === expectedRows &&
       (!reuse || measured.connections < measured.requests);
     console.error(`${name} c=${concurrency} round=${round} ${kind}: ${measured.requestsPerSecond.toFixed(0)} req/s, ${measured.p95Ms?.toFixed(2)} ms p95${valid ? "" : " (invalid trial)"}`);
-    return { kind, workload: name, concurrency, round, sqlite, warmup: warmed, measured, rows, matchingRows, valid };
+    return { kind, workload: name, concurrency, round, sqlite, checkpointFullfsync, warmup: warmed, measured, rows, matchingRows, valid };
   } finally {
     await stop();
     server = undefined;
@@ -266,9 +286,14 @@ const result = {
   trials: [],
 };
 for (let round = 1; round <= rounds; round++) {
-  for (const name of Object.keys(workloads)) {
+  for (const name of selectedWorkloads) {
     for (const concurrency of concurrencies) {
-      const order = round % 2 ? ["facet", "express"] : ["express", "facet"];
+      let order = round % 2 ? ["facet", "express"] : ["express", "facet"];
+      if (values["compare-facet"]) {
+        const variants = ["comparison", "facet", "express"];
+        const offset = (round - 1) % variants.length;
+        order = variants.slice(offset).concat(variants.slice(0, offset));
+      }
       for (const kind of order) result.trials.push(await trial(kind, name, concurrency, round));
     }
   }

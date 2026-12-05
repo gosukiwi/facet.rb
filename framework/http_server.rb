@@ -38,7 +38,8 @@ module HTTP
     end
 
     def write(build, origin, operations, dev_version, production)
-      written = @socket.write_nonblock(@output.byteslice(@sent, 65_536), exception: false)
+      chunk = @sent.zero? && @output.bytesize <= 65_536 ? @output : @output.byteslice(@sent, 65_536)
+      written = @socket.write_nonblock(chunk, exception: false)
       return unless written.is_a?(Integer)
 
       @sent += written
@@ -78,7 +79,7 @@ module HTTP
       @closing = !keep_alive
       @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TIMEOUT
       @output = HTTP.response_head(response, keep_alive).b
-      @output += response.body.b if method != "HEAD" && HTTP.response_has_body?(response)
+      @output << response.body.b if method != "HEAD" && HTTP.response_has_body?(response)
     end
   end
 
@@ -87,22 +88,24 @@ module HTTP
   def self.serve(listener, build, origin, operations, dev_version, production)
     connections = {}
     listener_fd = listener.fileno
+    readers = []
+    writers = []
     loop do
       now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      readers = []
-      writers = []
-      connections = connections.select do |_fd, connection|
+      readers.clear
+      writers.clear
+      connections.delete_if do |_fd, connection|
         socket = connection.socket
         if socket.closed? || connection.deadline <= now
           socket.close unless socket.closed?
-          false
+          true
         else
           if connection.writing?
             writers << socket
           else
             readers << socket
           end
-          true
+          false
         end
       end
       readers << listener if connections.size < 128
