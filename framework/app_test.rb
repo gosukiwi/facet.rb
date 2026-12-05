@@ -3,7 +3,7 @@ require "tmpdir"
 
 module Facet
   class AppTest
-    SUITES = %w[operations routes render mount].freeze
+    TEST_DIRECTORIES = %w[operations routes components].freeze
 
     def initialize(app)
       @app = File.realpath(app)
@@ -22,16 +22,19 @@ module Facet
     private
 
     def test_files(path)
-      suites = SUITES.to_h do |suite|
-        directory = File.join(@app, "test", suite)
+      suites = TEST_DIRECTORIES.to_h do |name|
+        directory = File.join(@app, "test", name)
         files = Dir.glob("**/*_test.rb", base: directory).map { |file| File.join(directory, file) }
-        [suite, files.select { |file| File.file?(file) }]
+        [name, files.select { |file| File.file?(file) }]
       end
+      mounts, renders = suites.delete("components").partition { |file| file.end_with?("_mount_test.rb") }
+      suites["render"] = renders
+      suites["mount"] = mounts
       return suites.reject { |_, files| files.empty? } unless path
 
       selected = File.expand_path(path, @app)
       suite = suites.find { |_, files| files.include?(selected) }&.first
-      raise "No app test at #{path}. Pass a *_test.rb file under #{SUITES.map { |name| "test/#{name}/" }.join(' or ')}." unless suite
+      raise "No app test at #{path}. Pass a *_test.rb file under #{TEST_DIRECTORIES.map { |name| "test/#{name}/" }.join(' or ')}." unless suite
 
       {suite => [selected]}
     end

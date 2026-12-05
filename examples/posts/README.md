@@ -43,8 +43,9 @@ examples/posts/
   repositories/posts.rb
   test/operations/posts_test.rb     # Call operations directly
   test/routes/drafts_test.rb        # Exercise drafts over HTTP
-  test/render/counted_field_test.rb # Inspect initial HTML
-  test/mount/counted_field_test.rb  # Type in a hydrated browser component
+  test/components/
+    counted_field_test.rb          # Inspect initial HTML
+    counted_field_mount_test.rb    # Type in a hydrated browser component
   build/                            # Generated and gitignored
 ```
 
@@ -97,8 +98,8 @@ Run these commands from the app directory with the installed Facet CLI.
 facet test
 facet test test/operations/posts_test.rb
 facet test test/routes/drafts_test.rb
-facet test test/render/counted_field_test.rb
-facet test test/mount/counted_field_test.rb
+facet test test/components/counted_field_test.rb
+facet test test/components/counted_field_mount_test.rb
 ```
 
 The operation test calls draft creation in a native Spinel program. The route

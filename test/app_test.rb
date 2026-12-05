@@ -161,9 +161,9 @@ class AppTest < Minitest::Test
     with_app do |app|
       FileUtils.cp(File.join(fixture, "search_field.rbx"), app)
       FileUtils.cp(File.join(fixture, "query_caption.rb"), app)
-      path = "test/render/search_field_test.rb"
+      path = "test/components/forms/search_field_test.rb"
       write(app, path, File.read(File.join(fixture, "search_field_check.rb")))
-      write(app, "test/mount/unselected_test.rb", 'raise "Mount suite should not be selected"')
+      write(app, "test/components/forms/unselected_mount_test.rb", 'raise "Mount suite should not be selected"')
 
       output, status = facet_test(app, path, env: {"FACET_WEBDRIVER" => "/missing-driver", "SPINEL_DIR" => "/missing-spinel"})
       assert status.success?, output
@@ -184,7 +184,7 @@ class AppTest < Minitest::Test
           end
         end
       RBX
-      path = "test/mount/server_only_test.rb"
+      path = "test/components/server_only_mount_test.rb"
       write(app, path, <<~RUBY)
         require_component "search_field.rbx"
         require_component "blank.client.rbx"
