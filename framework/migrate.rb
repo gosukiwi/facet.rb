@@ -7,6 +7,8 @@ module Facet
         migrations = files(app)
         raise "No SQL migrations in #{File.join(app, "migrations")}" if migrations.empty?
 
+        # This CLI process uses the database URL instead of libpq service files.
+        ENV.delete("PGSERVICE")
         return PostgresMigrate.run(database, migrations)
       end
 

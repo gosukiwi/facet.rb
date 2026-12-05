@@ -3,7 +3,6 @@ require "net/http"
 require "securerandom"
 require "socket"
 require "timeout"
-require "uri"
 require_relative "../framework/build"
 
 class HTTPPostgresTest < Minitest::Test
@@ -19,13 +18,10 @@ class HTTPPostgresTest < Minitest::Test
       Facet::Build.new(app).run
       port = TCPServer.open("127.0.0.1", 0) { |server| server.addr[1] }
       origin = "http://127.0.0.1:#{port}"
-      db = URI.parse(url)
       env = {
         "FACET_ENV" => "production", "FACET_BIND" => "127.0.0.1", "FACET_PORT" => port.to_s,
         "FACET_ORIGIN" => origin, "FACET_WORKERS" => "1", "FACET_HANDLERS_PER_WORKER" => "2",
-        "SPINEL_WORKERS" => "1", "TEST_PG_HOST" => db.host, "TEST_PG_PORT" => db.port.to_s,
-        "TEST_PG_DATABASE" => decode(db.path.delete_prefix("/")), "TEST_PG_USER" => decode(db.user),
-        "TEST_PG_PASSWORD" => decode(db.password)
+        "SPINEL_WORKERS" => "1", "TEST_PG_URL" => url
       }
       log = File.join(app, "server.log")
       pid = Process.spawn(env, File.join(app, "build/server"), chdir: app, out: log, err: [:child, :out], pgroup: true)
@@ -74,10 +70,6 @@ class HTTPPostgresTest < Minitest::Test
 
   private
 
-  def decode(value)
-    URI.decode_uri_component(value.to_s)
-  end
-
   def write_app(app, query, lock)
     framework = File.expand_path("../framework", __dir__)
     File.write(File.join(app, "spin.toml"), <<~TOML)
@@ -85,14 +77,12 @@ class HTTPPostgresTest < Minitest::Test
       name = "facet-postgres-test"
       [dependencies]
       facet = { path = #{framework.dump} }
-      pg = "0.2.0"
     TOML
     File.write(File.join(app, "application.rb"), <<~RUBY)
-      require "pg"
+      require "facet/postgres"
       module Application
         def self.operations(_build, _args)
-          PG.connect(ENV.fetch("TEST_PG_HOST"), ENV.fetch("TEST_PG_PORT").to_i,
-                     ENV.fetch("TEST_PG_DATABASE"), ENV.fetch("TEST_PG_USER"), ENV.fetch("TEST_PG_PASSWORD"))
+          Facet::Postgres.open(ENV.fetch("TEST_PG_URL"))
         end
       end
     RUBY
@@ -100,7 +90,7 @@ class HTTPPostgresTest < Minitest::Test
     File.write(File.join(app, "app/route.rb"), <<~RUBY)
       module FastRoute
         def self.get(database, _params)
-          database.exec("SELECT 1")
+          database.execute("SELECT 1")
           Response.text("fast")
         end
       end
@@ -108,8 +98,8 @@ class HTTPPostgresTest < Minitest::Test
     File.write(File.join(app, "app/slow/route.rb"), <<~RUBY)
       module SlowRoute
         def self.get(database, _params)
-          database.exec(#{query.dump})
-          database.exec("SELECT pg_advisory_unlock(#{lock})")
+          database.execute(#{query.dump})
+          database.execute("SELECT pg_advisory_unlock(#{lock})")
           Response.text("slow")
         end
       end

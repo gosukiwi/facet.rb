@@ -31,41 +31,29 @@ class JobsProcessTest < Minitest::Test
     skip "Set FACET_TEST_PG_URL and SPINEL_DIR to test compiled PostgreSQL jobs" unless url && ENV["SPINEL_DIR"]
 
     require "pg"
-    schema = "facet_jobs_#{SecureRandom.hex(8)}"
-    PG.connect(url) do |db|
-      db.exec("CREATE SCHEMA #{schema}")
-      db.exec("SET search_path TO #{schema}")
-      connection = db.conninfo_hash
-      migration_url = migration_database_url(url, connection[:options], schema)
-      PG.connect(migration_url) do |migration|
-        assert_equal schema, migration.exec("SELECT current_schema()").getvalue(0, 0)
+    database = "facet_jobs_#{SecureRandom.hex(8)}"
+    uri = URI.parse(url)
+    uri.path = "/#{database}"
+    test_url = uri.to_s
+    PG.connect(url) do |administration|
+      administration.exec("CREATE DATABASE #{database}")
+      begin
+        with_app("postgresql") do
+          @env["FACET_DATABASE"] = test_url
+          command(File.join(ROOT, "bin/facet"), "migrate")
+          PG.connect(test_url) do |db|
+            assert_equal database, db.exec("SELECT current_database()").getvalue(0, 0)
+            @query = ->(sql) { db.exec(sql).values }
+            verify_worker
+          end
+        end
+      ensure
+        administration.exec("DROP DATABASE #{database}")
       end
-      with_app("postgresql") do
-        @env.merge!("FACET_DATABASE" => migration_url,
-                    "TEST_PG_SCHEMA" => schema, "TEST_PG_HOST" => connection.fetch(:host),
-                    "TEST_PG_PORT" => connection.fetch(:port), "TEST_PG_DATABASE" => connection.fetch(:dbname),
-                    "TEST_PG_USER" => connection.fetch(:user), "TEST_PG_PASSWORD" => connection.fetch(:password, ""))
-        command(File.join(ROOT, "bin/facet"), "migrate")
-        @query = ->(sql) { db.exec(sql).values }
-        verify_worker
-      end
-    ensure
-      db.exec("DROP SCHEMA #{schema} CASCADE")
     end
   end
 
   private
-
-  def migration_database_url(url, options, schema)
-    uri = URI.parse(url)
-    query = uri.query.to_s.split("&").reject do |field|
-      URI.decode_uri_component(field.split("=", 2).first.to_s) == "options"
-    end
-    options = [options, "-csearch_path=#{schema}"].compact.join(" ").strip
-    query << "options=#{URI.encode_uri_component(options)}"
-    uri.query = query.join("&")
-    uri.to_s
-  end
 
   def with_app(backend)
     @env = {
@@ -86,7 +74,6 @@ class JobsProcessTest < Minitest::Test
         name = "facet-jobs-test"
         [dependencies]
         facet = { path = #{File.join(ROOT, "framework").dump} }
-        #{'pg = "0.2.0"' if backend == "postgresql"}
       TOML
       migrations = File.join(@app, "migrations")
       FileUtils.mkdir_p(File.join(migrations, "postgresql"))

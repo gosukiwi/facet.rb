@@ -122,6 +122,24 @@ For PostgreSQL, run `facet migrate` from the source app directory with a
 `postgresql://` or `postgres://` database URL. A same-named file under
 `migrations/postgresql/` supplies PostgreSQL-specific SQL.
 
+Open connections with `Facet::Postgres.open(url)` (require `facet/postgres`) or
+`Facet::SQLite.open(path)` (require `facet/sqlite`). Repositories can share
+`execute(sql, parameters)` and `transaction { ... }`; use
+`execute(sql, parameters).first` to get the first row or `nil`. PostgreSQL SQL
+uses `$1`, `$2`, and so on for parameters. The PostgreSQL adapter returns rows as
+arrays of text values, with SQL NULL represented by `nil`. Its
+`transaction` commits when the block completes, rolls back on failure, and
+returns the block’s value.
+
+PostgreSQL connections default to TLS `verify-full` in development and production,
+verifying the server certificate and hostname. Supply a CA bundle with standard
+PEM `BEGIN CERTIFICATE` entries using `sslrootcert=/path/to/ca.crt`.
+The only supported `sslmode` values are `verify-full` and `disable`.
+Use `?sslmode=disable` only for a trusted local server without TLS.
+
+When running Facet from an MRI tool with `PGSERVICE` set, unset it and supply the
+PostgreSQL URL in `FACET_DATABASE`.
+
 ## Background jobs
 
 Apps can enqueue database-backed jobs from an operation and run them in a
@@ -187,8 +205,8 @@ The suite uses temporary app fixtures to exercise RBX compilation, route
 generation, HTTP request handling, and client instance state without starting
 the example app. Set `SPINEL_DIR` to enable native integration tests for
 migrations, background jobs, `facet test`, and the production server. Set
-`FACET_TEST_PG_URL` to a disposable PostgreSQL database that permits creating
-schemas to also run its native integration tests. Set `WASI_SDK` to check WASM
+`FACET_TEST_PG_URL` to a disposable PostgreSQL server. Use a role that can
+create databases for the background job fixture. Set `WASI_SDK` to check WASM
 reuse and invalidation with the pinned toolchain.
 
 The [internal framework notes](docs/framework.md) cover the compiler, router, and browser bridge. The [distribution guide](docs/distribution.md) covers developing from a checkout and packaging the CLI.
