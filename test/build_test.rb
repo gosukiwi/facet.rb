@@ -338,8 +338,13 @@ class BuildTest < Minitest::Test
         puts db.get_first_value("SELECT sqlite_source_id()")
         db.close
       RUBY
+      libdir = File.join(app, "sqlite$engine")
+      FileUtils.mkdir_p(libdir)
+      archive = File.realpath(File.join(ENV.fetch("FACET_SQLITE_LIBDIR"), "libsqlite3.a"))
+      File.symlink(archive, File.join(libdir, "libsqlite3.a"))
       executable = File.join(app, "operation")
-      Facet::Build.new(app).compile_operation_test(File.join(app, "operation.rb"), executable)
+      Facet::Build.new(app, ENV.to_h.merge("FACET_SQLITE_LIBDIR" => libdir))
+                  .compile_operation_test(File.join(app, "operation.rb"), executable)
 
       output, status = Open3.capture2e(executable)
       assert status.success?, output
@@ -350,15 +355,21 @@ class BuildTest < Minitest::Test
     end
   end
 
-  def test_operation_build_uses_configured_sqlite_archive_directory_before_package_paths
+  def test_operation_build_links_only_the_configured_sqlite_archive_before_package_paths
     Dir.mktmpdir do |root|
       write_stub_spin(root, root, "--strict-require --link -L/vendor")
       write(root, "sqlite archive/libsqlite3.a", "")
+      write(root, "sqlite archive/libsqlite3.so", "")
+      write(root, "sqlite archive/libunrelated.a", "")
       write(root, "spinel", <<~SCRIPT)
         #!#{RbConfig.ruby}
         if ARGV == ["--version"]
           puts #{Facet::Build::VERSION.dump}
         else
+          directory = ARGV.fetch(ARGV.index("--link") + 1).delete_prefix("-L")
+          archive = File.realpath(File.join(__dir__, "sqlite archive/libsqlite3.a"))
+          abort "unexpected archive directory" unless Dir.children(directory) == ["libsqlite3.a"]
+          abort "wrong SQLite archive" unless File.realpath(File.join(directory, "libsqlite3.a")) == archive
           File.write(ARGV.last, ARGV.join("\\n"))
         end
       SCRIPT
@@ -372,12 +383,11 @@ class BuildTest < Minitest::Test
       links = File.readlines(output, chomp: true).each_cons(2).filter_map do |flag, value|
         value if flag == "--link"
       end
-      assert_equal ["-L#{libdir}", "-L/vendor"], links
+      sqlite, *other_links = links
+      assert_match(%r{\A-L/tmp/facet-sqlite-}, sqlite)
+      assert_equal ["-L/vendor"], other_links
+      refute_path_exists sqlite.delete_prefix("-L")
 
-      write(libdir, "libsqlite3.so", "")
-      error = assert_raises(RuntimeError) { build.compile_operation_test(File.join(root, "test.rb"), output) }
-      assert_includes error.message, "libsqlite3.so"
-      File.unlink(File.join(libdir, "libsqlite3.so"))
       File.unlink(File.join(libdir, "libsqlite3.a"))
       error = assert_raises(RuntimeError) { build.compile_operation_test(File.join(root, "test.rb"), output) }
       assert_includes error.message, "libsqlite3.a"
@@ -404,9 +414,12 @@ class BuildTest < Minitest::Test
           abort "native link flag leaked into browser build" if ARGV.include?("--link")
           File.write(ARGV.last, "/* SPINEL_LINK_OBJ: packages/sample.o */\n")
         else
-          sqlite = "-L#{File.join(File.realpath(root), "libexec/sqlite")}"
           links = ARGV.each_cons(2).filter_map { |flag, value| value if flag == "--link" }
-          abort "unexpected native link flags: " + links.inspect unless links == [sqlite, "-L/vendor", "native.o"]
+          sqlite, *other_links = links
+          abort "unexpected native link flags" unless sqlite.start_with?("-L/tmp/facet-sqlite-") && other_links == ["-L/vendor", "native.o"]
+          directory = sqlite.delete_prefix("-L")
+          archive = #{File.join(File.realpath(root), "libexec/sqlite/libsqlite3.a").dump}
+          abort "wrong SQLite archive" unless File.realpath(File.join(directory, "libsqlite3.a")) == archive
           File.write(ARGV.last, "server " + ENV.fetch("REVISION"))
         end
       SCRIPT

@@ -110,7 +110,7 @@ export FACET_SQLITE_LIBDIR="$PWD/build/sqlite"
 ```
 
 `FACET_SQLITE_LIBDIR` takes precedence over the packaged archive. Point it at a
-directory containing a target-compatible `libsqlite3.a`. Keep the SQLite
-shared library and linker stubs out of that directory so the native linker
-selects the archive. Without an override or packaged archive, Spinel uses
-its normal SQLite library resolution, including on macOS.
+directory containing a target-compatible `libsqlite3.a`. Facet gives the
+native linker a temporary search directory containing only that archive.
+Without an override or packaged archive, Spinel uses its normal SQLite
+library resolution, including on macOS.

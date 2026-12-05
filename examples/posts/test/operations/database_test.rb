@@ -4,11 +4,16 @@ require_relative "../../infrastructure/database"
 if ARGV.first == "--open-sqlite"
   puts "ready"
   STDOUT.flush
-  database = Infrastructure::Database.open(ARGV.fetch(1))
-  assert_equal "wal", database.get_first_value("PRAGMA journal_mode")
-  assert_equal 100, database.get_first_value("PRAGMA busy_timeout")
-  database.close
-  exit 0
+  begin
+    database = Infrastructure::Database.open(ARGV.fetch(1))
+    assert_equal "wal", database.get_first_value("PRAGMA journal_mode")
+    assert_equal 100, database.get_first_value("PRAGMA busy_timeout")
+    database.close
+    exit 0
+  rescue SQLite3::BusyException
+    puts "SQLite3::BusyException"
+    exit 1
+  end
 end
 
 test "configures SQLite connections using the runtime engine version" do
@@ -59,28 +64,65 @@ ensure
   database.close if database
 end
 
+def with_previous_sqlite_writer
+  Dir.mktmpdir("posts-sqlite") do |directory|
+    path = File.join(directory, "posts.sqlite3")
+    existing = SQLite3::Database.new(path)
+    assert_equal "delete", existing.get_first_value("PRAGMA journal_mode")
+    existing.execute("CREATE TABLE old_data (id INTEGER)")
+    existing.execute("BEGIN IMMEDIATE")
+    ready, signal = IO.pipe
+    pid = Process.spawn([$PROGRAM_NAME, $PROGRAM_NAME], "--open-sqlite", path, out: signal)
+    signal.close
+    raise "SQLite opener did not start" unless IO.select([ready], nil, nil, 5)
+
+    assert_equal "ready\n", ready.gets
+    yield existing, pid, ready
+  ensure
+    if pid
+      begin
+        unless Process.waitpid(pid, Process::WNOHANG)
+          Process.kill("KILL", pid)
+          Process.waitpid(pid)
+        end
+      rescue Errno::ECHILD
+        # The test already reaped the child.
+      end
+    end
+    signal.close if signal && !signal.closed?
+    ready.close if ready
+    existing.close if existing
+  end
+end
+
+def wait_for_sqlite_opener(pid)
+  deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 8
+  loop do
+    result = Process.waitpid2(pid, Process::WNOHANG)
+    return result[1] if result
+    raise "SQLite opener exceeded its wait budget" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+    sleep 0.025
+  end
+end
+
 if SQLite3.libversion >= 3_051_003
   test "waits for a previous writer before enabling WAL" do
-    Dir.mktmpdir("posts-sqlite") do |directory|
-      path = File.join(directory, "posts.sqlite3")
-      existing = SQLite3::Database.new(path)
-      assert_equal "delete", existing.get_first_value("PRAGMA journal_mode")
-      existing.execute("CREATE TABLE old_data (id INTEGER)")
-      existing.execute("BEGIN IMMEDIATE")
-      ready, signal = IO.pipe
-      pid = Process.spawn([$PROGRAM_NAME, $PROGRAM_NAME], "--open-sqlite", path, out: signal)
-      signal.close
-      assert_equal "ready\n", ready.gets
+    with_previous_sqlite_writer do |existing, pid, _ready|
       sleep 0.4
       existing.rollback
-      _, status = Process.waitpid2(pid)
-      pid = nil
-      assert_equal true, status.success?
-    ensure
-      signal.close if signal && !signal.closed?
-      ready.close if ready
-      existing.close if existing
-      Process.waitpid(pid) if pid
+      assert_equal true, wait_for_sqlite_opener(pid).success?
+    end
+  end
+
+  test "preserves the original journal when a writer outlasts WAL setup" do
+    with_previous_sqlite_writer do |existing, pid, ready|
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      assert_equal 1, wait_for_sqlite_opener(pid).exitstatus
+      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      assert_equal true, elapsed.between?(4.5, 7.5)
+      assert_equal "SQLite3::BusyException\n", ready.gets
+      assert_equal "delete", existing.get_first_value("PRAGMA journal_mode")
     end
   end
 end

@@ -51,7 +51,9 @@ module Facet
 
     def compile_operation_test(source, executable)
       verify_toolchain
-      command(@spinel, "-O1", *sqlite_link_flags, *package_flags, "-I", @app, source, "-o", executable)
+      with_sqlite_link_flags do |sqlite|
+        command(@spinel, "-O1", *sqlite, *package_flags, "-I", @app, source, "-o", executable)
+      end
     end
 
     def build_browser(output, components)
@@ -126,22 +128,20 @@ module Facet
       end
     end
 
-    def sqlite_link_flags
-      return [] unless @sqlite_libdir
+    def with_sqlite_link_flags
+      return yield [] unless @sqlite_libdir
 
       raise "FACET_SQLITE_LIBDIR must name a directory containing libsqlite3.a" if @sqlite_libdir.empty?
 
-      directory = File.expand_path(@sqlite_libdir)
-      archive = File.join(directory, "libsqlite3.a")
+      archive = File.expand_path("libsqlite3.a", @sqlite_libdir)
       raise "SQLite archive missing at #{archive}" unless File.file?(archive)
 
-      %w[libsqlite3.so libsqlite3.dylib libsqlite3.tbd].each do |name|
-        path = File.join(directory, name)
-        raise "SQLite archive would be shadowed by #{path}" if File.exist?(path)
+      archive = File.realpath(archive)
+      # Give Spinel's shell command a controlled path containing only SQLite's archive.
+      Dir.mktmpdir("facet-sqlite-", "/tmp") do |directory|
+        File.symlink(archive, File.join(directory, "libsqlite3.a"))
+        yield ["--link", "-L#{directory}"]
       end
-
-      # Spinel adds -lsqlite3 after the compiled SQLite package object.
-      ["--link", "-L#{directory}"]
     end
 
     def compile(stage, output, dev_version, cache)
@@ -149,7 +149,9 @@ module Facet
       packages = package_flags
       flags = dev_version ? %w[--incremental --no-line-map -O0] : []
       environment = cache ? {"SPINEL_CACHE_DIR" => File.join(cache, "native")} : {}
-      command(environment, @spinel, *flags, *sqlite_link_flags, *packages, File.join(stage, "server.rb"), "-o", File.join(stage, "server"))
+      with_sqlite_link_flags do |sqlite|
+        command(environment, @spinel, *flags, *sqlite, *packages, File.join(stage, "server.rb"), "-o", File.join(stage, "server"))
+      end
       raise "Spinel did not write the server executable" unless File.file?(File.join(stage, "server"))
       compile_browser(stage, components, packages, cache)
     end
