@@ -14,7 +14,7 @@ module PostsPage
         </div>
         <a class="text_link" href="/posts/mine">Your posts <span aria-hidden="true">↗</span></a>
       </div>
-      <PostSearch value={query} />
+      <PostSearch id="posts-search" value={query} />
       <p class="muted">{empty}</p>
       <ul class="post_list" role="list">{links}</ul>
     </section>

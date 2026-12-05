@@ -5,6 +5,7 @@ class PostForm
     @title = value.fetch("title", "").gsub("\r", "").gsub("\n", "")
     @body = value.fetch("body", "").gsub("\r\n", "\n").gsub("\r", "\n")
     @submission_error = nil
+    @pending = false
     @show_preview = false
     @copied = false
   end
@@ -23,7 +24,12 @@ class PostForm
     "#{count} #{count == 1 ? 'character' : 'characters'}"
   end
 
+  def saving
+    @pending = true
+  end
+
   def submitted(response)
+    @pending = false
     if response.status == 201
       response.navigate("/posts/#{response.body.fetch('id')}")
     elsif response.status == 422
@@ -52,7 +58,7 @@ class PostForm
   def render(error: "")
     preview_label = @show_preview ? "Hide Markdown preview" : "Show Markdown preview"
     message = @submission_error || error
-    <form class="stack" method="post" action="/posts" on_response={:submitted}>
+    <form class="stack" method="post" action="/posts" on_request_start={:saving} on_response={:submitted}>
       <p class="error" role="alert">{message}</p>
       <p class={PostFormStyles.field}>
         <label>Title <input name="title" value={@title} required="required" ref={:title} on_input={:change_title} /></label>
@@ -65,7 +71,7 @@ class PostForm
       <button class="button_secondary" type="button" aria-expanded={@show_preview} on_click={:toggle_preview}>{preview_label}</button>
       {markdown_preview if @show_preview}
       <output aria-live="polite">{@copied ? "Copied" : ""}</output>
-      <button type="submit">Create draft</button>
+      <button type="submit" disabled={@pending}>{@pending ? "Saving…" : "Create draft"}</button>
     </form>
   end
 end

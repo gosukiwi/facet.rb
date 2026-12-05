@@ -18,6 +18,7 @@ class RBX
     @line_number = 1
     @line_offset = 0
     @handlers = []
+    @request_start_handlers = []
     @events = []
   end
 
@@ -199,7 +200,7 @@ class RBX
         values = {}
         options.elements.each do |option|
           unless option.is_a?(Prism::AssocNode) && option.key.is_a?(Prism::SymbolNode) &&
-              (verb == "get" ? %w[as query on_response] : %w[fields on_response]).include?(option.key.unescaped)
+              (verb == "get" ? %w[as query on_response slot] : %w[fields on_response slot]).include?(option.key.unescaped)
             raise "#{@path}:#{node.location.start_line}: unsupported request.#{verb} keyword"
           end
           values[option.key.unescaped] = option.value
@@ -214,6 +215,11 @@ class RBX
     end
     @handlers.uniq.each do |handler|
       raise "#{@path}: unknown event handler #{handler}" unless methods.key?(handler.to_sym)
+    end
+
+    @request_start_handlers.each do |handler|
+      parameters = methods.fetch(handler.to_sym).parameters
+      raise "#{@path}: on_request_start handler #{handler} must take no parameters" if parameters && !parameters.compact_child_nodes.empty?
     end
 
     mount = mount_edit(render, roots, client)
@@ -361,6 +367,10 @@ class RBX
       end
     end
 
+    if @client && !adapter && attributes.any? { |key, _, _| key == "on_request_start" }
+      error("on_request_start requires a form with on_response") unless name == "form" && attributes.any? { |key, _, _| key == "on_response" }
+    end
+
     opening = [("<" + name).dump]
     attributes.each do |key, value, literal|
       if adapter && key == "js_adapter"
@@ -387,8 +397,13 @@ class RBX
           if type == "response" && name != "form"
             error("on_response can only be used on a form")
           end
-          @events << (type == "response" ? "submit" : type)
-          key = "data-ruby-on-#{type}"
+          if key == "on_request_start"
+            @request_start_handlers << handler
+            key = "data-ruby-form-request-start"
+          else
+            @events << (type == "response" ? "submit" : type)
+            key = "data-ruby-on-#{type}"
+          end
         end
         value = handler.dump + "\n" * value.count("\n")
       end

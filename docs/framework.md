@@ -168,7 +168,11 @@ end
 
 The [event object](../framework/browser/event.rb) exposes `type` (the browser
 event name), `value` (the target field's value or an empty string), `checked`
-(a boolean), and `key` (the key name or an empty string).
+(a boolean), and `key` (the key name or an empty string). Call `event.prevent_default` in a
+native event handler to cancel the browser's default action when the event is
+cancelable and the component is ready. Events received while the component is
+mounting are delivered after it is ready, too late to cancel their default action.
+Adapter emissions also receive an event object, but cannot cancel a DOM event.
 
 - `mounted` is optional. It runs in the browser after the Ruby object is
   created and before its first browser render.
@@ -251,6 +255,14 @@ sends the URL-encoded fields to the form's same-origin action URL with
 `Accept: application/json`. A form without the binding or with an unavailable
 client component submits normally.
 
+Optionally add `on_request_start={:saving}` beside `on_response` on the form.
+The literal symbol names an instance method with no parameters. It runs once
+when an eligible submission is accepted, after the browser captures the fields
+and submitter overrides. Repeated submissions of the pending form are ignored.
+Use the hook to set per-instance pending state and clear it in the response
+handler. The response goes to the submitting component instance even if its
+form is removed, replaced, or moved. Unmounting the instance suppresses it.
+
 A `route.rb` POST handler can accept `request` as its fourth argument and
 check `request.accepts_json?`. Return `Response.json` for the enhanced form
 and a native response for the ordinary form. Both paths can use the same
@@ -304,14 +316,20 @@ component renders again after the callback. Use `response.navigate(path)`
 for same-origin navigation after success. Keep a native form action and submit
 button in initial HTML when a request needs to work without Wasm.
 
-Each instance has one active GET and one active POST. A new GET replaces its
-predecessor. `request.cancel` cancels the active GET and leaves the POST running.
-While a POST is pending, further POST requests from that instance are ignored.
-The bridge sends each accepted write once. Track pending state in the component to disable the control and
-prevent duplicate actions, then clear it in the callback. Unmounting cancels
-both requests and prevents their callbacks. An aborted POST cannot roll back a
-write the server has already received. Use initial server props for data already
-present in the page.
+Each mounted instance has independent request slots for GET and POST. Pass a
+runtime Ruby symbol such as `slot: :search` to name a slot; omitting `slot:`
+(or passing nil) uses the unnamed slot, which is distinct from `slot: :default`.
+A new GET replaces the active GET in the same slot and suppresses its callback.
+A pending POST keeps its slot until it completes; further POSTs in that slot
+are skipped and logged with a console warning. Other slots and methods continue
+independently. Track pending state to disable the control and clear it in the
+callback. The bridge sends each accepted write once.
+
+Call `request.cancel(method: :get, slot: :search)` or use `method: :post` to
+cancel one slot; omit `slot:` to cancel the unnamed slot. Cancellation also
+discards work queued in the current turn. Unmounting cancels all requests and
+prevents their callbacks. Aborting a POST cannot roll back a write the server has
+already received. Use initial server props for data already present in the page.
 
 GET pages and route handlers receive decoded query fields in their params
 hash. A path parameter takes precedence over a query field with the same name.
