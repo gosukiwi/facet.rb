@@ -17,13 +17,18 @@ class BuildViews
   end
 
   def compile_mailers
+    return @compiled_mailers.dup if @compiled_mailers
+    # Both modes share cached RBX paths, so validate mail imports before any web output is cached.
+    raise "Compile mail views before other RBX views" unless @compiled_views.empty?
+
     @mail_templates = Dir.glob("mailers/**/*.rbx", base: @root).filter_map do |path|
       source = File.join(@root, path)
       File.realpath(source) if File.file?(source)
     end
-    @mail_templates.map do |source|
-      compile(source, mail: true).delete_prefix("#{@build}/")
+    @compiled_mailers = @mail_templates.map do |source|
+      compile_view(source, mail: true).delete_prefix("#{@build}/")
     end
+    @compiled_mailers.dup
   end
 
   def browser_components
@@ -34,7 +39,13 @@ class BuildViews
     @styles.write_assets
   end
 
-  def compile(source, mail: false)
+  def compile(source)
+    compile_view(source, mail: false)
+  end
+
+  private
+
+  def compile_view(source, mail:)
     if mail && source.end_with?(".client.rbx")
       raise "#{source}: client components are not allowed in mail views"
     end
@@ -65,8 +76,6 @@ class BuildViews
     output
   end
 
-  private
-
   def client_component(source)
     return unless source.end_with?(".client.rbx")
 
@@ -91,7 +100,7 @@ class BuildViews
       if mail && target.end_with?(".client.rbx")
         raise "#{source}:#{line}: #{requested.inspect} imports a client component, which is not allowed in mail views"
       end
-      target = compile(target, mail: mail)
+      target = compile_view(target, mail: mail)
     end
 
     Pathname.new(target).relative_path_from(Pathname.new(File.dirname(output))).to_s
