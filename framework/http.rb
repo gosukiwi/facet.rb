@@ -2,8 +2,10 @@ require "socket"
 require "uri"
 require_relative "request"
 require_relative "form_data"
+require_relative "http_request"
+require_relative "http_server"
 
-# HTTP adapter. Serves one request per connection.
+# HTTP/1.1 adapter for routes and built assets.
 module HTTP
   def self.run(build, requested_port, operations, dev_version = "")
     production = ENV.fetch("FACET_ENV", "") == "production"
@@ -29,93 +31,49 @@ module HTTP
     $stdout.sync = true
     puts "Facet.rb at #{origin}"
 
-    while true
-      socket = server.accept
-      begin
-        response = read_request(socket, build, origin, operations, dev_version)
-        unless response.nil?
-          puts "request status=#{response.code}" if production
-          if origin.start_with?("https://") && !response.set_cookie.empty?
-            response = response.with_cookie(response.set_cookie + "; Secure")
-          end
-          write_response(socket, response)
-        end
-      rescue IOError, SystemCallError
-        # A client can close the connection before the response is written.
-      rescue StandardError => error
-        warn(production ? "request status=500" : error.message)
-        write_response(socket, Response.text("Internal server error", 500))
-      ensure
-        socket.close
-      end
-    end
+    serve(server, build, origin, operations, dev_version, production)
   end
 
   def self.read_request(socket, build, origin, operations, dev_version = "", routes = Routes)
-    line = socket.gets(8192)
-    return nil if line.nil?
-    return Response.text("Bad request", 400) unless line.end_with?("\r\n")
-
-    request = line.strip.split(" ")
-    return Response.text("Bad request", 400) unless request.length == 3 && request[2] == "HTTP/1.1"
-    method, target = request
-    path, query = target.split("?", 2)
-    return Response.text("Bad request", 400) unless path.start_with?("/")
-
-    headers = {}
-    header_bytes = 0
-    while true
-      line = socket.gets(8192)
-      return Response.text("Bad request", 400) if line.nil? || !line.end_with?("\r\n")
-      break if line == "\r\n"
-
-      header_bytes += line.bytesize
-      return Response.text("Bad request", 400) if header_bytes > 16_384
-
-      key, value = line.split(":", 2)
-      return Response.text("Bad request", 400) if value.nil? || headers.key?(key.downcase)
-
-      headers[key.downcase] = value.strip
+    input = RequestBuffer.new(origin)
+    loop do
+      head = input.next_head
+      if head && input.ready?(head)
+        return head.error || dispatch(head, input.take_body(head), build, operations, dev_version, routes)
+      end
+      input.append(socket.readpartial(8192))
     end
+  rescue EOFError
+    input.empty? ? nil : Response.text("Bad request", 400)
+  end
 
-    expected_host = origin.delete_prefix("https://").delete_prefix("http://")
-    return Response.text("Forbidden", 403) unless headers["host"] == expected_host
-    return Response.text("Bad request", 400) if headers.key?("transfer-encoding")
+  def self.dispatch(head, body, build, operations, dev_version, routes = Routes)
+    method = head.method
+    path, query = head.target.split("?", 2)
+    accept = head.headers.fetch("accept", "")
+    cookie = head.headers.fetch("cookie", "")
 
     if !dev_version.empty? && method == "GET" && path == "/__facet/version"
       return Response.text(dev_version)
     end
 
     if method == "POST"
-      return Response.text("Forbidden", 403) unless headers["origin"] == origin
-      media_type = headers.fetch("content-type", "").split(";", 2).first.to_s.strip.downcase
-      return Response.text("Unsupported media type", 415) unless media_type == "application/x-www-form-urlencoded"
-
-      length = headers.fetch("content-length", "")
-      return Response.text("Bad request", 400) unless length.match?(/\A[0-9]{1,6}\z/)
-      size = length.to_i
-      return Response.text("Request too large", 413) if size > 65_536
-
-      body = socket.read(size)
-      return Response.text("Bad request", 400) if body.nil? || body.bytesize != size
       begin
         form = Facet::FormData.new(URI.decode_www_form(body))
       rescue ArgumentError
         return Response.text("Invalid form data", 400)
       end
-      return routes.dispatch(method, path, form, operations, headers.fetch("accept", ""), headers.fetch("cookie", ""))
+      return routes.dispatch(method, path, form, operations, accept, cookie)
     end
 
-    if method == "GET" && path.start_with?("/assets/")
-      return asset(build, path.delete_prefix("/assets/"))
-    end
+    return asset(build, path.delete_prefix("/assets/")) if method == "GET" && path.start_with?("/assets/")
 
     begin
       fields = URI.decode_www_form(query.to_s).to_h
     rescue ArgumentError
       return Response.text("Invalid query", 400)
     end
-    response = routes.dispatch(method, path, fields, operations, headers.fetch("accept", ""), headers.fetch("cookie", ""))
+    response = routes.dispatch(method, path, fields, operations, accept, cookie)
     method == "GET" && !dev_version.empty? ? with_live_reload(response, dev_version) : response
   end
 
@@ -147,19 +105,27 @@ module HTTP
     Response.new(200, type, File.binread(file))
   end
 
+  def self.response_has_body?(response)
+    response.code >= 200 && response.code != 204 && response.code != 304
+  end
+
   def self.write_response(socket, response)
-    reasons = {200 => "OK", 201 => "Created", 303 => "See Other", 400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden",
+    socket.write(response_head(response, false))
+    socket.write(response.body) if response_has_body?(response)
+  end
+
+  REASONS = {200 => "OK", 201 => "Created", 204 => "No Content", 303 => "See Other", 304 => "Not Modified", 400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden",
                404 => "Not Found", 413 => "Content Too Large", 415 => "Unsupported Media Type",
-               422 => "Unprocessable Content", 500 => "Internal Server Error"}
-    reason = reasons.fetch(response.code, "")
-    head = "HTTP/1.1 #{response.code} #{reason}\r\n" +
-           "Content-Type: #{response.type}\r\n" +
-           "Content-Length: #{response.body.bytesize}\r\n" +
-           "X-Content-Type-Options: nosniff\r\nConnection: close\r\n"
+               417 => "Expectation Failed", 422 => "Unprocessable Content", 500 => "Internal Server Error"}.freeze
+
+  def self.response_head(response, keep_alive)
+    reason = REASONS.fetch(response.code, "")
+    head = "HTTP/1.1 #{response.code} #{reason}\r\nContent-Type: #{response.type}\r\n"
+    head += "Content-Length: #{response.body.bytesize}\r\n" if response_has_body?(response)
+    head += "X-Content-Type-Options: nosniff\r\nConnection: #{keep_alive ? 'keep-alive' : 'close'}\r\n"
     head += "Location: #{response.location}\r\n" unless response.location.empty?
     head += "Set-Cookie: #{response.set_cookie}\r\n" unless response.set_cookie.empty?
     head += "Cache-Control: #{response.cache_control}\r\n" unless response.cache_control.empty?
-    socket.write(head + "\r\n")
-    socket.write(response.body)
+    head + "\r\n"
   end
 end

@@ -22,9 +22,14 @@ declared Facet runtime.
   becomes a call to `PostForm.render`. HTML text and attribute values are
   escaped. Literal `require_relative` paths are resolved from the source
   view, and imported RBX files are compiled as needed.
-- [http.rb](../framework/http.rb) is a local HTTP adapter. It serves routes
-  and built assets. The example keeps validation and persistence in
-  operations and repositories.
+- [http.rb](../framework/http.rb) serves routes and built assets over HTTP/1.1.
+  Its [connection loop](../framework/http_server.rb) waits for sockets
+  concurrently and preserves request order on each connection. Dispatch runs
+  on a single worker, so applications can share an operations object and a
+  database connection. A blocking route or database call still occupies that
+  worker. The adapter accepts up to 128 active connections, closes idle or
+  incomplete exchanges after five seconds, and closes a connection after
+  1,000 requests or when the client requests closure.
 
 RBX preserves whitespace inside `<pre>` and escapes Ruby expressions there
 as it does in ordinary HTML. The bodies of `<script>` and `<style>` are
