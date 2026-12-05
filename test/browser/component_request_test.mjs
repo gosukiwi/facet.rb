@@ -21,7 +21,7 @@ function mount(t) {
   return {
     deliveries, pending,
     search: text => dispatch({ type: "get", url: "/api/search", handler: "received", query: { q: text } }),
-    clear: () => dispatch({ type: "cancel" }),
+    clear: () => dispatch({ type: "cancel", method: "get" }),
     unmount: () => lifetime.abort(),
   };
 }
@@ -104,7 +104,7 @@ test("canceling a GET leaves a pending POST active", async t => {
   const dispatch = request => prepare(request)?.();
   const post = dispatch({ type: "post", url: "/save", fields: {}, handler: "saved" });
   const get = dispatch({ type: "get", url: "/search", query: {}, handler: "found" });
-  await dispatch({ type: "cancel" });
+  await dispatch({ type: "cancel", method: "get" });
   assert.equal(pending[0].options.signal.aborted, false);
   assert.equal(pending[1].options.signal.aborted, true);
   pending[0].resolve(Response.json({ ok: true }));
@@ -189,7 +189,7 @@ test("a scheduled cancel suppresses an old response before its patch", async t =
   const prepare = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
   const dispatch = request => prepare(request)?.();
   const old = dispatch({ type: "get", url: "/search", query: {}, handler: "received" });
-  scheduleTurn({ update: () => ({}), event: null, takeFocus: () => "", drainCommands: () => ({ type: "cancel" }), enqueue: effectQueue(() => true),
+  scheduleTurn({ update: () => ({}), event: null, takeFocus: () => "", drainCommands: () => ({ type: "cancel", method: "get" }), enqueue: effectQueue(() => true),
     apply: (_result, _focus, launch) => launch?.(), prepare });
   finish(Response.json({ text: "old" }));
   await old;
@@ -211,4 +211,56 @@ test("a POST prepared while another is pending stays rejected after it completes
   await first;
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(pending.length, 1);
+});
+
+test("named slots reserve independently and cancellation releases queued work", async t => {
+  const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
+  const pending = [];
+  const warnings = [];
+  t.mock.method(console, "warn", (...args) => warnings.push(args.join(" ")));
+  t.mock.method(globalThis, "fetch", (url, options) => new Promise(resolve => pending.push({ url, options, resolve })));
+  const deliveries = [];
+  const prepare = componentRequest(root, new AbortController().signal, (...args) => deliveries.push(args));
+  const post = (url, slot) => ({ type: "post", url, fields: {}, handler: url, slot });
+  const first = prepare(post("/first", "save"));
+  assert.equal(prepare(post("/secret", "save")), undefined);
+  const other = prepare(post("/other", "default"));
+  prepare({ type: "cancel", method: "post", slot: "save" });
+  const replacement = prepare(post("/replacement", "save"));
+  first();
+  const launched = [other(), replacement()];
+  assert.deepEqual(pending.map(p => p.url.pathname), ["/other", "/replacement"]);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /save/);
+  assert.doesNotMatch(warnings[0], /secret/);
+  pending.forEach(p => p.resolve(Response.json({ ok: true })));
+  await Promise.all(launched);
+  assert.deepEqual(deliveries.map(d => d[0]), ["/other", "/replacement"]);
+});
+
+test("GET slots replace independently; targeted POST cancellation and unmount suppress callbacks", async t => {
+  const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
+  const lifetime = new AbortController();
+  const pending = [];
+  const deliveries = [];
+  t.mock.method(globalThis, "fetch", (url, options) => new Promise(resolve => pending.push({ url, signal: options.signal, resolve })));
+  const prepare = componentRequest(root, lifetime.signal, (...args) => deliveries.push(args));
+  const get = (url, slot) => prepare({ type: "get", url, slot, query: {}, handler: url })();
+  const post = (url, slot) => prepare({ type: "post", url, slot, fields: {}, handler: url })();
+  const calls = [get("/old", "search"), get("/unnamed"), get("/named-default", "default"), post("/save", "search"), get("/new", "search")];
+  assert.equal(pending[0].signal.aborted, true);
+  assert.equal(pending[1].signal.aborted, false);
+  assert.equal(pending[2].signal.aborted, false);
+  prepare({ type: "cancel", method: "post", slot: "search" });
+  assert.equal(pending[3].signal.aborted, true);
+  assert.equal(pending[4].signal.aborted, false);
+  pending.forEach(p => p.resolve(Response.json({ ok: true })));
+  await Promise.all(calls);
+  assert.deepEqual(deliveries.map(d => d[0]), ["/unnamed", "/named-default", "/new"]);
+  const last = post("/last", "another");
+  lifetime.abort();
+  assert.equal(pending[5].signal.aborted, true);
+  pending[5].resolve(Response.json({ ok: true }));
+  await last;
+  assert.equal(deliveries.length, 3);
 });
