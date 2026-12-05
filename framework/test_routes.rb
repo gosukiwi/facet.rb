@@ -1,5 +1,6 @@
 require "json"
 require "net/http"
+require "time"
 require_relative "test_assertions"
 
 module Facet
@@ -63,7 +64,9 @@ module Facet
 
       request["Accept"] = accept == :json ? "application/json" : accept.to_s if accept
       path = request.path.split("?", 2).first
-      cookies = @cookies.filter_map do |(name, scope), value|
+      now = Time.now
+      @cookies.delete_if { |_, (_, expires_at)| expires_at && expires_at <= now }
+      cookies = @cookies.filter_map do |(name, scope), (value, _)|
         "#{name}=#{value}" if path == scope || path.start_with?(scope.end_with?("/") ? scope : scope + "/")
       end
       request["Cookie"] = cookies.join("; ") unless cookies.empty?
@@ -71,27 +74,38 @@ module Facet
       http.open_timeout = http.read_timeout = 5
       http.response_body_encoding = Encoding::UTF_8
       response = http.request(request)
-      response.get_fields("Set-Cookie")&.each { |cookie| remember_cookie(cookie, path) }
+      now = Time.now
+      response.get_fields("Set-Cookie")&.each { |cookie| remember_cookie(cookie, path, now) }
       Response.new(response)
     end
 
-    def remember_cookie(cookie, path)
+    def remember_cookie(cookie, path, now)
       pair, *attributes = cookie.split(/;\s*/)
       name, separator, value = pair.to_s.partition("=")
       attributes = attributes.to_h do |attribute|
         key, _, setting = attribute.partition("=")
-        [key.downcase, setting]
+        [key.strip.downcase, setting.strip]
       end
       return if name.empty? || separator.empty? || attributes.key?("secure")
 
       scope = attributes.fetch("path", "")
       scope = path[0...path.rindex("/")] unless scope.start_with?("/")
       key = [name, scope.empty? ? "/" : scope]
-      if attributes["max-age"] && attributes["max-age"].to_i <= 0
+      expires_at = cookie_expiration(attributes, now)
+      if expires_at && expires_at <= now
         @cookies.delete(key)
       else
-        @cookies[key] = value
+        @cookies[key] = [value, expires_at]
       end
+    end
+
+    def cookie_expiration(attributes, now)
+      max_age = attributes["max-age"]
+      return now + max_age.to_i if max_age&.match?(/\A-?\d+\z/)
+
+      Time.httpdate(attributes["expires"]) if attributes["expires"]
+    rescue ArgumentError
+      nil
     end
   end
 end

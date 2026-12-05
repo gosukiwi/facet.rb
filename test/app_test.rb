@@ -73,7 +73,19 @@ class AppTest < Minitest::Test
           def self.post(_database, _params, form, request)
             return Response.text("Bad request", 400) unless request.accepts_json? && form["email"] == "author@example.org"
 
-            Response.redirect("/").with_cookie("session=author; Path=/; HttpOnly")
+            expiry = case form["expiry"]
+            when "past"
+              "; Expires=Sat, 01 Jan 2000 00:00:00 GMT"
+            when "future"
+              "; Expires=Thu, 01 Jan 2026 00:00:10 GMT"
+            when "max-age"
+              "; Expires=Sat, 01 Jan 2000 00:00:00 GMT; Max-Age=5"
+            when "delete"
+              "; Expires=Thu, 01 Jan 2026 00:00:10 GMT; Max-Age=0"
+            else
+              ""
+            end
+            Response.redirect("/").with_cookie("session=author; Path=/; HttpOnly" + expiry)
           end
         end
       RUBY
@@ -93,6 +105,37 @@ class AppTest < Minitest::Test
           assert_includes response.body, "Fixture"
           assert_equal "Fixture", response.json.fetch("body")
         end
+
+        test "stops sending expired session cookies" do
+          original_now = Time.method(:now)
+          now = Time.utc(2026, 1, 1)
+          Time.define_singleton_method(:now) { now }
+          author = browser_session
+          form = {"email" => "author@example.org"}
+          sign_in = ->(expiry) { author.post("/", form: form.merge("expiry" => expiry), accept: :json) }
+          status = -> { author.get("/", accept: :json).status }
+
+          assert_equal 303, sign_in.call("future").status
+          assert_equal 200, status.call
+          now += 10
+          assert_equal 404, status.call
+
+          assert_equal 303, sign_in.call("max-age").status
+          assert_equal 200, status.call
+          now += 5
+          assert_equal 404, status.call
+
+          assert_equal 303, sign_in.call("session").status
+          assert_equal 303, sign_in.call("past").status
+          assert_equal 404, status.call
+
+          now = Time.utc(2026, 1, 1)
+          assert_equal 303, sign_in.call("session").status
+          assert_equal 303, sign_in.call("delete").status
+          assert_equal 404, status.call
+        ensure
+          Time.define_singleton_method(:now, original_now)
+        end
       RUBY
       write(app, "configured.sqlite3", "existing database")
       write(app, "build/app.sqlite3", "existing app build database")
@@ -105,6 +148,7 @@ class AppTest < Minitest::Test
       assert status.success?, output
       assert_includes output, "native operation"
       assert_includes output, "keeps cookies per session"
+      assert_includes output, "stops sending expired session cookies"
       assert_equal "existing database", File.read(File.join(app, "configured.sqlite3"))
       assert_equal ["app.sqlite3"], Dir.children(File.join(app, "build"))
       assert_equal "existing app build database", File.read(File.join(app, "build/app.sqlite3"))
