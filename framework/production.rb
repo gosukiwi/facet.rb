@@ -6,7 +6,9 @@ module HTTP
     def self.executable_path(program)
       return File.realpath(program) if program.include?("/")
 
-      ENV.fetch("PATH", "").split(":", -1).each do |directory|
+      path = ENV.fetch("PATH", "")
+      directories = path.empty? ? ["."] : path.split(":", -1)
+      directories.each do |directory|
         candidate = File.join(directory.empty? ? "." : directory, program)
         return File.realpath(candidate) if File.file?(candidate) && File.executable?(candidate)
       end
@@ -60,7 +62,7 @@ module HTTP
         worker = ProductionWorker.new(@executable, @args)
         @workers[worker.socket.fileno] = worker
       end
-      HTTP.serve(listener, "", @origin, nil, "", true, self)
+      HTTP.serve(listener, "", @origin, nil, "", self)
     ensure
       listener.close if listener && !listener.closed?
       stop_workers
@@ -119,7 +121,7 @@ module HTTP
       connection = @active.delete(fd)
       raise "Facet worker replied without a request" unless connection
 
-      connection.finish(response, @origin, true, @stopping) unless connection.socket.closed?
+      connection.finish(response, @stopping) unless connection.socket.closed?
       assign_queued(clock) unless @stopping
     end
 
@@ -183,7 +185,7 @@ module HTTP
     end
 
     def reject(connection)
-      connection.finish(Response.text("Service unavailable", 503), @origin, true, true) unless connection.socket.closed?
+      connection.finish(Response.text("Service unavailable", 503), true) unless connection.socket.closed?
     end
 
     def stop_workers

@@ -15,7 +15,7 @@ module HTTP
     origin = "http://127.0.0.1:#{port}"
     $stdout.sync = true
     puts "Facet.rb at #{origin}"
-    serve(server, build, origin, operations, dev_version, false)
+    serve(server, build, origin, operations, dev_version)
   ensure
     server&.close
   end

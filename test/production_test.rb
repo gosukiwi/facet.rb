@@ -51,6 +51,21 @@ class ProductionTest < Minitest::Test
     ENV.replace(original)
   end
 
+  def test_empty_search_path_looks_in_the_current_directory
+    original_path = ENV["PATH"]
+    ENV["PATH"] = ""
+    Dir.mktmpdir do |directory|
+      executable = File.join(directory, "server")
+      File.write(executable, "")
+      File.chmod(0o700, executable)
+      Dir.chdir(directory) do
+        assert_equal File.realpath(executable), HTTP::Production.executable_path("server")
+      end
+    end
+  ensure
+    ENV["PATH"] = original_path
+  end
+
   private
 
   def check_invalid_responses(port)
@@ -95,6 +110,12 @@ class ProductionTest < Minitest::Test
 
     check_queue(port)
 
+    # A queued request should resume as soon as a handler finishes.
+    waiting = request(port, "/")
+    refute IO.select([waiting], nil, nil, 0.1)
+    File.write(File.join(directory, "release-#{held_pids(directory).first}"), "")
+    assert_equal [200, "ready"], response(waiting)
+
     Process.kill("TERM", pid)
     wait_until { !listening?(port) }
     File.write(File.join(directory, "release-holds"), "")
@@ -102,6 +123,7 @@ class ProductionTest < Minitest::Test
     assert Process.wait2(pid).last.success?
     assert_workers_stopped(directory)
   ensure
+    waiting&.close
     disconnected&.close unless disconnected&.closed?
     held&.each(&:close)
   end
@@ -269,9 +291,11 @@ class ProductionTest < Minitest::Test
     File.write(File.join(app, "app", "hold", "route.rb"), <<~'FIXTURE')
       module HoldRoute
         def self.get(directory, _params)
-          File.write(File.join(directory, "held-#{Process.pid}"), "")
+          pid = Process.pid
+          File.write(File.join(directory, "held-#{pid}"), "")
           release = File.join(directory, "release-holds")
-          sleep(0.01) until File.file?(release)
+          own_release = File.join(directory, "release-#{pid}")
+          sleep(0.01) until File.file?(release) || File.file?(own_release)
           Response.text("complete")
         end
       end

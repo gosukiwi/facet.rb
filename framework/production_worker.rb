@@ -16,7 +16,7 @@ module HTTP
       @outgoing = "".b
       @sent = 0
       begin
-        @pid = Process.spawn({"FACET_WORKER_FD" => FD.to_s}, [executable, executable], *args, FD => child, pgroup: true)
+        @pid = Process.spawn({"FACET_WORKER" => "1"}, [executable, executable], *args, FD => child, pgroup: true)
       rescue
         socket.close
         raise
