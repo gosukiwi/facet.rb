@@ -62,7 +62,9 @@ class RBX
 
     def edit(node, replacement)
       location = node.location
-      [location.start_offset, location.length, replacement + "\n" * location.slice.count("\n")]
+      lines = location.slice.count("\n")
+      replacement = "(#{replacement}#{"\n" * lines})" if lines.positive?
+      [location.start_offset, location.length, replacement]
     end
 
     def fail_at(node, message)

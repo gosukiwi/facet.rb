@@ -54,19 +54,46 @@ class CSSModules
       raise "#{location}: could not compile CSS module #{relative.inspect}: #{stderr.strip}"
     end
     sheet = JSON.parse(stdout)
-    exports = sheet.fetch("exports")
-    compositions = exports.values.to_h do |export|
+    code = sheet.fetch("code")
+    diagnostic = "#{location}: CSS module #{relative.inspect}"
+    if (rule = unsupported_rule(code))
+      raise "#{diagnostic} cannot use #{rule} in the combined stylesheet"
+    end
+    Stylesheet.new(code, export_classes(sheet.fetch("exports"), diagnostic))
+  end
+
+  def unsupported_rule(code)
+    # Lightning CSS puts top-level rules at the start of the line and indents
+    # nested rules. Skip serialized strings and preserved license comments.
+    tokens = %r{
+      /\*.*?\*/ |
+      "(?:\\.|[^"\\])*" |
+      '(?:\\.|[^'\\])*' |
+      ^(@(?:import|namespace))(?=\s)
+    }mx
+    code.scan(tokens) { |(rule)| return rule if rule }
+    nil
+  end
+
+  def export_classes(exports, diagnostic)
+    names = exports.values.to_h { |export| [export.fetch("name"), true] }
+    compositions = exports.to_h do |local, export|
+      scoped = export.fetch("name")
       references = export.fetch("composes").map do |entry|
         type = entry.fetch("type")
+        name = entry.fetch("name")
         unless %w[local global].include?(type)
-          raise "#{location}: CSS module #{relative.inspect} uses composes from another file"
+          raise "#{diagnostic} uses composes from another file"
         end
-        [type, entry.fetch("name")]
+        if type == "local" && !names[name]
+          missing = name.delete_prefix(scoped.delete_suffix(local))
+          raise "#{diagnostic} export #{local.inspect} composes unknown local export #{missing.inspect}"
+        end
+        [type, name]
       end
-      [export.fetch("name"), references]
+      [scoped, references]
     end
-    classes = exports.transform_values { |export| expand_classes(export.fetch("name"), compositions) }
-    Stylesheet.new(sheet.fetch("code"), classes)
+    exports.transform_values { |export| expand_classes(export.fetch("name"), compositions) }
   end
 
   def expand_classes(name, compositions)
@@ -78,7 +105,7 @@ class CSSModules
 
       seen[reference] = true
       type, current = reference
-      pending.concat(compositions.fetch(current, []).reverse) if type == "local"
+      pending.concat(compositions.fetch(current).reverse) if type == "local"
     end
     seen.keys.map(&:last).uniq.join(" ")
   end

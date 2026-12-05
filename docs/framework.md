@@ -55,16 +55,19 @@ module Search
 end
 ```
 
-Use CSS class names that are valid Ruby method identifiers, such as
-`.search_field`. Each alias is scoped to its importing RBX file. Facet uses
-the same class strings for the initial HTML and all subsequent browser
-renders. A class that uses local `composes` expands to a space-separated class
-list.
+Give Lightning CSS exports names that are valid Ruby method identifiers,
+such as `search_field`. Each RBX reference returns a scoped identifier string.
+Use a class selector such as `.search_field` for the HTML `class` attribute and
+an ID selector such as `#search_form` for the HTML `id` attribute. Each alias
+belongs to its importing RBX file. Initial HTML and later browser renders
+use the same identifiers. A class that uses local `composes` expands to a
+space-separated class list.
 
 Link `/assets/modules.css` in the layout head for pages using module styles.
 Facet combines the imported modules into this stylesheet. Use standalone
-stylesheets with local composition. Bundling `@import`, cross-file
-`composes`, and resolving asset URLs are outside the build's scope.
+stylesheets with local composition. The build rejects `@import`,
+`@namespace`, and cross-file `composes` in CSS Modules. Asset URLs are
+resolved by the browser relative to the combined stylesheet.
 
 The packaged CLI includes Lightning CSS. CSS Modules use ordinary CSS
 and require no Tailwind dependency. From a framework checkout, run

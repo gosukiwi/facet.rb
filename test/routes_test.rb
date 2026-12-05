@@ -78,7 +78,13 @@ class RoutesTest < Minitest::Test
   end
 
   def test_css_modules_scope_classes_per_file_and_use_the_same_class_in_browser_output
-    write("components/label.module.css", ".field { color: blue }")
+    write("components/label.module.css", <<~CSS)
+      /*! Reference syntax:
+      @import "example.css";
+      @namespace svg "http://www.w3.org/2000/svg";
+      */
+      .field { color: blue }
+    CSS
     write("components/badge.module.css", <<~CSS)
       .base { font-weight: bold }
       .control { composes: base; text-align: center }
@@ -96,7 +102,9 @@ class RoutesTest < Minitest::Test
       import_css "./badge.module.css", as: Styles
       class Badge
         def render(classes: Styles.field)
-          <p class={classes}>Badge</p>
+          <p class={Styles.
+            field + " additional"} title={Styles.
+            field == classes ? "Match" : "Mismatch"}>Badge</p>
         end
       end
     RBX
@@ -113,13 +121,15 @@ class RoutesTest < Minitest::Test
     build!
     status, _, html, = dispatch("GET", "/")
     assert_equal 200, status
+    assert_includes html, 'title="Match">Badge'
     label_class, badge_classes = html.scan(/class="([^"]+)"/).flatten
     assert_equal 1, label_class.split.size
-    assert_equal 3, badge_classes.split.size
+    assert_equal 4, badge_classes.split.size
     refute_includes badge_classes.split, label_class
     css = File.read(File.join(@root, "build/assets/modules.css"))
     assert_match(/\.#{Regexp.escape(label_class)} \{\s*color: #00f;/, css)
-    badge_field, badge_control, badge_base = badge_classes.split
+    badge_field, badge_control, badge_base, additional_class = badge_classes.split
+    assert_equal "additional", additional_class
     assert_match(/\.#{Regexp.escape(badge_field)} \{\s*color: red;/, css)
     assert_match(/\.#{Regexp.escape(badge_control)} \{\s*text-align: center;/, css)
     assert_match(/\.#{Regexp.escape(badge_base)} \{\s*font-weight: bold;/, css)
@@ -127,6 +137,7 @@ class RoutesTest < Minitest::Test
     program = 'require "facet"; load ARGV.first; puts Badge.new.render.markup'
     rendered, browser_status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK, "-e", program, browser)
     assert browser_status.success?, rendered
+    assert_includes rendered, 'title="Match">Badge'
     assert_equal badge_classes, rendered[/class="([^"]+)"/, 1]
   end
 
@@ -162,6 +173,58 @@ class RoutesTest < Minitest::Test
 
     refute status.success?
     assert_match(/app\/page\.rbx:6: CSS module .*present\.module\.css.*has no export "missing"/, output)
+  end
+
+  def test_css_module_reports_a_top_level_import
+    write("app/styles.module.css", <<~CSS)
+      @layer reset;
+      @IMPORT url("./elsewhere.css");
+      .field { color: red }
+    CSS
+    write("app/page.rbx", <<~RBX)
+      import_css "./styles.module.css", as: Styles
+      module HomePage
+      end
+    RBX
+
+    output, status = build
+
+    refute status.success?
+    assert_includes output, 'app/page.rbx:1: CSS module "app/styles.module.css" cannot use @import'
+  end
+
+  def test_css_module_reports_a_top_level_namespace
+    write("app/styles.module.css", <<~CSS)
+      @namespace svg url(http://www.w3.org/2000/svg);
+      svg|a.field { color: red }
+    CSS
+    write("app/page.rbx", <<~RBX)
+      import_css "./styles.module.css", as: Styles
+      module HomePage
+      end
+    RBX
+
+    output, status = build
+
+    refute status.success?
+    assert_includes output, 'app/page.rbx:1: CSS module "app/styles.module.css" cannot use @namespace'
+  end
+
+  def test_css_module_reports_composing_an_unknown_local_export
+    write("app/styles.module.css", ".field { composes: missing; color: red }")
+    write("app/page.rbx", <<~RBX)
+      import_css "./styles.module.css", as: Styles
+      module HomePage
+        def self.render(_operations, _params)
+          <p class={Styles.field}>Example</p>
+        end
+      end
+    RBX
+
+    output, status = build
+
+    refute status.success?
+    assert_includes output, 'app/page.rbx:1: CSS module "app/styles.module.css" export "field" composes unknown local export "missing"'
   end
 
   def test_css_import_requires_a_literal_top_level_declaration
