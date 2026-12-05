@@ -261,6 +261,32 @@ class HTTPTest < Minitest::Test
     end
   end
 
+  def test_large_response_finishes_before_the_next_pipelined_response
+    Dir.mktmpdir("facet-large-asset") do |build|
+      FileUtils.mkdir_p(File.join(build, "assets"))
+      asset = (0...100_000).map { |i| (i % 251).chr }.join.b
+      File.binwrite(File.join(build, "assets", "facet.js"), asset)
+
+      with_server(build) do |port|
+        host = "127.0.0.1:#{port}"
+        TCPSocket.open("127.0.0.1", port) do |client|
+          client.write("GET /assets/facet.js HTTP/1.1\r\nHost: #{host}\r\n\r\n" \
+                       "GET /next HTTP/1.1\r\nHost: #{host}\r\nConnection: close\r\n\r\n")
+          headers, body = socket_response(client)
+          assert_equal "HTTP/1.1 200 OK\r\n", headers.fetch("status")
+          assert_equal asset, body.b
+          assert_equal "keep-alive", headers.fetch("connection")
+
+          headers, body = socket_response(client)
+          assert_equal "HTTP/1.1 200 OK\r\n", headers.fetch("status")
+          assert_equal "/next", JSON.parse(body).fetch("path")
+          assert_equal "close", headers.fetch("connection")
+          assert_nil client.read(1)
+        end
+      end
+    end
+  end
+
   def test_no_content_response_can_precede_another_response_on_the_same_socket
     with_server do |port|
       host = "127.0.0.1:#{port}"
@@ -409,10 +435,10 @@ class HTTPTest < Minitest::Test
     Process.define_singleton_method(:clock_gettime, original)
   end
 
-  def with_server
+  def with_server(build = ".")
     listener = TCPServer.new("127.0.0.1", 0)
     port = listener.addr[1]
-    thread = Thread.new { HTTP.serve(listener, ".", "http://127.0.0.1:#{port}", "fixture", "", false) }
+    thread = Thread.new { HTTP.serve(listener, build, "http://127.0.0.1:#{port}", "fixture", "", false) }
     Timeout.timeout(3) { yield port }
   ensure
     thread&.kill
