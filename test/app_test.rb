@@ -156,6 +156,50 @@ class AppTest < Minitest::Test
     end
   end
 
+  def test_render_uses_the_html_from_a_server_component_without_starting_a_driver
+    fixture = File.join(__dir__, "fixtures/component_render")
+    with_app do |app|
+      FileUtils.cp(File.join(fixture, "search_field.rbx"), app)
+      FileUtils.cp(File.join(fixture, "query_caption.rb"), app)
+      path = "test/render/search_field_test.rb"
+      write(app, path, File.read(File.join(fixture, "search_field_check.rb")))
+      write(app, "test/mount/unselected_test.rb", 'raise "Mount suite should not be selected"')
+
+      output, status = facet_test(app, path, env: {"FACET_WEBDRIVER" => "/missing-driver", "SPINEL_DIR" => "/missing-spinel"})
+      assert status.success?, output
+      assert_includes output, "PASS render exposes the server's escaped field value and output"
+      refute_path_exists File.join(app, "build")
+    end
+  end
+
+  def test_mount_rejects_server_only_markup_even_with_an_imported_client_component
+    fixture = File.join(__dir__, "fixtures/component_render")
+    with_app do |app|
+      FileUtils.cp(File.join(fixture, "search_field.rbx"), app)
+      FileUtils.cp(File.join(fixture, "query_caption.rb"), app)
+      write(app, "blank.client.rbx", <<~RBX)
+        class Blank
+          def render
+            <p>Client</p>
+          end
+        end
+      RBX
+      path = "test/mount/server_only_test.rb"
+      write(app, path, <<~RUBY)
+        require_component "search_field.rbx"
+        require_component "blank.client.rbx"
+
+        test "reject server-only markup" do
+          mount(SearchField, "query")
+        end
+      RUBY
+
+      output, status = facet_test(app, path, env: {"SPINEL_DIR" => "/missing-spinel"})
+      refute status.success?
+      assert_includes output, "Server markup contains no client component"
+    end
+  end
+
   private
 
   def with_app

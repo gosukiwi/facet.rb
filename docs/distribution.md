@@ -10,6 +10,7 @@ with its standard libraries. Fetch the binary gems into a staging directory.
 mkdir -p "$PWD/build/gem-cache"
 (
   cd "$PWD/build/gem-cache"
+  gem fetch nokolexbor --version 0.8.0 --platform arm64-darwin
   gem fetch pg --version 1.7.0 --platform arm64-darwin
   gem fetch sqlite3 --version 2.10.2 --platform arm64-darwin
 )
@@ -24,6 +25,7 @@ filenames below.
 | [Ruby 4.0.7 source archive](https://cache.ruby-lang.org/pub/ruby/4.0/ruby-4.0.7.tar.gz) | `ruby-4.0.7/BSDL`, `COPYING`, `COPYING.ja`, and `LEGAL` |
 | Homebrew Portable Ruby's static dependencies | [openssl-4.0.2-LICENSE.txt](https://raw.githubusercontent.com/openssl/openssl/openssl-4.0.2/LICENSE.txt) and [libyaml-0.2.5-License](https://raw.githubusercontent.com/yaml/libyaml/0.2.5/License) |
 | pg binary gem's static and shared dependencies | [openssl-3.6.5-LICENSE.txt](https://raw.githubusercontent.com/openssl/openssl/openssl-3.6.5/LICENSE.txt) and [postgresql-18.6-COPYRIGHT](https://raw.githubusercontent.com/postgres/postgres/REL_18_6/COPYRIGHT) |
+| Lexbor in the Nokolexbor binary gem | [lexbor-LICENSE](https://github.com/lexbor/lexbor/blob/b2c0a617f3f3ccbef9b51aa8910711b75c45f903/LICENSE) and [lexbor-NOTICE](https://github.com/lexbor/lexbor/blob/b2c0a617f3f3ccbef9b51aa8910711b75c45f903/NOTICE) |
 | WASI SDK | [wasi-sdk-LICENSE.txt](https://raw.githubusercontent.com/WebAssembly/wasi-sdk/wasi-sdk-34/LICENSE), [llvm-LICENSE.txt](https://raw.githubusercontent.com/llvm/llvm-project/895aa2c896ad/llvm/LICENSE.TXT), and [wasi-libc-2e6fb9d8ee0c notices](https://github.com/WebAssembly/wasi-libc/tree/2e6fb9d8ee0c) |
 
 Under `wasi-libc-2e6fb9d8ee0c/` include the top-level `LICENSE*` files, musl's `COPYRIGHT`,

@@ -16,7 +16,7 @@ unset RUBYLIB RUBYOPT
 [ "$(head -n 1 "$FACET_WASI_SDK/VERSION")" = "34.0" ] || { echo "Expected WASI SDK 34.0" >&2; exit 1; }
 for notice in ruby-4.0.7/BSDL ruby-4.0.7/COPYING ruby-4.0.7/LEGAL \
     wasi-libc-2e6fb9d8ee0c/LICENSE wasi-sdk-LICENSE.txt llvm-LICENSE.txt \
-    openssl-3.6.5-LICENSE.txt openssl-4.0.2-LICENSE.txt libyaml-0.2.5-License postgresql-18.6-COPYRIGHT; do
+    openssl-3.6.5-LICENSE.txt openssl-4.0.2-LICENSE.txt libyaml-0.2.5-License postgresql-18.6-COPYRIGHT lexbor-LICENSE lexbor-NOTICE; do
   [ -s "$FACET_NOTICES/$notice" ] || { echo "Missing upstream notice: $notice" >&2; exit 1; }
 done
 version=$("$ruby" --disable-gems -ne 'puts $1 if /^version = "(.*)"$/' "$root/framework/spin.toml")
@@ -38,7 +38,7 @@ cp "$root/docs/distribution-notices.md" "$prefix/licenses/README.md"
 
 ruby="$prefix/libexec/ruby/bin/ruby"
 gem_dir="$prefix/libexec/gems"
-for gem in pg-1.7.0-arm64-darwin sqlite3-2.10.2-arm64-darwin; do
+for gem in nokolexbor-0.8.0-arm64-darwin pg-1.7.0-arm64-darwin sqlite3-2.10.2-arm64-darwin; do
   "$ruby" --disable-gems -rdigest -e '
     name, input, lock = ARGV
     checksum = File.readlines(lock).filter_map do |line|
@@ -49,11 +49,14 @@ for gem in pg-1.7.0-arm64-darwin sqlite3-2.10.2-arm64-darwin; do
   ' "$gem" "$FACET_GEM_CACHE/$gem.gem" "$root/Gemfile.lock"
   GEM_HOME="$gem_dir" GEM_PATH="$gem_dir" "$ruby" "$prefix/libexec/ruby/bin/gem" install \
     --local --no-document --ignore-dependencies "$FACET_GEM_CACHE/$gem.gem"
-  cp "$gem_dir/gems/$gem/LICENSE" "$prefix/licenses/$gem.txt"
+  case "$gem" in
+    nokolexbor-*) cp "$root/docs/nokolexbor-notice.txt" "$prefix/licenses/$gem.txt" ;;
+    *) cp "$gem_dir/gems/$gem/LICENSE" "$prefix/licenses/$gem.txt" ;;
+  esac
 done
 rm "$prefix/libexec/ruby/bin/gem"
 rm -r "$gem_dir/cache"
-GEM_HOME="$gem_dir" GEM_PATH="$gem_dir" "$ruby" -e 'require "prism"; require "ripper"; require "pg"; require "sqlite3"; require "net/http"'
+GEM_HOME="$gem_dir" GEM_PATH="$gem_dir" "$ruby" -e 'require "prism"; require "ripper"; require "pg"; require "sqlite3"; require "net/http"; require "nokolexbor"'
 
 cp "$root/package.json" "$root/package-lock.json" "$stage/npm/"
 "$FACET_NODE" "$FACET_NPM" ci --prefix "$stage/npm" --ignore-scripts --no-audit --no-fund

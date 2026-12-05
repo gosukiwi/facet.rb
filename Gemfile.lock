@@ -3,6 +3,7 @@ GEM
   specs:
     minitest (6.0.0)
       prism (~> 1.5)
+    nokolexbor (0.8.0-arm64-darwin)
     ostruct (0.6.3)
     pg (1.7.0-arm64-darwin)
     prism (1.8.1)
@@ -13,6 +14,7 @@ PLATFORMS
 
 DEPENDENCIES
   minitest (= 6.0.0)
+  nokolexbor (= 0.8.0)
   ostruct (= 0.6.3)
   pg (= 1.7.0)
   prism (= 1.8.1)
@@ -20,6 +22,7 @@ DEPENDENCIES
 
 CHECKSUMS
   minitest (6.0.0) sha256=4ca597fc1d735ea18d2b4b98c5fb1d5a6da4a6f35ddf32bd5fa3eded33a453be
+  nokolexbor (0.8.0-arm64-darwin) sha256=bf450ff93f8564325f70988c23bca7ddd2d68b1e34543ed2c7806b994a6ab6d5
   ostruct (0.6.3) sha256=95a2ed4a4bd1d190784e666b47b2d3f078e4a9efda2fccf18f84ddc6538ed912
   pg (1.7.0-arm64-darwin) sha256=9fa895bbe28bdd579b83ccc80464c01d1015ea7549a7919134c9f8f10c060e4b
   prism (1.8.1) sha256=b260c1844ee0c7ead9c938f7fd63b95888c87cc054dfb64043204eccff8116ac

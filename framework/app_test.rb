@@ -3,7 +3,7 @@ require "tmpdir"
 
 module Facet
   class AppTest
-    SUITES = %w[operations routes].freeze
+    SUITES = %w[operations routes render mount].freeze
 
     def initialize(app)
       @app = File.realpath(app)
@@ -51,6 +51,21 @@ module Facet
         build.compile_operation_test(entry, executable)
         system({"FACET_ENV" => "test", "FACET_DATABASE" => nil}, [executable, executable], chdir: @app)
       end.all?
+    end
+
+    def run_render(files, workspace)
+      run_components(files, File.join(workspace, "render"))
+    end
+
+    def run_mount(files, workspace)
+      run_components(files, File.join(workspace, "mount"), browser: true)
+    end
+
+    def run_components(files, directory, browser: false)
+      require_relative "test_components"
+
+      FileUtils.mkdir_p(directory)
+      TestComponents.new(@app, directory, browser: browser).run(files)
     end
 
     def run_routes(files, workspace)
