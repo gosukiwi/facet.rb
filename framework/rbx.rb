@@ -2,6 +2,7 @@ require "prism"
 require "ripper"
 require "strscan"
 require_relative "browser_component"
+require_relative "html"
 require_relative "rbx_styles"
 
 # RBX expressions begin at the start of a Ruby line, optionally after "return".
@@ -318,10 +319,11 @@ class RBX
       expect(/\s+/)
       key = expect(/[A-Za-z_][\w:-]*/)
       expect(/\s*=\s*/)
-      value = @input.scan(/"[^"]*"/)
-      value = value ? value[1...-1].dump : expression
+      quoted = @input.scan(/"[^"]*"/)
+      literal = quoted&.slice(1...-1)
+      value = literal ? literal.dump : expression
       error("duplicate attribute #{key}") if attributes.any? { |attr, _| attr == key }
-      attributes << [key, value]
+      attributes << [key, value, literal]
     end
 
     closed = expect(%r{\s*/?>}).end_with?("/>")
@@ -335,7 +337,7 @@ class RBX
     end
 
     opening = [("<" + name).dump]
-    attributes.each do |key, value|
+    attributes.each do |key, value, literal|
       if @client && key.start_with?("on_")
         handler = value[/\A\(\s*:([a-z_][a-z0-9_]*)\s*\)\z/, 1]
         error("#{key} expects a method symbol") unless handler
@@ -350,7 +352,11 @@ class RBX
         key = "data-ruby-on-#{type}"
         value = handler.dump + "\n" * value.count("\n")
       end
-      opening << "HTML.attribute(#{key.dump}, #{value})"
+      opening << if literal
+        HTML.attribute(key, literal).dump
+      else
+        "HTML.attribute(#{key.dump}, #{value})"
+      end
     end
     opening << '">"'
     pieces = opening
@@ -379,7 +385,7 @@ class RBX
       elsif (literal = @input.scan(/[^<{]+/))
         text = preserve_whitespace ? literal : literal.gsub(/\s+/, " ")
         if preserve_whitespace || !text.strip.empty? || !literal.include?("\n")
-          pieces << "HTML.escape(#{text.dump})"
+          pieces << HTML.escape(text).dump
         end
       else
         error("expected content or </#{name}>")

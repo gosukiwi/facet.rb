@@ -24,6 +24,20 @@ class RBXTest < Minitest::Test
                  fragment.markup
   end
 
+  def test_escapes_literal_text_and_attributes_at_build_time
+    source = <<~'RBX'
+      def self.view
+        <p title="café & <draft>" hidden="">Café & "draft" 'today'</p>
+      end
+    RBX
+
+    compiled = compile(source)
+    refute_includes compiled, "HTML.escape("
+    refute_includes compiled, "HTML.attribute("
+    assert_equal '<p title="café &amp; &lt;draft&gt;" hidden="">Café &amp; &quot;draft&quot; &#39;today&#39;</p>',
+                 render(source).markup
+  end
+
   def test_interpolation_handles_nested_ruby_and_preserves_fragment_arrays
     fragment = render(<<~'RBX')
       def self.view
