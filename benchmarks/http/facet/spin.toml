@@ -1,0 +1,5 @@
+[package]
+name = "facet-http-benchmark"
+
+[dependencies]
+facet = { path = "../../../framework" }

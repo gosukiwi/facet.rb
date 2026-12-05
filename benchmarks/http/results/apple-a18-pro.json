@@ -1,0 +1,1372 @@
+{
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "kernel": "25.6.0",
+    "cpu": "Apple A18 Pro",
+    "logicalCpus": 6
+  },
+  "node": "v24.14.1",
+  "express": "5.3.0",
+  "measuredAt": "2026-12-05T03:10:34.412Z",
+  "settings": {
+    "concurrencies": [
+      1,
+      8,
+      32,
+      64
+    ],
+    "rounds": 3,
+    "seconds": 3,
+    "warmup": 1,
+    "connection": "close, client resets after full response",
+    "journalMode": "wal",
+    "synchronous": "full"
+  },
+  "trials": [
+    {
+      "kind": "facet",
+      "workload": "hello",
+      "concurrency": 1,
+      "round": 1,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 15043,
+        "errors": 0,
+        "elapsed": 1.000106833,
+        "requestsPerSecond": 15041.39308285278,
+        "clientCpuPercent": 63.679296949668974,
+        "p50Ms": 0.06029200000000401,
+        "p95Ms": 0.10541700000001697
+      },
+      "measured": {
+        "requests": 45881,
+        "errors": 0,
+        "elapsed": 3.000051209,
+        "requestsPerSecond": 15293.40561333065,
+        "clientCpuPercent": 53.93934594001125,
+        "p50Ms": 0.05979200000001583,
+        "p95Ms": 0.09879199999977573
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "hello",
+      "concurrency": 1,
+      "round": 1,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 11978,
+        "errors": 0,
+        "elapsed": 1.0000407089999999,
+        "requestsPerSecond": 11977.512407447406,
+        "clientCpuPercent": 55.741830805809734,
+        "p50Ms": 0.07454099999995378,
+        "p95Ms": 0.12687499999992724
+      },
+      "measured": {
+        "requests": 40198,
+        "errors": 0,
+        "elapsed": 3.000070708,
+        "requestsPerSecond": 13399.01752742289,
+        "clientCpuPercent": 49.77492683815771,
+        "p50Ms": 0.07104199999957928,
+        "p95Ms": 0.09462499999972351
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "hello",
+      "concurrency": 8,
+      "round": 1,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 21622,
+        "errors": 0,
+        "elapsed": 1.0001721669999997,
+        "requestsPerSecond": 21618.278045923675,
+        "clientCpuPercent": 86.54799929060616,
+        "p50Ms": 0.3277089999992313,
+        "p95Ms": 0.6463339999991149
+      },
+      "measured": {
+        "requests": 58439,
+        "errors": 0,
+        "elapsed": 3.000127375,
+        "requestsPerSecond": 19478.839627600813,
+        "clientCpuPercent": 65.7451085722652,
+        "p50Ms": 0.31445800000074087,
+        "p95Ms": 0.4242920000015147
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "hello",
+      "concurrency": 8,
+      "round": 1,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 18507,
+        "errors": 0,
+        "elapsed": 1.0108107500000005,
+        "requestsPerSecond": 18309.065272604184,
+        "clientCpuPercent": 77.43457417721365,
+        "p50Ms": 0.38641699999971024,
+        "p95Ms": 0.6407079999989946
+      },
+      "measured": {
+        "requests": 59171,
+        "errors": 0,
+        "elapsed": 3.0001064590000004,
+        "requestsPerSecond": 19722.96677089351,
+        "clientCpuPercent": 79.0665608843316,
+        "p50Ms": 0.37641599999915343,
+        "p95Ms": 0.5737910000007105
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "hello",
+      "concurrency": 32,
+      "round": 1,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 24827,
+        "errors": 0,
+        "elapsed": 1.0005671659999988,
+        "requestsPerSecond": 24812.92695147267,
+        "clientCpuPercent": 86.53252169579997,
+        "p50Ms": 1.2469590000000608,
+        "p95Ms": 1.5815000000002328
+      },
+      "measured": {
+        "requests": 71217,
+        "errors": 0,
+        "elapsed": 3.000679583000001,
+        "requestsPerSecond": 23733.62367760676,
+        "clientCpuPercent": 85.09698984411689,
+        "p50Ms": 1.256083000000217,
+        "p95Ms": 1.8429579999974521
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "hello",
+      "concurrency": 32,
+      "round": 1,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 19878,
+        "errors": 0,
+        "elapsed": 1.0005155000000014,
+        "requestsPerSecond": 19867.758170662994,
+        "clientCpuPercent": 82.03840920005725,
+        "p50Ms": 1.5227910000030533,
+        "p95Ms": 2.271875000002183
+      },
+      "measured": {
+        "requests": 62178,
+        "errors": 0,
+        "elapsed": 3.0008861660000004,
+        "requestsPerSecond": 20719.87958239666,
+        "clientCpuPercent": 81.29218720920984,
+        "p50Ms": 1.4610419999989972,
+        "p95Ms": 2.06395799999882
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "hello",
+      "concurrency": 64,
+      "round": 1,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 17067,
+        "errors": 0,
+        "elapsed": 1.156877999999997,
+        "requestsPerSecond": 14752.635973715503,
+        "clientCpuPercent": 55.73146001566299,
+        "p50Ms": 2.546582999999373,
+        "p95Ms": 3.3153329999986454
+      },
+      "measured": {
+        "requests": 71697,
+        "errors": 0,
+        "elapsed": 3.001095083,
+        "requestsPerSecond": 23890.279387059327,
+        "clientCpuPercent": 82.06844274783678,
+        "p50Ms": 2.390625,
+        "p95Ms": 2.9690000000009604
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "hello",
+      "concurrency": 64,
+      "round": 1,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 18104,
+        "errors": 0,
+        "elapsed": 1.0014937090000022,
+        "requestsPerSecond": 18076.998225058207,
+        "clientCpuPercent": 82.45773214337765,
+        "p50Ms": 3.214250000000902,
+        "p95Ms": 5.071708000003127
+      },
+      "measured": {
+        "requests": 62700,
+        "errors": 0,
+        "elapsed": 3.0011647919999995,
+        "requestsPerSecond": 20891.888431829906,
+        "clientCpuPercent": 82.46778072958283,
+        "p50Ms": 2.9417089999988093,
+        "p95Ms": 3.846291999998357
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "writes",
+      "concurrency": 1,
+      "round": 1,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 8140,
+        "errors": 0,
+        "elapsed": 1.0000573750000004,
+        "requestsPerSecond": 8139.532994294449,
+        "clientCpuPercent": 31.021120163230623,
+        "p50Ms": 0.11270900000090478,
+        "p95Ms": 0.14800000000104774
+      },
+      "measured": {
+        "requests": 26401,
+        "errors": 0,
+        "elapsed": 3.000107250000001,
+        "requestsPerSecond": 8800.018732663637,
+        "clientCpuPercent": 32.941022358450674,
+        "p50Ms": 0.10258299999986775,
+        "p95Ms": 0.15633399999933317
+      },
+      "rows": 34541,
+      "matchingRows": 34541,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "writes",
+      "concurrency": 1,
+      "round": 1,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 7453,
+        "errors": 0,
+        "elapsed": 1.0000754589999996,
+        "requestsPerSecond": 7452.437646507635,
+        "clientCpuPercent": 29.887644708217973,
+        "p50Ms": 0.11916700000438141,
+        "p95Ms": 0.18608399999357061
+      },
+      "measured": {
+        "requests": 24474,
+        "errors": 0,
+        "elapsed": 3.000050332999999,
+        "requestsPerSecond": 8157.863130091694,
+        "clientCpuPercent": 32.057395485037695,
+        "p50Ms": 0.11404199999378761,
+        "p95Ms": 0.1620829999956186
+      },
+      "rows": 31927,
+      "matchingRows": 31927,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "writes",
+      "concurrency": 8,
+      "round": 1,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 11599,
+        "errors": 0,
+        "elapsed": 1.0005290830000013,
+        "requestsPerSecond": 11592.86641146041,
+        "clientCpuPercent": 63.43863569630981,
+        "p50Ms": 0.6481669999993755,
+        "p95Ms": 0.8447090000045137
+      },
+      "measured": {
+        "requests": 39550,
+        "errors": 0,
+        "elapsed": 3.002955915999999,
+        "requestsPerSecond": 13170.356510821324,
+        "clientCpuPercent": 65.01543994027786,
+        "p50Ms": 0.5596660000010161,
+        "p95Ms": 0.7330000000001746
+      },
+      "rows": 51149,
+      "matchingRows": 51149,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "writes",
+      "concurrency": 8,
+      "round": 1,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 9875,
+        "errors": 0,
+        "elapsed": 1.000611874999995,
+        "requestsPerSecond": 9868.961429225541,
+        "clientCpuPercent": 57.29714131166021,
+        "p50Ms": 0.6834579999995185,
+        "p95Ms": 1.4787080000023707
+      },
+      "measured": {
+        "requests": 34918,
+        "errors": 0,
+        "elapsed": 3.0005427500000006,
+        "requestsPerSecond": 11637.227964840691,
+        "clientCpuPercent": 59.766687210172215,
+        "p50Ms": 0.6357089999946766,
+        "p95Ms": 0.9180419999975129
+      },
+      "rows": 44793,
+      "matchingRows": 44793,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "writes",
+      "concurrency": 32,
+      "round": 1,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 11429,
+        "errors": 0,
+        "elapsed": 1.001994749999998,
+        "requestsPerSecond": 11406.247388022764,
+        "clientCpuPercent": 62.710907417429205,
+        "p50Ms": 2.662124999995285,
+        "p95Ms": 3.397000000004482
+      },
+      "measured": {
+        "requests": 37826,
+        "errors": 0,
+        "elapsed": 3.001843958000005,
+        "requestsPerSecond": 12600.921476678548,
+        "clientCpuPercent": 65.13326566457044,
+        "p50Ms": 2.3302919999987353,
+        "p95Ms": 3.63983300000109
+      },
+      "rows": 49255,
+      "matchingRows": 49255,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "writes",
+      "concurrency": 32,
+      "round": 1,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 10300,
+        "errors": 0,
+        "elapsed": 1.0024364579999965,
+        "requestsPerSecond": 10274.965478161046,
+        "clientCpuPercent": 56.77068062103563,
+        "p50Ms": 2.8022080000009737,
+        "p95Ms": 4.206500000000233
+      },
+      "measured": {
+        "requests": 33813,
+        "errors": 0,
+        "elapsed": 3.002180166999999,
+        "requestsPerSecond": 11262.815060759147,
+        "clientCpuPercent": 59.939374051564066,
+        "p50Ms": 2.6300830000036513,
+        "p95Ms": 3.6941249999945285
+      },
+      "rows": 44113,
+      "matchingRows": 44113,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "writes",
+      "concurrency": 64,
+      "round": 1,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 11354,
+        "errors": 0,
+        "elapsed": 1.0041463749999966,
+        "requestsPerSecond": 11307.116455008902,
+        "clientCpuPercent": 62.91761995356525,
+        "p50Ms": 5.39433299999655,
+        "p95Ms": 7.020541999998386
+      },
+      "measured": {
+        "requests": 36994,
+        "errors": 0,
+        "elapsed": 3.004024583000006,
+        "requestsPerSecond": 12314.812671424776,
+        "clientCpuPercent": 64.37254245332507,
+        "p50Ms": 4.790874999998778,
+        "p95Ms": 7.143624999996973
+      },
+      "rows": 48348,
+      "matchingRows": 48348,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "writes",
+      "concurrency": 64,
+      "round": 1,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 9763,
+        "errors": 0,
+        "elapsed": 1.0051493330000012,
+        "requestsPerSecond": 9712.984607830394,
+        "clientCpuPercent": 54.255520259097594,
+        "p50Ms": 5.673583000003418,
+        "p95Ms": 12.370041000001947
+      },
+      "measured": {
+        "requests": 34725,
+        "errors": 0,
+        "elapsed": 3.0047559170000024,
+        "requestsPerSecond": 11556.679131085632,
+        "clientCpuPercent": 60.00287709891873,
+        "p50Ms": 5.3104999999995925,
+        "p95Ms": 6.410374999999476
+      },
+      "rows": 44488,
+      "matchingRows": 44488,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "hello",
+      "concurrency": 1,
+      "round": 2,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 9846,
+        "errors": 0,
+        "elapsed": 1.0000250409999936,
+        "requestsPerSecond": 9845.75345248786,
+        "clientCpuPercent": 48.10599537777006,
+        "p50Ms": 0.08791599998949096,
+        "p95Ms": 0.15354200000001583
+      },
+      "measured": {
+        "requests": 34435,
+        "errors": 0,
+        "elapsed": 3.0000175000000016,
+        "requestsPerSecond": 11478.266376779462,
+        "clientCpuPercent": 47.83695428443332,
+        "p50Ms": 0.08108400000492111,
+        "p95Ms": 0.12162499999976717
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "hello",
+      "concurrency": 1,
+      "round": 2,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 13262,
+        "errors": 0,
+        "elapsed": 1.0000433340000017,
+        "requestsPerSecond": 13261.425329394753,
+        "clientCpuPercent": 51.60836360317154,
+        "p50Ms": 0.07112500000221189,
+        "p95Ms": 0.09970799999427982
+      },
+      "measured": {
+        "requests": 38405,
+        "errors": 0,
+        "elapsed": 3.000041375000001,
+        "requestsPerSecond": 12801.49011278219,
+        "clientCpuPercent": 51.860618088975514,
+        "p50Ms": 0.07191700000839774,
+        "p95Ms": 0.11679200000071432
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "hello",
+      "concurrency": 8,
+      "round": 2,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 16637,
+        "errors": 0,
+        "elapsed": 1.0001787080000066,
+        "requestsPerSecond": 16634.027366237326,
+        "clientCpuPercent": 77.65262285507431,
+        "p50Ms": 0.42683300000499,
+        "p95Ms": 0.702000000004773
+      },
+      "measured": {
+        "requests": 52877,
+        "errors": 0,
+        "elapsed": 3.000236625000005,
+        "requestsPerSecond": 17624.276551853607,
+        "clientCpuPercent": 78.60170029088941,
+        "p50Ms": 0.41454199999861885,
+        "p95Ms": 0.6404579999943962
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "hello",
+      "concurrency": 8,
+      "round": 2,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 20524,
+        "errors": 0,
+        "elapsed": 1.0001345000000001,
+        "requestsPerSecond": 20521.239893234357,
+        "clientCpuPercent": 79.50890605213598,
+        "p50Ms": 0.3583329999964917,
+        "p95Ms": 0.5306670000136364
+      },
+      "measured": {
+        "requests": 63207,
+        "errors": 0,
+        "elapsed": 3.000194791999995,
+        "requestsPerSecond": 21067.632064604994,
+        "clientCpuPercent": 79.02230236255953,
+        "p50Ms": 0.35316600000078324,
+        "p95Ms": 0.4656659999891417
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "hello",
+      "concurrency": 32,
+      "round": 2,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 16341,
+        "errors": 0,
+        "elapsed": 1.0015647499999905,
+        "requestsPerSecond": 16315.470367742231,
+        "clientCpuPercent": 80.21957641780101,
+        "p50Ms": 1.7384170000004815,
+        "p95Ms": 2.852915999988909
+      },
+      "measured": {
+        "requests": 57959,
+        "errors": 0,
+        "elapsed": 3.000934208999999,
+        "requestsPerSecond": 19313.65233738785,
+        "clientCpuPercent": 79.40893848499564,
+        "p50Ms": 1.5709579999966081,
+        "p95Ms": 2.045291999995243
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "hello",
+      "concurrency": 32,
+      "round": 2,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 21536,
+        "errors": 0,
+        "elapsed": 1.0006656249999941,
+        "requestsPerSecond": 21521.674635320993,
+        "clientCpuPercent": 81.10711307785802,
+        "p50Ms": 1.4125829999975394,
+        "p95Ms": 1.8233340000006137
+      },
+      "measured": {
+        "requests": 66653,
+        "errors": 0,
+        "elapsed": 3.0008195410000043,
+        "requestsPerSecond": 22211.59889467672,
+        "clientCpuPercent": 84.3955114727106,
+        "p50Ms": 1.3511250000010477,
+        "p95Ms": 2.021208000005572
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "hello",
+      "concurrency": 64,
+      "round": 2,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 18889,
+        "errors": 0,
+        "elapsed": 1.0012428750000109,
+        "requestsPerSecond": 18865.552476465607,
+        "clientCpuPercent": 81.12607043520697,
+        "p50Ms": 3.16133400000399,
+        "p95Ms": 4.73679200001061
+      },
+      "measured": {
+        "requests": 61092,
+        "errors": 0,
+        "elapsed": 3.001209375000006,
+        "requestsPerSecond": 20355.794070515283,
+        "clientCpuPercent": 82.50793898709567,
+        "p50Ms": 3.0104170000122394,
+        "p95Ms": 4.096166999996058
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "hello",
+      "concurrency": 64,
+      "round": 2,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 23996,
+        "errors": 0,
+        "elapsed": 1.0011896669999987,
+        "requestsPerSecond": 23967.486672033374,
+        "clientCpuPercent": 87.98033270153607,
+        "p50Ms": 2.564124999989872,
+        "p95Ms": 3.205375000005006
+      },
+      "measured": {
+        "requests": 70499,
+        "errors": 0,
+        "elapsed": 3.0022725000000063,
+        "requestsPerSecond": 23481.879143215632,
+        "clientCpuPercent": 87.60876969029275,
+        "p50Ms": 2.568041999998968,
+        "p95Ms": 3.346040999997058
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "writes",
+      "concurrency": 1,
+      "round": 2,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 7305,
+        "errors": 0,
+        "elapsed": 1.0001111249999959,
+        "requestsPerSecond": 7304.1883220727395,
+        "clientCpuPercent": 29.702999254208002,
+        "p50Ms": 0.12183299999742303,
+        "p95Ms": 0.1911250000121072
+      },
+      "measured": {
+        "requests": 23966,
+        "errors": 0,
+        "elapsed": 3.000086417000013,
+        "requestsPerSecond": 7988.436554426057,
+        "clientCpuPercent": 32.35226807134988,
+        "p50Ms": 0.11737500000162981,
+        "p95Ms": 0.16258399999060202
+      },
+      "rows": 31271,
+      "matchingRows": 31271,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "writes",
+      "concurrency": 1,
+      "round": 2,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 7708,
+        "errors": 0,
+        "elapsed": 1.000161957999997,
+        "requestsPerSecond": 7706.751829887158,
+        "clientCpuPercent": 31.236940927521356,
+        "p50Ms": 0.11950000000069849,
+        "p95Ms": 0.1689159999950789
+      },
+      "measured": {
+        "requests": 25063,
+        "errors": 0,
+        "elapsed": 3.0001534590000083,
+        "requestsPerSecond": 8353.906005979386,
+        "clientCpuPercent": 33.06627522748986,
+        "p50Ms": 0.11112499999580905,
+        "p95Ms": 0.15770799999882001
+      },
+      "rows": 32771,
+      "matchingRows": 32771,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "writes",
+      "concurrency": 8,
+      "round": 2,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 9523,
+        "errors": 0,
+        "elapsed": 1.000593332999997,
+        "requestsPerSecond": 9517.353040368527,
+        "clientCpuPercent": 56.47439187964305,
+        "p50Ms": 0.7413329999981215,
+        "p95Ms": 1.2403749999939464
+      },
+      "measured": {
+        "requests": 32832,
+        "errors": 0,
+        "elapsed": 3.0005735419999984,
+        "requestsPerSecond": 10941.908118711266,
+        "clientCpuPercent": 60.53789299192591,
+        "p50Ms": 0.6734159999905387,
+        "p95Ms": 1.014500000004773
+      },
+      "rows": 42355,
+      "matchingRows": 42355,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "writes",
+      "concurrency": 8,
+      "round": 2,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 10740,
+        "errors": 0,
+        "elapsed": 1.000466459000003,
+        "requestsPerSecond": 10734.992566102577,
+        "clientCpuPercent": 62.635483115181394,
+        "p50Ms": 0.6904999999969732,
+        "p95Ms": 0.9560420000052545
+      },
+      "measured": {
+        "requests": 35213,
+        "errors": 0,
+        "elapsed": 3.000466916999998,
+        "requestsPerSecond": 11735.840112247444,
+        "clientCpuPercent": 63.87339214245372,
+        "p50Ms": 0.6123750000115251,
+        "p95Ms": 0.9424999999901047
+      },
+      "rows": 45953,
+      "matchingRows": 45953,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "writes",
+      "concurrency": 32,
+      "round": 2,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 9858,
+        "errors": 0,
+        "elapsed": 1.00234375,
+        "requestsPerSecond": 9834.949337490256,
+        "clientCpuPercent": 55.78475448168356,
+        "p50Ms": 2.9418339999974705,
+        "p95Ms": 4.572667000000365
+      },
+      "measured": {
+        "requests": 33889,
+        "errors": 0,
+        "elapsed": 3.0022676250000075,
+        "requestsPerSecond": 11287.801166626481,
+        "clientCpuPercent": 60.019033113345294,
+        "p50Ms": 2.6801249999989523,
+        "p95Ms": 3.4729169999918668
+      },
+      "rows": 43747,
+      "matchingRows": 43747,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "writes",
+      "concurrency": 32,
+      "round": 2,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 10024,
+        "errors": 0,
+        "elapsed": 1.0022131249999948,
+        "requestsPerSecond": 10001.864623355488,
+        "clientCpuPercent": 61.80222395311409,
+        "p50Ms": 2.8418749999982538,
+        "p95Ms": 4.784124999991036
+      },
+      "measured": {
+        "requests": 35821,
+        "errors": 0,
+        "elapsed": 3.001956833000004,
+        "requestsPerSecond": 11932.54999746359,
+        "clientCpuPercent": 64.19246202398665,
+        "p50Ms": 2.4913329999981215,
+        "p95Ms": 3.4553330000053393
+      },
+      "rows": 45845,
+      "matchingRows": 45845,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "writes",
+      "concurrency": 64,
+      "round": 2,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 10247,
+        "errors": 0,
+        "elapsed": 1.004977040999991,
+        "requestsPerSecond": 10196.252831610798,
+        "clientCpuPercent": 56.43064237922278,
+        "p50Ms": 5.714542000001529,
+        "p95Ms": 9.033708000002662
+      },
+      "measured": {
+        "requests": 33115,
+        "errors": 0,
+        "elapsed": 3.0043809579999943,
+        "requestsPerSecond": 11022.237347038885,
+        "clientCpuPercent": 60.49266139703723,
+        "p50Ms": 5.409333000003244,
+        "p95Ms": 7.66737500000454
+      },
+      "rows": 43362,
+      "matchingRows": 43362,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "writes",
+      "concurrency": 64,
+      "round": 2,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 11019,
+        "errors": 0,
+        "elapsed": 1.0042009169999946,
+        "requestsPerSecond": 10972.90374213038,
+        "clientCpuPercent": 62.67580414886271,
+        "p50Ms": 5.553667000000132,
+        "p95Ms": 7.4010419999976875
+      },
+      "measured": {
+        "requests": 36585,
+        "errors": 0,
+        "elapsed": 3.009676999999996,
+        "requestsPerSecond": 12155.789475083224,
+        "clientCpuPercent": 65.25175292896887,
+        "p50Ms": 4.843250000005355,
+        "p95Ms": 7.281124999994063
+      },
+      "rows": 47604,
+      "matchingRows": 47604,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "hello",
+      "concurrency": 1,
+      "round": 3,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 13043,
+        "errors": 0,
+        "elapsed": 1.000073332999993,
+        "requestsPerSecond": 13042.043587817667,
+        "clientCpuPercent": 51.34803449458678,
+        "p50Ms": 0.07266700000036508,
+        "p95Ms": 0.1007089999911841
+      },
+      "measured": {
+        "requests": 39369,
+        "errors": 0,
+        "elapsed": 3.0000192079999835,
+        "requestsPerSecond": 13122.915978343368,
+        "clientCpuPercent": 51.71083557942369,
+        "p50Ms": 0.07254200000897981,
+        "p95Ms": 0.10054200000013225
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "hello",
+      "concurrency": 1,
+      "round": 3,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 10001,
+        "errors": 0,
+        "elapsed": 1.0000532079999975,
+        "requestsPerSecond": 10000.467895104262,
+        "clientCpuPercent": 47.96864768419414,
+        "p50Ms": 0.08520899998256937,
+        "p95Ms": 0.1547920000157319
+      },
+      "measured": {
+        "requests": 32361,
+        "errors": 0,
+        "elapsed": 3.000061083000008,
+        "requestsPerSecond": 10786.780370364851,
+        "clientCpuPercent": 47.79529350669545,
+        "p50Ms": 0.08604200000991113,
+        "p95Ms": 0.1273749999818392
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "hello",
+      "concurrency": 8,
+      "round": 3,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 18916,
+        "errors": 0,
+        "elapsed": 1.0003181670000194,
+        "requestsPerSecond": 18909.983467289796,
+        "clientCpuPercent": 80.87326879468583,
+        "p50Ms": 0.40008300001500174,
+        "p95Ms": 0.5560000000114087
+      },
+      "measured": {
+        "requests": 55301,
+        "errors": 0,
+        "elapsed": 3.0001299590000126,
+        "requestsPerSecond": 18432.868160962145,
+        "clientCpuPercent": 79.64591643211513,
+        "p50Ms": 0.38908300001639873,
+        "p95Ms": 0.6629160000011325
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "hello",
+      "concurrency": 8,
+      "round": 3,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 14663,
+        "errors": 0,
+        "elapsed": 1.0001871249999967,
+        "requestsPerSecond": 14660.25669946516,
+        "clientCpuPercent": 75.58675582831587,
+        "p50Ms": 0.4935420000110753,
+        "p95Ms": 0.743332999991253
+      },
+      "measured": {
+        "requests": 52012,
+        "errors": 0,
+        "elapsed": 3.0001726250000065,
+        "requestsPerSecond": 17336.3357716791,
+        "clientCpuPercent": 77.24915495487514,
+        "p50Ms": 0.4222909999953117,
+        "p95Ms": 0.644083999999566
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "hello",
+      "concurrency": 32,
+      "round": 3,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 22907,
+        "errors": 0,
+        "elapsed": 1.000786208000005,
+        "requestsPerSecond": 22889.004481564443,
+        "clientCpuPercent": 86.7191207335259,
+        "p50Ms": 1.354458000016166,
+        "p95Ms": 1.7057080000231508
+      },
+      "measured": {
+        "requests": 60458,
+        "errors": 0,
+        "elapsed": 3.140889208000008,
+        "requestsPerSecond": 19248.689143829186,
+        "clientCpuPercent": 74.05208671722094,
+        "p50Ms": 1.361917000001995,
+        "p95Ms": 1.7548750000132713
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "hello",
+      "concurrency": 32,
+      "round": 3,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 17594,
+        "errors": 0,
+        "elapsed": 1.000797499999986,
+        "requestsPerSecond": 17579.979965977378,
+        "clientCpuPercent": 75.59471321621113,
+        "p50Ms": 1.6032080000150017,
+        "p95Ms": 2.3295409999846015
+      },
+      "measured": {
+        "requests": 59081,
+        "errors": 0,
+        "elapsed": 3.0008404580000207,
+        "requestsPerSecond": 19688.15097866812,
+        "clientCpuPercent": 81.90192162491776,
+        "p50Ms": 1.5586250000051223,
+        "p95Ms": 2.0407500000146683
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "hello",
+      "concurrency": 64,
+      "round": 3,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 20974,
+        "errors": 0,
+        "elapsed": 1.0017581669999926,
+        "requestsPerSecond": 20937.188925358823,
+        "clientCpuPercent": 84.06839372441135,
+        "p50Ms": 2.7494170000136364,
+        "p95Ms": 4.7074159999901894
+      },
+      "measured": {
+        "requests": 57400,
+        "errors": 0,
+        "elapsed": 3.001362666000001,
+        "requestsPerSecond": 19124.646498151644,
+        "clientCpuPercent": 72.02748353237493,
+        "p50Ms": 2.635874999978114,
+        "p95Ms": 3.315708000009181
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "hello",
+      "concurrency": 64,
+      "round": 3,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 18097,
+        "errors": 0,
+        "elapsed": 1.0017769160000025,
+        "requestsPerSecond": 18064.90018981427,
+        "clientCpuPercent": 82.42633532593777,
+        "p50Ms": 3.2976249999774154,
+        "p95Ms": 4.82570799998939
+      },
+      "measured": {
+        "requests": 59481,
+        "errors": 0,
+        "elapsed": 3.0016822920000124,
+        "requestsPerSecond": 19815.88796340201,
+        "clientCpuPercent": 82.6345948273992,
+        "p50Ms": 3.105374999984633,
+        "p95Ms": 4.122000000003027
+      },
+      "rows": 0,
+      "matchingRows": 0,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "writes",
+      "concurrency": 1,
+      "round": 3,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 7663,
+        "errors": 0,
+        "elapsed": 1.0000653750000057,
+        "requestsPerSecond": 7662.499064123639,
+        "clientCpuPercent": 30.526704316705118,
+        "p50Ms": 0.12029200000688434,
+        "p95Ms": 0.1562919999996666
+      },
+      "measured": {
+        "requests": 25302,
+        "errors": 0,
+        "elapsed": 3.0000510839999768,
+        "requestsPerSecond": 8433.856388293485,
+        "clientCpuPercent": 34.00845423737484,
+        "p50Ms": 0.11050000000977889,
+        "p95Ms": 0.15587499999674037
+      },
+      "rows": 32965,
+      "matchingRows": 32965,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "writes",
+      "concurrency": 1,
+      "round": 3,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 7394,
+        "errors": 0,
+        "elapsed": 1.0000837080000202,
+        "requestsPerSecond": 7393.381114853489,
+        "clientCpuPercent": 30.184073351587273,
+        "p50Ms": 0.12025000000721775,
+        "p95Ms": 0.18870800000149757
+      },
+      "measured": {
+        "requests": 24194,
+        "errors": 0,
+        "elapsed": 3.0000457500000195,
+        "requestsPerSecond": 8064.543682375458,
+        "clientCpuPercent": 31.778382046340255,
+        "p50Ms": 0.11816700000781566,
+        "p95Ms": 0.15541599999414757
+      },
+      "rows": 31588,
+      "matchingRows": 31588,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "writes",
+      "concurrency": 8,
+      "round": 3,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 10236,
+        "errors": 0,
+        "elapsed": 1.0004372079999884,
+        "requestsPerSecond": 10231.526694676993,
+        "clientCpuPercent": 62.157724145742414,
+        "p50Ms": 0.6999999999825377,
+        "p95Ms": 1.0928750000020955
+      },
+      "measured": {
+        "requests": 34032,
+        "errors": 0,
+        "elapsed": 3.0005502080000004,
+        "requestsPerSecond": 11341.919861652252,
+        "clientCpuPercent": 62.051752876384455,
+        "p50Ms": 0.6295840000093449,
+        "p95Ms": 1.0055409999913536
+      },
+      "rows": 44268,
+      "matchingRows": 44268,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "writes",
+      "concurrency": 8,
+      "round": 3,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 7876,
+        "errors": 0,
+        "elapsed": 1.000575542000006,
+        "requestsPerSecond": 7871.469638621202,
+        "clientCpuPercent": 54.06528315879989,
+        "p50Ms": 0.897832999995444,
+        "p95Ms": 1.5601660000102129
+      },
+      "measured": {
+        "requests": 30006,
+        "errors": 0,
+        "elapsed": 3.0006060409999917,
+        "requestsPerSecond": 9999.979867400421,
+        "clientCpuPercent": 58.18038010142114,
+        "p50Ms": 0.7176669999898877,
+        "p95Ms": 1.1702499999955762
+      },
+      "rows": 37882,
+      "matchingRows": 37882,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "writes",
+      "concurrency": 32,
+      "round": 3,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 10622,
+        "errors": 0,
+        "elapsed": 1.0045169170000008,
+        "requestsPerSecond": 10574.237048911733,
+        "clientCpuPercent": 61.56262672478213,
+        "p50Ms": 2.860791999992216,
+        "p95Ms": 3.6944170000206213
+      },
+      "measured": {
+        "requests": 34834,
+        "errors": 0,
+        "elapsed": 3.0020872910000036,
+        "requestsPerSecond": 11603.26020646678,
+        "clientCpuPercent": 65.12961851114935,
+        "p50Ms": 2.5189590000081807,
+        "p95Ms": 3.9790830000129063
+      },
+      "rows": 45456,
+      "matchingRows": 45456,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "writes",
+      "concurrency": 32,
+      "round": 3,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 9606,
+        "errors": 0,
+        "elapsed": 1.0025169590000005,
+        "requestsPerSecond": 9581.882793865032,
+        "clientCpuPercent": 55.492028838586435,
+        "p50Ms": 3.047584000014467,
+        "p95Ms": 4.493333000020357
+      },
+      "measured": {
+        "requests": 32290,
+        "errors": 0,
+        "elapsed": 3.0042449579999957,
+        "requestsPerSecond": 10748.124887091863,
+        "clientCpuPercent": 59.46885240640895,
+        "p50Ms": 2.806665999989491,
+        "p95Ms": 3.6743750000023283
+      },
+      "rows": 41896,
+      "matchingRows": 41896,
+      "valid": true
+    },
+    {
+      "kind": "facet",
+      "workload": "writes",
+      "concurrency": 64,
+      "round": 3,
+      "sqlite": "3.51.0",
+      "warmup": {
+        "requests": 9345,
+        "errors": 0,
+        "elapsed": 1.0048798750000132,
+        "requestsPerSecond": 9299.619021626717,
+        "clientCpuPercent": 60.043097191093814,
+        "p50Ms": 6.259583999984898,
+        "p95Ms": 9.77337500001886
+      },
+      "measured": {
+        "requests": 35037,
+        "errors": 0,
+        "elapsed": 3.00488612499999,
+        "requestsPerSecond": 11660.009245774703,
+        "clientCpuPercent": 63.85706213742148,
+        "p50Ms": 5.178792000020621,
+        "p95Ms": 7.173165999993216
+      },
+      "rows": 44382,
+      "matchingRows": 44382,
+      "valid": true
+    },
+    {
+      "kind": "express",
+      "workload": "writes",
+      "concurrency": 64,
+      "round": 3,
+      "sqlite": "3.51.2",
+      "warmup": {
+        "requests": 9592,
+        "errors": 0,
+        "elapsed": 1.0048456660000082,
+        "requestsPerSecond": 9545.74451038128,
+        "clientCpuPercent": 56.301183270466076,
+        "p50Ms": 6.170791999989888,
+        "p95Ms": 9.444250000000466
+      },
+      "measured": {
+        "requests": 32307,
+        "errors": 0,
+        "elapsed": 3.004761541999993,
+        "requestsPerSecond": 10751.934737056108,
+        "clientCpuPercent": 59.65055712231304,
+        "p50Ms": 5.61600000000908,
+        "p95Ms": 7.792249999998603
+      },
+      "rows": 41899,
+      "matchingRows": 41899,
+      "valid": true
+    }
+  ]
+}
