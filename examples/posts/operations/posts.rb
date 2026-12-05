@@ -1,11 +1,12 @@
 class PostResult
-  attr_reader :id, :status, :error, :field
+  attr_reader :id, :status, :error, :field, :field_error
 
-  def initialize(id, status, error = "", field = "")
+  def initialize(id, status, error = "", field = "", field_error = "")
     @id = id
     @status = status
     @error = error
     @field = field
+    @field_error = field_error
   end
 end
 
@@ -39,8 +40,8 @@ class PostOperations
 
     title = title.strip
     body = body.strip
-    field, error = validation_error(title, body)
-    return PostResult.new(0, 422, error, field) unless error.empty?
+    field, error, field_error = validation_error(title, body)
+    return PostResult.new(0, 422, error, field, field_error) unless error.empty?
 
     PostResult.new(@posts.insert(author_id, title, body), 201)
   end
@@ -55,8 +56,8 @@ class PostOperations
     when "edit"
       title = title.strip
       body = body.strip
-      field, error = validation_error(title, body)
-      return PostResult.new(post.id, 422, error, field) unless error.empty?
+      field, error, field_error = validation_error(title, body)
+      return PostResult.new(post.id, 422, error, field, field_error) unless error.empty?
 
       @posts.update(post.id, author_id, title, body)
     when "delete"
@@ -72,11 +73,15 @@ class PostOperations
   private
 
   def validation_error(title, body)
-    return ["title", "Enter a title and body."] if title.empty?
-    return ["title", "Use at most 120 characters for the title and 4,000 for the body."] if title.length > 120
-    return ["body", "Enter a title and body."] if body.empty?
-    return ["body", "Use at most 120 characters for the title and 4,000 for the body."] if body.length > 4_000
+    missing = "Enter a title and body."
+    too_long = "Use at most 120 characters for the title and 4,000 for the body."
+    return ["title", missing, missing] if title.empty?
+    if title.length > 120
+      return ["title", body.empty? ? missing : too_long, too_long]
+    end
+    return ["body", missing, missing] if body.empty?
+    return ["body", too_long, too_long] if body.length > 4_000
 
-    ["", ""]
+    ["", "", ""]
   end
 end

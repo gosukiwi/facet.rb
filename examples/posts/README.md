@@ -133,7 +133,14 @@ bundle exec ruby -Itest -e 'Dir["test/*_test.rb"].sort.each { |file| require_rel
 ```
 
 The HTTP test starts the compiled server against a fresh temporary database
-and drives the account and post forms without JavaScript.
+and drives the account and post forms without JavaScript. To also check inline
+validation and focus in a browser, set up a browser driver as described in
+[component tests](../../README.md#component-tests), then run:
+
+```sh
+FACET_BROWSER=chrome FACET_WEBDRIVER=/path/to/chromedriver \
+  bundle exec ruby test/posts_http_test.rb -n test_browser_validation_preserves_values_and_focuses_invalid_field
+```
 
 ## Run the release locally
 

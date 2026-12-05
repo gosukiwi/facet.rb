@@ -270,7 +270,7 @@ class RBX
 
         def facet_attach(props, data)
           @facet_request = FacetClientRequest.new
-          @facet_ref = FacetClientRef.new
+          @facet_focus = FacetClientFocus.new
           @facet_props = props
           @facet_data = data
         end
@@ -280,11 +280,11 @@ class RBX
         end
 
         def ref(name)
-          @facet_ref.select(name)
+          FacetClientRef.new(@facet_focus, name)
         end
 
         def facet_focus
-          @facet_ref.take_command
+          @facet_focus.take_command
         end
 
         def facet_dispatch(handler, event)

@@ -251,6 +251,30 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_retained_ref_handles_keep_their_own_name
+    source = <<~'RBX'
+      class RefForm
+        def clicked
+          title = ref(:title)
+          body = ref(:body)
+          title.focus
+        end
+        def render
+          <button on_click={:clicked}>Focus</button>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "ref_form.client.rbx").compile(client: "ref_form", browser_output: File.join(directory, "ref_form.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":null}')
+        FacetClient.update(handle, '{"type":"click","handler":"clicked","value":"","checked":false,"key":""}')
+        puts JSON.generate(FacetClient.focus(handle))
+      RUBY
+      assert_equal "title", result
+    end
+  end
+
   def test_native_refs_require_literal_name_symbols
     [ '"title"', '{name}', '{:"bad-name"}', '{:Title}' ].each do |value|
       source = "class Form\n def render\n <input ref=#{value} />\n end\nend"

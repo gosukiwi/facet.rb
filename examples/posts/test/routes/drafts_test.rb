@@ -58,3 +58,29 @@ test "API draft validation keeps its error response shape" do
   assert_equal 422, response.status
   assert_equal({"error" => "Enter a title and body."}, response.json)
 end
+
+test "native draft validation prioritizes missing values over length" do
+  author = browser_session
+  author.post("/signup", form: {"email" => "native-mixed@example.org", "password" => "correct horse"})
+  response = author.post("/posts", form: {"title" => "x" * 121, "body" => " "})
+  assert_equal 422, response.status
+  assert_includes response.body, "Enter a title and body."
+end
+
+test "API draft validation prioritizes missing values over length" do
+  author = browser_session
+  author.post("/signup", form: {"email" => "api-mixed@example.org", "password" => "correct horse"})
+  response = author.post("/api/posts", form: {"title" => "x" * 121, "body" => " "})
+  assert_equal 422, response.status
+  assert_equal({"error" => "Enter a title and body."}, response.json)
+end
+
+test "editing a draft prioritizes missing values over length" do
+  author = browser_session
+  author.post("/signup", form: {"email" => "edit-mixed@example.org", "password" => "correct horse"})
+  draft = author.post("/posts", form: {"title" => "Title", "body" => "Body"}, accept: :json)
+  id = draft.json.fetch("id")
+  response = author.post("/posts/#{id}", form: {"action" => "edit", "title" => "x" * 121, "body" => " "})
+  assert_equal 422, response.status
+  assert_includes response.body, "Enter a title and body."
+end
