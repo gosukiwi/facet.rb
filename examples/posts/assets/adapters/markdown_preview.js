@@ -9,17 +9,22 @@ export function mount(container, options, emit) {
   copy.className = "button_secondary";
   copy.textContent = "Copy preview";
   const controller = new AbortController();
+  let revision = 0;
 
   function update({ source }) {
+    revision += 1;
     if (markdown) rendered.innerHTML = markdown.render(source);
   }
 
   if (markdown) {
     container.replaceChildren(rendered, copy);
     copy.addEventListener("click", async () => {
+      const copiedRevision = revision;
       try {
         await navigator.clipboard.writeText(rendered.innerText);
-        emit("copied", { copied: true });
+        if (copiedRevision === revision && !controller.signal.aborted) {
+          emit("copied", { copied: true });
+        }
       } catch (error) {
         console.error(error);
       }
