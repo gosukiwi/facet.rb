@@ -1,6 +1,8 @@
 import { componentRequest } from "./component_request.mjs";
-import { adapterSelector, javascriptAdapters } from "./javascript_adapters.mjs";
+import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript_adapters.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
+
+export { insideAdapter };
 
 const components = new Map();
 const mounted = new WeakMap();
@@ -42,10 +44,14 @@ function readOutput(ruby, pointer) {
   return decoder.decode(new Uint8Array(ruby.memory.buffer, pointer, ruby.output_length()));
 }
 
+function ownsNativeElement(root, element) {
+  return element.closest(componentSelector) === root && !element.closest(adapterSelector);
+}
+
 function bindingFor(root, event) {
   const attribute = eventPrefix + event.type;
   for (const node of event.composedPath()) {
-    if (node instanceof Element && node.closest(componentSelector) === root) {
+    if (node instanceof Element && ownsNativeElement(root, node)) {
       const handler = node.getAttribute(attribute);
       if (handler) return handler;
     }
@@ -55,7 +61,7 @@ function bindingFor(root, event) {
 
 function formSubmission(root, event) {
   const form = event.target;
-  if (!(form instanceof HTMLFormElement) || form.closest(componentSelector) !== root) return;
+  if (!(form instanceof HTMLFormElement) || !ownsNativeElement(root, form)) return;
 
   const handler = form.getAttribute("data-ruby-on-response");
   if (!handler) return;
@@ -106,13 +112,15 @@ function mountEvents(root, signal) {
 
   function patch(markup, morphdom) {
     if (markup === previous) return;
+    const ownershipChanges = [];
     morphdom(root, markup, {
       getNodeKey(node) {
         const key = node.getAttribute?.("id") || node.id;
-        if (key && !node.parentElement?.closest(adapterSelector)) return key;
+        if (key && !insideAdapter(node)) return key;
       },
       onBeforeElUpdated(current, next) {
         adapters.prepare(current, next);
+        if (current.matches(adapterSelector) !== next.matches(adapterSelector)) ownershipChanges.push(current);
         if (current !== root && (current.matches(componentSelector) || next.matches(componentSelector))) {
           if (current.dataset.rubyComponent === next.dataset.rubyComponent &&
               current.dataset.rubyProps === next.dataset.rubyProps) return false;
@@ -130,6 +138,7 @@ function mountEvents(root, signal) {
       },
     });
     previous = markup;
+    ownershipChanges.forEach(discover);
     adapters.sync();
   }
 
@@ -187,7 +196,7 @@ function mountEvents(root, signal) {
         console.error(error);
       }
 
-      if (signal.aborted || !form.isConnected || form.closest(componentSelector) !== root) return;
+      if (signal.aborted || !form.isConnected || !ownsNativeElement(root, form)) return;
       deliver(handler, status, responseBody);
     } finally {
       pendingForms.delete(form);
@@ -257,7 +266,8 @@ function componentRoots(node) {
 
 function discover(node) {
   for (const root of componentRoots(node)) {
-    if (!root.parentElement?.closest(adapterSelector)) mount(root);
+    if (insideAdapter(root)) detach(root);
+    else mount(root);
   }
 }
 

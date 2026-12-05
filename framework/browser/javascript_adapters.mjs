@@ -3,13 +3,17 @@ const nameAttribute = "data-ruby-adapter";
 const optionsAttribute = "data-ruby-adapter-options";
 const bindingPrefix = "data-ruby-adapter-on-";
 
+export function insideAdapter(node) {
+  return !!node.parentElement?.closest(adapterSelector);
+}
+
 export function javascriptAdapters(root, componentSelector, signal, dispatch,
                                    load = (name) => import(`/assets/adapters/${name}.js`)) {
   const active = new Map();
 
   function owned(container) {
     return container.isConnected && container.closest(componentSelector) === root &&
-      !container.parentElement?.closest(adapterSelector);
+      !insideAdapter(container);
   }
 
   function current(container, state) {
