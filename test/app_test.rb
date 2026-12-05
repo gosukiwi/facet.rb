@@ -42,6 +42,55 @@ class AppTest < Minitest::Test
     end
   end
 
+  def test_native_route_sessions
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+    with_app do |app|
+      write(app, "application.rb", <<~RUBY)
+        module Application
+          class Store
+            def initialize; @records = {}; end
+            def load(key); @records[key]; end
+            def replace(old_key, key, data, expires_at)
+              @records.delete(old_key) if old_key
+              @records[key] = {"data" => data, "expires_at" => expires_at}
+            end
+            def update_if_active(key, changes, now)
+              record = @records[key]
+              return unless record && record["expires_at"] > now
+              changes.each { |name, change| change[0] ? record["data"][name] = change[1] : record["data"].delete(name) }
+            end
+            def delete(key); @records.delete(key); end
+          end
+          def self.operations(_build, _args); Store.new; end
+          def self.session_config(operations); Facet::SessionConfig.new(operations, 300); end
+        end
+      RUBY
+      write(app, "app/route.rb", <<~RUBY)
+        module Index
+          def self.get(_operations, _params, request)
+            Response.text(request.session["user"] || "guest")
+          end
+          def self.post(_operations, _params, form, request)
+            request.session["user"] = form["user"]
+            Response.redirect("/")
+          end
+        end
+      RUBY
+      write(app, "test/routes/session_test.rb", <<~RUBY)
+        test "session persists across requests" do
+          author = browser_session
+          assert_equal "guest", author.get("/").body
+          assert_equal 303, author.post("/", form: {"user" => "Ada"}).status
+          assert_equal "Ada", author.get("/").body
+          assert_equal "guest", browser_session.get("/").body
+        end
+      RUBY
+      output, status = facet_test(app, "test/routes/session_test.rb")
+      assert status.success?, output
+      assert_includes output, "PASS session persists across requests"
+    end
+  end
+
   def test_runs_both_suites_and_isolates_sessions_and_database
     skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
     require "sqlite3"

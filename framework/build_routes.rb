@@ -26,6 +26,11 @@ class BuildRoutes
     imports.concat(views.keys.map { |path| "./views/app/#{path.delete_suffix('.rbx')}" })
     imports.concat(endpoints.map { |path| "#{app}/app/#{path.delete_suffix('.rb')}" })
 
+    application_path = File.join(@root, "application.rb")
+    application = Prism.parse_file(application_path) if File.file?(application_path)
+    app_module = application&.value&.statements&.body&.grep(Prism::ModuleNode)&.find { |node| node.constant_path.slice == "Application" }
+    session_enabled = (app_module&.body&.body || []).grep(Prism::DefNode).any? { |node| node.receiver.is_a?(Prism::SelfNode) && node.name == :session_config }
+
     routes = {}
     pages = views.keys.select { |path| File.basename(path) == "page.rbx" }
     pages.each do |path|
@@ -49,9 +54,18 @@ class BuildRoutes
         usual_arity = method == :get ? 2 : 3
         parameters = definition.parameters
         if parameters && parameters.requireds.length + parameters.optionals.length + parameters.posts.length > usual_arity
-          args += ", Request.new(accept, cookies)"
+          if session_enabled
+            args += ", request"
+          else
+            args += ", Request.new(accept, cookies)"
+          end
         end
-        register(routes, method.to_s.upcase, path, ["return #{name}.#{method}(#{args})"])
+        body = if session_enabled && args.end_with?(", request")
+          ["request = Request.new(accept, cookies, session_config)", "return request.commit_session(#{name}.#{method}(#{args}))"]
+        else
+          ["return #{name}.#{method}(#{args})"]
+        end
+        register(routes, method.to_s.upcase, path, body)
       end
     end
 
@@ -61,6 +75,10 @@ class BuildRoutes
       '    parts = Request.path_segments(path)',
       '    return Response.text("Bad request", 400) if parts.nil?'
     ]
+    if session_enabled
+      route_lines << '    session_config = operations.config'
+      route_lines << '    operations = operations.operations'
+    end
     ordered(routes).each do |(method, condition), (_, body)|
       route_lines << "    if method == #{method.dump} && #{condition}"
       route_lines.concat(body.map { |line| "      #{line}" })
@@ -86,7 +104,8 @@ class BuildRoutes
         #{"raise \"Production requires a release build\"" if @dev_version}
         if ENV["FACET_WORKER"] == "1"
           operations_slots = Array.new(ENV.fetch("FACET_HANDLERS_PER_WORKER").to_i) do
-            Application.operations(#{operations_build}, ARGV.drop(1))
+            operations = Application.operations(#{operations_build}, ARGV.drop(1))
+            #{session_enabled ? "Facet::SessionSlot.new(operations, Application.session_config(operations))" : "operations"}
           end
           HTTP::ProductionWorker.run(Facet::BUILD_DIR, operations_slots)
         else
@@ -95,6 +114,7 @@ class BuildRoutes
       else
         port = ARGV.fetch(0, "3000").to_i
         operations = Application.operations(#{operations_build}, ARGV.drop(1))
+        #{session_enabled ? "operations = Facet::SessionSlot.new(operations, Application.session_config(operations))" : ""}
         HTTP.run(Facet::BUILD_DIR, port, operations#{", #{@dev_version.dump}" if @dev_version})
       end
     RUBY

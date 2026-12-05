@@ -15,7 +15,7 @@ class RoutesTest < Minitest::Test
       def self.run(_build, _port, operations, _dev_version = nil)
         method, path, form, accept = JSON.parse(ENV.fetch("ROUTE_REQUEST"))
         response = Routes.dispatch(method, path, form, operations, accept)
-        puts JSON.generate([response.code, response.type, response.body, response.location])
+        puts JSON.generate([response.code, response.type, response.body, response.location, response.set_cookie])
       end
     end
 
@@ -308,8 +308,8 @@ class RoutesTest < Minitest::Test
 
     build!
 
-    assert_equal [200, "text/plain; charset=utf-8", "search endpoint", ""], dispatch("GET", "/items/search")
-    assert_equal [200, "text/plain; charset=utf-8", "search endpoint", ""], dispatch("GET", "/items/%73earch")
+    assert_equal [200, "text/plain; charset=utf-8", "search endpoint", "", ""], dispatch("GET", "/items/search")
+    assert_equal [200, "text/plain; charset=utf-8", "search endpoint", "", ""], dispatch("GET", "/items/%73earch")
     assert_equal 404, dispatch("GET", "/missing").first
   end
 
@@ -358,7 +358,7 @@ class RoutesTest < Minitest::Test
     build!
 
     assert_equal "<!doctype html>\n<p>42</p>", dispatch("GET", "/items/42")[2]
-    assert_equal [303, "text/plain; charset=utf-8", "", "/items/42/details"],
+    assert_equal [303, "text/plain; charset=utf-8", "", "/items/42/details", ""],
                  dispatch("POST", "/items/42", {"tab" => "details"})
   end
 
@@ -396,6 +396,30 @@ class RoutesTest < Minitest::Test
     assert_equal [201, "application/json", {"id" => "42", "title" => "Draft"}], [status, type, JSON.parse(body)]
     assert_equal 303, dispatch("POST", "/items/42").first
     assert_equal 303, dispatch("POST", "/items/42", accept: "text/html, application/json;q=0").first
+  end
+
+  def test_opted_in_handler_commits_session_before_redirect
+    write("application.rb", <<~RUBY)
+      module Application
+        class Store
+          def replace(old_digest, new_digest, data, expires_at); end
+        end
+        def self.operations(_build, _args); Store.new; end
+        def self.session_config(operations); Facet::SessionConfig.new(operations, 300); end
+      end
+    RUBY
+    write("app/route.rb", <<~RUBY)
+      module Index
+        def self.post(operations, params, form, request)
+          request.session["user"] = "42"
+          Response.redirect("/")
+        end
+      end
+    RUBY
+    build!
+    result = dispatch("POST", "/")
+    assert_equal 303, result[0]
+    assert_match(/\Asession=[0-9a-f]{64};/, result[4])
   end
 
   def test_generated_imports_work_through_an_app_directory_symlink

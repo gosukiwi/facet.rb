@@ -1,4 +1,5 @@
 require "uri"
+require_relative "session"
 
 class Request
   def self.path_segments(path)
@@ -14,9 +15,11 @@ class Request
     nil
   end
 
-  def initialize(accept, cookies = "")
+  def initialize(accept, cookies = "", session_config = nil)
     @accept = accept
     @cookies = cookies
+    @session_config = session_config
+    @session = nil
   end
 
   def cookie(name)
@@ -30,6 +33,15 @@ class Request
       value = candidate.to_s
     end
     value
+  end
+
+  def session
+    raise "sessions are not configured" unless @session_config
+    @session ||= Facet::Session.new(@session_config, cookie(Facet::Session::COOKIE_NAME))
+  end
+
+  def commit_session(response)
+    @session ? @session.commit(response) : response
   end
 
   def accepts_json?
