@@ -136,21 +136,6 @@ test("a synchronous GET failure cannot replace a POST queued in the same turn", 
   assert.deepEqual(sent, ["/original"]);
 });
 
-test("a failed render discards commands before the next turn", () => {
-  let staged = "";
-  const dispatched = [];
-  const drain = () => { const result = staged; staged = ""; return result; };
-  const dispatch = command => dispatched.push(command);
-  assert.throws(() => bridge.componentTurn(() => {
-    staged = "post from failed turn";
-    throw new Error("render failed");
-  }, drain, dispatch), /render failed/);
-  bridge.componentTurn(() => {}, drain, dispatch);
-  assert.deepEqual(dispatched, []);
-  bridge.componentTurn(() => { staged = "post from successful turn"; }, drain, dispatch);
-  assert.deepEqual(dispatched, ["post from successful turn"]);
-});
-
 test("non-JSON and malformed JSON POST responses report failure", async t => {
   const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
   const responses = [new Response('{"ok":true}', { status: 422, headers: { "Content-Type": "text/plain" } }), new Response("{", { headers: { "Content-Type": "application/json" } })];

@@ -1,13 +1,43 @@
-export function commitNativeEvent(event, update, commit) {
-  const result = update();
-  if (event && result.prevent_default && event.cancelable) event.preventDefault();
-  commit(result.markup);
-}
-
 export function dispatchNativeEvent(event, isReady, deliver, ready) {
   if (isReady) {
     deliver(event);
   } else {
     ready.then(state => { if (state) deliver(null); }).catch(console.error);
   }
+}
+
+export function effectQueue(isActive) {
+  const effects = [];
+  let scheduled = false;
+  return effect => {
+    effects.push(effect);
+    if (scheduled) return;
+    scheduled = true;
+    setTimeout(() => {
+      try {
+        while (effects.length) {
+          const next = effects.shift();
+          if (isActive()) {
+            try { next(); } catch (error) { console.error(error); }
+          }
+        }
+      } finally {
+        scheduled = false;
+      }
+    }, 0);
+  };
+}
+
+export function scheduleTurn(update, event, takeFocus, drainCommands, enqueue, apply) {
+  let result;
+  let focus;
+  let commands;
+  try {
+    result = update();
+    if (event && result.prevent_default && event.cancelable) event.preventDefault();
+  } finally {
+    focus = takeFocus();
+    commands = drainCommands();
+  }
+  enqueue(() => apply(result, focus, commands));
 }
