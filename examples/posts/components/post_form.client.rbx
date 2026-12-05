@@ -19,8 +19,8 @@ class PostForm
     title = title.gsub("\r", "").gsub("\n", "")
     body = body.gsub("\r\n", "\n").gsub("\r", "\n")
     message = @submission_error || error
-    <form method="post" action="/posts" on_response={:submitted}>
-      <p role="alert">{message}</p>
+    <form class="stack" method="post" action="/posts" on_response={:submitted}>
+      <p class="error" role="alert">{message}</p>
       <CountedField name="title" caption="Title" value={title} />
       <CountedField name="body" caption="Body" value={body} multiline={true} />
       <button type="submit">Create draft</button>

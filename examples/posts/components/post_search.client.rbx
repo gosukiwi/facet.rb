@@ -1,3 +1,5 @@
+import_css "./post_search.module.css", as: PostSearchStyles
+
 class PostSearch
   def initialize(value = "")
     @query = value
@@ -30,7 +32,7 @@ class PostSearch
 
   def render
     links = @suggestions.map { |post| suggestion(post) }
-    <form method="get" action="/posts" role="search">
+    <form class={PostSearchStyles.field} method="get" action="/posts" role="search">
       <label>Search titles <input type="search" name="q" value={@query} on_input={:changed} /></label>
       <button type="submit">Search</button>
       <p role="status">{@message}</p>

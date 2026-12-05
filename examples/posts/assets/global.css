@@ -1,0 +1,48 @@
+:root { --canvas: #f6f3ec; --paper: #fffdf8; --ink: #202d2b; --muted: #626e68; --accent: #a14c32; --line: #d2d7cb; --serif: Georgia, 'Times New Roman', serif; --sans: system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--canvas); font-family: var(--sans); }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
+a { color: inherit; text-underline-offset: .2em; }
+a:hover { color: var(--accent); }
+:focus-visible { outline: 3px solid #bf673f; outline-offset: 3px; }
+.site_header { border-bottom: 1px solid var(--line); }
+.nav, .site_footer { max-width: 80rem; margin: auto; padding: 1.35rem clamp(1.25rem, 5vw, 4rem); display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.brand { font: bold 1.3rem var(--serif); text-decoration: none; white-space: nowrap; }
+.brand span { color: var(--accent); }
+.nav_links { display: flex; flex-wrap: wrap; gap: .8rem 2rem; font-size: .84rem; font-weight: 600; }
+.nav_links a { text-decoration: none; }
+.site_main { width: 100%; max-width: 80rem; margin: 0 auto; padding: clamp(3rem, 7vw, 6rem) clamp(1.25rem, 5vw, 4rem); flex: 1; }
+.site_footer { width: 100%; border-top: 1px solid var(--line); color: var(--muted); font-size: .78rem; }
+h1, h2, p { margin-top: 0; }
+h1, h2 { font-family: var(--serif); letter-spacing: -.035em; }
+h1 { font-size: clamp(3rem, 7vw, 5.5rem); line-height: 1.02; margin-bottom: 1.2rem; }
+h2 { font-size: 1.8rem; line-height: 1.1; margin-bottom: .7rem; }
+.eyebrow { color: var(--accent); font-size: .72rem; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; margin-bottom: 1.25rem; }
+.intro, .lead { color: var(--muted); line-height: 1.6; max-width: 36rem; }
+.lead { font-size: 1.15rem; }
+.home { padding: clamp(2rem, 8vw, 7rem) 0; max-width: 58rem; }
+.home h1 { font-size: clamp(3.4rem, 8vw, 7rem); }
+.actions, .editor_actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem 1.5rem; margin-top: 2rem; }
+.button, button { display: inline-flex; justify-content: center; align-items: center; gap: 1.5rem; background: var(--ink); border: 1px solid var(--ink); border-radius: 2px; color: white; padding: .85rem 1.2rem; font: 650 .85rem var(--sans); text-decoration: none; cursor: pointer; }
+.button:hover, button:hover { color: white; background: #3c514b; }
+.button_secondary { background: transparent; color: var(--ink); }
+.button_secondary:hover { color: white; }
+.button_danger { background: transparent; border-color: transparent; color: #913f2e; padding-left: 0; }
+.button_danger:hover { color: #742d20; background: transparent; text-decoration: underline; }
+.text_link, .back_link { font-size: .85rem; font-weight: 700; text-decoration: none; }
+.back_link { display: inline-block; margin-bottom: 3rem; color: var(--muted); }
+.page_heading { display: flex; justify-content: space-between; align-items: end; gap: 2rem; border-bottom: 1px solid var(--ink); padding-bottom: 1.5rem; }
+.page_heading .intro { margin-bottom: 0; }
+.post_list { list-style: none; padding: 0; margin: 0; }
+.form_page { max-width: 32rem; margin: 0 auto; }
+.form_page h1 { font-size: clamp(3rem, 6vw, 4.5rem); }
+.stack { display: grid; gap: 1.2rem; }
+.stack button { justify-self: start; }
+label { display: block; font-size: .83rem; font-weight: 700; }
+input, textarea { display: block; width: 100%; margin-top: .5rem; border: 1px solid #aeb9ad; border-radius: 2px; background: var(--paper); color: var(--ink); padding: .8rem; font: 1rem/1.5 var(--sans); }
+textarea { min-height: 14rem; resize: vertical; }
+.muted { color: var(--muted); line-height: 1.5; font-size: .9rem; }
+.error { color: #983d2d; line-height: 1.5; }
+.error:empty { display: none; }
+.editor { border-top: 1px solid var(--ink); padding-top: 2.5rem; }
+.editor_actions { margin: 1rem 0 2rem; }
+@media (max-width: 600px) { .nav { align-items: flex-start; flex-direction: column; } .nav_links { gap: .75rem 1.1rem; } .page_heading { align-items: flex-start; flex-direction: column; gap: 1rem; } .site_footer { align-items: flex-start; flex-direction: column; } }

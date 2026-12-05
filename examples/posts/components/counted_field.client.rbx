@@ -1,3 +1,5 @@
+import_css "./counted_field.module.css", as: CountedFieldStyles
+
 class CountedField
   def initialize(text = "")
     @text = text
@@ -15,7 +17,7 @@ class CountedField
   def render(name:, caption: "", multiline: false)
     caption = name if caption.empty?
     field = multiline ? render_textarea(name) : render_input(name)
-    <p>
+    <p class={CountedFieldStyles.field}>
       <label>{caption} {field}</label>
       <output aria-live="polite" aria-label={"#{caption} character count"}>{label}</output>
     </p>

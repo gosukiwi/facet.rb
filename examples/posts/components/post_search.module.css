@@ -1,0 +1,6 @@
+.field { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin: 2.5rem 0; }
+.field label { flex: 1 1 16rem; }
+.field p, .field ul { flex-basis: 100%; margin: 0; }
+.field ul { list-style: none; padding: 0; }
+.field li a { display: block; padding: .5rem 0; }
+.field p:empty, .field ul:empty { display: none; }
