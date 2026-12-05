@@ -9,7 +9,8 @@ native executable and its browser components to WebAssembly. See the
 
 ```text
 examples/posts/
-  application.rb                    # Wire database, repositories, and operations
+  spin.toml                        # Declare the app's Spinel dependencies
+  application.rb                    # Read app configuration and wire operations
   app/
     layout.rbx                      # Shared page layout
     page.rbx                        # GET /
@@ -55,9 +56,13 @@ browser. The `.shared.rb` suffix is a convention today.
   an operation to validate input, then a repository to persist it with
   bound SQL parameters. It returns JSON to the enhanced form. A native
   submission gets a redirect on success or the form HTML on validation failure.
-- A plain Ruby `route.rb` can define `self.get(operations, params)` or
-  `self.post(operations, params, form)` in a named module. Both return a
-  `Response`. `params` contains the dynamic path segments. POST requests
+- A plain Ruby `route.rb` can `require "facet"` and define
+  `self.get(operations, params, request)` or
+  `self.post(operations, params, form, request)` in a named module. The final
+  `Request` argument is optional. It exposes methods such as
+  `request.accepts_json?` and `request.cookie("session")`. Return a
+  `Response` using `Response.html`, `Response.text`, `Response.json` or
+  `Response.redirect`. `params` contains the dynamic path segments. POST requests
   use URL-encoded form data. `/api/posts` shows both methods with JSON
   responses. A page can supply GET at the same URL where `route.rb` supplies
   POST. The build rejects duplicate handlers for a method.
@@ -88,41 +93,55 @@ adapts Spinel's C interface to WebAssembly exports. The JavaScript file in
 the same directory listens for browser events, passes UTF-8 bytes to Wasm,
 and updates the page. Both are shared framework source.
 
-## Build and run the example
+## Install Facet and run the example
 
-You need CRuby 3.4+ for the build and migration steps, the SQLite Ruby gem,
-Node.js with npm, a C toolchain,
-SQLite development headers, and [WASI SDK 34](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-34).
-Build the pinned Spinel release once:
+The Facet CLI archive targets Apple Silicon macOS. Install Apple's Command
+Line Tools and [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29)
+with its WASI runtime. Put both `spinel` and `spin` on `PATH`. The Facet CLI
+archive supplies its own Ruby, database gems, browser libraries, and cross
+compiler. See [packaging the CLI](docs/distribution.md) for how to create
+the archive from source.
 
 ```sh
-git clone --depth 1 --branch 2026.11.29 https://github.com/matz/spinel.git /path/to/spinel
-export SPINEL_DIR=/path/to/spinel
-export WASI_SDK=/path/to/wasi-sdk
-make -C "$SPINEL_DIR" deps
-make -C "$SPINEL_DIR" -j4
-make -C "$SPINEL_DIR" -j4 wasm-rt
+mkdir -p "$HOME/.local/opt"
+tar -xzf facet-0.1.0-arm64-darwin.tar.gz -C "$HOME/.local/opt"
+export PATH="$HOME/.local/opt/facet-0.1.0-arm64-darwin/bin:$PATH"
+facet --help
 ```
 
-From the framework checkout:
+Copy `examples/posts/` to an app directory of your choice, excluding generated
+`build/` output. In the copied app's `spin.toml`, set `dependencies.facet.path`
+to the absolute path printed by `facet runtime-path`. Keep the `pg`
+dependency and run these commands from the copied app's directory.
 
 ```sh
-gem install sqlite3
-npm ci
-bin/migrate examples/posts
-bin/build examples/posts
-examples/posts/build/server
+spin lock
+facet migrate
+facet build
+./build/server
 ```
 
 Open [the posts page](http://127.0.0.1:3000/posts). Create an author account
 from the navigation, then open **Your posts**. Type in the title and body fields
 to see the independent Ruby counters. Submit to create a private draft.
-The server takes an optional port and SQLite path, in that order. The default
-database is `examples/posts/build/app.sqlite3`.
+The local server takes an optional port and database, in that order.
+
+### App configuration
+
+The app owns its `spin.toml`, `spin.lock`, migrations, and `application.rb`.
+The manifest declares native dependencies. The app's `Application.operations`
+method reads its configuration and wires repositories and operations.
+For the posts app, both the local executable and `facet migrate` choose
+the database from an explicit argument, then `FACET_DATABASE`, then
+`build/app.sqlite3`. `facet dev` inherits `FACET_DATABASE` and shares the
+local default. Use a `postgresql://` or `postgres://` URL for PostgreSQL.
+Production requires `FACET_DATABASE` and the HTTP settings in the release
+example below.
 
 ### Database migrations
 
-Run `bin/migrate APP [database]` before starting an app. The command applies
+Run `facet migrate [database]` in the app directory before building or starting
+the app. The command applies
 the app's `migrations/NUMBER_name.sql` files in numeric order to a SQLite
 database. Each file has a unique version number. The runner records a
 successful file's version in `facet_schema_migrations` in the same transaction
@@ -131,12 +150,13 @@ the runner rolls back that file and stops. Fix that file and rerun the command
 to continue. Add a new numbered file for each subsequent schema change.
 The runner manages transactions for migration SQL.
 
-The database defaults to `APP/build/app.sqlite3`. To keep data outside
-`build/`, pass the same SQLite path to the migration command and the server.
+For PostgreSQL, a file with the same name under `migrations/postgresql/` takes
+precedence over the SQLite migration. To keep data outside `build/`, set
+`FACET_DATABASE` or pass the same path to the migration command and server.
 
 ```sh
-bin/migrate examples/posts /path/to/posts.sqlite3
-examples/posts/build/server 3000 /path/to/posts.sqlite3
+facet migrate /path/to/posts.sqlite3
+./build/server 3000 /path/to/posts.sqlite3
 ```
 
 Start the publishing example with a fresh database. Posts from earlier
@@ -145,7 +165,7 @@ if the migration reports existing posts.
 
 ### Build output
 
-`bin/build` accepts an application directory and defaults to the posts example.
+`facet build` builds the app in the current directory.
 Each app's `build/` contains generated Ruby and C, compiled executables and
 Wasm, and copies of browser runtime assets. The HTTP adapter binds to
 `127.0.0.1` and handles one connection at a time. Spinel emits warnings from
@@ -154,23 +174,22 @@ loading, outside the SQLite features used by the example.
 
 ## Framework tests
 
-Run `bin/test` with Node.js 20+, CRuby, Minitest, and the SQLite Ruby gem
-(`gem install minitest sqlite3`).
+From a framework checkout with Node.js 20+ and CRuby 3.4+, run
+`bundle install` and `bundle exec bin/test`.
 The suite uses temporary app fixtures to exercise RBX compilation, route
 generation, HTTP request handling, client instance state, and migrations. It runs without building Spinel,
 installing the WASI SDK, or starting the example app.
-With `SPINEL_DIR` and `WASI_SDK` set and npm dependencies installed, the suite
+With `SPINEL_DIR` and `WASI_SDK` set and `npm ci` complete, the suite
 also checks WASM reuse and invalidation with the pinned toolchain.
 
 ## Development server
 
-With the same toolchain configured, run `bin/migrate examples/posts` followed by
-`bin/dev examples/posts` and open
+From the app directory, run `facet migrate` followed by `facet dev` and open
 `http://127.0.0.1:3000/posts`. Saving Ruby, RBX, JavaScript, or C source
 rebuilds the app and refreshes the page. Compilation errors appear in the
 terminal while the previous build continues serving. Refreshing resets browser
 component state. The example uses the same database across rebuilds.
-An optional port and application arguments follow the app directory.
+Run `facet dev 4000` to select a different port.
 
 In development, `Application.operations(build, args)` receives the app’s
 stable `build/` directory so databases and other local data survive rebuilds.
@@ -204,12 +223,15 @@ a draft with `POST /api/posts`. To modify a post, send `action=edit`,
 and editing accept the URL-encoded fields `title` and `body`. Mutations
 use the author's session cookie and the app's same-origin POST check.
 
-To try the workflow with sample content, create a disposable database:
+The source example's seed and test scripts are for development and use the
+checkout's Gemfile. Run `bundle install` from the framework checkout, put
+`facet` on `PATH`, and run the commands below from `examples/posts`.
+To try the workflow with sample content, create a disposable database.
 
 ```sh
 demo=$(mktemp -d)
-examples/posts/bin/seed-demo "$demo/posts.sqlite3"
-examples/posts/build/server 3000 "$demo/posts.sqlite3"
+bundle exec bin/seed-demo "$demo/posts.sqlite3"
+./build/server 3000 "$demo/posts.sqlite3"
 ```
 
 The seed command creates one published post and one private draft. It prints
@@ -219,7 +241,7 @@ The target path must be new.
 Run the example checks after building the native server:
 
 ```sh
-ruby -Iexamples/posts/test -e 'Dir["examples/posts/test/*_test.rb"].sort.each { |file| require_relative file }'
+bundle exec ruby -Itest -e 'Dir["test/*_test.rb"].sort.each { |file| require_relative file }'
 ```
 
 The HTTP test starts the compiled server against a fresh temporary database
@@ -231,17 +253,15 @@ The posts executable supports SQLite and PostgreSQL. The native PostgreSQL
 driver is the published Spinel `pg` package declared in
 [`examples/posts/spin.toml`](examples/posts/spin.toml) and pinned in
 [`examples/posts/spin.lock`](examples/posts/spin.lock).
-Build the release with the Spinel and WASI environment described above.
-Install the pg gem alongside sqlite3 for the PostgreSQL migration command.
+Run these commands from the posts app directory.
 
 ```sh
-gem install sqlite3 pg
-bin/build examples/posts
 export FACET_ENV=production FACET_BIND=127.0.0.1 FACET_PORT=3000
 export FACET_ORIGIN=http://127.0.0.1:3000
-export FACET_DATABASE="$PWD/examples/posts/build/app.sqlite3"
-bin/migrate examples/posts "$FACET_DATABASE"
-examples/posts/build/server
+export FACET_DATABASE="$PWD/posts.sqlite3"
+facet migrate
+facet build
+./build/server
 ```
 
 Open `http://127.0.0.1:3000/health` for a liveness check. The release logs the
@@ -257,8 +277,8 @@ podman run -d --name facet-posts-pg -p 127.0.0.1:5433:5432 \
   -e POSTGRES_PASSWORD=localtest -e POSTGRES_DB=facet_posts postgres:17
 until podman exec facet-posts-pg pg_isready -U postgres; do sleep 1; done
 export FACET_DATABASE=postgresql://postgres:localtest@127.0.0.1:5433/facet_posts
-bin/migrate examples/posts "$FACET_DATABASE"
-examples/posts/build/server
+facet migrate
+./build/server
 ```
 
 For a TLS-terminating reverse proxy, set `FACET_ORIGIN` to its exact public
@@ -268,15 +288,16 @@ HTTP backend. An HTTPS public origin enables Secure on cookies. Forwarded
 headers cannot select the public origin. The bundled database driver uses
 plain TCP and targets a trusted local PostgreSQL connection.
 
-Run the same HTTP workflow against each backend. The PostgreSQL test creates
-and removes a separate database per test and needs a role with CREATEDB.
+Run the same HTTP workflow against each backend. The PostgreSQL tests use the
+pg gem in the test process. They create and remove a separate database per
+test and need a role with CREATEDB.
 
 ```sh
-ruby examples/posts/test/posts_http_test.rb
+bundle exec ruby test/posts_http_test.rb
 FACET_TEST_PG_URL=postgresql://postgres:localtest@127.0.0.1:5433/postgres \
-  ruby examples/posts/test/posts_http_test.rb
+  bundle exec ruby test/posts_http_test.rb
 FACET_TEST_PG_URL=postgresql://postgres:localtest@127.0.0.1:5433/postgres \
-  ruby examples/posts/test/postgres_migrations_test.rb
+  bundle exec ruby test/postgres_migrations_test.rb
 ```
 
 When finished with the disposable test container, run `podman rm -f facet-posts-pg`.

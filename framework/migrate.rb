@@ -1,5 +1,4 @@
 require "fileutils"
-require "sqlite3"
 
 module Facet
   class Migrate
@@ -12,11 +11,13 @@ module Facet
     end
 
     def run
+      raise "FACET_DATABASE must name a database" if @database == ""
       migrations = migration_files
       if @database&.start_with?("postgresql://", "postgres://")
         require_relative "postgres_migrate"
         return PostgresMigrate.run(@database, migrations)
       end
+      require "sqlite3"
       database = @database || File.join(@app, "build", "app.sqlite3")
       FileUtils.mkdir_p(File.dirname(database)) if @database.nil?
 

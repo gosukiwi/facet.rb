@@ -95,6 +95,7 @@ class BuildTest < Minitest::Test
       File.write(source, "class Badge; end")
       component = Facet::BrowserComponent.new(name, source, "Badge")
       build = Facet::Build.new(root, {"SPINEL_DIR" => root, "WASI_SDK" => root})
+      host = File.expand_path("../framework/browser/host.c", __dir__)
       generated_c = "first"
       links = 0
       link_fails = false
@@ -111,27 +112,27 @@ class BuildTest < Minitest::Test
       end
       cache = File.join(root, "cache")
       wasm = File.join(root, "assets/client/#{name}.wasm")
-      build.send(:compile_client, root, component, [], cache)
+      build.send(:compile_client, root, component, [], host, cache)
       File.unlink(wasm)
-      build.send(:compile_client, root, component, [], cache)
+      build.send(:compile_client, root, component, [], host, cache)
       assert_equal 1, links
       assert_equal "first", File.read(wasm)
       generated_c = "second"
       link_fails = true
-      assert_raises(RuntimeError) { build.send(:compile_client, root, component, [], cache) }
+      assert_raises(RuntimeError) { build.send(:compile_client, root, component, [], host, cache) }
       link_fails = false
       generated_c = "first"
-      build.send(:compile_client, root, component, [], cache)
+      build.send(:compile_client, root, component, [], host, cache)
       assert_equal 2, links
       assert_equal "first", File.read(wasm)
 
       generated_c = "second"
-      build.send(:compile_client, root, component, [], cache)
+      build.send(:compile_client, root, component, [], host, cache)
       assert_equal 3, links
       assert_equal "second", File.read(wasm)
 
       generated_c = "first"
-      build.send(:compile_client, root, component, [], cache)
+      build.send(:compile_client, root, component, [], host, cache)
       assert_equal 4, links
       assert_equal "first", File.read(wasm)
     end
@@ -272,9 +273,12 @@ class BuildTest < Minitest::Test
   def test_publication_keeps_a_complete_browser_build_after_rename_failure_or_sigterm
     Dir.mktmpdir do |root|
       FileUtils.cp_r(File.expand_path("../framework", __dir__), root)
-      write_stub_spin(File.join(root, "app"), File.join(root, "toolchain"), "--strict-require -I #{File.join(root, 'framework')} --link native.o")
-      write(root, "node_modules/@bjorn3/browser_wasi_shim/dist/index.js", "shim")
-      write(root, "node_modules/morphdom/dist/morphdom-esm.js", "morphdom")
+      runtime = File.join(root, "declared runtime")
+      FileUtils.cp_r(File.expand_path("../framework", __dir__), runtime)
+      write_stub_spin(File.join(root, "app"), File.join(root, "toolchain"), "--strict-require -I #{runtime} --link native.o")
+      write(runtime, "browser/vendor/wasi/index.js", "shim")
+      write(runtime, "browser/vendor/morphdom.js", "morphdom")
+      write(runtime, "browser/runtime.js", "// Declared runtime")
       write(root, "app/client/counter.client.rbx", "class Counter\n  def render\n    <p>Counter</p>\n  end\nend\n")
       write(root, "app/app/page.rbx", "require_relative \"../client/counter.client.rbx\"\nmodule Page\n  def self.render(operations, params)\n    <p>First</p>\n  end\nend\n")
       write(root, "toolchain/spinel", <<~SCRIPT)
@@ -291,7 +295,7 @@ class BuildTest < Minitest::Test
       SCRIPT
       write(root, "toolchain/bin/clang", <<~SCRIPT)
         #!#{RbConfig.ruby}
-        package = File.expand_path("packages/sample_wasi_noexc.o", ENV.fetch("SPINEL_DIR"))
+        package = File.expand_path("packages/sample_wasi_noexc.o", File.realpath(ENV.fetch("SPINEL_DIR")))
         abort "missing WASI package" unless ARGV.include?(package)
         File.write(ARGV.last, "wasm " + ENV.fetch("REVISION"))
       SCRIPT
@@ -303,6 +307,7 @@ class BuildTest < Minitest::Test
       assert_equal "server first", File.read(File.join(output, "server"))
       assert_equal "wasm first", File.read(File.join(output, "assets/client/counter.wasm"))
       assert_equal "shim", File.read(File.join(output, "assets/wasi/index.js"))
+      assert_equal "// Declared runtime", File.read(File.join(output, "assets/facet.js"))
       write(root, "app/build/posts.sqlite3", "data")
       artifacts = Dir.glob("**/*", base: output).select { |path| File.file?(File.join(output, path)) }
       before = artifacts.to_h { |path| [path, File.binread(File.join(output, path))] }

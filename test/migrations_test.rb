@@ -5,7 +5,7 @@ require "sqlite3"
 require "tmpdir"
 
 class MigrationsTest < Minitest::Test
-  COMMAND = File.expand_path("../bin/migrate", __dir__)
+  COMMAND = File.expand_path("../bin/facet", __dir__)
 
   def setup
     @app = Dir.mktmpdir("facet-migrations-")
@@ -78,7 +78,7 @@ class MigrationsTest < Minitest::Test
     SQL
 
     commands = 2.times.map do
-      Open3.popen2e(RbConfig.ruby, COMMAND, @app, @database)
+      Open3.popen2e(COMMAND, "migrate", @database, chdir: @app)
     end
     commands.each do |input, output, child|
       input.close
@@ -103,13 +103,28 @@ class MigrationsTest < Minitest::Test
     SQLite3::Database.new(legacy_path) { |db| db.execute("CREATE TABLE legacy (title TEXT)") }
     File.write(File.join(app, "migrations", "1_create_posts.sql"), "CREATE TABLE posts (title TEXT);")
 
-    _output, error, status = Open3.capture3(RbConfig.ruby, COMMAND, app)
+    _output, error, status = Open3.capture3({"FACET_DATABASE" => nil}, COMMAND, "migrate", chdir: app)
     assert status.success?, error
     SQLite3::Database.new(File.join(build, "app.sqlite3")) do |db|
       assert_equal "posts", db.get_first_value("SELECT name FROM sqlite_master WHERE name = 'posts'")
     end
     SQLite3::Database.new(legacy_path) do |db|
       assert_equal [["legacy"]], db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    end
+  end
+
+  def test_explicit_database_overrides_environment_in_external_app
+    write_migration("1_create_posts.sql", "CREATE TABLE posts (title TEXT);")
+    env = {"FACET_DATABASE" => "configured.sqlite3"}
+    _output, error, status = Open3.capture3(env, COMMAND, "migrate", "explicit database.sqlite3", chdir: @app)
+    assert status.success?, error
+    refute File.exist?(File.join(@app, "configured.sqlite3"))
+    _output, error, status = Open3.capture3(env, COMMAND, "migrate", chdir: @app)
+    assert status.success?, error
+    ["explicit database.sqlite3", "configured.sqlite3"].each do |path|
+      SQLite3::Database.new(File.join(@app, path), readonly: true) do |db|
+        assert_equal "posts", db.get_first_value("SELECT name FROM sqlite_master WHERE name = 'posts'")
+      end
     end
   end
 
@@ -125,6 +140,6 @@ class MigrationsTest < Minitest::Test
   end
 
   def run_migrations
-    Open3.capture3(RbConfig.ruby, COMMAND, @app, @database)
+    Open3.capture3(COMMAND, "migrate", @database, chdir: @app)
   end
 end

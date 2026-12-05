@@ -12,7 +12,7 @@ module Application
     path = if ENV.fetch("FACET_ENV", "") == "production"
       ENV.fetch("FACET_DATABASE")
     else
-      args.fetch(0, File.join(build, "app.sqlite3"))
+      args.fetch(0, ENV.fetch("FACET_DATABASE", File.join(build, "app.sqlite3")))
     end
     operations_for_database(path)
   end

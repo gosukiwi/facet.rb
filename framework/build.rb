@@ -16,11 +16,17 @@ module Facet
 
     def initialize(app, env = ENV)
       @app = File.realpath(app)
-      @spinel_dir = File.expand_path(env.fetch("SPINEL_DIR"))
-      @spinel = File.join(@spinel_dir, "spinel")
-      @spin = File.join(@spinel_dir, "spin")
-      @spin = File.join(@spinel_dir, "bin", "spin") unless File.executable?(@spin)
-      @sdk = env["WASI_SDK"]
+      if (override = env["SPINEL_DIR"])
+        @spinel_dir = File.realpath(override)
+        @spinel = File.join(@spinel_dir, "spinel")
+        @spin = File.join(@spinel_dir, "spin")
+        @spin = File.join(@spinel_dir, "bin", "spin") unless File.executable?(@spin)
+      else
+        @spinel = installed_command("spinel", env)
+        @spin = installed_command("spin", env)
+        @spinel_dir = File.dirname(File.realpath(@spinel))
+      end
+      @sdk = File.expand_path(env.fetch("WASI_SDK", File.join(ROOT, "libexec/wasi-sdk")))
     end
 
     def run(output = File.join(@app, "build"), dev_version: nil, cache: nil)
@@ -41,6 +47,15 @@ module Facet
     end
 
     private
+
+    def installed_command(name, env)
+      path = env.fetch("PATH", "").split(File::PATH_SEPARATOR, -1).lazy.map do |directory|
+        File.expand_path(name, directory.empty? ? "." : directory)
+      end.find { |candidate| File.file?(candidate) && File.executable?(candidate) }
+      raise "Install Spinel with #{name} on PATH or set SPINEL_DIR" unless path
+
+      path
+    end
 
     def publish(stage, output)
       previous = Dir.mktmpdir(".facet-previous-", File.dirname(output))
@@ -99,21 +114,39 @@ module Facet
       raise "Spinel did not write the server executable" unless File.file?(File.join(stage, "server"))
       return if components.empty?
 
-      raise "Set WASI_SDK to the WASI SDK 34 directory" unless @sdk
-      shim = File.join(ROOT, "node_modules/@bjorn3/browser_wasi_shim/dist")
-      raise "Run npm ci to install the WASI shim" unless File.directory?(shim)
-      assets = File.join(stage, "assets")
-      FileUtils.mkdir_p([File.join(assets, "client"), File.join(assets, "wasi")])
       # Spin's link flags contain native objects. WASI only shares the Ruby load paths.
       includes = packages.each_cons(2).select { |flag, _path| flag == "-I" }.flatten
-      components.each { |component| compile_client(stage, component, includes, cache) }
-      FileUtils.cp(File.join(__dir__, "browser/component_request.mjs"), assets)
-      FileUtils.cp(File.join(__dir__, "browser/runtime.js"), File.join(assets, "facet.js"))
-      FileUtils.cp(File.join(ROOT, "node_modules/morphdom/dist/morphdom-esm.js"), File.join(assets, "morphdom.js"))
+      runtime = includes.each_slice(2).map(&:last).find { |path| File.file?(File.join(path, "facet/browser.rb")) }
+      raise "The app's Facet package must provide facet/browser" unless runtime
+
+      browser = File.join(runtime, "browser")
+      assets = File.join(stage, "assets")
+      copy_browser_assets(browser, assets)
+      raise "Set WASI_SDK to the WASI SDK 34 directory" unless File.executable?(File.join(@sdk, "bin/clang"))
+
+      host = File.join(browser, "host.c")
+      components.each { |component| compile_client(stage, component, includes, host, cache) }
+    end
+
+    def copy_browser_assets(browser, assets)
+      vendor = File.join(browser, "vendor")
+      shim = File.join(vendor, "wasi")
+      morphdom = File.join(vendor, "morphdom.js")
+      unless File.directory?(vendor)
+        modules = File.expand_path("../../node_modules", browser)
+        shim = File.join(modules, "@bjorn3/browser_wasi_shim/dist")
+        morphdom = File.join(modules, "morphdom/dist/morphdom-esm.js")
+      end
+      raise "Missing browser assets in the declared Facet package. Run npm ci for a source checkout." unless File.file?(File.join(shim, "index.js")) && File.file?(morphdom)
+
+      FileUtils.mkdir_p([File.join(assets, "client"), File.join(assets, "wasi")])
+      FileUtils.cp(File.join(browser, "component_request.mjs"), assets)
+      FileUtils.cp(File.join(browser, "runtime.js"), File.join(assets, "facet.js"))
+      FileUtils.cp(morphdom, File.join(assets, "morphdom.js"))
       FileUtils.cp(Dir[File.join(shim, "*.js")], File.join(assets, "wasi"))
     end
 
-    def compile_client(stage, browser_component, includes, cache)
+    def compile_client(stage, browser_component, includes, host, cache)
       name = browser_component.name
       directory = File.join(stage, "generated/client", name)
       FileUtils.mkdir_p(directory)
@@ -127,7 +160,6 @@ module Facet
       objects = packages.map { |package| File.join(@spinel_dir, "#{package}_wasi_noexc.o") }
       lib = File.join(@spinel_dir, "lib")
       wasm = File.join(stage, "assets/client/#{name}.wasm")
-      host = File.join(__dir__, "browser/host.c")
       runtime = File.join(lib, "wasm32-wasi/libspinel_rt_noexc.a")
       if cache
         # Spinel has already resolved transitive Ruby imports into this C/header pair.

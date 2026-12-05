@@ -5,29 +5,29 @@ require "socket"
 require "open3"
 require_relative "disposable_database"
 require "sqlite3"
-require_relative "../../../framework/migrate"
 
 class PostsHTTPTest < Minitest::Test
   include DisposableDatabase
 
   APP = File.expand_path("..", __dir__)
+  SERVER = File.join(APP, "build/server")
 
   def test_production_requires_an_explicit_bind_address
-    skip "Build the posts app first" unless File.executable?(File.join(APP, "build/server"))
+    skip "Build the posts app first" unless File.executable?(SERVER)
     TCPServer.open("127.0.0.1", 0) do |reserved|
       env = {"FACET_ENV" => "production", "FACET_BIND" => "", "FACET_PORT" => reserved.addr[1].to_s,
              "FACET_ORIGIN" => "https://authors.example", "FACET_DATABASE" => ":memory:"}
-      output, status = Open3.capture2e(env, File.join(APP, "build/server"))
+      output, status = Open3.capture2e(env, [SERVER, SERVER])
       refute status.success?
       assert_includes output, "FACET_BIND"
     end
   end
 
   def test_account_workflow_across_independent_clients_and_restart
-    skip "Build the posts app first" unless File.executable?(File.join(APP, "build/server"))
+    skip "Build the posts app first" unless File.executable?(SERVER)
     with_database do |database|
       @database = database
-      Facet::Migrate.new(APP, @database).run
+      migrate_database
       start_server
       assert_equal "ok", get("/health?private=log-secret").body
       assert_equal "404", get("/__facet/version").code
@@ -67,10 +67,10 @@ class PostsHTTPTest < Minitest::Test
   end
 
   def test_native_draft_workflow_and_public_read_boundaries
-    skip "Build the posts app first" unless File.executable?(File.join(APP, "build/server"))
+    skip "Build the posts app first" unless File.executable?(SERVER)
     with_database do |database|
       @database = database
-      Facet::Migrate.new(APP, @database).run
+      migrate_database
       start_server
       owner = authenticate("/signup", "owner@example.org", "correct horse").fetch("Set-Cookie").split(";").first
       other = authenticate("/signup", "other@example.org", "correct horse").fetch("Set-Cookie").split(";").first
@@ -139,12 +139,17 @@ class PostsHTTPTest < Minitest::Test
 
   private
 
+  def migrate_database
+    output, status = Open3.capture2e("facet", "migrate", @database, chdir: APP)
+    assert status.success?, output
+  end
+
   def start_server
     @port = TCPServer.open("127.0.0.1", 0) { |socket| socket.addr[1] }
     @origin = "https://authors.example"
     env = {"FACET_ENV" => "production", "FACET_BIND" => "127.0.0.1", "FACET_PORT" => @port.to_s,
            "FACET_ORIGIN" => @origin, "FACET_DATABASE" => @database}
-    @server = IO.popen([env, File.join(APP, "build/server")], err: [:child, :out])
+    @server = IO.popen([env, [SERVER, SERVER]], err: [:child, :out])
     assert_equal "Facet.rb at #{@origin}", @server.readline.chomp
   end
 

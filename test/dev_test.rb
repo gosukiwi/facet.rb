@@ -9,7 +9,7 @@ class DevTest < Minitest::Test
   def test_dangling_source_symlink_does_not_stall_snapshot
     Dir.mktmpdir do |app|
       File.symlink("missing.rb", File.join(app, "broken.rb"))
-      dev = Facet::Dev.new(app, 3000, [])
+      dev = Facet::Dev.new(app, 3000)
       snapshot = Timeout.timeout(2) { dev.snapshot }
       refute_includes snapshot.keys, File.join(app, "broken.rb")
     end
@@ -17,7 +17,7 @@ class DevTest < Minitest::Test
 
   def test_dev_cli_rejects_port_zero_with_clear_error
     Dir.mktmpdir do |app|
-      _out, err, status = Open3.capture3(RbConfig.ruby, File.expand_path("../bin/dev", __dir__), app, "0")
+      _out, err, status = Open3.capture3(File.expand_path("../bin/facet", __dir__), "dev", "0", chdir: app)
       refute status.success?
       assert_includes err, "port must be between 1 and 65535"
     end
@@ -30,7 +30,7 @@ class DevTest < Minitest::Test
       Dir.mkdir(app)
       source = File.join(File.realpath(app), "application.rb")
       File.write(source, "module Application; end")
-      dev = Facet::Dev.new(app, 3000, [])
+      dev = Facet::Dev.new(app, 3000)
       initial = dev.snapshot
 
       File.rename(app, moved)
@@ -44,7 +44,7 @@ class DevTest < Minitest::Test
     Dir.mktmpdir do |root|
       app = File.join(root, "app")
       Dir.mkdir(app)
-      dev = Facet::Dev.new(app, 3000, [])
+      dev = Facet::Dev.new(app, 3000)
       dev.define_singleton_method(:snapshot) do
         File.rename(app, File.join(root, "moved"))
         shutdown
@@ -57,7 +57,7 @@ class DevTest < Minitest::Test
 
   def test_watches_app_sources_and_ignores_build_output_and_data
     Dir.mktmpdir do |app|
-      dev = Facet::Dev.new(app, 3000, [])
+      dev = Facet::Dev.new(app, 3000)
       initial = dev.snapshot
       FileUtils.mkdir_p(File.join(app, "build"))
       File.write(File.join(app, "build/server.rb"), "generated")
@@ -81,7 +81,7 @@ class DevTest < Minitest::Test
       artifacts = File.join(app, "artifacts")
       Dir.mkdir(artifacts)
       File.symlink("artifacts", File.join(app, "build"))
-      dev = Facet::Dev.new(app, 3000, [])
+      dev = Facet::Dev.new(app, 3000)
       before = dev.snapshot
 
       File.write(File.join(artifacts, "server.rb"), "generated")
@@ -103,7 +103,7 @@ class DevTest < Minitest::Test
       source_link = File.join(app, "label.rb")
       File.symlink("first", directory_link)
       File.symlink("first/label.rb", source_link)
-      dev = Facet::Dev.new(app, 3000, [])
+      dev = Facet::Dev.new(app, 3000)
       before = dev.snapshot
 
       File.unlink(directory_link)
@@ -124,7 +124,7 @@ class DevTest < Minitest::Test
       FileUtils.mkdir_p([app, shared])
       File.symlink(shared, File.join(app, "components"))
       File.symlink(app, File.join(shared, "back"))
-      watcher = Facet::Dev.new(app, 3000, [])
+      watcher = Facet::Dev.new(app, 3000)
       before = watcher.snapshot
       File.write(File.join(shared, "label.rb"), "module Label; end")
       after = Timeout.timeout(2) { watcher.snapshot }
@@ -137,7 +137,7 @@ class DevTest < Minitest::Test
       imported = File.join(app, ".components", "count.client.rbx")
       FileUtils.mkdir_p(File.dirname(imported))
       File.write(imported, "component")
-      dev = Facet::Dev.new(app, 3000, [])
+      dev = Facet::Dev.new(app, 3000)
 
       assert_includes dev.snapshot.keys, File.realpath(imported)
     end
@@ -169,9 +169,9 @@ class DevTest < Minitest::Test
       write_stub_compiler(root)
       port = available_port
       env = {"SPINEL_DIR" => root, "FIXTURE_STARTUP" => startup}
-      command = [RbConfig.ruby, File.expand_path("../bin/dev", __dir__), app, port.to_s]
+      command = [File.expand_path("../bin/facet", __dir__), "dev", port.to_s]
 
-      Open3.popen2e(env, *command) do |input, log, dev|
+      Open3.popen2e(env, *command, chdir: app) do |input, log, dev|
         input.close
         begin
           assert_match(/Rebuilt in/, next_build_result(log))
