@@ -289,6 +289,31 @@ class BuildTest < Minitest::Test
     end
   end
 
+  def test_compiled_operation_uses_the_pinned_sqlite_engine
+    skip "Set SPINEL_DIR and FACET_SQLITE_LIBDIR to run the pinned SQLite link test" unless ENV["SPINEL_DIR"] && ENV["FACET_SQLITE_LIBDIR"]
+
+    Dir.mktmpdir do |app|
+      write(app, "spin.toml", "[package]\nname = \"sqlite-link-fixture\"\n")
+      write(app, "operation.rb", <<~RUBY)
+        require "sqlite3"
+
+        db = SQLite3::Database.new(":memory:")
+        puts db.get_first_value("SELECT sqlite_version()")
+        puts db.get_first_value("SELECT sqlite_source_id()")
+        db.close
+      RUBY
+      executable = File.join(app, "operation")
+      Facet::Build.new(app).compile_operation_test(File.join(app, "operation.rb"), executable)
+
+      output, status = Open3.capture2e(executable)
+      assert status.success?, output
+      assert_equal [
+        "3.54.1",
+        "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76"
+      ], output.lines(chomp: true)
+    end
+  end
+
   def test_operation_build_uses_configured_sqlite_archive_directory_before_package_paths
     Dir.mktmpdir do |root|
       write_stub_spin(root, root, "--strict-require --link -L/vendor")
