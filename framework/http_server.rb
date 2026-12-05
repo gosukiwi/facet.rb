@@ -29,6 +29,7 @@ module HTTP
           write(build, origin, operations, dev_version, production)
         end
       elsif bytes.is_a?(String)
+        @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TIMEOUT if @input.empty? && !bytes.empty?
         @input.append(bytes)
         prepare(build, origin, operations, dev_version, production)
         write(build, origin, operations, dev_version, production) if writing?
@@ -116,18 +117,18 @@ module HTTP
       ready[0].each do |socket|
         fd = socket.fileno
         if fd == listener_fd
-          accept_connection(listener, connections, build, origin, operations, dev_version, production, now)
+          accept_connection(listener, connections, build, origin, operations, dev_version, production)
         else
           connections.fetch(fd).read(build, origin, operations, dev_version, production)
         end
       end
     end
   end
-  def self.accept_connection(listener, connections, build, origin, operations, dev_version, production, now)
+  def self.accept_connection(listener, connections, build, origin, operations, dev_version, production)
     client = listener.accept_nonblock(exception: false)
     return if client == :wait_readable
 
-    connection = Connection.new(client, origin, now)
+    connection = Connection.new(client, origin, Process.clock_gettime(Process::CLOCK_MONOTONIC))
     connections[client.fileno] = connection
     connection.read(build, origin, operations, dev_version, production)
   rescue Errno::ECONNABORTED, Errno::ECONNRESET

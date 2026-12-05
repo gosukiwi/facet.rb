@@ -278,7 +278,71 @@ class HTTPTest < Minitest::Test
     end
   end
 
+  def test_new_request_gets_one_completion_window_after_idle
+    server, client = Socket.pair(:UNIX, :STREAM, 0)
+    connection = HTTP::Connection.new(server, ORIGIN, 0)
+    with_clock(10.0) do
+      client.write("GET /first HTTP/1.1\r\nHost: #{HOST}\r\n\r\n")
+      connection.read(".", ORIGIN, "fixture", "", false)
+      socket_response(client)
+    end
+
+    with_clock(14.0) do
+      client.write("GET /next")
+      connection.read(".", ORIGIN, "fixture", "", false)
+      assert_equal 19.0, connection.deadline
+    end
+    with_clock(18.0) do
+      client.write(" HTTP/1.1\r\n")
+      connection.read(".", ORIGIN, "fixture", "", false)
+      assert_equal 19.0, connection.deadline
+    end
+  ensure
+    server&.close
+    client&.close
+  end
+
+  def test_pipelined_partial_request_keeps_its_existing_deadline
+    server, client = Socket.pair(:UNIX, :STREAM, 0)
+    connection = HTTP::Connection.new(server, ORIGIN, 0)
+    with_clock(10.0) do
+      client.write("GET /first HTTP/1.1\r\nHost: #{HOST}\r\n\r\nGET /next")
+      connection.read(".", ORIGIN, "fixture", "", false)
+      socket_response(client)
+    end
+    with_clock(14.0) do
+      client.write(" HTTP/1.1\r\n")
+      connection.read(".", ORIGIN, "fixture", "", false)
+      assert_equal 15.0, connection.deadline
+    end
+  ensure
+    server&.close
+    client&.close
+  end
+
+  def test_accept_sets_deadline_from_accept_time
+    server, client = Socket.pair(:UNIX, :STREAM, 0)
+    listener = Object.new
+    listener.define_singleton_method(:accept_nonblock) { |exception:| server }
+    connections = {}
+    with_clock(20.0) do
+      HTTP.accept_connection(listener, connections, ".", ORIGIN, "fixture", "", false)
+      assert_equal 25.0, connections.fetch(server.fileno).deadline
+    end
+  ensure
+    server&.close
+    client&.close
+  end
+
   private
+
+  def with_clock(now)
+    original = Process.method(:clock_gettime)
+    Process.define_singleton_method(:clock_gettime) { |_clock| now }
+    yield
+  ensure
+    Process.define_singleton_method(:clock_gettime, original)
+  end
 
   def with_server
     listener = TCPServer.new("127.0.0.1", 0)
