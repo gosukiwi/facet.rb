@@ -1,4 +1,5 @@
 require "pg"
+require_relative "postgres_config"
 
 module Facet
   module PostgresDriver
@@ -14,19 +15,21 @@ module Facet
       end
     end.freeze
 
-    def self.check_environment
+    def self.connect(config)
       # libpq has no connection option that disables looking up an ambient service.
       if ENV.key?("PGSERVICE")
-        raise RuntimeError, "Unset PGSERVICE to use a Facet PostgreSQL URL", cause: nil
+        raise PostgresConfig::AmbientServiceError, "Unset PGSERVICE to use a Facet PostgreSQL URL", cause: nil
       end
-    end
 
-    def self.connect(config)
       config.root_certificate_pem
       PG.connect(**DEFAULTS.merge(host: config.host, port: config.port, dbname: config.database,
         user: config.user, password: config.password.to_s, sslmode: config.sslmode,
         sslrootcert: config.sslrootcert || (config.sslmode == "disable" ? "" : "system"),
         gssencmode: "disable", passfile: File::NULL, sslcertmode: "disable"))
+    end
+
+    def self.row_count(_connection, result)
+      result.ntuples
     end
   end
 end

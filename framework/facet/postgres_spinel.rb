@@ -21,6 +21,10 @@ module Facet
         transport.close unless connected
       end
     end
+
+    def self.row_count(connection, result)
+      result.nfields.zero? ? connection.empty_row_count : result.ntuples
+    end
   end
 
   class PostgresClient < PgClientCore

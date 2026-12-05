@@ -2,6 +2,8 @@ require "uri"
 
 module Facet
   class PostgresConfig
+    class AmbientServiceError < RuntimeError; end
+
     attr_reader :host, :port, :database, :user, :password, :sslmode, :sslrootcert
 
     def initialize(host, port, database, user, password, sslmode, sslrootcert)

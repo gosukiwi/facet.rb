@@ -4,9 +4,7 @@ require_relative "facet/postgres_config"
 module Facet
   module PostgresMigrate
     def self.run(url, migrations)
-      config = PostgresConfig.parse(url)
-      PostgresDriver.check_environment
-      db = PostgresDriver.connect(config)
+      db = PostgresDriver.connect(PostgresConfig.parse(url))
       begin
         migrations.each do |version, path|
           override = File.join(File.dirname(path), "postgresql", File.basename(path))

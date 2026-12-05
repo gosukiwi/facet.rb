@@ -10,9 +10,10 @@ module Facet
   class Postgres
     def self.open(url)
       config = PostgresConfig.parse(url)
-      PostgresDriver.check_environment unless RUBY_ENGINE == "spinel"
       begin
         new(PostgresDriver.connect(config))
+      rescue PostgresConfig::AmbientServiceError
+        raise
       rescue StandardError
         raise RuntimeError, "Cannot open the configured PostgreSQL database", cause: nil
       end
@@ -26,13 +27,8 @@ module Facet
     def execute(sql, params = [])
       result = @connection.exec_params(sql, params.map { |value| value.nil? ? nil : value.to_s })
       column_count = result.nfields
-      row_count = if RUBY_ENGINE == "spinel" && column_count == 0
-        @connection.empty_row_count
-      else
-        result.ntuples
-      end
       rows = []
-      row_count.times do |i|
+      PostgresDriver.row_count(@connection, result).times do |i|
         row = []
         column_count.times { |j| row << result.getvalue(i, j) }
         rows << row
