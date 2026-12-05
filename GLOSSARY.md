@@ -8,6 +8,7 @@
 | Route handler | A GET or POST method in a `route.rb` module. It returns a `Response`. |
 | Dynamic segment | A directory such as `[id]` that captures part of the URL in the route parameters. |
 | Client component | A class declared in a `.client.rbx` file. It renders initial HTML on the server and handles browser events through compiled WebAssembly. Each mounted instance has its own Ruby state. |
+| Component request | A mounted client component sending a same-origin HTTP request with the response delivered to a named Ruby method. |
 | JavaScript adapter | An app-owned integration that lets a client component use a JavaScript library for part of its interface. |
 | JavaScript pin | An app's association between an import name and an exact version of a browser JavaScript dependency. |
 | Element ref | A name for an HTML element within one mounted instance of a **client component**. |
@@ -16,6 +17,8 @@
 | CLI | The `facet` executable that builds, tests, serves during development, and migrates the app in the current directory. |
 | Operation test | An app test that calls an operation directly in a native Spinel program. |
 | Route test | An app test that makes HTTP requests to the compiled app. |
+| **Session** | Server-side state associated with a client across requests. |
+| **Session store** | The app-supplied backend that persists **Sessions**. |
 | Browser session | An HTTP client with its own cookies in a route test. |
 | Migration | An app-owned, numbered SQL file. The CLI records its version when the transaction succeeds. |
 

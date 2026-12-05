@@ -42,6 +42,78 @@ class AppTest < Minitest::Test
     end
   end
 
+  def test_native_route_sessions
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+    with_app do |app|
+      write(app, "application.rb", <<~RUBY)
+        module Application
+          class Store
+            attr_reader :writes
+            def initialize; @records = {}; @writes = 0; end
+            def load(key); @records[key]; end
+            def replace(old_key, key, data, expires_at)
+              @writes += 1
+              @records.delete(old_key) if old_key
+              @records[key] = {"data" => data, "expires_at" => expires_at}
+            end
+            def update_if_active(key, changes, now)
+              @writes += 1
+              record = @records[key]
+              return unless record && record["expires_at"] > now
+              changes.each { |name, change| change[0] ? record["data"][name] = change[1] : record["data"].delete(name) }
+            end
+            def delete(key); @writes += 1; @records.delete(key); end
+          end
+          def self.operations(_build, _args); Store.new; end
+        end
+        module Application
+          class << self
+            def session_config(operations); Facet::SessionConfig.new(operations, 300); end
+          end
+        end
+      RUBY
+      write(app, "app/route.rb", <<~RUBY)
+        module Index
+          def self.get(operations, params, request)
+            session = request.session
+            user = if params["required"]
+              session.fetch("user")
+            elsif params["block"]
+              session.fetch("user") { |key| key + " guest" }
+            else
+              session.fetch("user", "guest")
+            end
+            Response.text(user + ":" + request.cookie("theme") + ":" + operations.writes.to_s)
+          rescue KeyError
+            Response.text("Required session value missing", 400)
+          end
+          def self.post(_operations, _params, form, request)
+            request.session["user"] = form["user"]
+            Response.redirect("/").with_cookie("theme=dark; Path=/")
+          end
+        end
+      RUBY
+      write(app, "test/routes/session_test.rb", <<~RUBY)
+        test "session persists across requests" do
+          author = browser_session
+          assert_equal "guest::0", author.get("/").body
+          assert_equal "user guest::0", author.get("/?block=yes").body
+          assert_equal 400, author.get("/?required=yes").status
+          assert_equal 303, author.post("/", form: {"user" => "Ada"}).status
+          assert_equal "Ada:dark:1", author.get("/").body
+          assert_equal "Ada:dark:1", author.get("/?block=yes").body
+          assert_equal "Ada:dark:1", author.get("/?required=yes").body
+          assert_equal "guest::1", browser_session.get("/").body
+          assert_equal 303, author.post("/", form: {"user" => "Bea"}).status
+          assert_equal "Bea:dark:2", author.get("/").body
+        end
+      RUBY
+      output, status = facet_test(app, "test/routes/session_test.rb")
+      assert status.success?, output
+      assert_includes output, "PASS session persists across requests"
+    end
+  end
+
   def test_runs_both_suites_and_isolates_sessions_and_database
     skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
     require "sqlite3"

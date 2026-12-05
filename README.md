@@ -60,6 +60,9 @@ end
 
 Facet passes the app's operations object and route parameters to handlers. POST handlers also receive URL-encoded form data. An optional final `Request` argument exposes cookies and content negotiation. Handlers can return HTML, text, JSON, or a redirect.
 
+Applications can opt into durable sessions by providing a store through
+`Application.session_config`. See the [session API and store contract](docs/framework.md#sessions).
+
 Server views render from their arguments. A client component ends its instance `render` method with one root tag. Facet renders it on the server, marks the root, and mounts the component in the browser with its initial props. Browser events call the component's Ruby methods and the bridge applies changed markup.
 
 ## Browser JavaScript packages

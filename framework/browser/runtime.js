@@ -1,4 +1,4 @@
-import { componentRequest } from "./component_request.mjs";
+import { componentRequest, componentTurn, jsonResponse } from "./component_request.mjs";
 import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript_adapters.mjs";
 import { commitWithFocus } from "./focus_ref.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
@@ -84,13 +84,21 @@ function mountEvents(root, signal) {
   let previous;
   let connection;
   const pendingForms = new WeakSet();
-  const dispatchGet = componentRequest(root, signal, deliver);
+  const dispatchRequest = componentRequest(root, signal, deliver);
   const adapters = javascriptAdapters(root, componentSelector, signal, dispatchPayload);
 
-  function runRequestedGet() {
+  function drainCommands() {
     const { ruby, handle } = connection;
-    const command = readOutput(ruby, ruby.request(handle));
-    if (command) dispatchGet(JSON.parse(command)).catch(console.error);
+    return readOutput(ruby, ruby.request(handle));
+  }
+
+  function dispatchCommands(command) {
+    for (const request of JSON.parse(command)) dispatchRequest(request).catch(console.error);
+  }
+
+  function runRequestedCommands() {
+    const command = drainCommands();
+    if (command) dispatchCommands(command);
   }
 
   function deliver(handler, status, body) {
@@ -100,10 +108,12 @@ function mountEvents(root, signal) {
     if (encoder.encode(payload).length > ruby.input_capacity()) {
       payload = JSON.stringify({ kind: "response", handler, status: 0, body: null });
     }
-    const pointer = ruby.update(handle, writeInput(ruby, payload));
-    const result = JSON.parse(readOutput(ruby, pointer));
-    commit(result.markup, ruby, handle, morphdom);
-    runRequestedGet();
+    const result = componentTurn(() => {
+      const pointer = ruby.update(handle, writeInput(ruby, payload));
+      const result = JSON.parse(readOutput(ruby, pointer));
+      commit(result.markup, ruby, handle, morphdom);
+      return result;
+    }, drainCommands, dispatchCommands);
     if (result.location) {
       const destination = new URL(result.location, location.href);
       if (destination.origin === location.origin) location.assign(destination);
@@ -148,9 +158,10 @@ function mountEvents(root, signal) {
 
   function dispatchPayload(payload) {
     const { ruby, handle, morphdom } = connection;
-    const pointer = ruby.update(handle, writeInput(ruby, payload));
-    commit(readOutput(ruby, pointer), ruby, handle, morphdom);
-    runRequestedGet();
+    componentTurn(() => {
+      const pointer = ruby.update(handle, writeInput(ruby, payload));
+      commit(readOutput(ruby, pointer), ruby, handle, morphdom);
+    }, drainCommands, dispatchCommands);
   }
 
   function dispatch(event) {
@@ -184,21 +195,9 @@ function mountEvents(root, signal) {
   async function submit({ form, handler, url, body }) {
     pendingForms.add(form);
     try {
-      let status = 0;
-      let responseBody = null;
-      try {
-        const response = await fetch(url, {
-          method: "POST", body, headers: { Accept: "application/json" }, redirect: "error", signal,
-        });
-        const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
-        if (type === "application/json") {
-          responseBody = await response.json();
-          status = response.status;
-        }
-      } catch (error) {
-        if (signal.aborted) return;
-        console.error(error);
-      }
+      const [status, responseBody] = await jsonResponse(
+        () => ({ url, options: { method: "POST", body } }), signal,
+      );
 
       if (signal.aborted || !form.isConnected || !ownsNativeElement(root, form)) return;
       deliver(handler, status, responseBody);
@@ -218,7 +217,7 @@ function mountEvents(root, signal) {
       ruby.unmount(handle);
       throw error;
     }
-    runRequestedGet();
+    runRequestedCommands();
     return connection;
   });
   ready.catch(console.error);

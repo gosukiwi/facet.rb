@@ -48,19 +48,37 @@ class BuildRoutes
         args = method == :get ? "operations, form.merge(#{params})" : "operations, #{params}, form"
         usual_arity = method == :get ? 2 : 3
         parameters = definition.parameters
-        if parameters && parameters.requireds.length + parameters.optionals.length + parameters.posts.length > usual_arity
-          args += ", Request.new(accept, cookies)"
+        body = if parameters && parameters.requireds.length + parameters.optionals.length + parameters.posts.length > usual_arity
+          ["request = Request.new(accept, cookies, slot.session_config)", "return request.commit_session(#{name}.#{method}(#{args}, request))"]
+        else
+          ["return #{name}.#{method}(#{args})"]
         end
-        register(routes, method.to_s.upcase, path, ["return #{name}.#{method}(#{args})"])
+        register(routes, method.to_s.upcase, path, body)
       end
     end
 
-    route_lines = [
-      "module Routes",
-      '  def self.dispatch(method, path, form, operations, accept = "", cookies = "")',
-      '    parts = Request.path_segments(path)',
-      '    return Response.text("Bad request", 400) if parts.nil?'
-    ]
+    route_lines = <<~'RUBY'.lines(chomp: true)
+      module Routes
+        class HandlerSlot
+          attr_reader :operations, :session_config
+
+          def initialize(operations, session_config)
+            @operations = operations
+            @session_config = session_config
+          end
+        end
+
+        def self.handler_slot(build, args)
+          operations = Application.operations(build, args)
+          config = Application.session_config(operations) if Application.respond_to?(:session_config)
+          HandlerSlot.new(operations, config)
+        end
+
+        def self.dispatch(method, path, form, slot, accept = "", cookies = "")
+          parts = Request.path_segments(path)
+          return Response.text("Bad request", 400) if parts.nil?
+          operations = slot.operations
+    RUBY
     ordered(routes).each do |(method, condition), (_, body)|
       route_lines << "    if method == #{method.dump} && #{condition}"
       route_lines.concat(body.map { |line| "      #{line}" })
@@ -86,7 +104,7 @@ class BuildRoutes
         #{"raise \"Production requires a release build\"" if @dev_version}
         if ENV["FACET_WORKER"] == "1"
           operations_slots = Array.new(ENV.fetch("FACET_HANDLERS_PER_WORKER").to_i) do
-            Application.operations(#{operations_build}, ARGV.drop(1))
+            Routes.handler_slot(#{operations_build}, ARGV.drop(1))
           end
           HTTP::ProductionWorker.run(Facet::BUILD_DIR, operations_slots)
         else
@@ -94,8 +112,8 @@ class BuildRoutes
         end
       else
         port = ARGV.fetch(0, "3000").to_i
-        operations = Application.operations(#{operations_build}, ARGV.drop(1))
-        HTTP.run(Facet::BUILD_DIR, port, operations#{", #{@dev_version.dump}" if @dev_version})
+        slot = Routes.handler_slot(#{operations_build}, ARGV.drop(1))
+        HTTP.run(Facet::BUILD_DIR, port, slot#{", #{@dev_version.dump}" if @dev_version})
       end
     RUBY
     File.write(File.join(@build, "server.rb"), entry)

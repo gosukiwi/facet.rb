@@ -185,28 +185,29 @@ class RBX
       until pending.empty?
         node = pending.pop
         pending.concat(node.compact_child_nodes)
-        next unless node.is_a?(Prism::CallNode) && node.name == :get
+        next unless node.is_a?(Prism::CallNode) && [:get, :post].include?(node.name)
         receiver = node.receiver
         next unless receiver.is_a?(Prism::CallNode) && receiver.name == :request &&
           receiver.arguments.nil? && (receiver.receiver.nil? || receiver.receiver.is_a?(Prism::SelfNode))
 
+        verb = node.name.to_s
         args = node.arguments&.arguments || []
         options = args.last
         unless args.size == 2 && options.is_a?(Prism::KeywordHashNode)
-          raise "#{@path}:#{node.location.start_line}: request.get expects a URL, as: :json and on_response: :callback"
+          raise "#{@path}:#{node.location.start_line}: request.#{verb} expects a URL and keyword options"
         end
         values = {}
         options.elements.each do |option|
           unless option.is_a?(Prism::AssocNode) && option.key.is_a?(Prism::SymbolNode) &&
-              %w[as query on_response].include?(option.key.unescaped)
-            raise "#{@path}:#{node.location.start_line}: supported request.get keywords are query, as and on_response"
+              (verb == "get" ? %w[as query on_response] : %w[fields on_response]).include?(option.key.unescaped)
+            raise "#{@path}:#{node.location.start_line}: unsupported request.#{verb} keyword"
           end
           values[option.key.unescaped] = option.value
         end
         format = values["as"]
         callback = values["on_response"]
-        unless format.is_a?(Prism::SymbolNode) && format.unescaped == "json" && callback.is_a?(Prism::SymbolNode)
-          raise "#{@path}:#{node.location.start_line}: request.get requires as: :json and a literal on_response: callback symbol"
+        unless callback.is_a?(Prism::SymbolNode) && (verb == "post" ? values.key?("fields") : (format.is_a?(Prism::SymbolNode) && format.unescaped == "json"))
+          raise "#{@path}:#{node.location.start_line}: request.#{verb} requires its options and a literal on_response: callback symbol"
         end
         @handlers << callback.unescaped
       end

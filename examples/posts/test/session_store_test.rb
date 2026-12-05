@@ -1,0 +1,127 @@
+require "minitest/autorun"
+require "sqlite3"
+require "tmpdir"
+require "timeout"
+require_relative "../application"
+
+class SessionStoreTest < Minitest::Test
+  def setup
+    @db = SQLite3::Database.new(":memory:")
+    @db.execute_batch(File.read(File.expand_path("../migrations/002_accounts.sql", __dir__)))
+    @db.execute("INSERT INTO authors (id, email, salt, password_hash) VALUES (1, 'a', 's', 'p')")
+    @db.execute("INSERT INTO sessions VALUES ('old', 1, 100)")
+    @db.execute_batch(File.read(File.expand_path("../migrations/004_sessions.sql", __dir__)))
+    @store = PostsSessionStore.new(@db)
+  end
+
+  def test_migration_preserves_existing_sessions_and_updates_merge_without_revival
+    assert_equal({"data" => {"author_id" => 1}, "expires_at" => 100}, @store.load("old"))
+    @store.update_if_active("old", {"a" => [true, 1]}, 50)
+    @store.update_if_active("old", {"b" => [true, 2]}, 50)
+    assert_equal({"author_id" => 1, "a" => 1, "b" => 2}, @store.load("old")["data"])
+    @store.delete("old")
+    @store.update_if_active("old", {"a" => [true, 3]}, 50)
+    assert_nil @store.load("old")
+    @store.replace(nil, "expired", {}, 1)
+    @store.replace(nil, "new", {"a" => 1}, 100)
+    assert_nil @store.load("expired")
+    @store.update_if_active("new", {"a" => [true, 4]}, 100)
+    assert_equal 1, @store.load("new")["data"]["a"]
+  end
+
+  def test_normally_opened_sqlite_connection_waits_for_a_competing_writer
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "sessions.sqlite3")
+      guard = Infrastructure::Database.open(path)
+      writer = Infrastructure::Database.open(path)
+      store = PostsSessionStore.new(writer)
+      guard.execute("CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, data TEXT NOT NULL, expires_at INTEGER NOT NULL)")
+      guard.execute("INSERT INTO sessions VALUES (?, ?, ?)", ["old", '{"author_id":1}', 100])
+      guard.execute("BEGIN IMMEDIATE")
+
+      update = Thread.new do
+        Thread.current.report_on_exception = false
+        store.update_if_active("old", {"extra" => [true, 2]}, 50)
+      end
+      Timeout.timeout(10) do
+        # The writer can only sleep here when SQLite is waiting to retry.
+        Thread.pass while (status = update.status) && status != "sleep"
+        update.value unless status
+        assert_equal "sleep", status
+        guard.execute("COMMIT")
+        update.value
+      end
+
+      assert_equal({"data" => {"author_id" => 1, "extra" => 2}, "expires_at" => 100},
+                   PostsSessionStore.new(guard).load("old"))
+    ensure
+      guard&.execute("ROLLBACK") if guard&.transaction_active?
+      if update&.alive?
+        update.kill
+        update.join
+      end
+      writer&.close
+      guard&.close
+    end
+  end
+
+  def test_overlapping_updates_merge_independent_keys
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "sessions.sqlite3")
+      guard = SQLite3::Database.new(path)
+      guard.execute("CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, data TEXT NOT NULL, expires_at INTEGER NOT NULL)")
+      guard.execute("INSERT INTO sessions VALUES (?, ?, ?)", ["old", '{"author_id":1}', 100])
+      writers = Array.new(2) { SQLite3::Database.new(path) }
+      waiting = Queue.new
+      gates = Array.new(2) { Queue.new }
+      threads = []
+      begin
+        guard.execute("BEGIN IMMEDIATE")
+        writers.each_with_index do |db, index|
+          first_contention = true
+          db.busy_handler do |_count|
+            if first_contention
+              first_contention = false
+              waiting << index
+              gates[index].pop
+            else
+              Thread.pass
+            end
+            true
+          end
+          threads << Thread.new do
+            PostsSessionStore.new(db).update_if_active("old", {"key#{index}" => [true, index]}, 50)
+          end
+        end
+        blocked = Timeout.timeout(10) { [waiting.pop, waiting.pop] }
+        assert_equal [0, 1], blocked.sort
+        guard.execute("COMMIT")
+        gates.each { |gate| gate << true }
+        Timeout.timeout(10) { threads.each(&:value) }
+        assert_equal({"data" => {"author_id" => 1, "key0" => 0, "key1" => 1}, "expires_at" => 100},
+                     PostsSessionStore.new(guard).load("old"))
+      ensure
+        guard.execute("ROLLBACK") if guard.transaction_active?
+        gates.each { |gate| gate << true }
+        threads.each { |thread| thread.kill if thread.alive? }
+        threads.each(&:join)
+        writers.each(&:close)
+        guard.close
+      end
+    end
+  end
+
+  def test_replace_rolls_back_when_new_digest_already_exists
+    @db.execute("INSERT INTO sessions (token_hash, data, expires_at) VALUES (?, ?, ?)",
+                ["target", '{"existing":true}', 9_999_999_999])
+    old = @store.load("old")
+    target = @store.load("target")
+
+    assert_raises(SQLite3::ConstraintException) do
+      @store.replace("old", "target", {"replacement" => true}, 9_999_999_999)
+    end
+    assert_equal old, @store.load("old")
+    assert_equal target, @store.load("target")
+  end
+
+end

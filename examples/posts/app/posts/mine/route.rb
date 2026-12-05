@@ -1,6 +1,6 @@
 module AuthorPostsRoute
   def self.get(operations, _params, request)
-    author_id = operations.accounts.author_id(request.cookie("session"))
+    author_id = request.session.fetch("author_id", 0)
     return Response.redirect("/login").no_store if author_id == 0
 
     posts = operations.posts.author_posts(author_id)

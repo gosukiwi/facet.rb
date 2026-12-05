@@ -1,6 +1,6 @@
 module PostAPIRoute
   def self.get(operations, params, request)
-    author_id = operations.accounts.author_id(request.cookie("session"))
+    author_id = request.session.fetch("author_id", 0)
     post = operations.posts.find_post(params.fetch("id"), author_id)
     return Response.json({"error" => "Not found"}, 404).no_store if post.nil?
 
@@ -8,7 +8,7 @@ module PostAPIRoute
   end
 
   def self.post(operations, params, form, request)
-    author_id = operations.accounts.author_id(request.cookie("session"))
+    author_id = request.session.fetch("author_id", 0)
     result = operations.posts.change_post(params.fetch("id"), author_id, form.fetch("action", ""), form.fetch("title", ""), form.fetch("body", ""))
     return Response.json({"error" => result.error}, result.status).no_store unless result.status == 200
 
