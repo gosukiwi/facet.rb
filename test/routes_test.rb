@@ -407,10 +407,12 @@ class RoutesTest < Minitest::Test
     assert_equal "static get", dispatch("GET", "/items/special")[2]
     assert_equal "static post", dispatch("POST", "/items/special")[2]
     assert_equal "dynamic post other", dispatch("POST", "/items/other")[2]
+    assert_equal ["repository", "special", "field"], JSON.parse(dispatch("PUT", "/items/special", {"id" => "field"})[2])
     assert_equal ["repository", "a/b", "field"], JSON.parse(dispatch("PUT", "/items/a%2Fb", {"id" => "field"})[2])
     assert_equal ["a/b", "field", true], JSON.parse(dispatch("PATCH", "/items/a%2Fb", {"id" => "field"}, accept: "application/json")[2])
     assert_equal ["a/b", nil], JSON.parse(dispatch("DELETE", "/items/a%2Fb")[2])
     assert_equal 404, dispatch("GET", "/missing").first
+    assert_equal 404, dispatch("PUT", "/missing", {"id" => "field"}).first
     assert_equal 404, dispatch("OPTIONS", "/items/special").first
   end
 
