@@ -117,6 +117,27 @@ class CacheTest < Minitest::Test
     assert_equal "previous", cache.read("key")
   end
 
+  def test_write_serializes_data_without_calling_custom_json_methods
+    cache = Facet::Cache::MemoryStore.new
+    text = +"café"
+    text.define_singleton_method(:to_json) { |*| "null" }
+    list = [text, false, nil]
+    list.define_singleton_method(:to_json) { |*| "null" }
+    object = Class.new(Hash) do
+      def to_json(*)
+        "null"
+      end
+    end.new
+    object["list"] = list
+
+    assert cache.write("list", list, expires_in: 10)
+    assert_equal ["café", false, nil], cache.read("list")
+    assert cache.write("object", object, expires_in: 10)
+    assert_equal({"list" => ["café", false, nil]}, cache.read("object"))
+    assert cache.write("text", text, expires_in: 10)
+    assert_equal "café", cache.read("text")
+  end
+
   def test_writes_and_reads_do_not_share_mutable_keys_or_values
     cache = Facet::Cache::MemoryStore.new
     key = +"key"

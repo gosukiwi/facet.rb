@@ -81,26 +81,42 @@ module Facet
       end
 
       def encode(value)
-        if value.nil? || !json_value?(value, 0)
-          raise ArgumentError, "Cache values must be non-nil JSON values with string object keys"
-        end
-        JSON.generate(value)
+        raise ArgumentError, "Cache values cannot be nil" if value.nil?
+
+        JSON.generate(json_value(value, 0))
       rescue JSON::GeneratorError, EncodingError => error
         raise ArgumentError, error.message
       end
 
-      def json_value?(value, depth)
+      # Build plain values so caller-defined serializers cannot change the cached data.
+      def json_value(value, depth)
         case value
-        when String, Integer, TrueClass, FalseClass, NilClass
-          true
+        when String
+          String.new(value)
+        when Integer, TrueClass, FalseClass, NilClass
+          value
         when Float
-          value.finite?
+          raise ArgumentError, "Cache numbers must be finite" unless value.finite?
+
+          value
         when Array
-          depth < MAX_NESTING && value.all? { |item| json_value?(item, depth + 1) }
+          raise ArgumentError, "Cache value nesting exceeds #{MAX_NESTING} levels" if depth >= MAX_NESTING
+
+          items = []
+          value.each { |item| items << json_value(item, depth + 1) }
+          items
         when Hash
-          depth < MAX_NESTING && value.all? { |key, item| key.is_a?(String) && json_value?(item, depth + 1) }
+          raise ArgumentError, "Cache value nesting exceeds #{MAX_NESTING} levels" if depth >= MAX_NESTING
+
+          object = {}
+          value.each_pair do |key, item|
+            raise ArgumentError, "Cache JSON objects must have string keys" unless key.is_a?(String)
+
+            object[String.new(key)] = json_value(item, depth + 1)
+          end
+          object
         else
-          false
+          raise ArgumentError, "Cache values must be JSON-compatible"
         end
       end
 
