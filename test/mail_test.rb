@@ -118,7 +118,54 @@ class MailTest < Minitest::Test
     end
   end
 
+  def test_captured_message_cannot_be_changed_through_its_instance_variables
+    email = build_message(html: '<p>Hello</p>')
+    delivery = Facet::Mail::MemoryDelivery.new
+    delivery.deliver(email)
+    captured = delivery.messages.first
+    wire = captured.to_eml
+
+    assert_raises(FrozenError) { captured.instance_variable_set(:@subject, 'Changed') }
+    assert_equal wire, captured.to_eml
+  end
+
+  def test_previews_remove_incomplete_writes
+    email = build_message
+    Dir.mktmpdir do |directory|
+      existing = File.join(directory, 'existing.eml')
+      File.binwrite(existing, 'keep me')
+      delivery = Facet::Mail::FileDelivery.new(directory)
+
+      [:write, :size].each do |failed_method|
+        with_short_preview_file(failed_method) do
+          assert_raises(IOError) { delivery.deliver(email) }
+        end
+        assert_equal ['existing.eml'], Dir.children(directory)
+        assert_equal 'keep me', File.binread(existing)
+      end
+    end
+  end
+
   private
+
+  def with_short_preview_file(failed_method)
+    open = File.method(:open)
+    File.define_singleton_method(:open) do |*args, &block|
+      open.call(*args) do |file|
+        case failed_method
+        when :write
+          write = file.method(:write)
+          file.define_singleton_method(:write) { |content| write.call(content.byteslice(0, content.bytesize - 1)) }
+        when :size
+          file.define_singleton_method(:size) { 0 }
+        end
+        block.call(file)
+      end
+    end
+    yield
+  ensure
+    File.define_singleton_method(:open, open)
+  end
 
   def build_message(from: 'team+mail@example.com', to: ['reader@example.com'], subject: 'Thanks', text: 'Hello',
               html: nil, message_id: nil)

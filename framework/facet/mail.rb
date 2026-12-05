@@ -27,8 +27,9 @@ module Facet
         else
           supplied_message_id(message_id)
         end
-        @date = Time.now.utc.strftime('%a, %d %b %Y %H:%M:%S +0000')
-        @boundary = "facet-#{SecureRandom.hex(16)}" unless @html.nil?
+        @date = Time.now.utc.strftime('%a, %d %b %Y %H:%M:%S +0000').freeze
+        @boundary = "facet-#{SecureRandom.hex(16)}".freeze unless @html.nil?
+        freeze
       end
 
       def to_eml
@@ -142,7 +143,9 @@ module Facet
           created = false
           File.open(path, 'wbx', 0o600) do |file|
             created = true
-            file.write(eml)
+            unless file.write(eml) == eml.bytesize && file.size == eml.bytesize
+              raise IOError, 'incomplete mail preview write'
+            end
           end
         rescue Errno::EEXIST
           retry
