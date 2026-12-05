@@ -255,6 +255,47 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_publish_post_preserves_fallback_and_handles_pending_and_responses
+    path = File.expand_path("../examples/posts/components/publish_post.client.rbx", __dir__)
+    Dir.mktmpdir("facet-publish") do |directory|
+      compiled = RBX.new(File.read(path), path).compile(client: "publish_post", browser_output: File.join(directory, "publish.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, path, 1)
+      initial = namespace.const_get(:PublishPost).render(value: 42).markup
+      assert_includes initial, 'method="post" action="/posts/42"'
+      assert_includes initial, 'name="action" value="publish" type="submit"'
+      refute_includes initial, 'data-ruby-on-click'
+
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":42}')
+        mounted = FacetClient.value(handle)
+        click = '{"type":"click","handler":"publish","value":"","checked":false,"key":""}'
+        pending = FacetClient.update(handle, click)
+        first = JSON.parse(FacetClient.request(handle))
+        FacetClient.update(handle, click)
+        duplicate = FacetClient.request(handle)
+        failure = JSON.parse(FacetClient.update(handle, '{"type":"response","handler":"published","status":0,"body":null}'))
+        FacetClient.update(handle, click)
+        FacetClient.request(handle)
+        rejected = JSON.parse(FacetClient.update(handle, '{"type":"response","handler":"published","status":422,"body":{"error":"Cannot publish"}}'))
+        FacetClient.update(handle, click)
+        FacetClient.request(handle)
+        success = JSON.parse(FacetClient.update(handle, '{"type":"response","handler":"published","status":200,"body":{"id":42}}'))
+        puts JSON.generate([mounted, pending, first, duplicate, failure, rejected, success])
+      RUBY
+      mounted, pending, requests, duplicate, failure, rejected, success = result
+      assert_includes mounted, 'type="button"'
+      assert_includes mounted, 'data-ruby-on-click="publish"'
+      assert_includes pending, 'disabled'
+      assert_equal [{"type" => "post", "url" => "/api/posts/42", "handler" => "published", "fields" => {"action" => "publish"}}], requests
+      assert_equal "", duplicate
+      assert_includes failure.fetch("markup"), "Could not publish"
+      refute_includes failure.fetch("markup"), 'disabled'
+      assert_includes rejected.fetch("markup"), "Cannot publish"
+      assert_equal "/posts/42", success.fetch("location")
+    end
+  end
+
   private
 
   def run_client(descriptor, script)
