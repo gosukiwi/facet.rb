@@ -5,6 +5,10 @@ under `framework/browser/vendor/`.
 
 - [Homebrew Portable Ruby 4.0.7](https://formulae.brew.sh/formula/portable-ruby)
   uses [Ruby 4.0.7 source](https://cache.ruby-lang.org/pub/ruby/4.0/ruby-4.0.7.tar.gz).
+  The [Linux bottle recipe](https://github.com/Homebrew/homebrew-core/blob/669d8a99b57d91240660726545a56e677c578069/Formula/p/portable-ruby.rb)
+  also uses [libffi 3.8.0](https://github.com/libffi/libffi/releases/tag/v3.8.0),
+  [libxcrypt 4.5.2](https://github.com/besser82/libxcrypt/releases/tag/v4.5.2), and
+  [zlib 1.3.2](https://github.com/madler/zlib/releases/tag/v1.3.2).
 - [WASI SDK 34](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-34)
   includes [LLVM](https://github.com/llvm/llvm-project/tree/895aa2c896ad)
   and [wasi-libc](https://github.com/WebAssembly/wasi-libc/tree/2e6fb9d8ee0c).

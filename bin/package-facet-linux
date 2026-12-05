@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${FACET_NOTICES:?Set FACET_NOTICES to the directory containing the upstream notices}"
+root=$(cd "$(dirname "$0")/.." && pwd)
+output=${FACET_PACKAGE_DIR:-"$root/build"}
+mkdir -p "$output"
+output=$(cd "$output" && pwd)
+notices=$(cd "$FACET_NOTICES" && pwd)
+
+image=$(podman build --quiet --platform linux/amd64 --tag facet-package-linux \
+  --file "$root/packaging/linux.Containerfile" "$root/packaging")
+podman run --rm --platform linux/amd64 \
+  --volume "$root:/source:ro" --volume "$notices:/notices:ro" --volume "$output:/output" \
+  "$image" /source/packaging/build-linux

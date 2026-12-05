@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+if [[ $# -lt 1 || $# -gt 2 || ( $# -eq 2 && "$2" != --draft ) ]]; then
+  echo "Usage: bin/publish VERSION [--draft]" >&2
+  exit 1
+fi
+
+version=$1
+runtime_version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' framework/spin.toml)
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$version" != "$runtime_version" ]]; then
+  echo "Pass the release version from framework/spin.toml ($runtime_version)" >&2
+  exit 1
+fi
+
+destination="$root/build/release-v$version"
+if [[ ${2:-} == --draft ]]; then
+  if [[ -n "$(git status --porcelain)" ]]; then
+    echo "Commit the release inputs before creating a draft" >&2
+    exit 1
+  fi
+  commit=$(git rev-parse HEAD)
+  if [[ "$commit" != "$(gh api repos/{owner}/{repo}/commits/main --jq .sha)" ]]; then
+    echo "Create the draft from the latest commit on main" >&2
+    exit 1
+  fi
+elif [[ -e "$destination" ]]; then
+  echo "Release output already exists at $destination. Move it aside before rebuilding." >&2
+  exit 1
+fi
+
+mkdir -p build
+stage=$(mktemp -d "$root/build/.release.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+export FACET_PACKAGE_DIR="$stage"
+bin/package-facet
+bin/package-facet-linux
+
+assets=()
+for platform in arm64-darwin x86_64-linux; do
+  name="facet-$version-$platform"
+  archive="$stage/$name.tar.gz"
+  shasum -a 256 "$archive" | awk '{print $1}' > "$archive.sha256"
+  assets+=("$archive" "$archive.sha256")
+done
+
+if [[ ${2:-} == --draft ]]; then
+  gh release create "v$version" "${assets[@]}" --target "$commit" \
+    --draft --title "Facet $version" --generate-notes
+else
+  mv "$stage" "$destination"
+  printf 'Release archives and checksums are in %s\n' "$destination"
+fi

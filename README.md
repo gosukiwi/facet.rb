@@ -6,19 +6,22 @@ See the [framework glossary](GLOSSARY.md) for terminology. The [posts example](e
 
 ## Install the CLI
 
-The Facet CLI archive targets Apple Silicon macOS. Install Apple's Command
-Line Tools and [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29)
-with its WASI runtime. Put both `spinel` and `spin` on `PATH`. The Facet CLI
-archive supplies its own Ruby, database gems, browser libraries, and cross
-compiler. See [packaging the CLI](docs/distribution.md) for how to create
-the archive from source.
+Facet releases support Apple Silicon macOS and Linux x86_64 with glibc 2.39
+or newer. Once a public release is available, install the current version with:
 
 ```sh
-mkdir -p "$HOME/.local/opt"
-tar -xzf facet-0.1.0-arm64-darwin.tar.gz -C "$HOME/.local/opt"
-export PATH="$HOME/.local/opt/facet-0.1.0-arm64-darwin/bin:$PATH"
-facet --help
+curl -fsSL https://raw.githubusercontent.com/gosukiwi/facet.rb/main/install.sh | bash
 ```
+
+Append `-s -- 0.1.0` to `bash` to install a specific release. The installer
+puts the launcher in `~/.local/bin`. It verifies the release archive and
+installs the Ruby, database gems, browser libraries, and cross compiler
+bundled with it. You can also download a release archive and extract it
+yourself. See [packaging the CLI](docs/distribution.md) for source builds.
+
+To compile an app, install a native C toolchain and
+[Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29)
+with its WASI runtime. Put both `spinel` and `spin` on your PATH.
 
 ## Work in an app
 

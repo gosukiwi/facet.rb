@@ -11,8 +11,18 @@ set -eu
 root=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)
 ruby="$FACET_RUBY_PREFIX/bin/ruby"
 unset RUBYLIB RUBYOPT
-"$ruby" --disable-gems -e 'abort "Expected portable Ruby 4.0.7 for Apple Silicon macOS" unless RUBY_VERSION == "4.0.7" && RUBY_PLATFORM.start_with?("arm64-darwin")'
-[ "$(uname -s):$(uname -m)" = "Darwin:arm64" ] || { echo "Package on Apple Silicon macOS" >&2; exit 1; }
+case "$(uname -s):$(uname -m)" in
+  Darwin:arm64)
+    platform=arm64-darwin
+    gems="nokolexbor-0.8.0-arm64-darwin pg-1.7.0-arm64-darwin sqlite3-2.10.2-arm64-darwin"
+    ;;
+  Linux:x86_64)
+    platform=x86_64-linux
+    gems="nokolexbor-0.8.0-x86_64-linux pg-1.7.0-x86_64-linux sqlite3-2.10.2-x86_64-linux-gnu"
+    ;;
+  *) echo "Package on Apple Silicon macOS or Linux x86_64" >&2; exit 1 ;;
+esac
+"$ruby" --disable-gems -e 'abort "Expected portable Ruby 4.0.7 for #{ARGV.first}" unless RUBY_VERSION == "4.0.7" && RUBY_PLATFORM.start_with?(ARGV.first)' "$platform"
 [ "$(head -n 1 "$FACET_WASI_SDK/VERSION")" = "34.0" ] || { echo "Expected WASI SDK 34.0" >&2; exit 1; }
 for notice in ruby-4.0.7/BSDL ruby-4.0.7/COPYING ruby-4.0.7/LEGAL \
     wasi-libc-2e6fb9d8ee0c/LICENSE wasi-sdk-LICENSE.txt llvm-LICENSE.txt \
@@ -20,9 +30,10 @@ for notice in ruby-4.0.7/BSDL ruby-4.0.7/COPYING ruby-4.0.7/LEGAL \
   [ -s "$FACET_NOTICES/$notice" ] || { echo "Missing upstream notice: $notice" >&2; exit 1; }
 done
 version=$("$ruby" --disable-gems -ne 'puts $1 if /^version = "(.*)"$/' "$root/framework/spin.toml")
-name="facet-$version-arm64-darwin"
-mkdir -p "$root/build"
-stage=$(mktemp -d "$root/build/.facet-package.XXXXXXXX")
+name="facet-$version-$platform"
+output=${FACET_PACKAGE_DIR:-"$root/build"}
+mkdir -p "$output"
+stage=$(mktemp -d "$output/.facet-package.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 prefix="$stage/$name"
@@ -38,7 +49,7 @@ cp "$root/docs/distribution-notices.md" "$prefix/licenses/README.md"
 
 ruby="$prefix/libexec/ruby/bin/ruby"
 gem_dir="$prefix/libexec/gems"
-for gem in nokolexbor-0.8.0-arm64-darwin pg-1.7.0-arm64-darwin sqlite3-2.10.2-arm64-darwin; do
+for gem in $gems; do
   "$ruby" --disable-gems -rdigest -e '
     name, input, lock = ARGV
     checksum = File.readlines(lock).filter_map do |line|
@@ -70,5 +81,5 @@ cp "$modules/@bjorn3/browser_wasi_shim/LICENSE-MIT" "$vendor/wasi/"
 cp "$modules/morphdom/LICENSE" "$vendor/morphdom-LICENSE"
 
 COPYFILE_DISABLE=1 tar -czf "$stage/$name.tar.gz" -C "$stage" "$name"
-mv "$stage/$name.tar.gz" "$root/build/$name.tar.gz"
-printf '%s\n' "$root/build/$name.tar.gz"
+mv "$stage/$name.tar.gz" "$output/$name.tar.gz"
+printf '%s\n' "$output/$name.tar.gz"
