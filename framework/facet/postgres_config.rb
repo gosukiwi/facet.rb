@@ -47,6 +47,20 @@ module Facet
       end
     end
 
+    def root_certificate_pem
+      return nil unless @sslrootcert
+
+      bundle = File.binread(@sslrootcert)
+      start = bundle.index(/^-----BEGIN CERTIFICATE-----[ \t]*\r?$/)
+      # Auxiliary trusted PEM certificates carry flags that Spinel's loader cannot read.
+      if !start || bundle.match?(/^-----BEGIN (?!CERTIFICATE-----[ \t]*\r?$)/)
+        raise "PostgreSQL root certificates must be standard PEM"
+      end
+
+      # Start at the first certificate so OpenSSL cannot interpret the input as DER.
+      bundle.byteslice(start, bundle.bytesize - start)
+    end
+
     def self.decode(value)
       raise ArgumentError if value.match?(/%(?![0-9a-fA-F]{2})/)
       decoded = URI.decode_uri_component(value)

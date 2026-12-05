@@ -134,10 +134,12 @@ class PostgresTest < Minitest::Test
         refute status.success?, output
         assert_includes output, "PostgreSQL migration failed (22012)"
 
-        cli_env["FACET_DATABASE"] = env.fetch("FACET_TEST_PG_DER_URL")
-        output, status = Open3.capture2e(cli_env, *command, chdir: app)
-        refute status.success?, output
-        assert_includes output, "could not read root certificate file"
+        ["FACET_TEST_PG_DER_URL", "FACET_TEST_PG_TRUSTED_PEM_URL"].each do |name|
+          cli_env["FACET_DATABASE"] = env.fetch(name)
+          output, status = Open3.capture2e(cli_env, *command, chdir: app)
+          refute status.success?, output
+          assert_includes output, "PostgreSQL root certificates must be standard PEM"
+        end
       end
     end
   end
@@ -159,10 +161,16 @@ class PostgresTest < Minitest::Test
       File.write(pem, "# Test CA bundle\n#{first_cert}\n#{root}")
       der = File.join(directory, "root.der")
       File.binwrite(der, OpenSSL::X509::Certificate.new(root).to_der)
-      url.query = URI.encode_www_form(query.merge("sslrootcert" => pem))
-      pem_url = url.to_s
-      url.query = URI.encode_www_form(query.merge("sslrootcert" => der))
-      yield("FACET_TEST_PG_PEM_URL" => pem_url, "FACET_TEST_PG_DER_URL" => url.to_s)
+      trusted_pem, errors, status = Open3.capture3("openssl", "x509", "-in", rootcert,
+        "-addtrust", "serverAuth", "-trustout")
+      assert status.success?, errors
+      trusted_bundle = File.join(directory, "trusted.pem")
+      File.write(trusted_bundle, "#{first_cert}\n#{trusted_pem}")
+      formats = { "PEM" => pem, "DER" => der, "TRUSTED_PEM" => trusted_bundle }
+      yield(formats.to_h do |format, file|
+        url.query = URI.encode_www_form(query.merge("sslrootcert" => file))
+        ["FACET_TEST_PG_#{format}_URL", url.to_s]
+      end)
     end
   end
 end

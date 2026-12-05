@@ -8,7 +8,7 @@ module Facet
       transport = if config.sslmode == "disable"
         PgTransport.new(config.host, config.port)
       else
-        PostgresTLSTransport.new(config.host, config.port, config.sslrootcert)
+        PostgresTLSTransport.new(config.host, config.port, config.root_certificate_pem)
       end
       connected = false
       begin
@@ -46,16 +46,10 @@ module Facet
   end
 
   class PostgresTLSTransport
-    def initialize(host, port, rootcert)
+    def initialize(host, port, root_pem)
       store = OpenSSL::X509::Store.new
-      if rootcert
-        bundle = File.binread(rootcert)
-        pem_start = bundle.index(/^-----BEGIN CERTIFICATE-----[ \t]*\r?$/)
-        raise "PostgreSQL root certificates must be PEM" unless pem_start
-
-        # Certificate.load also accepts DER. Pass only the PEM part of the file.
-        pem = bundle.byteslice(pem_start, bundle.bytesize - pem_start)
-        OpenSSL::X509::Certificate.load(pem).each { |cert| store.add_cert(cert) }
+      if root_pem
+        OpenSSL::X509::Certificate.load(root_pem).each { |cert| store.add_cert(cert) }
       else
         raise "Cannot load the system trust store" unless store.set_default_paths == 1
       end

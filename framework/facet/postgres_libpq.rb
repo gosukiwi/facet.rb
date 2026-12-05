@@ -22,6 +22,7 @@ module Facet
     end
 
     def self.connect(config)
+      config.root_certificate_pem
       PG.connect(**DEFAULTS.merge(host: config.host, port: config.port, dbname: config.database,
         user: config.user, password: config.password.to_s, sslmode: config.sslmode,
         sslrootcert: config.sslrootcert || (config.sslmode == "disable" ? "" : "system"),
