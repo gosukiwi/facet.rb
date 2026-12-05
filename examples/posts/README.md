@@ -145,11 +145,12 @@ driver is the published Spinel `pg` package declared in
 [spin.toml](spin.toml) and pinned in
 [spin.lock](spin.lock).
 Run `facet build` from the posts app directory and deploy the generated
-`build/` directory together. On the server, set `FACET_DATABASE` to the
-SQLite database and apply the release's migrations before starting HTTP.
+`build/` directory together. For SQLite, mount a persistent local volume and
+set `FACET_DATABASE` to an absolute path on it. Apply the release's migrations
+before starting HTTP.
 
 ```sh
-export FACET_DATABASE="$PWD/posts.sqlite3"
+export FACET_DATABASE=/path/to/data-volume/posts.sqlite3
 FACET_ENV=production ./build/server migrate
 export FACET_BIND=127.0.0.1 FACET_PORT=3000
 export FACET_ORIGIN=http://127.0.0.1:3000
@@ -177,6 +178,34 @@ HTTP 503 when its share of the request queue fills or a queued request expires.
 On SIGTERM or Ctrl-C the server stops accepting new requests and gives active
 requests time to finish before it stops the workers. If a worker exits
 unexpectedly, the server exits with an error so a service manager can restart it.
+
+### SQLite connections and backups
+
+SQLite uses the same connection setup for HTTP workers and migrations. Each
+connection enforces foreign keys. HTTP workers wait up to 100 ms for a
+database lock. The migrator allows up to five seconds to acquire its write
+transaction.
+
+File-backed databases use WAL when the SQLite library linked into the
+executable is 3.51.3 or newer. The Linux CLI bundles SQLite 3.54.1. Older
+source-build SQLite libraries keep the existing journal mode. WAL lets
+readers run while a writer is active. Writers still take turns. SQLite
+starts an automatic checkpoint at 1,000 WAL pages.
+See [SQLite's WAL documentation](https://sqlite.org/wal.html).
+
+WAL connections default to `POSTS_SQLITE_SYNCHRONOUS=FULL`. Set
+`POSTS_SQLITE_SYNCHRONOUS=NORMAL` in the environment for both commands if
+your durability requirements allow losing recent commits after a power loss.
+The app accepts the two uppercase values.
+See [SQLite's synchronous settings](https://sqlite.org/pragma.html#pragma_synchronous).
+
+To back up a release, gracefully stop the server and wait for its workers
+to exit. Snapshot the whole data volume, including the database and any
+WAL files, as one unit. Restore the snapshot to a clean volume, point
+`FACET_DATABASE` to the restored database, run `./build/server migrate`,
+and start the server again.
+
+### PostgreSQL
 
 For PostgreSQL, run `facet migrate` from the app source directory. This local
 example starts a disposable Podman container with its database port bound to
