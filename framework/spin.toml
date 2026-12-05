@@ -1,0 +1,4 @@
+[package]
+name = "facet"
+version = "0.1.0"
+exclude = ["browser/host.c"]

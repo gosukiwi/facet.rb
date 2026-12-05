@@ -22,12 +22,10 @@ class BuildRoutes
       [path, module_name(source)]
     end
     endpoints = Dir.glob("**/route.rb", base: @app)
-    framework = Pathname.new(__dir__).realpath.relative_path_from(Pathname.new(@build).realpath).to_s
     app = Pathname.new(@root).relative_path_from(Pathname.new(@build).realpath).to_s
-    imports = ["#{framework}/html", "#{framework}/response", "#{app}/application"]
+    imports = ["#{app}/application"]
     imports.concat(views.keys.map { |path| "./views/app/#{path.delete_suffix('.rbx')}" })
     imports.concat(endpoints.map { |path| "#{app}/app/#{path.delete_suffix('.rb')}" })
-    imports << "#{framework}/http"
 
     routes = {}
     pages = views.keys.select { |path| File.basename(path) == "page.rbx" }
@@ -75,6 +73,8 @@ class BuildRoutes
       module Facet
         BUILD_DIR = #{@runtime.dump}
       end
+
+      require "facet"
 
     RUBY
     entry += imports.map { |path| "require_relative #{path.dump}" }.join("\n")

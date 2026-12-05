@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+launcher=$0
+while [ -L "$launcher" ]; do
+  target=$(readlink "$launcher")
+  case "$target" in
+    /*) launcher=$target ;;
+    *) launcher=$(dirname "$launcher")/$target ;;
+  esac
+done
+prefix=$(CDPATH= cd -P "$(dirname "$launcher")/.." && pwd)
+
+if [ -x "$prefix/libexec/ruby/bin/ruby" ]; then
+  unset RUBYLIB RUBYOPT
+  export GEM_HOME="$prefix/libexec/gems" GEM_PATH="$prefix/libexec/gems"
+  exec "$prefix/libexec/ruby/bin/ruby" "$prefix/framework/cli.rb" "$@"
+fi
+
+exec ruby "$prefix/framework/cli.rb" "$@"

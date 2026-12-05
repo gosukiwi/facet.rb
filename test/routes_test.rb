@@ -8,7 +8,7 @@ class RoutesTest < Minitest::Test
   FRAMEWORK = File.expand_path("../framework", __dir__)
   DISPATCH = <<~'RUBY'
     require "json"
-    require File.join(ARGV.shift, "http")
+    require "facet"
 
     # Let the generated entry point call into the route table without opening a socket.
     module HTTP
@@ -269,7 +269,7 @@ class RoutesTest < Minitest::Test
     log, status = Open3.capture2e(RbConfig.ruby, File.join(FRAMEWORK, "build_routes.rb"), @root, stage, runtime, "abc")
     assert status.success?, log
     env = {"ROUTE_REQUEST" => JSON.generate(["GET", "/", {}, ""])}
-    log, status = Open3.capture2e(env, RbConfig.ruby, "-e", DISPATCH, FRAMEWORK, File.join(stage, "server.rb"))
+    log, status = Open3.capture2e(env, RbConfig.ruby, "-I", FRAMEWORK, "-e", DISPATCH, File.join(stage, "server.rb"))
     assert status.success?, log
     body = JSON.parse(JSON.parse(log)[2])
     assert_equal({"build" => File.dirname(runtime), "asset" => "candidate asset"}, body)
@@ -314,7 +314,7 @@ class RoutesTest < Minitest::Test
 
   def dispatch(method, path, form = {}, root: @root, accept: "")
     env = {"ROUTE_REQUEST" => JSON.generate([method, path, form, accept])}
-    output, status = Open3.capture2e(env, RbConfig.ruby, "-e", DISPATCH, FRAMEWORK, File.join(root, "build", "server.rb"))
+    output, status = Open3.capture2e(env, RbConfig.ruby, "-I", FRAMEWORK, "-e", DISPATCH, File.join(root, "build", "server.rb"))
     assert status.success?, output
     JSON.parse(output)
   end

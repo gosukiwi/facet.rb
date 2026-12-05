@@ -9,11 +9,10 @@ module Facet
     SERVER_START_TIMEOUT = 3
     SERVER_STOP_TIMEOUT = 1
 
-    def initialize(app, port, args)
+    def initialize(app, port)
       @app = File.realpath(app)
       @port = Integer(port)
       raise ArgumentError, "port must be between 1 and 65535" unless (1..65_535).cover?(@port)
-      @args = args
     end
 
     def snapshot
@@ -35,7 +34,7 @@ module Facet
 
             visited[directory] = true
             pending.concat(Dir.children(directory).map { |name| File.join(directory, name) })
-          elsif %w[.rb .rbx .js .c].include?(File.extname(path))
+          elsif %w[.rb .rbx .js .c].include?(File.extname(path)) || %w[spin.toml spin.lock].include?(File.basename(path))
             files[path] = File.symlink?(path) ? [File.realpath(path), stat.mtime] : stat.mtime
           end
         rescue Errno::ENOENT, Errno::ENOTDIR, Errno::ELOOP, Errno::EACCES
@@ -110,7 +109,7 @@ module Facet
     end
 
     def start_server(build)
-      @pid = Process.spawn(File.join(build, "server"), @port.to_s, *@args)
+      @pid = Process.spawn(File.join(build, "server"), @port.to_s)
       version = File.basename(build)
       deadline = monotonic_time + SERVER_START_TIMEOUT
       until @stopping || monotonic_time >= deadline

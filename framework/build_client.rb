@@ -6,11 +6,9 @@ module Facet
       name = component.owner
       directory = Pathname.new(output).dirname.realpath
       import = Pathname.new(component.source).realpath.relative_path_from(directory).to_s
-      imports = %w[html browser/event browser/form_response browser/client_request].map { |path| Pathname.new(File.join(__dir__, path)).relative_path_from(directory).to_s }
-      imports << import
-
       File.write(output, <<~RUBY)
-        #{imports.map { |path| "require_relative #{path.dump}" }.join("\n")}
+        require "facet/browser"
+        require_relative #{import.dump}
 
         module FacetClient
           INSTANCES = {}

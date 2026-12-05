@@ -1,14 +1,13 @@
 #!/usr/bin/env ruby
-require_relative "../../../framework/migrate"
 require_relative "../application"
 
-abort "Usage: examples/posts/bin/seed-demo NEW_DATABASE" unless ARGV.length == 1
+abort "Usage: bin/seed-demo NEW_DATABASE" unless ARGV.length == 1
 app = File.expand_path("..", __dir__)
 database = File.expand_path(ARGV.first)
 
 begin
   File.open(database, File::CREAT | File::EXCL | File::WRONLY, 0o600) {}
-  Facet::Migrate.new(app, database).run
+  system("facet", "migrate", database, chdir: app, exception: true)
   operations = Application.operations_for_database(database)
 
   email = "demo@example.test"

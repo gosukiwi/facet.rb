@@ -2,9 +2,17 @@
 
 ## Build and request flow
 
-`bin/build [app_dir]` generates an application entry point and compiles it
+`facet build` generates an entry point for the app in the working directory and compiles it
 to a native executable with Spinel. It also compiles browser components to
 Wasm. See the [README](../README.md) for the pinned toolchain and commands.
+
+Apps declare Facet and other Spinel dependencies in their own `spin.toml`.
+Both release and dev builds resolve native dependencies with `spin flags`.
+Native Ruby code can `require "facet"` to load the runtime, including
+`Response`, `Request`, and `Facet::FormData`. Browser entry points load
+`facet/browser` and use the resolved Ruby include paths for WASI. The build
+copies browser assets and compiles the C host adapter from the app's
+declared Facet runtime.
 
 - [build_routes.rb](../framework/build_routes.rb) discovers routes and layouts
   in `app/`. `page.rbx` renders GET, and `route.rb` can return a response for
@@ -122,13 +130,13 @@ own, and typing keeps focus and the caret.
 
 ## Development builds
 
-`bin/dev` uses Spinel’s incremental native compilation at optimization level
+`facet dev [port]` uses Spinel’s incremental native compilation at optimization level
 zero. Each running dev session has its own temporary compiler cache. For browser
 components, Spinel still generates C so changes to imported Ruby code are
 included. Facet.rb reuses the linked WASM when the C, header, host adapter, build
 recipe, runtime archive, and package objects match. The cache keeps the latest
 successful link for each component. Restart the dev server after replacing the
-toolchain. `bin/build` uses Spinel’s release defaults.
+toolchain. `facet build` uses Spinel’s release defaults.
 
 ## JSON GET requests
 

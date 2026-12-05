@@ -222,7 +222,7 @@ class ClientTest < Minitest::Test
       entry = File.join(directory, "entry.rb")
       Facet::BuildClient.write(descriptor, entry)
 
-      output, status = Open3.capture2e(RbConfig.ruby, "-rjson", "-r", entry, "-e", script)
+      output, status = Open3.capture2e(RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), "-rjson", "-r", entry, "-e", script)
       assert status.success?, output
       JSON.parse(output)
     end

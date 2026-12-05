@@ -1,0 +1,32 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    minitest (6.0.0)
+      prism (~> 1.5)
+    ostruct (0.6.3)
+    pg (1.7.0-arm64-darwin)
+    prism (1.8.1)
+    sqlite3 (2.10.2-arm64-darwin)
+
+PLATFORMS
+  arm64-darwin
+
+DEPENDENCIES
+  minitest (= 6.0.0)
+  ostruct (= 0.6.3)
+  pg (= 1.7.0)
+  prism (= 1.8.1)
+  sqlite3 (= 2.10.2)
+
+CHECKSUMS
+  minitest (6.0.0) sha256=4ca597fc1d735ea18d2b4b98c5fb1d5a6da4a6f35ddf32bd5fa3eded33a453be
+  ostruct (0.6.3) sha256=95a2ed4a4bd1d190784e666b47b2d3f078e4a9efda2fccf18f84ddc6538ed912
+  pg (1.7.0-arm64-darwin) sha256=9fa895bbe28bdd579b83ccc80464c01d1015ea7549a7919134c9f8f10c060e4b
+  prism (1.8.1) sha256=b260c1844ee0c7ead9c938f7fd63b95888c87cc054dfb64043204eccff8116ac
+  sqlite3 (2.10.2-arm64-darwin) sha256=5b0d235ea037e6dcd1b8387a19d73be571917db9f93044d35741cf933a21a37d
+
+RUBY VERSION
+  ruby 4.0.6
+
+BUNDLED WITH
+  4.0.16

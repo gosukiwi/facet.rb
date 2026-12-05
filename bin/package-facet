@@ -1,0 +1,71 @@
+#!/bin/sh
+set -eu
+
+: "${FACET_RUBY_PREFIX:?Set FACET_RUBY_PREFIX to the portable Ruby 4.0.7 directory}"
+: "${FACET_WASI_SDK:?Set FACET_WASI_SDK to the WASI SDK 34 directory}"
+: "${FACET_GEM_CACHE:?Set FACET_GEM_CACHE to the directory containing the binary gems}"
+: "${FACET_NODE:?Set FACET_NODE to the node executable}"
+: "${FACET_NPM:?Set FACET_NPM to npm-cli.js}"
+: "${FACET_NOTICES:?Set FACET_NOTICES to the directory containing the upstream notices}"
+
+root=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)
+ruby="$FACET_RUBY_PREFIX/bin/ruby"
+unset RUBYLIB RUBYOPT
+"$ruby" --disable-gems -e 'abort "Expected portable Ruby 4.0.7 for Apple Silicon macOS" unless RUBY_VERSION == "4.0.7" && RUBY_PLATFORM.start_with?("arm64-darwin")'
+[ "$(uname -s):$(uname -m)" = "Darwin:arm64" ] || { echo "Package on Apple Silicon macOS" >&2; exit 1; }
+[ "$(head -n 1 "$FACET_WASI_SDK/VERSION")" = "34.0" ] || { echo "Expected WASI SDK 34.0" >&2; exit 1; }
+for notice in ruby-4.0.7/BSDL ruby-4.0.7/COPYING ruby-4.0.7/LEGAL \
+    wasi-libc-2e6fb9d8ee0c/LICENSE wasi-sdk-LICENSE.txt llvm-LICENSE.txt \
+    openssl-3.6.5-LICENSE.txt openssl-4.0.2-LICENSE.txt libyaml-0.2.5-License postgresql-18.6-COPYRIGHT; do
+  [ -s "$FACET_NOTICES/$notice" ] || { echo "Missing upstream notice: $notice" >&2; exit 1; }
+done
+version=$("$ruby" --disable-gems -ne 'puts $1 if /^version = "(.*)"$/' "$root/framework/spin.toml")
+name="facet-$version-arm64-darwin"
+mkdir -p "$root/build"
+stage=$(mktemp -d "$root/build/.facet-package.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+trap 'exit 1' HUP INT TERM
+prefix="$stage/$name"
+mkdir -p "$prefix/bin" "$prefix/libexec/ruby/bin" "$prefix/libexec/ruby/lib" "$prefix/licenses" "$stage/npm"
+cp "$root/bin/facet" "$prefix/bin/"
+cp -R "$root/framework" "$prefix/"
+
+cp "$ruby" "$FACET_RUBY_PREFIX/bin/gem" "$prefix/libexec/ruby/bin/"
+cp -R "$FACET_RUBY_PREFIX/lib/ruby" "$prefix/libexec/ruby/lib/"
+cp -R "$FACET_WASI_SDK" "$prefix/libexec/wasi-sdk"
+cp -R "$FACET_NOTICES/." "$prefix/licenses/"
+cp "$root/docs/distribution-notices.md" "$prefix/licenses/README.md"
+
+ruby="$prefix/libexec/ruby/bin/ruby"
+gem_dir="$prefix/libexec/gems"
+for gem in pg-1.7.0-arm64-darwin sqlite3-2.10.2-arm64-darwin; do
+  "$ruby" --disable-gems -rdigest -e '
+    name, input, lock = ARGV
+    checksum = File.readlines(lock).filter_map do |line|
+      match = line.match(/\A  (\S+) \(([^)]+)\) sha256=([a-f0-9]{64})\s*\z/)
+      match[3] if match && "#{match[1]}-#{match[2]}" == name
+    end.first
+    abort "Checksum mismatch: #{input}" unless Digest::SHA256.file(input).hexdigest == checksum
+  ' "$gem" "$FACET_GEM_CACHE/$gem.gem" "$root/Gemfile.lock"
+  GEM_HOME="$gem_dir" GEM_PATH="$gem_dir" "$ruby" "$prefix/libexec/ruby/bin/gem" install \
+    --local --no-document --ignore-dependencies "$FACET_GEM_CACHE/$gem.gem"
+  cp "$gem_dir/gems/$gem/LICENSE" "$prefix/licenses/$gem.txt"
+done
+rm "$prefix/libexec/ruby/bin/gem"
+rm -r "$gem_dir/cache"
+GEM_HOME="$gem_dir" GEM_PATH="$gem_dir" "$ruby" -e 'require "prism"; require "ripper"; require "pg"; require "sqlite3"; require "net/http"'
+
+cp "$root/package.json" "$root/package-lock.json" "$stage/npm/"
+"$FACET_NODE" "$FACET_NPM" ci --prefix "$stage/npm" --ignore-scripts --no-audit --no-fund
+modules="$stage/npm/node_modules"
+vendor="$prefix/framework/browser/vendor"
+mkdir -p "$vendor/wasi"
+cp "$modules/@bjorn3/browser_wasi_shim/dist/"*.js "$vendor/wasi/"
+cp "$modules/morphdom/dist/morphdom-esm.js" "$vendor/morphdom.js"
+cp "$modules/@bjorn3/browser_wasi_shim/LICENSE-APACHE" "$vendor/wasi/"
+cp "$modules/@bjorn3/browser_wasi_shim/LICENSE-MIT" "$vendor/wasi/"
+cp "$modules/morphdom/LICENSE" "$vendor/morphdom-LICENSE"
+
+COPYFILE_DISABLE=1 tar -czf "$stage/$name.tar.gz" -C "$stage" "$name"
+mv "$stage/$name.tar.gz" "$root/build/$name.tar.gz"
+printf '%s\n' "$root/build/$name.tar.gz"
