@@ -334,7 +334,72 @@ class HTTPTest < Minitest::Test
     client&.close
   end
 
+  def test_ready_connections_expiring_during_a_batch_are_closed_before_io
+    [:read, :write].each do |action|
+      listener, listener_peer = Socket.pair(:UNIX, :STREAM, 0)
+      first, first_peer = Socket.pair(:UNIX, :STREAM, 0)
+      expired, expired_peer = Socket.pair(:UNIX, :STREAM, 0)
+      sockets = [first, expired]
+      now = 0.0
+      selected = false
+      calls = []
+      connections = sockets.map do |socket|
+        connection = Object.new
+        connection.define_singleton_method(:socket) { socket }
+        connection.define_singleton_method(:deadline) { 5.0 }
+        connection.define_singleton_method(:writing?) { action == :write }
+        connection.define_singleton_method(:read) do |*|
+          if selected
+            calls << socket
+            now = 5.0
+          end
+        end
+        connection.define_singleton_method(:write) do |*|
+          calls << socket
+          now = 5.0
+        end
+        connection
+      end
+      listener.define_singleton_method(:accept_nonblock) { |exception:| sockets.shift }
+      select_count = 0
+      select_ready = lambda do |*_args|
+        select_count += 1
+        if select_count <= 2
+          [[listener], []]
+        elsif select_count == 3
+          selected = true
+          action == :read ? [[first, expired], []] : [[], [first, expired]]
+        else
+          throw :finished
+        end
+      end
+      clock = ->(_clock) { now }
+      factory = ->(*_args) { connections.shift }
+      catch(:finished) do
+        with_stub(Process, :clock_gettime, clock) do
+          with_stub(IO, :select, select_ready) do
+            with_stub(HTTP::Connection, :new, factory) do
+              HTTP.serve(listener, ".", ORIGIN, "fixture", "", false)
+            end
+          end
+        end
+      end
+      assert_equal [first], calls, "expired socket received #{action}"
+      assert_predicate expired, :closed?
+    ensure
+      [listener, listener_peer, first, first_peer, expired, expired_peer].each { |socket| socket&.close unless socket&.closed? }
+    end
+  end
+
   private
+
+  def with_stub(object, name, replacement)
+    original = object.method(name)
+    object.define_singleton_method(name, replacement)
+    yield
+  ensure
+    object.define_singleton_method(name, original)
+  end
 
   def with_clock(now)
     original = Process.method(:clock_gettime)

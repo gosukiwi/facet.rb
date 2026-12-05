@@ -94,8 +94,7 @@ module HTTP
       writers = []
       connections = connections.select do |_fd, connection|
         socket = connection.socket
-        if socket.closed? || connection.deadline <= now
-          socket.close unless socket.closed?
+        if close_expired(connection, now)
           false
         else
           if connection.writing?
@@ -112,18 +111,38 @@ module HTTP
       next if ready.nil?
 
       ready[1].each do |socket|
-        connections.fetch(socket.fileno).write(build, origin, operations, dev_version, production)
+        fd = socket.fileno
+        connection = connections.fetch(fd)
+        if close_expired(connection, Process.clock_gettime(Process::CLOCK_MONOTONIC))
+          connections.delete(fd)
+        else
+          connection.write(build, origin, operations, dev_version, production)
+        end
       end
       ready[0].each do |socket|
         fd = socket.fileno
         if fd == listener_fd
           accept_connection(listener, connections, build, origin, operations, dev_version, production)
         else
-          connections.fetch(fd).read(build, origin, operations, dev_version, production)
+          connection = connections.fetch(fd)
+          if close_expired(connection, Process.clock_gettime(Process::CLOCK_MONOTONIC))
+            connections.delete(fd)
+          else
+            connection.read(build, origin, operations, dev_version, production)
+          end
         end
       end
     end
   end
+  def self.close_expired(connection, now)
+    socket = connection.socket
+    return true if socket.closed?
+    return false if connection.deadline > now
+
+    socket.close
+    true
+  end
+
   def self.accept_connection(listener, connections, build, origin, operations, dev_version, production)
     client = listener.accept_nonblock(exception: false)
     return if client == :wait_readable
