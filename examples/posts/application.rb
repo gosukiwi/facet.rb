@@ -10,19 +10,21 @@ require_relative "operations/welcome_mail"
 require_relative "repositories/sessions"
 
 module Application
+  #: (String, Array[String]) -> untyped
   def self.database(build, args)
-    path = args.first
+    production = ENV["FACET_ENV"] == "production"
+    path = args.first unless production && ENV["FACET_WORKER"] == "1"
     if path.nil?
-      path = ENV.fetch("FACET_ENV", "") == "production" ? ENV.fetch("FACET_DATABASE") : ENV.fetch("FACET_DATABASE", File.join(build, "app.sqlite3"))
+      path = production ? ENV.fetch("FACET_DATABASE") : ENV.fetch("FACET_DATABASE", File.join(build, "app.sqlite3"))
     end
     raise "FACET_DATABASE must name a database" if path.empty?
 
     Infrastructure::Database.open(path)
   end
 
+  #: (String, Array[String]) -> untyped
   def self.operations(build, args)
-    database = self.database(build, ENV.fetch("FACET_ENV", "") == "production" ? [] : args)
-    operations_for_database(database)
+    operations_for_database(database(build, args))
   end
 
   def self.session_config(operations)

@@ -1,5 +1,6 @@
 require "openssl"
 require "securerandom"
+require "facet/mail"
 
 class AuthenticationResult
   attr_reader :author_id, :error
@@ -18,7 +19,8 @@ class AccountOperations
 
   def signup(email, password)
     email = email.strip.downcase
-    unless email.bytesize <= 254 && email.match?(/\A[^\s@]+@[^\s@]+\.[^\s@]+\z/)
+    unless email.bytesize <= 254 && email.match?(/\A[^\s@]+@[^\s@]+\.[^\s@]+\z/) &&
+        (!@welcome_jobs || Facet::Mail::Message.valid_address?(email))
       return AuthenticationResult.new("", "Enter a valid email address.")
     end
     unless password.length >= 8 && password.bytesize <= 1024
