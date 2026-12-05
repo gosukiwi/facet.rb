@@ -24,6 +24,7 @@ export function componentRequest(root, lifetime, deliver) {
 
   function prepare(request) {
     const isPost = request.type === "post";
+    if (isPost && (pendingPost || lifetime.aborted)) return async () => {};
     let reservation;
     if (!isPost) {
       pendingGet?.abort();

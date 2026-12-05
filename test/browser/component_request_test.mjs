@@ -186,3 +186,19 @@ test("a scheduled cancel suppresses an old response before its patch", async t =
   await old;
   assert.deepEqual(deliveries, []);
 });
+
+test("a POST prepared while another is pending stays rejected after it completes", async t => {
+  const { effectQueue, scheduleTurn } = await import("../../framework/browser/native_event.mjs");
+  const root = { isConnected: true, baseURI: "http://localhost/", ownerDocument: { location: new URL("http://localhost/") } };
+  const pending = [];
+  t.mock.method(globalThis, "fetch", (url, options) => new Promise(resolve => pending.push({ url, options, resolve })));
+  const dispatch = componentRequest(root, new AbortController().signal, () => {});
+  const post = url => ({ type: "post", url, fields: {}, handler: "saved" });
+  const first = dispatch(post("/first"));
+  scheduleTurn(() => ({}), null, () => "", () => post("/duplicate"), effectQueue(() => true),
+    (_result, _focus, launch) => launch(), command => dispatch.prepare(command));
+  pending[0].resolve(Response.json({ ok: true }));
+  await first;
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(pending.length, 1);
+});
