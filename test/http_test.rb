@@ -38,6 +38,20 @@ class HTTPTest < Minitest::Test
     assert_raises(ArgumentError) { Response.redirect("/").with_cookie("ok\r\nInjected: bad") }
   end
 
+  def test_multiple_cookies_survive_response_copies_reload_and_https
+    response = Response.new(200, 'text/html', '<p>ok</p>')
+      .with_cookie('theme=dark; Path=/')
+      .with_session_cookie('session=abc; Path=/')
+      .no_store
+    response = HTTP.with_live_reload(response, 'abc')
+    connection = HTTP::Connection.new(nil, '.', 'https://example.test', nil, '', nil, 0)
+    connection.finish(response)
+    output = connection.instance_variable_get(:@output)
+    assert_includes output, "Set-Cookie: theme=dark; Path=/; Secure\r\n"
+    assert_includes output, "Set-Cookie: session=abc; Path=/; Secure\r\n"
+    assert_includes output, "Cache-Control: no-store\r\n"
+  end
+
   def test_private_response_keeps_no_store_after_live_reload
     response = Response.new(200, "text/html", "<main>Draft</main>").no_store
     socket = StringIO.new

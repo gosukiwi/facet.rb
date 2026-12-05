@@ -75,6 +75,9 @@ module HTTP
       if @origin.start_with?("https://") && !response.set_cookie.empty?
         response = response.with_cookie(response.set_cookie + "; Secure")
       end
+      if @origin.start_with?("https://") && !response.session_cookie.empty?
+        response = response.with_session_cookie(response.session_cookie + "; Secure")
+      end
       puts "request status=#{response.code}" if @pool
       queue(response, !close && @keep_alive && response.code >= 200, @method)
     end

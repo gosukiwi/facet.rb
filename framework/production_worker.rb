@@ -14,7 +14,7 @@ module HTTP
       response = HTTP.dispatch(@head, @body, build, operations, "")
       raise TypeError, "Invalid response status" unless response.code.is_a?(Integer) && (100..999).cover?(response.code)
       raise TypeError, "Invalid response body" unless response.body.is_a?(String)
-      raise TypeError, "Invalid response headers" unless response.type.is_a?(String) && response.location.is_a?(String) && response.set_cookie.is_a?(String) && response.cache_control.is_a?(String)
+      raise TypeError, "Invalid response headers" unless response.type.is_a?(String) && response.location.is_a?(String) && response.set_cookie.is_a?(String) && response.session_cookie.is_a?(String) && response.cache_control.is_a?(String)
 
       @response = response
     rescue StandardError

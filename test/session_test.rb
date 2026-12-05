@@ -28,7 +28,7 @@ class SessionTest < Minitest::Test
     store = Store.new
     request = Request.new('', '', Facet::SessionConfig.new(store, 3600))
     assert_nil request.session['missing']
-    assert_empty request.commit_session(Response.text('ok')).set_cookie
+    assert_empty request.commit_session(Response.text('ok')).session_cookie
     assert_empty store.records
   end
 
@@ -37,7 +37,7 @@ class SessionTest < Minitest::Test
     config = Facet::SessionConfig.new(store, 3600)
     first = Request.new('', '', config)
     first.session['one'] = 1
-    cookie = first.commit_session(Response.text('')).set_cookie.split(';').first
+    cookie = first.commit_session(Response.text('')).session_cookie.split(';').first
     left = Request.new('', cookie, config)
     right = Request.new('', cookie, config)
     left.session['two'] = 2
@@ -49,7 +49,7 @@ class SessionTest < Minitest::Test
     stale = Request.new('', cookie, config)
     stale.session['four'] = 4
     right.session.destroy
-    assert_includes right.commit_session(Response.text('')).set_cookie, 'Max-Age=0'
+    assert_includes right.commit_session(Response.text('')).session_cookie, 'Max-Age=0'
     stale.commit_session(Response.text(''))
     assert_empty store.records
   end
@@ -59,14 +59,104 @@ class SessionTest < Minitest::Test
     config = Facet::SessionConfig.new(store, 3600)
     request = Request.new('', '', config)
     request.session['old'] = 1
-    old_cookie = request.commit_session(Response.text('')).set_cookie.split(';').first
+    old_cookie = request.commit_session(Response.text('')).session_cookie.split(';').first
     rotated = Request.new('', old_cookie, config)
     rotated.session.regenerate
     rotated.session['new'] = 2
-    new_cookie = rotated.commit_session(Response.text('')).set_cookie.split(';').first
+    new_cookie = rotated.commit_session(Response.text('')).session_cookie.split(';').first
     refute_equal old_cookie, new_cookie
     assert_nil Request.new('', old_cookie, config).session['old']
     assert_equal 2, Request.new('', new_cookie, config).session['new']
+  end
+
+  def test_delete_missing_from_new_session_does_not_create_cookie
+    store = Store.new
+    request = Request.new('', '', Facet::SessionConfig.new(store, 60))
+    assert_nil request.session.delete('absent')
+    assert_empty request.commit_session(Response.text('')).session_cookie
+    assert_empty store.records
+  end
+
+  def test_destroy_then_write_creates_fresh_session
+    store = Store.new
+    config = Facet::SessionConfig.new(store, 60)
+    first = Request.new('', '', config)
+    first.session['old'] = 1
+    cookie = first.commit_session(Response.text('')).session_cookie.split(';').first
+    request = Request.new('', cookie, config)
+    request.session.destroy
+    request.session['new'] = 2
+    next_cookie = request.commit_session(Response.text('')).session_cookie.split(';').first
+    refute_equal cookie, next_cookie
+    assert_nil Request.new('', cookie, config).session['old']
+    assert_nil Request.new('', next_cookie, config).session['old']
+    assert_equal 2, Request.new('', next_cookie, config).session['new']
+  end
+
+  def test_regenerated_session_contains_no_old_key
+    store = Store.new
+    config = Facet::SessionConfig.new(store, 60)
+    first = Request.new('', '', config)
+    first.session['old'] = 1
+    cookie = first.commit_session(Response.text('')).session_cookie.split(';').first
+    request = Request.new('', cookie, config)
+    request.session.regenerate
+    request.session['new'] = 2
+    next_cookie = request.commit_session(Response.text('')).session_cookie.split(';').first
+    assert_nil Request.new('', next_cookie, config).session['old']
+  end
+
+  def test_expired_record_is_not_loaded_or_updated_and_read_only_is_unchanged
+    store = Store.new
+    config = Facet::SessionConfig.new(store, 60)
+    first = Request.new('', '', config)
+    first.session['old'] = 1
+    cookie = first.commit_session(Response.text('')).session_cookie.split(';').first
+    read = Request.new('', cookie, config)
+    assert_equal 1, read.session['old']
+    assert_empty read.commit_session(Response.text('')).session_cookie
+    store.records.values.first['expires_at'] = Time.now.to_i - 1
+    expired = Request.new('', cookie, config)
+    assert_nil expired.session['old']
+    assert_empty expired.commit_session(Response.text('')).session_cookie
+  end
+
+  def test_delete_removes_existing_key_and_keeps_other_values
+    store = Store.new
+    config = Facet::SessionConfig.new(store, 60)
+    first = Request.new('', '', config)
+    first.session['old'] = 1
+    first.session['keep'] = 2
+    cookie = first.commit_session(Response.text('')).session_cookie.split(';').first
+    request = Request.new('', cookie, config)
+    assert_equal 1, request.session.delete('old')
+    assert_empty request.commit_session(Response.text('')).session_cookie
+    loaded = Request.new('', cookie, config).session
+    assert_nil loaded['old']
+    assert_equal 2, loaded['keep']
+  end
+
+  def test_write_after_expiry_cannot_revive_loaded_session
+    store = Store.new
+    config = Facet::SessionConfig.new(store, 60)
+    first = Request.new('', '', config)
+    first.session['old'] = 1
+    cookie = first.commit_session(Response.text('')).session_cookie.split(';').first
+    request = Request.new('', cookie, config)
+    request.session['new'] = 2
+    store.records.values.first['expires_at'] = Time.now.to_i - 1
+    request.commit_session(Response.text(''))
+    refute store.records.values.first['data'].key?('new')
+  end
+
+  def test_session_commit_preserves_custom_cookie
+    store = Store.new
+    request = Request.new('', '', Facet::SessionConfig.new(store, 60))
+    request.session['user'] = 1
+    response = request.commit_session(Response.redirect('/').with_cookie('theme=dark; Path=/'))
+    head = HTTP.response_head(response, false)
+    assert_includes head, "Set-Cookie: theme=dark; Path=/\r\n"
+    assert_match(/Set-Cookie: session=[0-9a-f]{64};/, head)
   end
 
   def test_write_creates_cookie_and_later_request_reads_value
@@ -75,7 +165,7 @@ class SessionTest < Minitest::Test
     request = Request.new('', '', config)
     request.session['user'] = '42'
     response = request.commit_session(Response.redirect('/'))
-    cookie = response.set_cookie.split(';').first
+    cookie = response.session_cookie.split(';').first
     assert_match(/\Asession=[0-9a-f]{64}\z/, cookie)
     assert_equal '42', Request.new('', cookie, config).session['user']
     refute store.records.key?(cookie.split('=').last)

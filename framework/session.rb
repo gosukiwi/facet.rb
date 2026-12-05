@@ -40,6 +40,7 @@ module Facet
     def []=(key, value)
       check_key(key)
       load_data
+      @regenerated = true if @destroyed
       @destroyed = false
       @data[key] = value
       @changes[key] = [true, value]
@@ -48,6 +49,7 @@ module Facet
     def delete(key)
       check_key(key)
       load_data
+      return nil unless @data.key?(key)
       @changes[key] = [false, nil]
       @data.delete(key)
     end
@@ -72,7 +74,7 @@ module Facet
       return response unless @loaded
       if @destroyed
         @config.store.delete(@digest) if @digest
-        return response.with_cookie("#{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+        return response.with_session_cookie("#{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
       end
       return response if @changes.empty? && !@regenerated
       if @digest && !@regenerated
@@ -82,7 +84,7 @@ module Facet
       token = SecureRandom.hex(32)
       expires_at = Time.now.to_i + @config.lifetime_seconds
       @config.store.replace(@digest, Digest::SHA256.hexdigest(token), @data, expires_at)
-      response.with_cookie("#{COOKIE_NAME}=#{token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=#{@config.lifetime_seconds}")
+      response.with_session_cookie("#{COOKIE_NAME}=#{token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=#{@config.lifetime_seconds}")
     end
 
     private

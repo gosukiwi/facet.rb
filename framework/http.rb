@@ -77,7 +77,7 @@ module HTTP
 
     script = "<script>setInterval(async()=>{try{const r=await fetch('/__facet/version',{cache:'no-store'});if(r.ok && await r.text()!=='#{version}') location.reload()}catch{}},500)</script>"
     # The HTML parser handles trailing scripts in the document body.
-    Response.new(response.code, response.type, response.body + script, response.location, response.set_cookie, response.cache_control)
+    Response.new(response.code, response.type, response.body + script, response.location, response.set_cookie, response.cache_control, response.session_cookie)
   end
 
   def self.asset(build, name)
@@ -122,6 +122,7 @@ module HTTP
     head << "X-Content-Type-Options: nosniff\r\nConnection: #{keep_alive ? 'keep-alive' : 'close'}\r\n"
     head << "Location: ".b << response.location.b << "\r\n" unless response.location.empty?
     head << "Set-Cookie: ".b << response.set_cookie.b << "\r\n" unless response.set_cookie.empty?
+    head << "Set-Cookie: ".b << response.session_cookie.b << "\r\n" unless response.session_cookie.empty?
     head << "Cache-Control: ".b << response.cache_control.b << "\r\n" unless response.cache_control.empty?
     head << "\r\n"
   end
