@@ -10,6 +10,7 @@
 | Mail view | An **RBX** template rendered on the server to supply the HTML body of an email. |
 | Route handler | A GET, POST, PUT, PATCH, or DELETE method in a `route.rb` module. It returns a `Response`. |
 | Base path | The configured URL prefix at which an app is mounted, used for route lookup and Facet session cookie scope. |
+| Route setting | A policy declared for a route directory and inherited by its descendants. For each setting, the nearest declaration supplies a value or clears it. |
 | Dynamic segment | A directory such as `[id]` that captures part of the URL in the route parameters. |
 | Client component | A class declared in a `.client.rbx` file. It renders initial HTML on the server and handles browser events through compiled WebAssembly. Each mounted instance has its own Ruby state. |
 | Enhanced form | A native form in a client component whose submission is sent by the browser bridge and whose response is delivered to a named Ruby method. |
