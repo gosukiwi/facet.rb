@@ -59,7 +59,42 @@ class RateLimitsTest < Minitest::Test
     end
   end
 
+  def test_pruning_does_not_delete_a_concurrently_refreshed_row
+    skip 'PostgreSQL MVCC regression' unless ENV['FACET_TEST_PG_URL']
+
+    with_store do |store, db, clock, url|
+      db.execute('INSERT INTO rate_limits VALUES ($1, $2, $3, $4)', ['old', 'key', 1, clock[0] - 1])
+      pruning_db = Facet::Database.from_env(environment: Facet::Environment.new('FACET_DATABASE' => url))
+      pruning_store = PostsRateLimitStore.new(pruning_db, clock: -> { clock[0] })
+      pruning_pid = pruning_db.execute('SELECT pg_backend_pid()').first[0].to_i
+      pruning = nil
+      db.transaction do
+        db.execute('UPDATE rate_limits SET expires_at = $1 WHERE policy = $2 AND key = $3',
+                   [clock[0] + 10_000, 'old', 'key'])
+        pruning = Thread.new { pruning_store.consume('other', 'key', 1, 10) }
+        wait_for_blocked_connection(url, pruning_pid)
+      end
+      assert_nil pruning.value
+      assert_equal 10, store.consume('old', 'key', 1, 10)
+    ensure
+      pruning_db&.close
+    end
+  end
+
   private
+
+  def wait_for_blocked_connection(url, pid)
+    PG.connect(url) do |observer|
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+      loop do
+        blocked = observer.exec_params('SELECT cardinality(pg_blocking_pids($1))', [pid]).getvalue(0, 0).to_i
+        break if blocked.positive?
+        raise 'Pruning did not block on the refreshed row' if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+        sleep 0.01
+      end
+    end
+  end
 
   def with_store
     with_database do |url|
