@@ -22,7 +22,7 @@ Start with a fresh database. Older prototype posts have no author IDs. To keep a
 
 From the repository root, build the Linux amd64 image from source. It contains
 the compiled server, assets, and a compatible runtime. A native amd64 builder
-is recommended for this deployment target; Apple Silicon requires amd64
+is recommended for this deployment target. Apple Silicon requires amd64
 emulation, and a cold source build can take substantially longer.
 
 ```sh
@@ -36,7 +36,8 @@ podman run --rm -d --name facet-posts --platform linux/amd64 \
 
 Open [Posts](http://127.0.0.1:3000/posts) or check
 [health](http://127.0.0.1:3000/health). The named volume persists the SQLite
-database; `:U` adjusts its ownership to match the container's UID and GID.
+database at `/data/posts.sqlite3`. The `:U` option adjusts volume ownership to
+match the container's UID and GID.
 Stop the server with `podman stop --time 25 facet-posts`, which sends SIGTERM
 and allows time for a graceful shutdown. Recreate it with the same `podman run`
 command and volume to retain posts and sessions. For an upgrade, stop the server
@@ -50,7 +51,8 @@ podman run --rm -d --name facet-posts-worker --platform linux/amd64 \
   -v facet-posts-data:/data:U facet-posts worker
 ```
 
-Pass any required settings with `-e` to both processes. Stop the worker with
+Pass shared app settings with `-e` to both processes. Only the HTTP server
+needs `FACET_ORIGIN` and a published port. Stop the worker with
 `podman stop --time 25 facet-posts-worker`. See the [jobs guide](../../docs/jobs.md)
 and [release settings](#run-the-release-locally) for configuration and lifecycle details.
 
