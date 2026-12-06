@@ -32,6 +32,7 @@ class BuildRoutes
     end
     @views.write_stylesheets
     endpoints = Dir.glob("**/route.rb", base: @app)
+    declarations = endpoints.to_h { |path| [File.dirname(path), endpoint_info(File.join(@app, path))] }
     app = Pathname.new(@root).relative_path_from(Pathname.new(@build).realpath).to_s
     imports = mailers + ["#{app}/application"]
     imports.concat(views.keys.map { |path| "./views/app/#{path.delete_suffix('.rbx')}" })
@@ -47,12 +48,13 @@ class BuildRoutes
       layouts(directory).each do |layout|
         body << "content = #{views.fetch(layout)}.render(content)" if views.key?(layout)
       end
-      body << "return Response.html(content)"
+      body << response_return("Response.html(content)", settings_for(directory, declarations))
       register(routes, "GET", path, body)
     end
 
     endpoints.each do |path|
-      name, methods = endpoint_methods(File.join(@app, path))
+      name, methods, = declarations.fetch(File.dirname(path))
+      settings = settings_for(File.dirname(path), declarations)
       _, params = match(File.dirname(path))
       methods.each do |definition|
         method = definition.name
@@ -62,10 +64,10 @@ class BuildRoutes
         body = if parameters && parameters.requireds.length + parameters.optionals.length + parameters.posts.length > usual_arity
           [
             "request = report ? Request.new(accept, cookies, slot.session_config, report.id) : Request.new(accept, cookies, slot.session_config)",
-            "return request.commit_session(#{name}.#{method}(#{args}, request))"
+            response_return("request.commit_session(#{name}.#{method}(#{args}, request))", settings)
           ]
         else
-          ["return #{name}.#{method}(#{args})"]
+          [response_return("#{name}.#{method}(#{args})", settings)]
         end
         register(routes, method.to_s.upcase, path, body)
       end
@@ -192,7 +194,7 @@ class BuildRoutes
     File.read(path)[/^module ([A-Z]\w*)$/, 1] || raise("expected a named module in #{path}")
   end
 
-  def endpoint_methods(path)
+  def endpoint_info(path)
     name = module_name(path)
     parsed = Prism.parse_file(path)
     raise "#{path}: #{parsed.errors.first.message}" unless parsed.success?
@@ -201,9 +203,54 @@ class BuildRoutes
     methods = (route&.body&.body || []).grep(Prism::DefNode).filter_map do |definition|
       definition if definition.receiver.is_a?(Prism::SelfNode) && %i[get post put patch delete].include?(definition.name)
     end
-    raise "#{path}: define self.get, self.post, self.put, self.patch, or self.delete in #{name}" if methods.empty?
+    statements = route&.body&.body || []
+    declarations = statements.grep(Prism::ConstantWriteNode).select { |node| node.name == :SETTINGS }
+    raise "#{path}: duplicate SETTINGS declaration" if declarations.length > 1
+    settings = declarations.empty? ? nil : parse_settings(path, declarations.first.value)
+    if methods.empty? && settings.nil?
+      raise "#{path}: define self.get, self.post, self.put, self.patch, or self.delete in #{name}"
+    end
+    [name, methods, settings]
+  end
 
-    [name, methods]
+  def parse_settings(path, hash)
+    invalid = -> { raise "#{path}: invalid SETTINGS declaration" }
+    invalid.call unless hash.is_a?(Prism::HashNode) && hash.opening_loc
+    settings = {}
+    hash.elements.each do |entry|
+      invalid.call unless entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode)
+      key = entry.key.unescaped
+      invalid.call unless key == "cache_control" && !settings.key?(key)
+      value = entry.value
+      if value.is_a?(Prism::NilNode)
+        settings[key] = nil
+      elsif value.is_a?(Prism::StringNode)
+        string = value.unescaped
+        invalid.call if string.strip.empty? || string.b.match?(/[\x00-\x08\x0a-\x1f\x7f]/)
+        settings[key] = string
+      else
+        invalid.call
+      end
+    end
+    settings
+  end
+
+  def settings_for(directory, declarations)
+    result = {}
+    parts = segments(directory)
+    (0..parts.length).each do |length|
+      dir = length.zero? ? "." : File.join(*parts.take(length))
+      info = declarations[dir]
+      result.merge!(info[2]) if info && info[2]
+    end
+    result
+  end
+
+  def response_return(expression, settings)
+    cache = settings["cache_control"]
+    return "return #{expression}" unless cache
+
+    "response = #{expression}; return response.cache_control.empty? ? Response.copy(response, cache_control: #{cache.dump}) : response"
   end
 
   def register(routes, method, path, body)
