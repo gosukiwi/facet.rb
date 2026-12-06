@@ -371,10 +371,10 @@ class RBX
   def element(preserve_whitespace = false)
     expect(/</)
     name = expect(/[A-Za-z][\w-]*/)
-    script = name == "script"
+    component = name.match?(/\A[A-Z]/)
+    script = !component && name.casecmp?("script")
     tag_line = line if script && !@client
     error("literal script is not allowed in mail views") if script && @mail == :template
-    component = name.match?(/\A[A-Z]/)
     tag_line = line if @mail && component
     attributes = []
     until @input.check(%r{\s*/?>})

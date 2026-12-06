@@ -121,7 +121,7 @@ class RoutesTest < Minitest::Test
   end
 
   def test_mail_styles_render_in_shared_component_without_an_asset
-    write("shared/card.mail.css", ".Heading { color: red; font-family: \"A & B\"; background: url(https://example.com/api/*/image{b}.png); } /* later */ .body { color: blue; }\n")
+    write("shared/card.mail.css", ".Heading /* heading */ { color: red; font-family: \"A & B\"; background: url(https://example.com/api/*/image{b}.png); } /* later */ .body { color: blue; }\n")
     write("shared/card.rbx", <<~RBX)
       import_css "./card.mail.css", as: CardStyles
       module Card
@@ -181,7 +181,8 @@ class RoutesTest < Minitest::Test
 
   def test_mail_styles_reject_unsupported_rules_and_duplicate_exports
     { ".a, .b { color: red }" => 1, ".a:hover { color: red }" => 1,
-      "@media screen { .a { color: red } }" => 1, ".a { color:red }\n.a { color:blue }" => 2 }.each do |css, line|
+      "@media screen { .a { color: red } }" => 1, ".a { .b { color: red } }" => 1,
+      ".a { color:red }\n.a { color:blue }" => 2 }.each do |css, line|
       write("mailers/card.mail.css", css)
       write("mailers/welcome.rbx", "import_css \"./card.mail.css\", as: CardStyles\nmodule WelcomeMail; end\n")
       output, status = build
@@ -191,10 +192,12 @@ class RoutesTest < Minitest::Test
   end
 
   def test_mail_template_rejects_literal_script
-    write("mailers/welcome.rbx", "module WelcomeMail\n  def self.render\n    <script>alert(1)</script>\n  end\nend\n")
-    output, status = build
-    refute status.success?
-    assert_match(/welcome\.rbx:3:.*script.*not allowed/i, output)
+    ["script", "sCrIpT"].each do |tag|
+      write("mailers/welcome.rbx", "module WelcomeMail\n  def self.render\n    <#{tag}>alert(1)</#{tag}>\n  end\nend\n")
+      output, status = build
+      refute status.success?
+      assert_match(/welcome\.rbx:3:.*script.*not allowed/i, output)
+    end
   end
 
   def test_shared_literal_script_fails_only_when_rendered_in_mail
