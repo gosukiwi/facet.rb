@@ -80,7 +80,7 @@ module Facet
       return response unless @loaded
       if @destroyed
         @config.store.delete(@digest) if @digest
-        return response.with_session_cookie("#{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+        return response.with_session_cookie("#{COOKIE_NAME}=; Path=#{cookie_path}; HttpOnly; SameSite=Lax; Max-Age=0")
       end
       return response if @changes.empty? && !@regenerated
       if @digest && !@regenerated
@@ -90,10 +90,14 @@ module Facet
       token = SecureRandom.hex(32)
       expires_at = Time.now.to_i + @config.lifetime_seconds
       @config.store.replace(@digest, Digest::SHA256.hexdigest(token), @data, expires_at)
-      response.with_session_cookie("#{COOKIE_NAME}=#{token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=#{@config.lifetime_seconds}")
+      response.with_session_cookie("#{COOKIE_NAME}=#{token}; Path=#{cookie_path}; HttpOnly; SameSite=Lax; Max-Age=#{@config.lifetime_seconds}")
     end
 
     private
+
+    def cookie_path
+      Facet::BasePath.current
+    end
 
     def check_key(key)
       raise ArgumentError, 'session keys must be strings' unless key.is_a?(String)

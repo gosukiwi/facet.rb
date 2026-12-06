@@ -194,6 +194,34 @@ class SessionTest < Minitest::Test
     assert_match(/Set-Cookie: session=[0-9a-f]{64};/, head)
   end
 
+  def test_session_cookie_scope_tracks_base_path_for_create_regenerate_and_clear
+    store = Store.new
+    config = Facet::SessionConfig.new(store, 3600)
+
+    Facet::BasePath.configure("/")
+    root_request = Request.new('', '', config)
+    root_request.session['user'] = '42'
+    root_cookie = root_request.commit_session(Response.text('ok')).session_cookie
+    assert_includes root_cookie, '; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600'
+
+    begin
+      Facet::BasePath.configure('/my-app')
+      mounted_request = Request.new('', root_cookie.split(';').first, config)
+      mounted_request.session.regenerate
+      mounted_request.session['user'] = '43'
+      mounted_cookie = mounted_request.commit_session(Response.text('ok')).session_cookie
+      assert_includes mounted_cookie, '; Path=/my-app; HttpOnly; SameSite=Lax; Max-Age=3600'
+      assert_equal '43', Request.new('', mounted_cookie.split(';').first, config).session['user']
+
+      clearing_request = Request.new('', mounted_cookie.split(';').first, config)
+      clearing_request.session.destroy
+      cleared_cookie = clearing_request.commit_session(Response.text('ok')).session_cookie
+      assert_includes cleared_cookie, 'session=; Path=/my-app; HttpOnly; SameSite=Lax; Max-Age=0'
+    ensure
+      Facet::BasePath.configure("/")
+    end
+  end
+
   def test_write_creates_cookie_and_later_request_reads_value
     store = Store.new
     config = Facet::SessionConfig.new(store, 3600)
