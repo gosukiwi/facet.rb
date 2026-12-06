@@ -80,7 +80,7 @@ class PostSearch
     <li role="presentation"><a id={"#{list_id}-option-#{post.fetch('id')}"} role="option" aria-selected={index == @highlight} href={post.fetch("path")} tabindex="-1">{post.fetch("title")}</a></li>
   end
 
-  def render(id:, action:, search_url:)
+  def render(id:, action:)
     list_id = "#{id}-suggestions"
     active_id = @open && @highlight >= 0 ? "#{list_id}-option-#{@suggestions[@highlight].fetch('id')}" : nil
     links = @open ? @suggestions.each_with_index.map { |post, index| suggestion(post, index, list_id) } : []

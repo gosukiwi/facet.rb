@@ -5,7 +5,8 @@ require_component 'components/post_form.client.rbx'
 
 test "PostForm associates errors with each instance's fields" do
   %w[first second].each do |id|
-    form = render(PostForm, action: '/posts', form_id: id, errors: { 'title' => ['Title error'], 'body' => ['Body error'] })
+    form = render(PostForm, action: '/posts', form_id: id,
+                            errors: { 'title' => ['Title error'], 'body' => ['Body error'] })
     document = Nokolexbor::DocumentFragment.parse(form.html)
     %w[title body].each do |field|
       input = document.at_css("[name='#{field}']")
