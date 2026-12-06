@@ -523,8 +523,9 @@ Facet::FormResponse.redirect(request, post_path).no_store
 Flash accepts string or symbol keys and JSON-compatible values, including
 `nil` and `false`. The returned form redirect queues all the assigned values
 for its destination and replaces any pending flash in the session. Use a
-same-origin path starting with a single slash. Query strings and fragments
-can change without affecting the match.
+same-origin path starting with a single slash. Facet matches the path the
+browser requests, including its normalization of dot segments. Query strings
+and fragments do not affect the match.
 
 Read flash during rendering on a GET to the destination. Pages and their
 layouts get this behavior automatically. In a route handler, do any lookups
@@ -543,9 +544,11 @@ missing. Reads outside rendering return missing values. Assignments queue
 values for the next request, so the request that assigns them cannot read
 them back.
 
-A successful render that reads a pending key claims the whole flash. The
-same values are available throughout that render. Keep render blocks that
-read flash limited to rendering. Facet may call the block a second time
+A successful render that reads a pending key claims the whole flash when
+its response is returned from the handler. The same values are available
+throughout that render. Discarding the rendered response leaves flash pending.
+Keep render blocks that read flash limited to rendering. Facet may call the
+block a second time
 without flash if another request claimed it first or if the first render
 returns an error response. An exception leaves flash pending. Other paths
 and sessions leave it pending as well.

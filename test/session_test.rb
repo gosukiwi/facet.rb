@@ -60,7 +60,7 @@ class SessionTest < Minitest::Test
       assert_equal :unknown, request.flash.fetch(:unknown, 'default') { |key| key }
       Response.text('presentation')
     end
-    assert_equal 'presentation', response.body
+    assert_equal 'presentation', request.commit_session(response).body
     assert_equal 'absent', flash_response(config, cookie, '/posts/1').body
   end
 
@@ -69,10 +69,11 @@ class SessionTest < Minitest::Test
     [false, nil].each do |value|
       cookie = queue_flash(config, '/one', value)
       first = Request.new('', cookie, config, method: 'GET', path: '/one')
-      first.render do
+      response = first.render do
         assert_equal [value], [first.flash.fetch(:notice, 'absent')]
         Response.text('rendered')
       end
+      first.commit_session(response)
       assert_equal 'absent', flash_response(config, cookie, '/one').body
     end
   end
@@ -135,6 +136,49 @@ class SessionTest < Minitest::Test
     end
   end
 
+  def test_flash_follows_browser_dot_segment_normalization
+    config = Facet::SessionConfig.new(Store.new, 60)
+    {
+      '/a/../one?x#fragment' => '/one',
+      '/a/%2e%2E//one/%2F/.%2e/%2e/%252e' => '//one/%252e',
+      '/a/.' => '/a/',
+      '/a/..' => '/'
+    }.each do |location, destination|
+      cookie = queue_flash(config, location, 'hello')
+      assert_equal 'hello', flash_response(config, cookie, destination).body
+    end
+  end
+
+  def test_discarded_successful_renders_leave_flash_pending
+    config = Facet::SessionConfig.new(Store.new, 60)
+    cookie = queue_flash(config, '/one', 'hello')
+    failed = Request.new('', cookie, config, method: 'GET', path: '/one')
+    assert_raises(RuntimeError) do
+      rendered = failed.render { Response.text(failed.flash.fetch(:notice, 'absent')) }
+      assert_equal 'hello', rendered.body
+      raise 'handler failed after rendering'
+    end
+
+    discarded = Request.new('', cookie, config, method: 'GET', path: '/one')
+    ignored = discarded.render { Response.text(discarded.flash.fetch(:notice, 'absent')) }
+    assert_equal 'hello', ignored.body
+    unrelated = discarded.commit_session(Response.text('Response from handler', 500))
+    assert_equal [500, 'Response from handler'], [unrelated.code, unrelated.body]
+    assert_equal 'hello', flash_response(config, cookie, '/one').body
+  end
+
+  def test_returning_a_copy_of_the_rendered_response_claims_flash
+    config = Facet::SessionConfig.new(Store.new, 60)
+    cookie = queue_flash(config, '/one', 'hello')
+    request = Request.new('', cookie, config, method: 'GET', path: '/one')
+    first = request.render { Response.text(request.flash.fetch(:notice, 'absent')) }
+    request.render { Response.text(request.flash.fetch(:notice, 'absent')) }
+    assert_equal 'hello', first.body
+    response = request.commit_session(first.no_store.with_cookie('theme=dark'))
+    assert_equal ['hello', 'no-store', 'theme=dark'], [response.body, response.cache_control, response.set_cookie]
+    assert_equal 'absent', flash_response(config, cookie, '/one').body
+  end
+
   def test_failed_renders_and_renders_without_matching_keys_leave_flash_pending
     config = Facet::SessionConfig.new(Store.new, 60)
     cookie = queue_flash(config, '/one', 'hello')
@@ -162,7 +206,7 @@ class SessionTest < Minitest::Test
       summary.strip!
       Response.text(request.flash[:notice].fetch('summary').first)
     end
-    assert_equal 'hello', response.body
+    assert_equal 'hello', request.commit_session(response).body
     assert_equal 'absent', flash_response(config, cookie, '/one').body
   end
 
@@ -176,9 +220,31 @@ class SessionTest < Minitest::Test
       assert_equal 'hello', flash_response(config, cookie, '/one').body if attempts.length == 1
       Response.text(attempts.last)
     end
+    assert_equal ['hello'], attempts
+    returned = first.commit_session(response.no_store.with_cookie('theme=dark'))
     assert_equal ['hello', 'absent'], attempts
-    assert_equal 'absent', response.body
+    assert_equal ['absent', 'no-store', 'theme=dark'], [returned.body, returned.cache_control, returned.set_cookie]
     assert_equal 'absent', flash_response(config, cookie, '/one').body
+  end
+
+  def test_retry_that_returns_nil_uses_the_normal_not_found_response
+    config = Facet::SessionConfig.new(Store.new, 60)
+    cookie = queue_flash(config, '/one', 'hello')
+    request_class = Class.new(Request) do
+      def not_found
+        Response.html(HTML::Fragment.new('<p>Not found</p>'), 404).with_vary_accept
+      end
+    end
+    request = request_class.new('', cookie, config, method: 'GET', path: '/one')
+    response = request.render do
+      notice = request.flash[:notice]
+      Response.text(notice) if notice
+    end
+    assert_equal 'hello', flash_response(config, cookie, '/one').body
+
+    returned = request.commit_session(response.no_store)
+    assert_equal [404, 'text/html; charset=utf-8', "<!doctype html>\n<p>Not found</p>", 'no-store', true],
+      [returned.code, returned.type, returned.body, returned.cache_control, returned.vary_accept]
   end
 
   def test_a_stale_render_preserves_the_latest_flash_even_with_identical_values
@@ -190,7 +256,7 @@ class SessionTest < Minitest::Test
       queue_flash(config, '/one', 'same', cookie: cookie) if notice
       Response.text(notice || 'absent')
     end
-    assert_equal 'absent', response.body
+    assert_equal 'absent', first.commit_session(response).body
     assert_equal 'same', flash_response(config, cookie, '/one').body
   end
 
@@ -213,7 +279,7 @@ class SessionTest < Minitest::Test
         end
         Response.text(notice || 'absent')
       end
-      assert_equal 'absent', response.body
+      assert_equal 'absent', request.commit_session(response).body
       assert_equal 'absent', flash_response(config, cookie, '/one').body
     end
   end
@@ -407,6 +473,7 @@ class SessionTest < Minitest::Test
 
   def flash_response(config, cookie, path, method: 'GET', code: 200)
     request = Request.new('', cookie, config, method: method, path: path)
-    request.render { Response.text(request.flash.fetch(:notice, 'absent'), code) }
+    response = request.render { Response.text(request.flash.fetch(:notice, 'absent'), code) }
+    request.commit_session(response)
   end
 end

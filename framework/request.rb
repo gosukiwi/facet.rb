@@ -58,7 +58,7 @@ class Request
     @flash ||= Facet::Flash.new(@session_config ? session : nil, @flash_path)
   end
 
-  def render
+  def render(&view)
     presentation = flash
     return yield if presentation.rendering?
 
@@ -66,7 +66,7 @@ class Request
       presentation.begin_render
       response = yield
       return response unless response && presentation.accessed?
-      return response if response.code >= 200 && response.code < 300 && presentation.claim
+      return presentation.stage(response, view) if Response.successful?(response)
 
       presentation.suppress
       yield
@@ -76,7 +76,10 @@ class Request
   end
 
   def commit_session(response)
-    @flash.commit(response) if @flash
+    if @flash
+      response = finalize_render(response)
+      @flash.commit(response)
+    end
     @session ? @session.commit(response) : response
   end
 
@@ -92,5 +95,16 @@ class Request
       quality = parts.find { |part| part.start_with?("q=") }
       quality.nil? || quality.delete_prefix("q=").to_f > 0
     end
+  end
+
+  private
+
+  def finalize_render(response)
+    rendered = @flash.finish_render(response)
+    return response if rendered.equal?(response)
+
+    rendered ||= not_found
+    Response.copy(rendered, set_cookie: response.set_cookie, session_cookie: response.session_cookie,
+      cache_control: response.cache_control, vary_accept: Response.vary_accept?(response) || Response.vary_accept?(rendered))
   end
 end

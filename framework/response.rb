@@ -1,13 +1,14 @@
 require "json"
 
 class Response
-  attr_reader :code, :type, :body, :location, :set_cookie, :cache_control, :session_cookie, :vary_accept, :navigation_location
+  attr_reader :code, :type, :body, :location, :set_cookie, :cache_control, :session_cookie, :vary_accept, :navigation_location, :flash_render_id
 
   EMPTY_HEADER = "".freeze
 
-  def initialize(code, type, body, location = "", set_cookie = "", cache_control = "", session_cookie = "", vary_accept = false, navigation_location = "")
+  def initialize(code, type, body, location = "", set_cookie = "", cache_control = "", session_cookie = "", vary_accept = false, navigation_location = "", flash_render_id = "")
     @vary_accept = vary_accept
     @navigation_location = navigation_location.dup.freeze
+    @flash_render_id = flash_render_id
     @code = code
     @type = header_value("Content-Type", type)
     @body = body
@@ -25,8 +26,16 @@ class Response
     response.respond_to?(:navigation_location) ? response.navigation_location : ""
   end
 
-  def self.copy(response, body: response.body, set_cookie: response.set_cookie, session_cookie: response.session_cookie, cache_control: response.cache_control, vary_accept: vary_accept?(response), navigation_location: navigation_location(response))
-    Response.new(response.code, response.type, body, response.location, set_cookie, cache_control, session_cookie, vary_accept, navigation_location)
+  def self.flash_render_id(response)
+    response.respond_to?(:flash_render_id) ? response.flash_render_id : ""
+  end
+
+  def self.successful?(response)
+    response.code >= 200 && response.code < 300
+  end
+
+  def self.copy(response, body: response.body, set_cookie: response.set_cookie, session_cookie: response.session_cookie, cache_control: response.cache_control, vary_accept: vary_accept?(response), navigation_location: navigation_location(response), flash_render_id: flash_render_id(response))
+    Response.new(response.code, response.type, body, response.location, set_cookie, cache_control, session_cookie, vary_accept, navigation_location, flash_render_id)
   end
 
   def with_cookie(cookie)

@@ -1,4 +1,5 @@
 require "json"
+require "securerandom"
 
 module Facet
   class Flash
@@ -10,6 +11,7 @@ module Facet
       @session = session
       @path = path
       @queued = {}
+      @presentations = {}
       @rendering = false
       @incoming = nil
       @values = nil
@@ -54,8 +56,10 @@ module Facet
       @accessed
     end
 
-    def claim
-      @session.claim_flash(@incoming)
+    def stage(response, view)
+      id = SecureRandom.hex(16)
+      @presentations[id] = [@incoming, view]
+      Response.copy(response, flash_render_id: id)
     end
 
     def suppress
@@ -72,13 +76,51 @@ module Facet
     def commit(response)
       return if @queued.empty?
 
-      path = Response.navigation_location(response).split(/[?#]/, 2).first
-      return unless path && path.start_with?("/") && !path.start_with?("//") && !path.match?(/[\\\\\x00-\x20\x7f]/)
+      path = navigation_path(Response.navigation_location(response))
+      @session.queue_flash(path, @queued) if path
+    end
 
-      @session.queue_flash(path, @queued)
+    def finish_render(response)
+      return response if @presentations.empty?
+
+      presentation = @presentations[Response.flash_render_id(response)]
+      @presentations.clear
+      return response unless presentation && Response.successful?(response)
+
+      incoming, view = presentation
+      return response if @session.claim_flash(incoming)
+
+      begin
+        begin_render
+        suppress
+        view.call
+      ensure
+        end_render
+      end
     end
 
     private
+
+    def navigation_path(location)
+      path = location.split(/[?#]/, 2).first
+      return nil unless path && path.start_with?("/") && !path.start_with?("//") && !path.match?(/[\\\\\x00-\x20\x7f]/)
+
+      # Browsers remove literal and percent-encoded dot segments before sending the GET.
+      segments = path.delete_prefix("/").split("/", -1)
+      normalized = []
+      segments.each_with_index do |segment, index|
+        case segment.downcase.gsub("%2e", ".")
+        when ".."
+          normalized.pop
+        when "."
+        else
+          normalized << segment
+          next
+        end
+        normalized << "" if index == segments.length - 1
+      end
+      "/" + normalized.join("/")
+    end
 
     def normalize(key)
       return key.to_s if key.is_a?(String) || key.is_a?(Symbol)
