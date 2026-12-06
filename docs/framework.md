@@ -158,6 +158,23 @@ in the process environment wins over the file, including an empty value. Facet
 parses the entire file before adding any values to the environment. Keep files
 containing credentials out of version control.
 
+## Mounted deployments
+
+Set `FACET_BASE_PATH` to `/` (the default) or to a slash-separated path such as
+`/my-app` when serving the app below a URL prefix. Segments may contain ASCII
+letters, digits, `_`, `~`, `.`, and `-`, except a segment cannot be `.` or `..`.
+A non-root value has no trailing slash. The same build can run at the root or
+under a prefix by changing this setting. Configure the proxy to send the
+original request path unchanged; Facet validates requests before stripping the
+mount prefix for route lookup.
+
+Set `FACET_ORIGIN` to the public scheme, host, and optional port, for example
+`https://example.com` or `https://example.com:8443`. It is used to validate
+write request origins and determine whether response cookies need `Secure`.
+Facet uses the base path for its session cookie. App-defined cookies keep their
+configured attributes. Use the public deployment paths in app-generated asset
+URLs, links, and redirects.
+
 ## Configured database connections
 
 Require `facet/database` and use `Facet::Database.from_env` as a database

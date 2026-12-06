@@ -22,6 +22,51 @@ class HTTPTest < Minitest::Test
   HOST = "127.0.0.1:3000"
   ORIGIN = "http://#{HOST}"
 
+  def test_mount_dispatches_only_paths_inside_the_base_path
+    Facet::BasePath.configure("/my-app")
+    ["/my-app", "/my-app/"].each do |path|
+      assert_equal "/", JSON.parse(read("GET #{path} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n").body).fetch("path")
+    end
+    response = read("GET /my-app/items/23?sort=post+title HTTP/1.1\r\nHost: #{HOST}\r\n\r\n")
+    assert_equal ["/items/23", {"sort" => "post title"}], JSON.parse(response.body).values_at("path", "form")
+    ["/items", "/my-application/items"].each do |path|
+      result = read("GET #{path} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n")
+      assert_equal [404, "Not found"], [result.code, result.body]
+    end
+    assert_includes HTTP.with_live_reload(Response.new(200, "text/html", "hi"), "abc").body, "/my-app/__facet/version"
+  ensure
+    Facet::BasePath.configure("/") if defined?(Facet::BasePath)
+  end
+
+  def test_base_path_validation
+    ["", "my-app", "/my-app/", "/a//b", "/.", "/a/..", "/a%20b", "/a?b", "/é"].each do |value|
+      error = assert_raises(ArgumentError) { Facet::BasePath.configure(value) }
+      assert_includes error.message, "FACET_BASE_PATH"
+    end
+    assert_equal "/a-b/_~.123", Facet::BasePath.configure("/a-b/_~.123")
+    assert_equal "/other", Facet::BasePath.parse("/other")
+    assert_equal "/a-b/_~.123", Facet::BasePath.current
+  ensure
+    Facet::BasePath.configure("/")
+  end
+
+  def test_mount_applies_to_writes_assets_and_reload_endpoint
+    Facet::BasePath.configure("/my-app")
+    body = "name=hello+world"
+    result = read("POST /my-app/items/7 HTTP/1.1\r\nHost: #{HOST}\r\nOrigin: #{ORIGIN}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}")
+    assert_equal ["/items/7", {"name" => "hello world"}], JSON.parse(result.body).values_at("path", "form")
+    Dir.mktmpdir do |build|
+      FileUtils.mkdir_p(File.join(build, "assets"))
+      File.write(File.join(build, "assets", "global.css"), "body {}")
+      request = "GET /my-app/assets/global.css HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"
+      assert_equal "body {}", HTTP.read_request(StringIO.new(request), build, ORIGIN, "fixture").body
+    end
+    request = "GET /my-app/__facet/version HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"
+    assert_equal "abc", HTTP.read_request(StringIO.new(request), ".", ORIGIN, "fixture", "abc").body
+  ensure
+    Facet::BasePath.configure("/")
+  end
+
   def test_write_method_framing_and_origin
     %w[PUT PATCH DELETE].each do |method|
       base = "#{method} /items HTTP/1.1\r\nHost: #{HOST}\r\n"

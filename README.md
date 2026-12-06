@@ -44,7 +44,7 @@ ignored `build/` directory. Build for the deployment machine's OS and
 architecture, then deploy the directory together. Run
 `FACET_ENV=production ./build/server` with the app's production configuration
 to start the supervisor and its four workers, each with two handler slots.
-Install the CLI and Spinel on the build machine. See the [posts demo](examples/posts/README.md#run-the-release-locally)
+Install the CLI and Spinel on the build machine. For deployments below a URL prefix, see [mounted deployments](docs/framework.md#mounted-deployments). See the [posts demo](examples/posts/README.md#run-the-release-locally)
 for the production settings.
 
 ## Routing and rendering

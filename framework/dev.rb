@@ -4,6 +4,9 @@ require "tmpdir"
 require "securerandom"
 require "timeout"
 require_relative "javascript_pins"
+require_relative "facet/environment"
+require_relative "facet/base_path"
+require_relative "facet/dev_version"
 
 module Facet
   class Dev
@@ -94,12 +97,21 @@ module Facet
         return
       end
       return if @stopping
+      begin
+        environment = ENV.to_h
+        Environment.load_file(environment)
+        base_path = BasePath.parse(environment.fetch("FACET_BASE_PATH", "/"))
+      rescue ArgumentError, EncodingError, SystemCallError => error
+        FileUtils.rm_rf(candidate)
+        warn "#{error.message}. Build failed. Watching for changes."
+        return
+      end
       stop_server
-      unless start_server(candidate)
+      unless start_server(candidate, base_path)
         FileUtils.rm_rf(candidate)
         return if @stopping
 
-        if @active && start_server(@active)
+        if @active && start_server(@active, base_path)
           warn "Server startup failed. Restored the previous build."
         else
           warn "Server startup failed. Watching for changes."
@@ -111,8 +123,8 @@ module Facet
       warn format("Rebuilt in %.2fs", monotonic_time - started)
     end
 
-    def start_server(build)
-      @pid = Process.spawn(File.join(build, "server"), @port.to_s)
+    def start_server(build, base_path)
+      @pid = Process.spawn({"FACET_BASE_PATH" => base_path}, File.join(build, "server"), @port.to_s)
       version = File.basename(build)
       deadline = monotonic_time + SERVER_START_TIMEOUT
       until @stopping || monotonic_time >= deadline
@@ -120,7 +132,7 @@ module Facet
           @pid = nil
           return false
         end
-        return true if server_ready?(version)
+        return true if server_ready?(version, base_path)
         sleep 0.05
       end
       stop_server
@@ -131,9 +143,9 @@ module Facet
       false
     end
 
-    def server_ready?(version)
+    def server_ready?(version, base_path)
       http = Net::HTTP.new("127.0.0.1", @port, nil)
-      response = Timeout.timeout(0.15) { http.get("/__facet/version") }
+      response = Timeout.timeout(0.15) { http.get(DevVersion.path(base_path)) }
       response.code == "200" && response.body == version
     rescue SystemCallError, IOError, Net::HTTPBadResponse, Net::ProtocolError, Timeout::Error
       false

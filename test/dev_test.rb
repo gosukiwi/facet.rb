@@ -172,6 +172,52 @@ class DevTest < Minitest::Test
     end
   end
 
+  def test_dev_uses_selected_environment_file_for_mounted_readiness_and_reload
+    Dir.mktmpdir do |app|
+      File.write(File.join(app, "application.rb"), "Application = Facet::Application.new(operations: ->(_) {})")
+      File.write(File.join(app, "spin.toml"), "[package]\nname = \"fixture\"\n")
+      File.write(File.join(app, "startup.rb"), "")
+      File.write(File.join(app, ".env"), "FACET_BASE_PATH=/my-app\nFACET_FIXTURE_VALUE=first\n")
+      FileUtils.mkdir_p(File.join(app, "app"))
+      File.write(File.join(app, "app/route.rb"), <<~'RUBY')
+        module Index
+          def self.get(_operations, _params)
+            Response.text(ENV.fetch("FACET_FIXTURE_VALUE"))
+          end
+        end
+      RUBY
+      write_stub_compiler(app)
+      port = available_port
+      env = {"SPINEL_DIR" => app, "FIXTURE_STARTUP" => File.join(app, "startup.rb"),
+             "FACET_ENV_FILE" => ".env", "FACET_BASE_PATH" => nil, "FACET_FIXTURE_VALUE" => nil}
+      command = [File.expand_path("../bin/facet", __dir__), "dev", port.to_s]
+      Open3.popen2e(env, *command, chdir: app) do |input, log, dev|
+        input.close
+        begin
+          assert_match(/Rebuilt in/, next_build_result(log))
+          refute_empty get(port, "/my-app/__facet/version")
+          assert_equal "first", get(port, "/my-app")
+          File.write(File.join(app, ".env"), "invalid line\n")
+          File.write(File.join(app, "startup.rb"), "# invalid config rebuild\n")
+          assert_match(/Invalid environment file .*Build failed/, next_build_result(log))
+          assert dev.alive?, "watcher must survive invalid configuration"
+          assert_equal "first", get(port, "/my-app")
+          File.write(File.join(app, ".env"), "FACET_BASE_PATH=/new-app\nFACET_FIXTURE_VALUE=second\n")
+          File.write(File.join(app, "startup.rb"), "# trigger rebuild\n")
+          assert_match(/Rebuilt in/, next_build_result(log))
+          refute_empty get(port, "/new-app/__facet/version")
+          assert_equal "second", get(port, "/new-app")
+        ensure
+          begin
+            Process.kill("TERM", dev.pid) if dev.alive?
+          rescue Errno::ESRCH
+            nil
+          end
+        end
+      end
+    end
+  end
+
   def test_restores_the_previous_version_when_a_candidate_never_listens
     Dir.mktmpdir do |root|
       app = File.join(root, "app")
