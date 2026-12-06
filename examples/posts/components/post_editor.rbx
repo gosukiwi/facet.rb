@@ -1,7 +1,7 @@
 require_relative "publish_post.client.rbx"
 
 module PostEditor
-  def self.render(post, error, title, body)
+  def self.render(post:, error:, title:, body:)
     action = Facet.path("/posts/[id]", params: {id: post.id})
     publish_form = PostEditor.publish_form(action, Facet.path("/api/posts/[id]", params: {id: post.id})) unless post.published
     <section class="editor">

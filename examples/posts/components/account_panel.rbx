@@ -1,5 +1,5 @@
 module AccountPanel
-  def self.render(author_id)
+  def self.render(author_id:)
     if author_id == 0
       <section class="form_page">
         <p class="eyebrow">For authors</p>

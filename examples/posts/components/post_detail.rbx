@@ -2,9 +2,9 @@ require_relative "post_editor.rbx"
 import_css "./post_detail.module.css", as: PostDetailStyles
 
 module PostDetail
-  def self.render(post, owner, error, title, body, notice)
+  def self.render(post:, owner:, error:, title:, body:, notice:)
     label = post.published ? "Published" : "Draft"
-    editor = PostEditor.render(post, error, title, body) if owner
+    editor = PostEditor.render(post: post, error: error, title: title, body: body) if owner
     notice_html = render_notice(notice) if notice
     <article class={PostDetailStyles.article}>
       {render_metadata(post) if post.published && error.empty?}

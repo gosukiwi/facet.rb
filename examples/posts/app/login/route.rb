@@ -15,7 +15,9 @@ module LoginRoute
   end
 
   def self.invalid_credentials(request, email, error)
-    form = AccountForm.render(Facet.path('/login'), 'Sign in', 'current-password', email, error)
+    form = AccountForm.render(
+      action: Facet.path('/login'), label: 'Sign in', autocomplete: 'current-password', email: email, error: error
+    )
     Response.html(RootLayout.render(form, request), 422)
   end
   private_class_method :invalid_credentials

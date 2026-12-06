@@ -1,5 +1,5 @@
 module AccountForm
-  def self.render(action, label, autocomplete, email, error)
+  def self.render(action:, label:, autocomplete:, email:, error:)
     <section class="form_page">
       <p class="eyebrow">Author account</p>
       <h1>{label}</h1>
