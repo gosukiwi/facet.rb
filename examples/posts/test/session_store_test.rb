@@ -1,5 +1,6 @@
 require "minitest/autorun"
 require "sqlite3"
+require "facet/sqlite"
 require "tmpdir"
 require "timeout"
 require_relative "../application"
@@ -32,8 +33,8 @@ class SessionStoreTest < Minitest::Test
   def test_normally_opened_sqlite_connection_waits_for_a_competing_writer
     Dir.mktmpdir do |directory|
       path = File.join(directory, "sessions.sqlite3")
-      guard = Infrastructure::Database.open(path)
-      writer = Infrastructure::Database.open(path)
+      guard = Facet::SQLite.open(path)
+      writer = Facet::SQLite.open(path)
       store = PostsSessionStore.new(writer)
       guard.execute("CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, data TEXT NOT NULL, expires_at INTEGER NOT NULL)")
       guard.execute("INSERT INTO sessions VALUES (?, ?, ?)", ["old", '{"author_id":1}', 100])

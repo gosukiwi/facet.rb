@@ -412,6 +412,20 @@ class RoutesTest < Minitest::Test
     assert_equal 404, dispatch("OPTIONS", "/items/special").first
   end
 
+  def test_http_without_jobs_accepts_a_nil_database_connection
+    write("application.rb", <<~RUBY)
+      Application = Facet::Application.new(database: ->(_build, _args) { nil },
+        operations: ->(services) { services.database.nil? ? "no database" : "unexpected" })
+    RUBY
+    write("app/route.rb", <<~RUBY)
+      module Index
+        def self.get(operations, _params); Response.text(operations); end
+      end
+    RUBY
+    build!
+    assert_equal "no database", dispatch("GET", "/")[2]
+  end
+
   def test_plain_post_gets_operations_path_params_and_form_data
     write("app/items/[id]/route.rb", <<~RUBY)
       module ItemRoute

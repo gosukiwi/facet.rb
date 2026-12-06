@@ -1,6 +1,7 @@
 require "minitest/autorun"
 require "open3"
 require "tmpdir"
+require "sqlite3"
 require_relative "../application"
 
 class DemoTest < Minitest::Test
@@ -25,7 +26,7 @@ class DemoTest < Minitest::Test
   def test_application_database_requires_a_nonempty_environment_value
     previous = ENV["FACET_DATABASE"]
     ENV.delete("FACET_DATABASE")
-    assert_raises(KeyError) { Application.database("build", []) }
+    assert_nil Application.database("build", [])
     ENV["FACET_DATABASE"] = ""
     error = assert_raises(RuntimeError) { Application.database("build", []) }
     assert_equal "FACET_DATABASE must name a database", error.message

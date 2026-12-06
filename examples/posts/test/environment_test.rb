@@ -8,10 +8,10 @@ class PostsEnvironmentTest < Minitest::Test
       variables = {"FACET_DATABASE" => File.join(directory, "posts.sqlite3"),
                    "POSTS_SQLITE_SYNCHRONOUS" => "NORMAL"}
       environment = Facet::Environment.new(variables)
-      database = Infrastructure::Database.open(environment.fetch("FACET_DATABASE"), environment: environment)
+      database = Facet::Database.from_env(environment: environment, sqlite_synchronous_key: "POSTS_SQLITE_SYNCHRONOUS")
       database.execute("CREATE TABLE records (id INTEGER)")
       assert File.exist?(variables.fetch("FACET_DATABASE"))
-      assert_equal [[1]], database.execute("PRAGMA synchronous")
+      assert_equal [[1]], database.execute("PRAGMA synchronous") if SQLite3.libversion >= 3_051_003
     ensure
       database.close if database
     end

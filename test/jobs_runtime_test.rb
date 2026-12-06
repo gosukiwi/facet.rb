@@ -399,10 +399,13 @@ class JobsRuntimeTest < Minitest::Test
     require_relative "../framework/build_routes"
     FileUtils.mkdir_p(File.join(@directory, "build"))
     File.write(File.join(@directory, "application.rb"), <<~APP)
-      Application = Facet::Application.new(operations: ->(_services) { raise "HTTP must not start" })
+      Application = Facet::Application.new(database: ->(_build, _args) { nil },
+        operations: ->(_services) { raise "HTTP must not start" })
     APP
     BuildRoutes.new(@directory).run
     command = [RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), File.join(@directory, "build", "server.rb")]
+    output, status = Open3.capture2e(*command, "migrate")
+    assert status.success?, output
     [["worker"], ["jobs", "list"], ["jobs", "prune"]].each do |arguments|
       output, exit_status = Open3.capture2e(*command, *arguments)
       refute exit_status.success?
@@ -423,6 +426,29 @@ class JobsRuntimeTest < Minitest::Test
     output, exit_status = Open3.capture2e(*command, "jobs", "list")
     refute exit_status.success?
     assert_includes output, 'require "facet/jobs"'
+  end
+
+  def test_generated_sql_commands_report_missing_database_connection
+    require_relative "../framework/build_routes"
+    FileUtils.mkdir_p(File.join(@directory, "build"))
+    FileUtils.mkdir_p(File.join(@directory, "migrations"))
+    File.write(File.join(@directory, "migrations", "001_init.sql"), "SELECT 1;")
+    File.write(File.join(@directory, "application.rb"), <<~APP)
+      require "facet/jobs"
+      Application = Facet::Application.new(jobs: {}, database: ->(_build, _args) { nil },
+        operations: ->(_services) { raise "operations must not start" })
+    APP
+    BuildRoutes.new(@directory).run
+    command = [RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), File.join(@directory, "build", "server.rb")]
+    { ["migrate"] => "SQLite migrations require a database connection",
+      ["worker"] => "SQL jobs require a database connection",
+      ["jobs", "list"] => "SQL jobs require a database connection",
+      ["jobs", "prune"] => "SQL jobs require a database connection" }.each do |arguments, message|
+      output, status = Open3.capture2e(*command, *arguments)
+      refute status.success?
+      assert_includes output, message
+      refute_includes output, "operations must not start"
+    end
   end
 
   def test_generated_admin_commands_open_only_the_database_for_valid_commands

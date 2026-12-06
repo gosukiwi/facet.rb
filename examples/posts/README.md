@@ -42,7 +42,6 @@ examples/posts/
     post_form.client.rbx            # Form submission and inline validation
     post_link.rbx
   config/javascript.json            # JavaScript pins for browser adapters
-  infrastructure/database.rb       # Open the configured database connection
   migrations/001_create_posts.sql   # Create the posts table
   models/post.shared.rb             # Plain Ruby data for server and browser use
   operations/posts.rb

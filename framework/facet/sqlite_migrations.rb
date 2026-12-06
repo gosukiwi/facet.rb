@@ -1,6 +1,7 @@
 module Facet
   module SQLiteMigrations
     def self.run(db, migrations)
+      raise "SQLite migrations require a database connection" unless db
       db.busy_timeout = 5000
       migrations.each do |version, name, sql|
         apply(db, version, sql)
@@ -8,7 +9,7 @@ module Facet
         raise "#{name}: #{error.message}"
       end
     ensure
-      db.close
+      db.close if db
     end
 
     def self.apply(db, version, sql)

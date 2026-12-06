@@ -1,7 +1,7 @@
 require "ostruct"
 require "facet/application"
 require "facet/jobs"
-require_relative "infrastructure/database"
+require "facet/database"
 require "facet/mail/configuration"
 require_relative "repositories/posts"
 require_relative "operations/posts"
@@ -12,7 +12,7 @@ require_relative "repositories/sessions"
 POSTS_ENVIRONMENT = Facet::Environment.new
 
 Application = Facet::Application.new(
-  database: ->(_build, _args) { Infrastructure::Database.open(POSTS_ENVIRONMENT.fetch("FACET_DATABASE"), environment: POSTS_ENVIRONMENT) },
+  database: ->(_build, _args) { Facet::Database.from_env(environment: POSTS_ENVIRONMENT, sqlite_synchronous_key: "POSTS_SQLITE_SYNCHRONOUS") },
   jobs: {"authors.welcome" => ->(operations, args) { operations.accounts.send_welcome_mail(args.fetch("author_id"), args.fetch("message_id")) }},
   operations: ->(services) {
     database = services.database

@@ -142,6 +142,19 @@ class PostsHTTPTest < Minitest::Test
     end
   end
 
+  def test_sql_commands_report_missing_database
+    skip "Build the posts app first" unless File.executable?(SERVER)
+    env = {"FACET_DATABASE" => nil, "FACET_ENV_FILE" => nil}
+    { ["migrate"] => "SQLite migrations require a database connection",
+      ["worker"] => "SQL jobs require a database connection",
+      ["jobs", "list"] => "SQL jobs require a database connection",
+      ["jobs", "prune"] => "SQL jobs require a database connection" }.each do |arguments, message|
+      output, status = Open3.capture2e(env, SERVER, *arguments, chdir: APP)
+      refute status.success?
+      assert_includes output, message
+    end
+  end
+
   def test_migrations_and_job_inspection_do_not_boot_mail
     skip "Build the posts app first" unless File.executable?(SERVER)
     with_database do |database|

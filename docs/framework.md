@@ -122,7 +122,9 @@ Application = Facet::Application.new(
 ```
 
 An app can instead supply any `database:` factory that opens its preferred
-connection. Configure a database before using jobs or SQLite migrations.
+connection. Configure a database before using jobs or SQLite migrations; those commands
+report a missing connection if the factory returns nil. Apps without jobs can
+use nil for database-free HTTP operations.
 
 ## SQLite connections
 

@@ -32,6 +32,7 @@ module Facet
       Reporting.configure(reporting_for.call) if reporting_for
       reporting = Reporting.config
       database = database_for.call(args)
+      abort "SQL jobs require a database connection" unless database
       handlers = handlers_for.call
       operations = operations_for.call(args)
       poll = seconds("FACET_JOBS_POLL_SECONDS", "1")
