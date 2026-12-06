@@ -2,7 +2,7 @@
 
 # Shows posts belonging to the signed-in author.
 module AuthorPostsRoute
-  SETTINGS = { cache_control: 'no-store' }
+  SETTINGS = { cache_control: 'no-store' }.freeze
 
   def self.get(request)
     author_id = request.session.fetch('author_id', 0)

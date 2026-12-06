@@ -2,7 +2,7 @@
 
 # Handles changes to an individual post.
 module PostDetailRoute
-  SETTINGS = { cache_control: 'no-store' }
+  SETTINGS = { cache_control: 'no-store' }.freeze
 
   def self.post(request)
     id = request.params.fetch('id')
