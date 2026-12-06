@@ -15,9 +15,9 @@ class BuildRoutes
     paths = Dir.glob("**/{page.rbx,route.rb}", base: @app)
     patterns = paths.to_h do |path|
       parts = segments(File.dirname(path))
-      ["/" + parts.join("/"), parts.filter_map { |part| part[PARAMETER_SEGMENT, 1] }]
+      ["/" + parts.join("/"), parts.filter_map { |part| part[PARAMETER_SEGMENT, 1] }.uniq]
     end
-    @route_paths = BuildRoutePaths.new(patterns)
+    @route_paths = BuildRoutePaths.new(patterns, root: @root, generated: [File.join(@root, "build"), @build, @runtime].reject { |path| path == @root })
     @views = BuildViews.new(@root, @build, route_paths: @route_paths)
   end
 
@@ -27,8 +27,7 @@ class BuildRoutes
     Dir.glob("**/*.rb", base: @root).each do |relative|
       source = File.join(@root, relative)
       next if excluded.any? { |directory| source.start_with?("#{directory}/") }
-      parsed = Prism.parse_file(source)
-      @route_paths.validate(parsed.value, source) if parsed.success?
+      @route_paths.scan(source)
     end
     operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     migration = migration_entry(operations_build)

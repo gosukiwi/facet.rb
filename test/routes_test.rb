@@ -128,10 +128,79 @@ class RoutesTest < Minitest::Test
     assert_match %r{app/test/route.rb:3:.*unknown route}, output
   end
 
+  def test_route_path_encodes_static_segments_and_dispatches_them
+    require_relative "../framework/route_paths"
+    ["50%", "what?", "hash#"].each_with_index do |segment, index|
+      page("app/offers/#{segment}/page.rbx", "Offer#{index}", "<p>Offer</p>")
+    end
+    write("app/links/route.rb", <<~RUBY)
+      module LinksRoute
+        def self.get(_operations, _params)
+          Response.text(Facet.path("/offers/50%"))
+        end
+      end
+    RUBY
+    build!
+    assert_equal "/offers/50%25", dispatch("GET", "/links")[2]
+    ["50%25", "what%3F", "hash%23"].each do |encoded|
+      assert_equal 200, dispatch("GET", "/offers/#{encoded}")[0]
+    end
+    assert_equal "/offers/what%3F", Facet.path("/offers/what?")
+    assert_equal "/offers/hash%23", Facet.path("/offers/hash#")
+  end
+
+  def test_route_path_accepts_repeated_segment_name_once
+    require_relative "../framework/route_paths"
+    page("app/groups/[id]/posts/[id]/page.rbx", "GroupPost", "<p>Post</p>")
+    write("app/links/route.rb", <<~RUBY)
+      module LinksRoute
+        def self.get(_operations, _params)
+          Response.text(Facet.path("/groups/[id]/posts/[id]", params: {id: 42}))
+        end
+      end
+    RUBY
+    build!
+    assert_equal "/groups/42/posts/42", Facet.path("/groups/[id]/posts/[id]", params: {id: 42})
+    write("lib/duplicate.rb", "Facet.path('/groups/[id]/posts/[id]', params: {id: 42, 'id' => 43})\n")
+    output, status = build
+    refute status.success?
+    assert_match %r{lib/duplicate.rb:1:.*params}, output
+  end
+
+  def test_route_path_validates_imported_ruby_from_excluded_directories
+    write("app/links/route.rb", <<~RUBY)
+      require_relative "../../vendor/links"
+      module LinksRoute
+        def self.get(_operations, _params)
+          Response.text("ok")
+        end
+      end
+    RUBY
+    write("vendor/links.rb", "require_relative 'nested'\n")
+    write("vendor/nested.rb", "require_relative 'links'\nFacet.path('/missing')\n")
+    output, status = build
+    refute status.success?
+    assert_match %r{vendor/nested.rb:2:.*unknown route}, output
+    write("vendor/nested.rb", "require_relative 'links'\n")
+    write("app/page.rbx", "require_relative '../vendor/links'\nmodule Home\n  def self.render(*args)\n    <p>Home</p>\n  end\nend\n")
+    write("app/links/route.rb", "module LinksRoute\n  def self.get(a, b)\n    Response.text('ok')\n  end\nend\n")
+    write("vendor/links.rb", "Facet.path('/missing')\n")
+    output, status = build
+    refute status.success?
+    assert_match %r{vendor/links.rb:1:.*unknown route}, output
+    write("app/page.rbx", "module Home\n  def self.render(*args)\n    <p>Home</p>\n  end\nend\n")
+    write("app/links/route.rb", "require 'vendor/links'\nmodule LinksRoute\n  def self.get(a, b)\n    Response.text('ok')\n  end\nend\n")
+    output, status = build
+    refute status.success?
+    assert_match %r{vendor/links.rb:1:.*unknown route}, output
+    write("app/links/route.rb", "module LinksRoute\n  def self.get(a, b)\n    Response.text('ok')\n  end\nend\n")
+    build!
+  end
+
   def test_route_path_runtime_edges
     require_relative "../framework/route_paths"
     assert_equal "/", Facet.path("/")
-    assert_equal "/items/[ID]", Facet.path("/items/[ID]")
+    assert_equal "/items/%5BID%5D", Facet.path("/items/[ID]")
     assert_equal "/items/42", Facet.path("/items/[id]", params: {id: 42}, query: {})
     assert_equal "/items/value?q=other", Facet.path("/items/[query]", params: {query: "value"}, query: {q: "other"})
     ["", ".", ".."].each do |value|

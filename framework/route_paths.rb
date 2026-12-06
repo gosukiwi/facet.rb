@@ -10,7 +10,7 @@ module Facet
         raise ArgumentError, "invalid path segment #{name}" if value.empty? || value == "." || value == ".."
         URI.encode_uri_component(value)
       else
-        part
+        URI.encode_uri_component(part)
       end
     end
     result = parts.join("/")

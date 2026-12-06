@@ -2,8 +2,22 @@ require "prism"
 
 # Validates source calls while route patterns and source locations are available.
 class BuildRoutePaths
-  def initialize(patterns)
+  def initialize(patterns, root: nil, generated: [])
     @patterns = patterns
+    @root = root
+    @generated = generated
+    @scanned = {}
+  end
+
+  def scan(path)
+    path = File.realpath(path)
+    return if @scanned[path]
+    return unless path.start_with?("#{@root}/")
+    return if @generated.any? { |directory| path.start_with?("#{directory}/") }
+
+    @scanned[path] = true
+    parsed = Prism.parse_file(path)
+    validate(parsed.value, path) if parsed.success?
   end
 
   def validate(program, path)
@@ -11,14 +25,32 @@ class BuildRoutePaths
     until pending.empty?
       node = pending.pop
       pending.concat(node.compact_child_nodes)
-      next unless node.is_a?(Prism::CallNode) && node.name == :path &&
-        facet_receiver?(node.receiver)
-
-      check(node, path)
+      next unless node.is_a?(Prism::CallNode)
+      if node.name == :path && facet_receiver?(node.receiver)
+        check(node, path)
+      elsif @root && node.receiver.nil? && [:require, :require_relative].include?(node.name)
+        scan_import(node, path)
+      end
     end
   end
 
   private
+
+  def scan_import(node, path)
+    args = node.arguments&.arguments || []
+    return unless args.size == 1 && args.first.is_a?(Prism::StringNode)
+
+    requested = args.first.unescaped
+    bases = node.name == :require_relative ? [File.dirname(path)] : [@root, File.join(@root, "lib")]
+    bases.each do |base|
+      candidate = File.expand_path(requested, base)
+      candidate += ".rb" unless candidate.end_with?(".rb")
+      next unless File.file?(candidate)
+
+      scan(candidate)
+      break
+    end
+  end
 
   def facet_receiver?(receiver)
     (receiver.is_a?(Prism::ConstantReadNode) && receiver.name == :Facet) ||
