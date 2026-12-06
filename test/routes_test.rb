@@ -428,6 +428,83 @@ class RoutesTest < Minitest::Test
     refute_path_exists File.join(@root, "build", "views", "components", "unused.rb")
   end
 
+  def test_form_flash_reaches_generated_pages_and_layouts_at_the_redirect_path
+    write("application.rb", <<~'RUBY')
+      class Store
+        def initialize
+          @path = File.join(Facet::BUILD_DIR, "session.json")
+        end
+
+        def load(digest)
+          saved_digest, record = JSON.parse(File.read(@path))
+          record if saved_digest == digest
+        end
+
+        def replace(_old_digest, new_digest, data, expires_at)
+          File.write(@path, JSON.generate([new_digest, {"data" => data, "expires_at" => expires_at}]))
+        end
+
+        def delete_value_if_active(digest, key, expected, now)
+          record = load(digest)
+          return false unless record && record["expires_at"] > now && record["data"][key] == expected
+
+          record["data"].delete(key)
+          File.write(@path, JSON.generate([digest, record]))
+          true
+        end
+      end
+
+      Application = Facet::Application.new(operations: ->(_services) {},
+        session: ->(_services) { Facet::SessionConfig.new(Store.new, 300) })
+    RUBY
+    write("app/route.rb", <<~'RUBY')
+      module RootRoute
+        SETTINGS = {cache_control: "private"}
+
+        def self.post(request)
+          request.flash[:notice] = "Draft"
+          Facet::FormResponse.redirect(request, "/items/42?tab=draft#title").with_cookie("theme=dark")
+        end
+      end
+    RUBY
+    write("app/items/[id]/page.rbx", <<~'RBX')
+      module ItemPage
+        def self.render(request)
+          return nil if request.params["missing"]
+
+          <p>{request.flash.fetch(:notice, "none")} {request.params.fetch("id")}</p>
+        end
+      end
+    RBX
+    write("app/not-found.rbx", <<~'RBX')
+      module NotFound
+        def self.render
+          <p>Missing</p>
+        end
+      end
+    RBX
+    write("app/layout.rbx", <<~'RBX')
+      module RootLayout
+        def self.render(content, request)
+          <main data-notice={request.flash.fetch("notice", "none")}>{content}</main>
+        end
+      end
+    RBX
+
+    build!
+    ["", "application/json"].each do |accept|
+      response = dispatch("POST", "/", accept: accept)
+      assert_equal "private", response.last
+      cookie = response[4].split(";").first
+      assert_match(/\Asession=[0-9a-f]{64}\z/, cookie)
+      assert_equal %(<main data-notice="none"><p>none 41</p></main>), dispatch("GET", "/items/41", cookie: cookie)[2].split("\n").last
+      missing = dispatch("GET", "/items/42", {"missing" => "yes"}, cookie: cookie)
+      assert_equal [404, %(<main data-notice="none"><p>Missing</p></main>)], [missing.first, missing[2].split("\n").last]
+      assert_equal %(<main data-notice="Draft"><p>Draft 42</p></main>), dispatch("GET", "/items/42", {"tab" => "draft"}, cookie: cookie)[2].split("\n").last
+      assert_equal %(<main data-notice="none"><p>none 42</p></main>), dispatch("GET", "/items/42", cookie: cookie)[2].split("\n").last
+    end
+  end
+
   def test_request_carries_page_and_layout_session_changes_into_a_write_handler
     write("application.rb", <<~'RUBY')
       class Store

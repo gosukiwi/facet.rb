@@ -9,7 +9,8 @@ module PostDetailRoute
       metadata = {"title" => post.title, "description" => post.body.gsub(/[[:space:]]+/, " ").strip[0, 160]}
     end
 
-    request.session.with_flash_notice(Facet.path("/posts/[id]", params: { id: request.params.fetch("id") })) do |notice|
+    request.render do
+      notice = request.flash.fetch(:notice, nil)
       page = PostDetail.render(post, post.owned_by?(author_id), "", post.title, post.body, notice)
       Response.html(RootLayout.render(page, request, metadata: metadata)).no_store
     end

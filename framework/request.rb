@@ -1,6 +1,7 @@
 require "uri"
 require_relative "form_data"
 require_relative "session"
+require_relative "flash"
 
 class Request
   attr_reader :id, :operations, :params
@@ -18,7 +19,7 @@ class Request
     nil
   end
 
-  def initialize(accept, cookies = "", session_config = nil, id = nil, operations: nil, params: {}, form: nil)
+  def initialize(accept, cookies = "", session_config = nil, id = nil, operations: nil, params: {}, form: nil, method: nil, path: nil)
     @accept = accept
     @cookies = cookies
     @session_config = session_config
@@ -27,6 +28,8 @@ class Request
     @params = params
     @form = form
     @session = nil
+    @flash_path = method == "GET" ? path : nil
+    @flash = nil
   end
 
   def form
@@ -51,7 +54,29 @@ class Request
     @session ||= Facet::Session.new(@session_config, cookie(Facet::Session::COOKIE_NAME))
   end
 
+  def flash
+    @flash ||= Facet::Flash.new(@session_config ? session : nil, @flash_path)
+  end
+
+  def render
+    presentation = flash
+    return yield if presentation.rendering?
+
+    begin
+      presentation.begin_render
+      response = yield
+      return response unless response && presentation.accessed?
+      return response if response.code >= 200 && response.code < 300 && presentation.claim
+
+      presentation.suppress
+      yield
+    ensure
+      presentation.end_render
+    end
+  end
+
   def commit_session(response)
+    @flash.commit(response) if @flash
     @session ? @session.commit(response) : response
   end
 

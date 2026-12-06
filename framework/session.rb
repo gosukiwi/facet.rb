@@ -16,8 +16,8 @@ module Facet
 
   class Session
     COOKIE_NAME = "session"
-    FLASH_NOTICE_KEY = "__facet_flash_notice"
-    private_constant :FLASH_NOTICE_KEY
+    FLASH_KEY = "__facet_flash"
+    private_constant :FLASH_KEY
     NO_DEFAULT = Object.new.freeze
     private_constant :NO_DEFAULT
 
@@ -62,24 +62,25 @@ module Facet
       @data.delete(key)
     end
 
-    def set_flash_notice(path, message)
-      self[FLASH_NOTICE_KEY] = {"id" => SecureRandom.hex(16), "path" => path, "message" => message}
+    def queue_flash(path, values)
+      load_data
+      return if @destroyed
+
+      self[FLASH_KEY] = {"id" => SecureRandom.hex(16), "path" => path, "values" => values}
     end
 
-    def with_flash_notice(path)
+    def pending_flash(path)
       load_data
-      notice = @data[FLASH_NOTICE_KEY]
-      return yield(nil) if @changes.key?(FLASH_NOTICE_KEY) || @regenerated || @destroyed
-      return yield(nil) unless notice.is_a?(Hash) && notice["path"] == path
+      return nil if @regenerated || @destroyed
 
-      result = yield(notice["message"].dup)
-      if @config.store.delete_value_if_active(@digest, FLASH_NOTICE_KEY, notice, Time.now.to_i)
-        @data.delete(FLASH_NOTICE_KEY) if @data[FLASH_NOTICE_KEY] == notice
-        result
-      else
-        @data.delete(FLASH_NOTICE_KEY) if @data[FLASH_NOTICE_KEY] == notice
-        yield(nil)
-      end
+      pending = @data[FLASH_KEY]
+      pending if pending.is_a?(Hash) && pending["path"] == path
+    end
+
+    def claim_flash(expected)
+      claimed = @config.store.delete_value_if_active(@digest, FLASH_KEY, expected, Time.now.to_i)
+      @data.delete(FLASH_KEY) if @data[FLASH_KEY] == expected
+      claimed
     end
 
     def regenerate

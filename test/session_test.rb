@@ -3,12 +3,14 @@ require_relative '../framework/facet'
 
 class SessionTest < Minitest::Test
   class Store
-    attr_reader :records, :writes
+    attr_reader :records, :writes, :loads
     def initialize
       @records = {}
       @writes = 0
+      @loads = 0
     end
     def load(digest)
+      @loads += 1
       record = @records[digest]
       record && Marshal.load(Marshal.dump(record))
     end
@@ -35,62 +37,185 @@ class SessionTest < Minitest::Test
     end
   end
 
-  def test_flash_is_claimed_once_after_successful_render
-    store = Store.new
-    config = Facet::SessionConfig.new(store, 60)
-    first = Request.new('', '', config)
-    first.session.set_flash_notice('/posts/1', 'Draft created.')
-    cookie = first.commit_session(Response.text('')).session_cookie.split(';').first
-    left = Request.new('', cookie, config).session
-    right = Request.new('', cookie, config).session
-    assert_nil left.with_flash_notice('/other') { |notice| notice }
-    assert_raises(RuntimeError) { left.with_flash_notice('/posts/1') { raise 'render failed' } }
-    assert_equal 'Draft created.', right.with_flash_notice('/posts/1') { |notice| notice }
-    assert_nil left.with_flash_notice('/posts/1') { |notice| notice }
+  def test_flash_supports_named_values_and_hash_reads_in_the_render
+    config = Facet::SessionConfig.new(Store.new, 60)
+    first = Request.new('', '', config, method: 'POST')
+    first.flash[:notice] = 'Draft created.'
+    first.flash['nil'] = nil
+    first.flash[:false] = false
+    assert_nil first.flash[:notice]
+    redirect = Facet::FormResponse.redirect(first, '/posts/1?tab=draft#title')
+    cookie = first.commit_session(redirect).session_cookie.split(';').first
+    request = Request.new('', cookie, config, method: 'GET', path: '/posts/1')
+    assert_nil request.flash[:notice]
+
+    response = request.render do
+      assert_equal 'Draft created.', request.flash[:notice]
+      assert_equal 'Draft created.', request.flash.fetch('notice')
+      assert_nil request.flash.fetch(:nil, 'default')
+      assert_equal false, request.flash.fetch(:false) { flunk 'A stored value skips the fallback block' }
+      assert_nil request.flash[:unknown]
+      assert_raises(KeyError) { request.flash.fetch(:unknown) }
+      assert_equal 'default', request.flash.fetch(:unknown, 'default')
+      assert_equal :unknown, request.flash.fetch(:unknown, 'default') { |key| key }
+      Response.text('presentation')
+    end
+    assert_equal 'presentation', response.body
+    assert_equal 'absent', flash_response(config, cookie, '/posts/1').body
   end
 
-  def test_mutating_rendered_notice_does_not_change_the_claim_snapshot
-    store = Store.new
-    config = Facet::SessionConfig.new(store, 60)
-    first = Request.new('', '', config)
-    first.session.set_flash_notice('/one', ' hello ')
-    cookie = first.commit_session(Response.text('')).session_cookie.split(';').first
-    session = Request.new('', cookie, config).session
-    assert_equal 'hello', session.with_flash_notice('/one') { |notice| notice&.strip! }
-    assert_nil Request.new('', cookie, config).session.with_flash_notice('/one') { |notice| notice }
+  def test_reading_a_present_false_or_nil_claims_flash
+    config = Facet::SessionConfig.new(Store.new, 60)
+    [false, nil].each do |value|
+      cookie = queue_flash(config, '/one', value)
+      first = Request.new('', cookie, config, method: 'GET', path: '/one')
+      first.render do
+        assert_equal [value], [first.flash.fetch(:notice, 'absent')]
+        Response.text('rendered')
+      end
+      assert_equal 'absent', flash_response(config, cookie, '/one').body
+    end
   end
 
-  def test_flash_replacement_and_same_request_consumption
+  def test_render_does_not_load_session_without_a_flash_read
     store = Store.new
     config = Facet::SessionConfig.new(store, 60)
-    first = Request.new('', '', config)
-    first.session.set_flash_notice('/one', 'same')
-    cookie = first.commit_session(Response.text('')).session_cookie.split(';').first
-    stale = Request.new('', cookie, config).session
-    assert_nil stale.with_flash_notice('/other') { |notice| notice }
-    current = Request.new('', cookie, config)
-    current.session.set_flash_notice('/one', 'same')
-    current.commit_session(Response.text(''))
-    assert_nil stale.with_flash_notice('/one') { |notice| notice }
-    assert_equal 'same', Request.new('', cookie, config).session.with_flash_notice('/one') { |notice| notice }
-
-    current = Request.new('', cookie, config)
-    current.session.set_flash_notice('/two', 'local')
-    assert_nil current.session.with_flash_notice('/two') { |notice| notice }
-    current.commit_session(Response.text(''))
-    assert_equal 'local', Request.new('', cookie, config).session.with_flash_notice('/two') { |notice| notice }
+    cookie = queue_flash(config, '/one', 'hello')
+    request = Request.new('', cookie, config, method: 'GET', path: '/one')
+    response = request.render { Response.text('page') }
+    assert_same response, request.commit_session(response)
+    assert_equal 0, store.loads
   end
 
-  def test_flash_does_not_claim_an_expired_session
-    store = Store.new
-    config = Facet::SessionConfig.new(store, 60)
-    request = Request.new('', '', config)
-    request.session.set_flash_notice('/one', 'hello')
-    cookie = request.commit_session(Response.text('')).session_cookie.split(';').first
-    loaded = Request.new('', cookie, config).session
-    loaded.with_flash_notice('/other') { |notice| notice }
-    store.records.values.first['expires_at'] = Time.now.to_i - 1
-    assert_nil loaded.with_flash_notice('/one') { |notice| notice }
+  def test_only_the_returned_form_redirect_can_store_flash
+    ['', 'application/json'].each do |accept|
+      config = Facet::SessionConfig.new(Store.new, 60)
+      cookie = queue_flash(config, '/original', 'original')
+      first = Request.new(accept, cookie, config, method: 'POST')
+      first.flash[:notice] = 'replacement'
+      Facet::FormResponse.redirect(first, '/discarded')
+      response = first.commit_session(Response.json({'location' => '/discarded'}))
+      assert_empty response.session_cookie
+      assert_equal 'absent', flash_response(config, cookie, '/discarded').body
+      first.commit_session(Response.redirect('/plain'))
+      assert_equal 'absent', flash_response(config, cookie, '/plain').body
+
+      invalid = Request.new(accept, cookie, config, method: 'POST')
+      invalid.flash[:notice] = 'invalid'
+      response = invalid.commit_session(Facet::FormResponse.invalid(invalid, errors: {}) { HTML::Fragment.new('<p>Invalid</p>') })
+      assert_equal 422, response.code
+      assert_equal 1, config.store.writes
+
+      redirect = Facet::FormResponse.redirect(first, '/actual').no_store.with_cookie('theme=dark').with_vary_accept
+      response = first.commit_session(redirect)
+      expected = accept.empty? ? [303, '/actual'] : [200, '']
+      assert_equal expected, [response.code, response.location]
+      assert_equal({'location' => '/actual'}, JSON.parse(response.body)) unless accept.empty?
+      assert_equal 'absent', flash_response(config, cookie, '/original').body
+      assert_equal 'replacement', flash_response(config, cookie, '/actual').body
+    end
+  end
+
+  def test_unrelated_paths_sessions_and_methods_leave_flash_pending
+    config = Facet::SessionConfig.new(Store.new, 60)
+    cookie = queue_flash(config, '/one', 'hello')
+
+    assert_equal 'absent', flash_response(config, cookie, '/other').body
+    assert_equal 'absent', flash_response(config, '', '/one').body
+    assert_equal 'absent', flash_response(config, cookie, '/one', method: 'POST').body
+    assert_equal 'hello', flash_response(config, cookie, '/one').body
+  end
+
+  def test_unusable_form_destinations_leave_pending_flash_alone
+    config = Facet::SessionConfig.new(Store.new, 60)
+    ['https://example.test/one', '//example.test/one', '/\\example.test/one', 'one'].each do |location|
+      cookie = queue_flash(config, '/one', 'original')
+      queue_flash(config, location, 'replacement', cookie: cookie)
+      assert_equal 'original', flash_response(config, cookie, '/one').body
+    end
+  end
+
+  def test_failed_renders_and_renders_without_matching_keys_leave_flash_pending
+    config = Facet::SessionConfig.new(Store.new, 60)
+    cookie = queue_flash(config, '/one', 'hello')
+    request = Request.new('', cookie, config, method: 'GET', path: '/one')
+    assert_raises(RuntimeError) do
+      request.render do
+        assert_equal 'hello', request.flash[:notice]
+        raise 'render failed'
+      end
+    end
+    assert_nil request.flash[:notice]
+    response = request.render { Response.text(request.flash.fetch(:missing, 'absent')) }
+    assert_equal 'absent', response.body
+    error = flash_response(config, cookie, '/one', code: 404)
+    assert_equal [404, 'absent'], [error.code, error.body]
+    assert_equal 'hello', flash_response(config, cookie, '/one').body
+  end
+
+  def test_mutating_rendered_values_does_not_change_the_claim_snapshot
+    config = Facet::SessionConfig.new(Store.new, 60)
+    cookie = queue_flash(config, '/one', {'summary' => [' hello ']})
+    request = Request.new('', cookie, config, method: 'GET', path: '/one')
+    response = request.render do
+      summary = request.flash.fetch(:notice).fetch('summary').first
+      summary.strip!
+      Response.text(request.flash[:notice].fetch('summary').first)
+    end
+    assert_equal 'hello', response.body
+    assert_equal 'absent', flash_response(config, cookie, '/one').body
+  end
+
+  def test_overlapping_renders_present_flash_once
+    config = Facet::SessionConfig.new(Store.new, 60)
+    cookie = queue_flash(config, '/one', 'hello')
+    first = Request.new('', cookie, config, method: 'GET', path: '/one')
+    attempts = []
+    response = first.render do
+      attempts << first.flash.fetch(:notice, 'absent')
+      assert_equal 'hello', flash_response(config, cookie, '/one').body if attempts.length == 1
+      Response.text(attempts.last)
+    end
+    assert_equal ['hello', 'absent'], attempts
+    assert_equal 'absent', response.body
+    assert_equal 'absent', flash_response(config, cookie, '/one').body
+  end
+
+  def test_a_stale_render_preserves_the_latest_flash_even_with_identical_values
+    config = Facet::SessionConfig.new(Store.new, 60)
+    cookie = queue_flash(config, '/one', 'same')
+    first = Request.new('', cookie, config, method: 'GET', path: '/one')
+    response = first.render do
+      notice = first.flash[:notice]
+      queue_flash(config, '/one', 'same', cookie: cookie) if notice
+      Response.text(notice || 'absent')
+    end
+    assert_equal 'absent', response.body
+    assert_equal 'same', flash_response(config, cookie, '/one').body
+  end
+
+  def test_flash_does_not_claim_a_session_expired_or_revoked_during_rendering
+    [true, false].each do |expire|
+      store = Store.new
+      config = Facet::SessionConfig.new(store, 60)
+      cookie = queue_flash(config, '/one', 'hello')
+      request = Request.new('', cookie, config, method: 'GET', path: '/one')
+      response = request.render do
+        notice = request.flash[:notice]
+        if notice
+          if expire
+            store.records.values.first['expires_at'] = Time.now.to_i - 1
+          else
+            revoked = Request.new('', cookie, config)
+            revoked.session.destroy
+            revoked.commit_session(Response.text(''))
+          end
+        end
+        Response.text(notice || 'absent')
+      end
+      assert_equal 'absent', response.body
+      assert_equal 'absent', flash_response(config, cookie, '/one').body
+    end
   end
 
   def test_lifetime_must_be_positive_integer_seconds
@@ -269,5 +394,19 @@ class SessionTest < Minitest::Test
     assert_match(/\Asession=[0-9a-f]{64}\z/, cookie)
     assert_equal '42', Request.new('', cookie, config).session['user']
     refute store.records.key?(cookie.split('=').last)
+  end
+
+  private
+
+  def queue_flash(config, path, value, cookie: '')
+    request = Request.new('', cookie, config, method: 'POST')
+    request.flash[:notice] = value
+    response = request.commit_session(Facet::FormResponse.redirect(request, path))
+    response.session_cookie.split(';').first || cookie
+  end
+
+  def flash_response(config, cookie, path, method: 'GET', code: 200)
+    request = Request.new('', cookie, config, method: method, path: path)
+    request.render { Response.text(request.flash.fetch(:notice, 'absent'), code) }
   end
 end

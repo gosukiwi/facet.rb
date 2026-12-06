@@ -1,12 +1,13 @@
 require "json"
 
 class Response
-  attr_reader :code, :type, :body, :location, :set_cookie, :cache_control, :session_cookie, :vary_accept
+  attr_reader :code, :type, :body, :location, :set_cookie, :cache_control, :session_cookie, :vary_accept, :navigation_location
 
   EMPTY_HEADER = "".freeze
 
-  def initialize(code, type, body, location = "", set_cookie = "", cache_control = "", session_cookie = "", vary_accept = false)
+  def initialize(code, type, body, location = "", set_cookie = "", cache_control = "", session_cookie = "", vary_accept = false, navigation_location = "")
     @vary_accept = vary_accept
+    @navigation_location = navigation_location.dup.freeze
     @code = code
     @type = header_value("Content-Type", type)
     @body = body
@@ -20,8 +21,12 @@ class Response
     response.respond_to?(:vary_accept) && response.vary_accept
   end
 
-  def self.copy(response, body: response.body, set_cookie: response.set_cookie, session_cookie: response.session_cookie, cache_control: response.cache_control, vary_accept: vary_accept?(response))
-    Response.new(response.code, response.type, body, response.location, set_cookie, cache_control, session_cookie, vary_accept)
+  def self.navigation_location(response)
+    response.respond_to?(:navigation_location) ? response.navigation_location : ""
+  end
+
+  def self.copy(response, body: response.body, set_cookie: response.set_cookie, session_cookie: response.session_cookie, cache_control: response.cache_control, vary_accept: vary_accept?(response), navigation_location: navigation_location(response))
+    Response.new(response.code, response.type, body, response.location, set_cookie, cache_control, session_cookie, vary_accept, navigation_location)
   end
 
   def with_cookie(cookie)

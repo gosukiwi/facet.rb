@@ -511,17 +511,46 @@ store unchanged. Expiry is fixed when
 Facet creates the session. A handler's own writes may persist even if the
 subsequent session save fails.
 
-For a single plain-text notice, call `request.session.set_flash_notice(path, message)`.
-The latest notice replaces any pending one. At the exact destination, wrap the
-successful render in `request.session.with_flash_notice(path) { |notice| ... }`.
-The block receives the message or nil. A successful render claims the notice;
-if another request claimed it first, Facet calls the block again with nil. A
-render that raises leaves the notice pending. Escape the message in the view.
-Other paths and sessions leave it untouched. A notice set in the current
-request remains pending for a later request; the block receives nil in that
-request.
+### Flash messages
 
-The store implements four methods; stores used with flash notices also implement
+Assign a value before returning a form redirect.
+
+```ruby
+request.flash[:notice] = "Draft created."
+Facet::FormResponse.redirect(request, post_path).no_store
+```
+
+Flash accepts string or symbol keys and JSON-compatible values, including
+`nil` and `false`. The returned form redirect queues all the assigned values
+for its destination and replaces any pending flash in the session. Use a
+same-origin path starting with a single slash. Query strings and fragments
+can change without affecting the match.
+
+Read flash during rendering on a GET to the destination. Pages and their
+layouts get this behavior automatically. In a route handler, do any lookups
+or writes first and wrap the view in `request.render`.
+
+```ruby
+request.render do
+  notice = request.flash.fetch(:notice, nil)
+  Response.html(PostDetail.render(post, notice))
+end
+```
+
+`request.flash[:notice]` returns `nil` for a missing key. Use `fetch` for a
+default or a fallback block, or to raise `KeyError` when a required key is
+missing. Reads outside rendering return missing values. Assignments queue
+values for the next request, so the request that assigns them cannot read
+them back.
+
+A successful render that reads a pending key claims the whole flash. The
+same values are available throughout that render. Keep render blocks that
+read flash limited to rendering. Facet may call the block a second time
+without flash if another request claimed it first or if the first render
+returns an error response. An exception leaves flash pending. Other paths
+and sessions leave it pending as well.
+
+The store implements four methods. Stores used with flash also implement
 the fifth method below.
 
 - `load(digest)` returns nil or a hash with `"data"` (a hash) and

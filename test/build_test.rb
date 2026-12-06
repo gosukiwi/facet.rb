@@ -16,7 +16,7 @@ class BuildTest < Minitest::Test
         greetings = { path = "../greetings" }
       TOML
       write(root, "facet runtime/spin.toml", "[package]\nname = \"facet\"\n")
-      %w[facet/application.rb facet/environment.rb request.rb form_data.rb session.rb http_request.rb].each do |source|
+      %w[facet/application.rb facet/environment.rb request.rb form_data.rb session.rb flash.rb http_request.rb].each do |source|
         write(root, "facet runtime/#{source}", File.read(File.expand_path("../framework/#{source}", __dir__)))
       end
       write(root, "facet runtime/facet.rb", <<~RUBY)
@@ -27,6 +27,10 @@ class BuildTest < Minitest::Test
         module Response
           def self.text(message)
             "Facet package: " + message
+          end
+
+          def self.navigation_location(_response)
+            ""
           end
         end
 
