@@ -18,10 +18,13 @@ class BuildRoutes
     operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     migration = migration_entry(operations_build)
     mailers = @views.compile_mailers
+    layout_metadata = {}
     views = Dir.glob("**/{layout,page}.rbx", base: @app).to_h do |path|
       source = File.join(@app, path)
-      @views.compile(source)
-      [path, module_name(source)]
+      compiled = @views.compile(source)
+      name = module_name(source)
+      layout_metadata[path] = accepts_metadata?(compiled, name) if File.basename(path) == "layout.rbx"
+      [path, name]
     end
     %w[not-found.rbx error.rbx].each do |path|
       source = File.join(@app, path)
@@ -44,8 +47,17 @@ class BuildRoutes
       _, params = match(directory)
       body = ["content = #{views.fetch(path)}.render(operations, form.merge(#{params}))",
               'return not_found(accept) if content.nil?']
+      body << "page = content"
+      body << "content = page.content if page.is_a?(Facet::RenderedPage)"
       layouts(directory).each do |layout|
-        body << "content = #{views.fetch(layout)}.render(content)" if views.key?(layout)
+        next unless views.key?(layout)
+
+        call = "#{views.fetch(layout)}.render(content)"
+        if layout_metadata.fetch(layout)
+          body << "content = page.is_a?(Facet::RenderedPage) ? #{views.fetch(layout)}.render(content, metadata: page.metadata) : #{call}"
+        else
+          body << "content = #{call}"
+        end
       end
       body << "return Response.html(content)"
       register(routes, "GET", path, body)
@@ -190,6 +202,16 @@ class BuildRoutes
 
   def module_name(path)
     File.read(path)[/^module ([A-Z]\w*)$/, 1] || raise("expected a named module in #{path}")
+  end
+
+  def accepts_metadata?(path, name)
+    parsed = Prism.parse_file(path)
+    raise "#{path}: #{parsed.errors.first.message}" unless parsed.success?
+
+    owner = parsed.value.statements.body.grep(Prism::ModuleNode).find { |node| node.constant_path.slice == name }
+    definitions = (owner&.body&.body || []).grep(Prism::DefNode)
+    render = definitions.find { |node| node.receiver.is_a?(Prism::SelfNode) && node.name == :render }
+    render&.parameters&.keywords&.any? { |keyword| keyword.is_a?(Prism::OptionalKeywordParameterNode) && keyword.name == :metadata } || false
   end
 
   def endpoint_methods(path)

@@ -164,7 +164,12 @@ class PostsHTTPTest < Minitest::Test
       title = %q{A <script> & "quoted" title}
       body = "  First <tag> & \"quote\"\n\t" + ("x" * 170) + "  "
       detail = post("/posts", {"title" => title, "body" => body}, owner).fetch("Location")
-      assert_default_metadata(get("/posts").body)
+      assert_default_metadata(get("/").body)
+      browse_head = get("/posts").body[/<head>(.*?)<\/head>/m, 1]
+      assert_includes browse_head, '<title>Browse posts | Facet.rb Posts</title>'
+      assert_includes browse_head, '<meta name="description" content="Ideas, stories, and notes from our authors.">'
+      assert_includes browse_head, '<meta property="og:title" content="Browse posts | Facet.rb Posts">'
+      assert_includes browse_head, '<meta property="og:description" content="Ideas, stories, and notes from our authors.">'
       assert_default_metadata(get(detail, owner).body)
       hidden = get(detail)
       assert_equal "404", hidden.code

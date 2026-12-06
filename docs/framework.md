@@ -59,6 +59,24 @@ RBX compilation produces server source and an optional browser component
 descriptor. The descriptor carries the generated Ruby path, component name,
 and render owner directly to the WASM entry generator.
 
+## Page metadata
+
+A page can return `Facet::RenderedPage.new(content, metadata)` to provide an
+app-owned, string-keyed hash to layouts. Layouts opt in with an optional
+`metadata:` keyword; nested layouts receive the same hash. Plain page content
+uses each layout's keyword default. Layouts choose how to render metadata.
+
+```ruby
+# In page.rbx, after rendering content:
+Facet::RenderedPage.new(content, {"title" => "About"})
+
+# In layout.rbx:
+def self.render(content, metadata: {})
+  title = metadata.fetch("title", "My site")
+  # Render title and content in the layout.
+end
+```
+
 ## Not-found view
 
 An optional root `app/not-found.rbx` defines a named module with a zero-argument
