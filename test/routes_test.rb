@@ -168,6 +168,37 @@ class RoutesTest < Minitest::Test
     end
   end
 
+  def test_unrelated_module_with_rescue_builds
+    write("app/route.rb", <<~RUBY)
+      module RootRoute
+        def self.get(_operations, _params); Response.text("ok"); end
+      end
+      module Helper
+        VALUE = 1
+      rescue StandardError
+        nil
+      end
+    RUBY
+    build!
+  end
+
+  def test_rejects_absolute_settings_write_inside_unrelated_module
+    ["module Helper", "class Helper", "class << Object.new"].each do |scope|
+      write("app/route.rb", <<~RUBY)
+        module RootRoute
+          SETTINGS = {cache_control: "public"}
+          def self.get(_operations, _params); Response.text("ok"); end
+        end
+        #{scope}
+          ::RootRoute::SETTINGS = {cache_control: "no-store"}
+        end
+      RUBY
+      output, status = build
+      refute status.success?, scope
+      assert_includes output, "app/route.rb", scope
+    end
+  end
+
   def test_unrelated_constant_assignments_are_not_route_settings
     write("app/route.rb", <<~RUBY)
       module RootRoute

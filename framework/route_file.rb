@@ -41,13 +41,20 @@ class RouteFile
       absolute = path.is_a?(Prism::ConstantPathNode) && path.parent.nil? && path.name.to_s == @name
       recognized = node.equal?(@route) || absolute || (scope == :outside && path.slice == @name)
       next_scope = recognized ? :route : :unrelated
-      (node.body&.body || []).each { |statement| visit(statement, next_scope, node.equal?(@route)) }
+      if node.body.is_a?(Prism::StatementsNode)
+        node.body.body.each { |statement| visit(statement, next_scope, node.equal?(@route)) }
+      elsif node.body
+        visit(node.body, next_scope)
+      end
       return
-    when Prism::DefNode, Prism::ClassNode, Prism::SingletonClassNode, Prism::LambdaNode
+    when Prism::ClassNode, Prism::SingletonClassNode
+      visit(node.body, :unrelated) if node.body
+      return
+    when Prism::DefNode, Prism::LambdaNode
       return
     end
 
-    if scope != :unrelated && settings_write?(node, scope)
+    if settings_write?(node, scope)
       if direct && node.is_a?(Prism::ConstantWriteNode) && node.name == :SETTINGS
         @declarations << node
       else
@@ -76,8 +83,9 @@ class RouteFile
       scope == :route && node.name == :SETTINGS
     when Prism::ConstantPathNode, Prism::ConstantPathTargetNode
       parent = node.parent
-      named = (parent.is_a?(Prism::ConstantReadNode) ||
-        (parent.is_a?(Prism::ConstantPathNode) && parent.parent.nil?)) && parent.name.to_s == @name
+      absolute = parent.is_a?(Prism::ConstantPathNode) && parent.parent.nil? && parent.name.to_s == @name
+      relative = scope != :unrelated && parent.is_a?(Prism::ConstantReadNode) && parent.name.to_s == @name
+      named = absolute || relative
       node.name == :SETTINGS && (named || (scope == :route && parent.is_a?(Prism::SelfNode)))
     when Prism::MultiTargetNode
       (node.lefts + [node.rest] + node.rights).compact.any? { |target| settings_target?(target, scope) }
