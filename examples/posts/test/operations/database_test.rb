@@ -13,7 +13,7 @@ end
 
 if ARGV.first == '--open-sqlite'
   puts 'ready'
-  STDOUT.flush
+  $stdout.flush
   begin
     database = open_posts_database(ARGV[1].to_s)
     assert_equal 'wal', database.get_first_value('PRAGMA journal_mode')

@@ -11,8 +11,8 @@ test 'signup enqueues a welcome job with the new author and a unique message id'
   database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.sql', __dir__)))
   database.execute_batch(File.read(File.expand_path('../../migrations/005_background_jobs.sql', __dir__)))
   queue = Facet::Jobs::Queue.new(database, { 'authors.welcome' => Object.new })
-  accounts = AccountOperations.new(AccountsRepository.new(database), jobs: queue,
-                                                                     mailer: Facet::Mail::Mailer.new(from: 'posts@example.org', delivery: Facet::Mail::MemoryDelivery.new))
+  mailer = Facet::Mail::Mailer.new(from: 'posts@example.org', delivery: Facet::Mail::MemoryDelivery.new)
+  accounts = AccountOperations.new(AccountsRepository.new(database), jobs: queue, mailer: mailer)
 
   first = accounts.signup('one@example.org', 'correct horse')
   rows = database.execute('SELECT name, arguments_json FROM facet_jobs')
@@ -38,8 +38,8 @@ test 'signup rolls back the author when enqueue fails' do
   database = Facet::SQLite.open(':memory:')
   database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.sql', __dir__)))
   queue = Facet::Jobs::Queue.new(database, { 'authors.welcome' => Object.new })
-  accounts = AccountOperations.new(AccountsRepository.new(database), jobs: queue,
-                                                                     mailer: Facet::Mail::Mailer.new(from: 'posts@example.org', delivery: Facet::Mail::MemoryDelivery.new))
+  mailer = Facet::Mail::Mailer.new(from: 'posts@example.org', delivery: Facet::Mail::MemoryDelivery.new)
+  accounts = AccountOperations.new(AccountsRepository.new(database), jobs: queue, mailer: mailer)
   failed = false
   begin
     accounts.signup('one@example.org', 'correct horse')
@@ -57,8 +57,8 @@ test 'signup rejects addresses that cannot receive welcome mail before writing' 
   database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.sql', __dir__)))
   database.execute_batch(File.read(File.expand_path('../../migrations/005_background_jobs.sql', __dir__)))
   queue = Facet::Jobs::Queue.new(database, { 'authors.welcome' => Object.new })
-  accounts = AccountOperations.new(AccountsRepository.new(database), jobs: queue,
-                                                                     mailer: Facet::Mail::Mailer.new(from: 'posts@example.org', delivery: Facet::Mail::MemoryDelivery.new))
+  mailer = Facet::Mail::Mailer.new(from: 'posts@example.org', delivery: Facet::Mail::MemoryDelivery.new)
+  accounts = AccountOperations.new(AccountsRepository.new(database), jobs: queue, mailer: mailer)
 
   ['a..b@example.org', 'café@example.org'].each do |email|
     assert_equal 'Enter a valid email address.', accounts.signup(email, 'correct horse').error
