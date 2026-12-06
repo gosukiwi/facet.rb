@@ -55,7 +55,8 @@ class PostsSessionStore
       return false unless yield(data)
 
       updated = @db.execute(
-        'UPDATE sessions SET data = $1 WHERE token_hash = $2 AND data = $3 AND expires_at = $4 AND expires_at > $5 RETURNING token_hash', [
+        'UPDATE sessions SET data = $1 WHERE token_hash = $2 AND data = $3 ' \
+        'AND expires_at = $4 AND expires_at > $5 RETURNING token_hash', [
           JSON.generate(data), digest, row[0], row[1], now
         ]
       ).first

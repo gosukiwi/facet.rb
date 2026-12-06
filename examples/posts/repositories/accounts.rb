@@ -31,7 +31,8 @@ class AccountsRepository
 
   def insert_author(email, salt, password_hash)
     row = @db.execute(
-      'INSERT INTO authors (email, salt, password_hash) VALUES ($1, $2, $3) ON CONFLICT(email) DO NOTHING RETURNING id', [
+      'INSERT INTO authors (email, salt, password_hash) VALUES ($1, $2, $3) ' \
+      'ON CONFLICT(email) DO NOTHING RETURNING id', [
         email, salt, password_hash
       ]
     ).first
