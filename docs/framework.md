@@ -550,9 +550,12 @@ layouts get this behavior automatically. In a route handler, do any lookups
 or writes first and wrap the view in `request.render`.
 
 ```ruby
+# Look up post and owner before rendering.
 request.render do
   notice = request.flash.fetch(:notice, nil)
-  Response.html(PostDetail.render(post, notice))
+  Response.html(PostDetail.render(
+    post: post, owner: owner, error: '', title: post.title, body: post.body, notice: notice
+  ))
 end
 ```
 

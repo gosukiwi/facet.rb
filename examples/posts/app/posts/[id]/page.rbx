@@ -7,6 +7,6 @@ module PostDetailPage
     return nil if post.nil?
 
     notice = request.flash.fetch(:notice, nil)
-    PostDetail.render(post, post.owned_by?(author_id), "", post.title, post.body, notice)
+    PostDetail.render(post: post, owner: post.owned_by?(author_id), error: "", title: post.title, body: post.body, notice: notice)
   end
 end

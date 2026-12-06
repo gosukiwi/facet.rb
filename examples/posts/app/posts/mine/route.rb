@@ -9,6 +9,6 @@ module AuthorPostsRoute
     return Response.redirect('/login') if author_id.zero?
 
     posts = request.operations.posts.author_posts(author_id)
-    Response.html(RootLayout.render(AuthorPosts.render(posts, {}, '', ''), request))
+    Response.html(RootLayout.render(AuthorPosts.render(posts: posts, errors: {}, title: '', body: ''), request))
   end
 end

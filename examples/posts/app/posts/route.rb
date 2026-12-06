@@ -31,7 +31,7 @@ module PostsFormRoute
   def self.invalid_draft(request, errors, author_id, title, body)
     Facet::FormResponse.invalid(request, errors: errors) do
       posts = request.operations.posts.author_posts(author_id)
-      RootLayout.render(AuthorPosts.render(posts, errors, title, body), request)
+      RootLayout.render(AuthorPosts.render(posts: posts, errors: errors, title: title, body: body), request)
     end.no_store
   end
   private_class_method :invalid_draft

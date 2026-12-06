@@ -132,7 +132,24 @@ the application `session:` callable. See the [session API and store contract](do
 Applications can also opt into an [in-memory or shared SQL cache](docs/cache.md)
 for values used by their operations.
 
-Server views render from their arguments. A client component ends its instance `render` method with one root tag. Facet renders it on the server, marks the root, and mounts the component in the browser with its initial props. Browser events call the component's Ruby methods and the bridge applies changed markup.
+Server views render from their arguments. Server component props use Ruby
+keywords as a convention, both when calling a component from Ruby and when
+passing props from an RBX tag:
+
+```rbx
+<PostLink post={post} />
+```
+
+```ruby
+PostLink.render(post: post)
+```
+
+A client component ends its instance `render` method with one root tag. Facet
+renders it on the server, marks the root, and mounts the component in the
+browser with its initial props. Keyword props from an RBX tag go to `render`;
+the optional `value:` prop initializes the component instance separately.
+Browser events call the component's Ruby methods and the bridge applies changed
+markup.
 
 ## Browser JavaScript packages
 
