@@ -67,6 +67,33 @@ RBX compilation produces server source and an optional browser component
 descriptor. The descriptor carries the generated Ruby path, component name,
 and render owner directly to the WASM entry generator.
 
+## Page metadata
+
+A server page can declare metadata with `<Metadata />` inside its rendered RBX.
+The tag contributes data to the layout and emits no HTML. Props become string
+keys. Multiple declarations merge in render order, with later values taking
+precedence for the same key.
+
+A layout opts in by defining `self.render` directly with an optional
+`metadata:` keyword. Nested layouts receive the same hash. Pages without
+metadata use each layout's keyword default. Layouts choose how to render
+metadata. Route handlers that call a layout directly can pass the keyword
+themselves.
+
+```ruby
+# In the page's self.render method
+<section>
+  <Metadata title="About" description="Learn about this site." />
+  <h1>About</h1>
+</section>
+
+# In layout.rbx
+def self.render(content, metadata: {})
+  title = metadata.fetch("title", "My site")
+  # Render title and content in the layout.
+end
+```
+
 ## Not-found view
 
 An optional root `app/not-found.rbx` defines a named module with a zero-argument

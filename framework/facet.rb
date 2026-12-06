@@ -1,3 +1,4 @@
+require_relative "route_paths"
 require_relative "html"
 require_relative "html_mail"
 require_relative "response"

@@ -158,6 +158,48 @@ class PostsHTTPTest < Minitest::Test
     end
   end
 
+  def test_published_post_metadata_and_private_response_defaults
+    skip "Build the posts app first" unless File.executable?(SERVER)
+    with_database do |database|
+      @database = database
+      migrate_database
+      start_server(environment: "test")
+      owner = authenticate("/signup", "metadata@example.org", "correct horse").fetch("Set-Cookie").split(";").first
+      title = %q{A <script> & "quoted" title}
+      body = "  First <tag> & \"quote\"\n\t\u00a0\u2003" + ("x" * 170) + "  "
+      detail = post("/posts", {"title" => title, "body" => body}, owner).fetch("Location")
+      assert_default_metadata(get("/").body)
+      browse_head = get("/posts").body[/<head>(.*?)<\/head>/m, 1]
+      assert_includes browse_head, '<title>Browse posts | Facet.rb Posts</title>'
+      assert_includes browse_head, '<meta name="description" content="Ideas, stories, and notes from our authors.">'
+      assert_includes browse_head, '<meta property="og:title" content="Browse posts | Facet.rb Posts">'
+      assert_includes browse_head, '<meta property="og:description" content="Ideas, stories, and notes from our authors.">'
+      assert_default_metadata(get(detail, owner).body)
+      hidden = get(detail)
+      assert_equal "404", hidden.code
+      assert_default_metadata(hidden.body)
+      invalid_draft = post(detail, {"action" => "edit", "title" => "", "body" => "Private"}, owner)
+      assert_equal "422", invalid_draft.code
+      assert_default_metadata(invalid_draft.body)
+      assert_equal "303", post(detail, {"action" => "publish"}, owner).code
+      html = get(detail).body
+      head = html[/<head>(.*?)<\/head>/m, 1]
+      assert_equal 1, head.scan(/<title>/).length
+      assert_includes head, '<title>A &lt;script&gt; &amp; &quot;quoted&quot; title</title>'
+      description = 'First &lt;tag&gt; &amp; &quot;quote&quot; ' + ("x" * 138)
+      assert_includes head, %(<meta name="description" content="#{description}">)
+      assert_includes head, %(<meta property="og:title" content="A &lt;script&gt; &amp; &quot;quoted&quot; title">)
+      assert_includes head, %(<meta property="og:description" content="#{description}">)
+      refute_includes head, '<script> &'
+      invalid_published = post(detail, {"action" => "edit", "title" => "", "body" => "Submitted private"}, owner)
+      assert_equal "422", invalid_published.code
+      assert_default_metadata(invalid_published.body)
+      stop_server
+    ensure
+      stop_server(verify: false)
+    end
+  end
+
   def test_sql_commands_report_missing_database
     skip "Build the posts app first" unless File.executable?(SERVER)
     env = {"FACET_DATABASE" => nil, "FACET_ENV_FILE" => nil}
@@ -381,6 +423,13 @@ class PostsHTTPTest < Minitest::Test
   end
 
   private
+
+  def assert_default_metadata(html)
+    head = html[/<head>(.*?)<\/head>/m, 1]
+    assert_equal 1, head.scan(/<title>/).length
+    assert_includes head, "<title>Facet.rb Posts</title>"
+    refute_match(/<meta (?:name="description"|property="og:)/, head)
+  end
 
   def query(database, sql)
     if ENV["FACET_TEST_PG_URL"]

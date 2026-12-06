@@ -24,7 +24,7 @@ class RBX
 
   Compilation = Data.define(:server_source, :browser_component)
 
-  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: "", mail: nil, &resolve_import)
+  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: "", mail: nil, route_paths: nil, &resolve_import)
     @client = client
     @javascript_import_map = javascript_import_map
     @mail = mail
@@ -35,6 +35,7 @@ class RBX
       raise "#{@path}:#{diagnostic.location.start_line}: #{diagnostic.message}"
     end
 
+    route_paths.validate(parsed.value, @path) if route_paths && !client
     edits = Styles.new(@path, resolve_css).edits(parsed.value)
     edits.concat(import_edits(parsed.value, &resolve_import)) if resolve_import
     edits.concat(mail_render_edits(parsed.value)) if mail == :template
@@ -402,6 +403,14 @@ class RBX
         error("invalid component prop #{key}") unless key.match?(/\A[a-z_]\w*\z/)
         "#{key}: #{value}"
       end
+      if name == "Metadata"
+        error("Metadata requires a server view") if @client || @mail
+        entries = attributes.map { |key, value| "#{key.dump} => #{value}" }
+        return 'HTML::Fragment.new("")' if entries.empty?
+
+        return "HTML::Fragment.new(\"\", nil, {#{entries.join(', ')}})"
+      end
+
       render = "#{name}.render(#{args.join(', ')})"
       return render unless @mail
 
@@ -477,7 +486,7 @@ class RBX
       pieces << ("</" + name + ">").dump
     end
 
-    if @mail == :dependency
+    if captures_child_data?
       diagnostic = "#{@path}:#{tag_line}: literal script is not allowed in mail views" if script
       "HTML.fragment([#{pieces.join(', ')}], #{diagnostic ? diagnostic.dump : 'nil'})"
     elsif script && !@client
@@ -490,13 +499,14 @@ class RBX
 
   def children(name, preserve_whitespace)
     pieces = []
+    wrap_child = captures_child_data? ? "HTML::Child.new" : "HTML.child"
     until @input.scan(%r{</#{Regexp.escape(name)}\s*>})
       if @input.check(/<[A-Za-z]/)
         child = element(preserve_whitespace)
-        pieces << (@mail == :dependency ? "HTML::Child.new(#{child})" : "HTML.child(#{child})")
+        pieces << "#{wrap_child}(#{child})"
       elsif @input.check(/\{/)
         child = expression
-        pieces << (@mail == :dependency ? "HTML::Child.new(#{child})" : "HTML.child(#{child})")
+        pieces << "#{wrap_child}(#{child})"
       elsif (literal = @input.scan(/[^<{]+/))
         text = preserve_whitespace ? literal : literal.gsub(/\s+/, " ")
         if preserve_whitespace || !text.strip.empty? || !literal.include?("\n")
@@ -507,6 +517,10 @@ class RBX
       end
     end
     pieces
+  end
+
+  def captures_child_data?
+    !@client && @mail != :template
   end
 
   def expression

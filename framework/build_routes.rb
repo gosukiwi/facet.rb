@@ -2,9 +2,11 @@ require "pathname"
 require_relative "build_views"
 require_relative "route_file"
 require_relative "migrate"
+require_relative "build_route_paths"
+require_relative "route_paths"
 
 class BuildRoutes
-  PARAMETER_SEGMENT = /\A\[([a-z_]\w*)\]\z/
+  PARAMETER_SEGMENT = Facet::PARAMETER_SEGMENT
 
   def initialize(root, build = File.join(root, "build"), runtime = build, dev_version = nil)
     @dev_version = dev_version
@@ -12,54 +14,80 @@ class BuildRoutes
     @build = File.realpath(build)
     @runtime = File.expand_path(runtime)
     @app = File.join(@root, "app")
-    @views = BuildViews.new(@root, @build)
+    @view_paths = Dir.glob("**/{layout,page}.rbx", base: @app)
+    @endpoints = Dir.glob("**/route.rb", base: @app)
+    @pages = @view_paths.select { |path| File.basename(path) == "page.rbx" }
   end
 
   def run
+    declarations = @endpoints.to_h do |path|
+      source = File.join(@app, path)
+      [File.dirname(path), RouteFile.read(source, module_name(source))]
+    end
+    handler_paths = @endpoints.reject { |path| declarations.fetch(File.dirname(path)).methods.empty? }
+    patterns = (@pages + handler_paths).to_h do |path|
+      parts = segments(File.dirname(path))
+      ["/" + parts.join("/"), parts.filter_map { |part| part[PARAMETER_SEGMENT, 1] }.uniq]
+    end
+    route_paths = BuildRoutePaths.new(patterns)
+    excluded = %w[build test node_modules].map { |name| File.join(@root, name) }
+    excluded.concat([@build, @runtime].reject { |path| path == @root })
+    route_paths.validate_ruby_sources(@root, excluded)
+    view_builder = BuildViews.new(@root, @build, route_paths: route_paths)
     operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     migration = migration_entry(operations_build)
-    mailers = @views.compile_mailers
-    views = Dir.glob("**/{layout,page}.rbx", base: @app).to_h do |path|
+    mailers = view_builder.compile_mailers
+    layout_metadata = {}
+    views = @view_paths.to_h do |path|
       source = File.join(@app, path)
-      @views.compile(source)
-      [path, module_name(source)]
+      compiled = view_builder.compile(source)
+      name = module_name(source)
+      layout_metadata[path] = accepts_metadata?(compiled, name) if File.basename(path) == "layout.rbx"
+      [path, name]
     end
     %w[not-found.rbx error.rbx].each do |path|
       source = File.join(@app, path)
       next unless File.file?(source)
 
-      @views.compile(source)
+      view_builder.compile(source)
       views[path] = module_name(source)
     end
-    @views.write_stylesheets
-    endpoints = Dir.glob("**/route.rb", base: @app)
-    declarations = endpoints.to_h { |path| [File.dirname(path), RouteFile.read(File.join(@app, path), module_name(File.join(@app, path)))] }
+    view_builder.write_stylesheets
     app = Pathname.new(@root).relative_path_from(Pathname.new(@build).realpath).to_s
     imports = mailers + ["#{app}/application"]
     imports.concat(views.keys.map { |path| "./views/app/#{path.delete_suffix('.rbx')}" })
-    imports.concat(endpoints.map { |path| "#{app}/app/#{path.delete_suffix('.rb')}" })
+    imports.concat(@endpoints.map { |path| "#{app}/app/#{path.delete_suffix('.rb')}" })
 
     routes = {}
-    pages = views.keys.select { |path| File.basename(path) == "page.rbx" }
-    pages.each do |path|
+    @pages.each do |path|
       directory = File.dirname(path)
       _, params = match(directory)
       body = ["content = #{views.fetch(path)}.render(operations, form.merge(#{params}))",
               'return not_found(accept) if content.nil?']
-      layouts(directory).each do |layout|
-        body << "content = #{views.fetch(layout)}.render(content)" if views.key?(layout)
+      page_layouts = layouts(directory).select { |layout| views.key?(layout) }
+      if page_layouts.any? { |layout| layout_metadata.fetch(layout) }
+        body << "metadata = content.is_a?(HTML::Fragment) ? content.metadata : nil"
+      end
+
+      page_layouts.each do |layout|
+        call = "#{views.fetch(layout)}.render(content)"
+        if layout_metadata.fetch(layout)
+          body << "content = metadata ? #{views.fetch(layout)}.render(content, metadata: metadata) : #{call}"
+        else
+          body << "content = #{call}"
+        end
       end
       body << response_return("Response.html(content)", settings_for(directory, declarations))
       register(routes, "GET", path, body)
     end
 
-    endpoints.each do |path|
-      route_file = declarations.fetch(File.dirname(path))
+    handler_paths.each do |path|
+      directory = File.dirname(path)
+      route_file = declarations.fetch(directory)
       name = route_file.name
-      methods = route_file.methods
-      settings = settings_for(File.dirname(path), declarations)
-      _, params = match(File.dirname(path))
-      methods.each do |definition|
+      settings = settings_for(directory, declarations)
+      _, params = match(directory)
+      route_file.methods.each do |definition|
         method = definition.name
         args = method == :get ? "operations, form.merge(#{params})" : "operations, #{params}, form"
         usual_arity = method == :get ? 2 : 3
@@ -151,7 +179,7 @@ class BuildRoutes
       end
     RUBY
     File.write(File.join(@build, "server.rb"), entry)
-    @views.browser_components
+    view_builder.browser_components
   end
 
   private
@@ -196,6 +224,16 @@ class BuildRoutes
 
   def module_name(path)
     File.read(path)[/^module ([A-Z]\w*)$/, 1] || raise("expected a named module in #{path}")
+  end
+
+  def accepts_metadata?(path, name)
+    parsed = Prism.parse_file(path)
+    raise "#{path}: #{parsed.errors.first.message}" unless parsed.success?
+
+    owner = parsed.value.statements.body.grep(Prism::ModuleNode).find { |node| node.constant_path.slice == name }
+    definitions = (owner&.body&.body || []).grep(Prism::DefNode)
+    render = definitions.find { |node| node.receiver.is_a?(Prism::SelfNode) && node.name == :render }
+    render&.parameters&.keywords&.any? { |keyword| keyword.is_a?(Prism::OptionalKeywordParameterNode) && keyword.name == :metadata } || false
   end
 
   def settings_for(directory, declarations)
