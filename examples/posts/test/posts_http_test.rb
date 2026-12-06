@@ -12,6 +12,8 @@ require_relative '../../../framework/test_web_driver'
 require_relative 'support/posts_http_server'
 require_relative 'support/posts_http_mail'
 require_relative 'support/posts_http_browser'
+require_relative 'support/posts_http_draft_privacy'
+require_relative 'support/posts_http_draft_publication'
 
 class PostsHTTPTest < Minitest::Test
   include PostsHTTPServer
@@ -99,108 +101,22 @@ class PostsHTTPAccountsTest < PostsHTTPTest
 end
 
 class PostsHTTPDraftTest < PostsHTTPTest
+  include PostsHTTPDraftPrivacy
+  include PostsHTTPDraftPublication
+
   def test_native_draft_workflow_and_public_read_boundaries
     skip 'Build the posts app first' unless File.executable?(SERVER)
-    with_database do |database|
-      @database = database
-      migrate_database
-      start_server
-      owner = authenticate('/signup', 'owner@example.org', 'correct horse').fetch('Set-Cookie').split(';').first
-      other = authenticate('/signup', 'other@example.org', 'correct horse').fetch('Set-Cookie').split(';').first
-      assert_equal '404', get('/posts/999999999999999999').code
-      guest_drafts = get('/posts/mine')
-      assert_equal '/login', guest_drafts['Location']
-      assert_equal 'no-store', guest_drafts.fetch('Cache-Control')
-      owner_drafts = get('/posts/mine', owner)
-      assert_includes owner_drafts.body, 'action="/posts"'
-      assert_equal 'no-store', owner_drafts.fetch('Cache-Control')
-      attributes = { 'title' => 'Private unique Éclair', 'body' => 'Owner draft' }
-      assert_equal '401', post('/posts', attributes, '').code
-      assert_equal '401', post('/api/posts', attributes, '').code
-      assert_equal '422', post('/posts', { 'title' => 'Incomplete' }, owner).code
-      created = post('/posts', attributes.merge('author_id' => '2', 'published' => '1'), owner)
-      assert_equal '303', created.code
-      detail = created.fetch('Location')
-      api_detail = "/api#{detail}"
-      assert_includes get('/posts/mine', owner).body, attributes.fetch('title')
-      refute_includes get('/posts/mine', other).body, attributes.fetch('title')
-      first_detail = get(detail, owner)
-      assert_includes first_detail.body, attributes.fetch('body')
-      assert_includes first_detail.body, 'Draft created.'
-      reloaded_detail = get(detail, owner)
-      refute_includes reloaded_detail.body, 'Draft created.'
-      assert_equal 'no-store', reloaded_detail.fetch('Cache-Control')
-      assert_equal '200', get(api_detail, owner).code
-      ['', other].each do |visitor|
-        missing = get('/posts/999999999999999999', visitor)
-        hidden = get(detail, visitor)
-        assert_equal '404', hidden.code
-        assert_equal missing.body, hidden.body
-        assert_includes missing.body, 'Page not found'
-        assert_equal 'no-store', hidden.fetch('Cache-Control')
-        assert_equal 'no-store', missing.fetch('Cache-Control')
-        hidden_json = get(detail, visitor, accept: 'application/json')
-        missing_json = get('/posts/999999999999999999', visitor, accept: 'application/json')
-        assert_equal '404', hidden_json.code
-        assert_equal missing_json.body, hidden_json.body
-        assert_equal 'no-store', hidden_json.fetch('Cache-Control')
-        assert_equal 'no-store', missing_json.fetch('Cache-Control')
-        assert_equal 'Accept', hidden_json.fetch('Vary')
-        assert_equal '404', get(api_detail, visitor).code
-        %w[publish edit delete].each do |action|
-          hidden_post = post(detail, { 'action' => action }, visitor)
-          missing_post = post('/posts/999999999999999999', { 'action' => action }, visitor)
-          assert_equal '404', hidden_post.code
-          assert_equal missing_post.body, hidden_post.body
-          assert_includes missing_post.body, 'Page not found'
-          assert_equal 'no-store', hidden_post.fetch('Cache-Control')
-          assert_equal 'no-store', missing_post.fetch('Cache-Control')
-          assert_equal '404', post(api_detail, { 'action' => action }, visitor).code
-        end
-      end
-      assert_equal [], JSON.parse(get('/api/posts', owner).body)
-      assert_equal [], JSON.parse(get('/api/search?q=unique', owner).body)
-      refute_includes get('/posts?q=unique', owner).body, 'Private unique Éclair'
-
-      published = post(detail, { 'action' => 'publish' }, owner)
-      assert_equal detail, published.fetch('Location')
-      assert_equal 'no-store', published.fetch('Cache-Control')
-      stop_server
-      start_server
-      assert_includes get(detail).body, 'Owner draft'
-      assert_equal '200', get(api_detail).code
-      assert_includes get('/posts?q=unique').body, detail
-      assert_includes get('/api/search?q=unique').body, 'Private unique Éclair'
-      assert_includes get('/api/search?q=%C3%89CLAIR').body, 'Private unique Éclair'
-      assert_equal [], JSON.parse(get('/api/search?q=%C3%A9clair').body)
-      assert_equal '404', post(api_detail, { 'action' => 'delete' }, other).code
-      assert_equal '422', post(detail, { 'action' => 'edit', 'title' => '', 'body' => 'Invalid' }, owner).code
-      assert_equal detail,
-                   post(detail, { 'action' => 'edit', 'title' => 'Public update', 'body' => 'Current body' },
-                        owner).fetch('Location')
-      assert_includes get(detail).body, 'Public update'
-      refute_includes get(detail, other).body, 'value="delete"'
-      assert_equal 'Public update', JSON.parse(get(api_detail).body).fetch('title')
-      assert_equal [], JSON.parse(get('/api/search?q=unique').body)
-      assert_equal '/posts/mine', post(detail, { 'action' => 'delete' }, owner).fetch('Location')
-      assert_equal '404', get(detail).code
-      assert_equal '404', get(api_detail, owner).code
-      assert_equal [], JSON.parse(get('/api/posts').body)
-      assert_equal [], JSON.parse(get('/api/search?q=public').body)
-      created_by_api = post('/api/posts', { 'title' => 'API draft', 'body' => 'API content' }, other)
-      assert_equal '201', created_by_api.code
-      api_created = "/api/posts/#{JSON.parse(created_by_api.body).fetch('id')}"
-      assert_equal '404', get(api_created, owner).code
-      assert_equal '200', post(api_created, { 'action' => 'publish' }, other).code
-      assert_equal '200',
-                   post(api_created, { 'action' => 'edit', 'title' => 'API published', 'body' => 'API content' },
-                        other).code
-      assert_equal 'API published', JSON.parse(get(api_created).body).fetch('title')
-      assert_equal '200', post(api_created, { 'action' => 'delete' }, other).code
-      assert_equal '404', get(api_created).code
-      stop_server
-    ensure
-      stop_server(verify: false)
+    with_running_posts_server do
+      create_draft_accounts
+      assert_draft_creation_boundaries
+      create_private_draft
+      assert_owner_draft_visibility
+      ['', @other].each { |visitor| assert_hidden_draft(visitor) }
+      assert_draft_unlisted
+      publish_draft_and_restart
+      assert_published_search
+      assert_owner_update_and_delete
+      assert_other_author_api_workflow
     end
   end
 end
