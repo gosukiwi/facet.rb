@@ -80,6 +80,7 @@ module HTTP
     def start_worker(queue_limit)
       environment = {
         "FACET_WORKER" => "1",
+        "FACET_ENV_FILE" => nil,
         "FACET_ORIGIN" => @origin,
         "FACET_LOCAL_QUEUE_LIMIT" => queue_limit.to_s,
         "FACET_QUEUE_TIMEOUT" => @queue_timeout.to_s,

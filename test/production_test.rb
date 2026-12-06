@@ -70,6 +70,29 @@ class ProductionTest < Minitest::Test
     end
   end
 
+  def test_workers_inherit_loaded_environment_without_reopening_file
+    skip "Set SPINEL_DIR for the compiled production test" unless ENV["SPINEL_DIR"]
+
+    Dir.mktmpdir("facet-production-env") do |app|
+      write_app(app)
+      File.write(File.join(app, "application.rb"), <<~RUBY)
+        File.unlink(ENV.fetch("FACET_ENV_FILE")) if ENV["FACET_ENV_FILE"] && ENV["FACET_WORKER"] != "1"
+        Application = Facet::Application.new(operations: ->(_services) { ENV.fetch("FACET_SAMPLE_VALUE") })
+      RUBY
+      File.write(File.join(app, "app/route.rb"), <<~RUBY)
+        module IndexRoute
+          def self.get(value, _params); Response.text(value); end
+        end
+      RUBY
+      Facet::Build.new(app).run
+      File.write(File.join(app, ".env"), "FACET_SAMPLE_VALUE=loaded\n")
+      with_server(app, File.join(app, "build"), workers: "1", shutdown_timeout: "2",
+                  extra_env: {"FACET_ENV_FILE" => ".env", "FACET_SAMPLE_VALUE" => nil}) do |_pid, port|
+        assert_equal [200, "loaded"], response(request(port, "/"))
+      end
+    end
+  end
+
   def test_compiled_release_serves_from_new_location_and_supervises_workers
     skip "Set SPINEL_DIR for the compiled production test" unless ENV["SPINEL_DIR"]
 

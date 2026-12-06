@@ -3,6 +3,7 @@ require "tmpdir"
 require "open3"
 require "rbconfig"
 require "json"
+require "fileutils"
 
 class EnvironmentFileTest < Minitest::Test
   FRAMEWORK = File.expand_path("../framework", __dir__)
@@ -59,6 +60,21 @@ class EnvironmentFileTest < Minitest::Test
       output, status = run_loader(directory, {"FACET_ENV_FILE" => "missing.env"})
       refute status.success?
       assert_includes output, "missing.env"
+    end
+  end
+
+  def test_host_migrate_passes_loaded_values_without_file_selector
+    Dir.mktmpdir do |directory|
+      File.write(File.join(directory, ".env"), "FACET_SAMPLE_A=loaded\n")
+      FileUtils.mkdir_p(File.join(directory, "build"))
+      child = File.join(directory, "build", "server")
+      File.write(child, "#!/usr/bin/env ruby\nputs [ENV['FACET_SAMPLE_A'], ENV['FACET_ENV_FILE'].inspect].join(':')\n")
+      File.chmod(0o755, child)
+      env = {"FACET_ENV_FILE" => ".env", "FACET_SAMPLE_A" => nil, "FACET_DATABASE" => nil}
+      command = File.expand_path("../bin/facet", __dir__)
+      output, status = Open3.capture2e(env, command, "migrate", chdir: directory)
+      assert status.success?, output
+      assert_equal "loaded:nil\n", output
     end
   end
 

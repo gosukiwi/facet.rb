@@ -18,7 +18,7 @@ module Facet
       executable = File.join(app, "build", "server")
       raise "Run facet build before facet migrate" unless File.executable?(executable)
 
-      exec executable, "migrate", *args
+      exec({"FACET_ENV_FILE" => nil}, executable, "migrate", *args)
     end
 
     def self.files(app)
