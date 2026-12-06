@@ -57,7 +57,7 @@ A page supplies GET, and a sibling route handler can supply POST, PUT, PATCH, or
 require "facet"
 
 module HealthRoute
-  def self.get(_operations, _params)
+  def self.get(_request)
     Response.text("ok")
   end
 end
@@ -81,14 +81,22 @@ Facet checks compiled server RBX and non-hidden Ruby files under the app root,
 including `vendor/`. It skips the root `test/`, `node_modules/`, and generated
 build directories. Ruby files reached through symbolic links are not scanned.
 
-Facet passes the app's operations object and route parameters to handlers. POST,
-PUT, PATCH, and DELETE handlers also receive URL-encoded form data separately
-from path parameters. PUT and PATCH require an explicit Content-Length and
+Facet calls pages with `Page.render(request)` and route handlers with a single
+`Request`. It calls each enclosing layout with `Layout.render(content, request)`.
+Pass that same request when a handler renders a layout directly or when a server
+component needs request data. Pages return an HTML fragment or `nil` for a 404.
+Handlers return a `Response`, such as HTML, text, JSON, or a redirect.
+
+Use `request.operations` for the app's operations object and `request.params` for
+path parameters. GET also includes decoded query parameters, with path parameters
+taking precedence. POST, PUT, PATCH, and DELETE expose submitted fields separately
+through `request.form`. PUT and PATCH require an explicit Content-Length and
 `application/x-www-form-urlencoded` Content-Type, even for an empty body. DELETE
-may omit both headers for an empty body and passes an empty `Facet::FormData`.
+may omit both headers for an empty body. GET and empty submissions expose an empty
+`Facet::FormData`.
 A nonempty body uses the same form rules. All write requests require the
-configured Origin. An optional final `Request` argument exposes cookies, content
-negotiation, and sessions. Handlers can return HTML, text, JSON, or a redirect.
+configured Origin. The request also exposes cookies, content negotiation, and
+sessions.
 
 Declare route-wide policies in a named route module with a literal `SETTINGS`
 hash, even when that module has no handlers:

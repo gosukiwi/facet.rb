@@ -3,7 +3,7 @@ require_relative "../components/author_posts.rbx"
 require_relative "../components/post_detail.rbx"
 
 module RootLayout
-  def self.render(content)
+  def self.render(content, _request)
     <html lang="en">
       <head>
         <meta charset="utf-8" />

@@ -1,14 +1,14 @@
 module PostsRoute
-  def self.get(operations, _params)
-    posts = operations.posts.list_posts.map do |post|
+  def self.get(request)
+    posts = request.operations.posts.list_posts.map do |post|
       {"id" => post.id, "title" => post.title, "body" => post.body}
     end
     Response.json(posts).no_store
   end
 
-  def self.post(operations, _params, form, request)
+  def self.post(request)
     author_id = request.session.fetch("author_id", 0)
-    result = operations.posts.create_draft(author_id, form.fetch("title", ""), form.fetch("body", ""))
+    result = request.operations.posts.create_draft(author_id, request.form.fetch("title", ""), request.form.fetch("body", ""))
     return Response.json({"error" => result.error}, result.status).no_store unless result.status == 201
 
     Response.json({"id" => result.id}, 201).no_store

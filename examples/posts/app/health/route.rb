@@ -1,7 +1,7 @@
 require "facet"
 
 module HealthRoute
-  def self.get(_operations, _params)
+  def self.get(_request)
     Response.text("ok")
   end
 end

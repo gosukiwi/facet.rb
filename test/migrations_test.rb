@@ -223,8 +223,8 @@ class MigrationsTest < Minitest::Test
     Dir.mkdir(File.join(@app, "app"))
     File.write(File.join(@app, "app", "route.rb"), <<~RUBY)
       module Index
-        def self.get(database, _params)
-          Response.text(database.execute("SELECT title FROM posts").first.first)
+        def self.get(request)
+          Response.text(request.operations.execute("SELECT title FROM posts").first.first)
         end
       end
     RUBY

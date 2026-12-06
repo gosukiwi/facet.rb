@@ -1,9 +1,9 @@
 module PostsFormRoute
-  def self.post(operations, _params, form, request)
+  def self.post(request)
     author_id = request.session.fetch("author_id", 0)
-    title = form.fetch("title", "")
-    body = form.fetch("body", "")
-    result = operations.posts.create_draft(author_id, title, body)
+    title = request.form.fetch("title", "")
+    body = request.form.fetch("body", "")
+    result = request.operations.posts.create_draft(author_id, title, body)
     if result.status == 201
       location = Facet.path("/posts/[id]", params: { id: result.id })
       request.session.set_flash_notice(location, "Draft created.")
@@ -14,8 +14,8 @@ module PostsFormRoute
     end
 
     Facet::FormResponse.invalid(request, errors: result.errors) do
-      posts = operations.posts.author_posts(author_id)
-      RootLayout.render(AuthorPosts.render(posts, result.errors, title, body))
+      posts = request.operations.posts.author_posts(author_id)
+      RootLayout.render(AuthorPosts.render(posts, result.errors, title, body), request)
     end.no_store
   end
 end

@@ -1,6 +1,6 @@
 module AccountRoute
-  def self.get(operations, _params, request)
+  def self.get(request)
     id = request.session.fetch("author_id", 0)
-    Response.html(RootLayout.render(AccountPanel.render(id)))
+    Response.html(RootLayout.render(AccountPanel.render(id), request))
   end
 end

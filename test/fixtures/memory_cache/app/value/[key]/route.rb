@@ -1,9 +1,9 @@
 module ValueRoute
-  def self.get(operations, params)
-    Response.json(operations.value(params["key"]))
+  def self.get(request)
+    Response.json(request.operations.value(request.params["key"]))
   end
 
-  def self.delete(operations, params, _form)
-    Response.json(operations.invalidate(params["key"]))
+  def self.delete(request)
+    Response.json(request.operations.invalidate(request.params["key"]))
   end
 end

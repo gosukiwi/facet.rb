@@ -19,8 +19,11 @@ paths alone.
 
 - [build_routes.rb](../framework/build_routes.rb) discovers routes and layouts
   in `app/`. `page.rbx` renders GET, and `route.rb` can return a response for
-  GET, POST, PUT, PATCH, or DELETE. Layouts wrap page HTML. Both pages and route handlers receive
-  path parameters from directories such as `app/posts/[id]/`.
+  GET, POST, PUT, PATCH, or DELETE. Each page's `render(request)` and each handler
+  method take one `Request`. Facet passes page HTML and the same request to each
+  enclosing `render(content, request)`, from the innermost layout to the root.
+  Handlers that render a layout directly pass their request as the second argument.
+  Pass request data explicitly to components that need it.
 - A named module in `route.rb` can declare a literal `SETTINGS` hash with or
   without handler methods. The router applies each setting independently to
   pages and handlers in that directory and its descendants, using the nearest
@@ -71,7 +74,8 @@ and render owner directly to the WASM entry generator.
 
 An optional root `app/not-found.rbx` defines a named module with a zero-argument
 `self.render`. Facet renders it inside the root layout, when present, with status
-404 for unmatched routes and pages that return nil. A handler can return
+404 for unmatched routes and pages that return nil. The root layout receives the
+request in each case. A handler can return
 `request.not_found` and chain response methods such as `.no_store`. Requests
 accepting JSON and apps without the view receive the plain-text `Not found` 404.
 When the view is configured, both representations include `Vary: Accept` so
@@ -356,7 +360,7 @@ Use the hook to set per-instance pending state and clear it in the response
 handler. The response goes to the submitting component instance even if its
 form is removed, replaced, or moved. Unmounting the instance suppresses it.
 
-A `route.rb` POST handler can accept `request` as its fourth argument. Use
+A `route.rb` POST handler receives one `request`. Use
 `Facet::FormResponse.redirect(request, location)` for a 303 native redirect or
 a 200 JSON response containing `location`. For validation failures, use
 `Facet::FormResponse.invalid(request, errors: errors) { fragment }`, where
@@ -368,11 +372,12 @@ including JSON bodies on `422`. Status `0` indicates the bridge could not
 obtain a JSON response. Call `response.navigate(path)` to navigate within
 the same site after handling the response.
 
-POST, PUT, PATCH, and DELETE handlers receive a `Facet::FormData` hash after
-their path parameters. PUT and PATCH require an explicit Content-Length and
+Read submitted fields from `request.form`, a `Facet::FormData` hash. PUT and
+PATCH require an explicit Content-Length and
 URL-encoded Content-Type even for an empty body. DELETE accepts an absent or
-zero Content-Length without a Content-Type and passes an empty `Facet::FormData`.
-A body follows the same form rules. Every write requires the configured Origin.
+zero Content-Length without a Content-Type. GET and empty submissions expose an
+empty `Facet::FormData`. A body follows the same form rules. Every write requires
+the configured Origin.
 For a submission such as
 `tag=ruby&tag=wasm`, `form["tag"]` and `form.fetch("tag")` return `"wasm"`.
 Use `form.get_all("tag")` for all submitted values in order, including duplicates
@@ -428,14 +433,16 @@ discards work queued in the current turn. Unmounting cancels all requests and
 prevents their callbacks. Aborting a POST cannot roll back a write the server has
 already received. Use initial server props for data already present in the page.
 
-GET pages and route handlers receive decoded query fields in their params
-hash. A path parameter takes precedence over a query field with the same name.
+`request.operations` exposes the app's operations object. `request.params`
+contains path parameters from directories such as `app/posts/[id]/`. For GET,
+it also includes decoded query fields. A path parameter takes precedence over a
+query field with the same name. For POST, PUT, PATCH, and DELETE, `request.params`
+contains only path parameters.
 
 ## Request and response cookies
 
-A route handler can accept a request as its last argument (third for GET,
-fourth for POST, PUT, PATCH, and DELETE). `request.cookie("name")` reads the unescaped cookie value
-for this request. Missing and repeated names return an empty string.
+`request.cookie("name")` reads the unescaped cookie value for this request.
+Missing and repeated names return an empty string.
 Attach a single Set-Cookie header with
 `Response.redirect("/account").with_cookie("name=value; Path=/; HttpOnly; SameSite=Lax")`.
 Applications set cookie attributes and validate the token before resolving
@@ -459,7 +466,7 @@ Application = Facet::Application.new(
 )
 ```
 
-In a route, use `request.session["key"]`, `request.session["key"] = value`,
+In a handler, page, or layout, use `request.session["key"]`, `request.session["key"] = value`,
 `request.session.delete("key")`, `request.session.regenerate`, and
 `request.session.destroy`. Keys are strings and values must be supported by
 the store's serialization. Regenerate clears the data and rotates the token.
@@ -471,8 +478,9 @@ Use `request.session.fetch("key")` for a required value. A missing key raises
 missing key returns the fallback without storing it. Stored `nil` and `false`
 are returned as written.
 
-Facet saves changes automatically after the handler returns, including when it
-returns a redirect. Reads leave the store unchanged. Expiry is fixed when
+Facet saves changes once after the handler returns or the page and layouts finish
+rendering. This includes redirects and generated 404 responses. Reads leave the
+store unchanged. Expiry is fixed when
 Facet creates the session. A handler's own writes may persist even if the
 subsequent session save fails.
 

@@ -185,8 +185,8 @@ class DevTest < Minitest::Test
       RUBY
       File.write(File.join(app, "app", "route.rb"), <<~RUBY)
         module Index
-          def self.get(operations, _params)
-            Response.text(File.read(operations))
+          def self.get(request)
+            Response.text(File.read(request.operations))
           end
         end
       RUBY

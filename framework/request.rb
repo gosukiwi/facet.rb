@@ -1,8 +1,9 @@
 require "uri"
+require_relative "form_data"
 require_relative "session"
 
 class Request
-  attr_reader :id
+  attr_reader :id, :operations, :params
 
   def self.path_segments(path)
     raw = path.delete_prefix("/")
@@ -17,12 +18,19 @@ class Request
     nil
   end
 
-  def initialize(accept, cookies = "", session_config = nil, id = nil)
+  def initialize(accept, cookies = "", session_config = nil, id = nil, operations: nil, params: {}, form: nil)
     @accept = accept
     @cookies = cookies
     @session_config = session_config
     @id = id
+    @operations = operations
+    @params = params
+    @form = form
     @session = nil
+  end
+
+  def form
+    @form ||= Facet::FormData.new([])
   end
 
   def cookie(name)
@@ -48,7 +56,7 @@ class Request
   end
 
   def not_found
-    Routes.not_found(@accept)
+    Routes.not_found(self)
   end
 
   def accepts_json?

@@ -69,8 +69,8 @@ class BuildTest < Minitest::Test
         require "facet"
 
         module IndexRoute
-          def self.get(operations, _params)
-            Response.text(operations)
+          def self.get(request)
+            Response.text(request.operations)
           end
         end
       RUBY
@@ -177,7 +177,7 @@ class BuildTest < Minitest::Test
       File.write(page, <<~RBX)
         require_relative "../client/badge.client.rbx"
         module Page
-          def self.render(_operations, _params)
+          def self.render(_request)
             <p>First</p>
           end
         end
@@ -408,7 +408,7 @@ class BuildTest < Minitest::Test
       write(runtime, "browser/vendor/morphdom.js", "morphdom")
       write(runtime, "browser/runtime.js", "// Declared runtime")
       write(root, "app/client/counter.client.rbx", "class Counter\n  def render\n    <p>Counter</p>\n  end\nend\n")
-      write(root, "app/app/page.rbx", "require_relative \"../client/counter.client.rbx\"\nmodule Page\n  def self.render(operations, params)\n    <p>First</p>\n  end\nend\n")
+      write(root, "app/app/page.rbx", "require_relative \"../client/counter.client.rbx\"\nmodule Page\n  def self.render(_request)\n    <p>First</p>\n  end\nend\n")
       write(root, "toolchain/spinel", <<~SCRIPT)
         #!#{RbConfig.ruby}
         if ARGV == ["--version"]
