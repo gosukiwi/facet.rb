@@ -15,7 +15,7 @@ module Facet
 
     def run
       Build.new(@app).run(@build)
-      env = {"FACET_ENV" => "test", "FACET_DATABASE" => @database,
+      env = {"FACET_ENV" => "test", "FACET_DATABASE" => @database, "FACET_BASE_PATH" => "/",
              "FACET_BIND" => nil, "FACET_PORT" => nil, "FACET_ORIGIN" => nil}
       executable = File.join(@build, "server")
       raise "Test database migration failed" unless system(env, executable, "migrate", @database, chdir: @app)

@@ -126,6 +126,7 @@ class BuildRoutes
     entry += route_lines.join("\n")
     entry += <<~RUBY
 
+      Facet::BasePath.configure
       if ENV["FACET_ENV"] == "production"
         #{"raise \"Production requires a release build\"" if @dev_version}
         if ENV["FACET_WORKER"] == "1"

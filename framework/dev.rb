@@ -4,6 +4,8 @@ require "tmpdir"
 require "securerandom"
 require "timeout"
 require_relative "javascript_pins"
+require_relative "facet/environment"
+require_relative "facet/base_path"
 
 module Facet
   class Dev
@@ -11,6 +13,8 @@ module Facet
     SERVER_STOP_TIMEOUT = 1
 
     def initialize(app, port)
+      Environment.load_file
+      @base_path = BasePath.configure
       @app = File.realpath(app)
       @javascript_config = File.join(@app, JavaScriptPins::PATH)
       @port = Integer(port)
@@ -133,7 +137,7 @@ module Facet
 
     def server_ready?(version)
       http = Net::HTTP.new("127.0.0.1", @port, nil)
-      response = Timeout.timeout(0.15) { http.get("/__facet/version") }
+      response = Timeout.timeout(0.15) { http.get("#{@base_path == "/" ? "" : @base_path}/__facet/version") }
       response.code == "200" && response.body == version
     rescue SystemCallError, IOError, Net::HTTPBadResponse, Net::ProtocolError, Timeout::Error
       false
