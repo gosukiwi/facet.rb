@@ -75,38 +75,14 @@ class SessionStoreWritersTest < Minitest::Test
   include ConcurrentSessionSchema
 
   def test_normally_opened_sqlite_connection_waits_for_a_competing_writer
-    Dir.mktmpdir do |directory|
-      path = File.join(directory, 'sessions.sqlite3')
-      guard = Facet::SQLite.open(path)
-      writer = Facet::SQLite.open(path)
-      store = PostsSessionStore.new(writer)
-      create_session_table(guard)
-      guard.execute('INSERT INTO sessions VALUES (?, ?, ?)', ['old', '{"author_id":1}', 100])
+    with_facet_sqlite_pair do |guard, writer|
       guard.execute('BEGIN IMMEDIATE')
-
-      update = Thread.new do
-        Thread.current.report_on_exception = false
-        store.update_if_active('old', { 'extra' => [true, 2] }, 50)
-      end
-      Timeout.timeout(10) do
-        # The writer can only sleep here when SQLite is waiting to retry.
-        Thread.pass while (status = update.status) && status != 'sleep'
-        update.value unless status
-        assert_equal 'sleep', status
-        guard.execute('COMMIT')
-        update.value
-      end
-
+      update = start_facet_update(writer)
+      wait_for_blocked_writer(update, guard)
       assert_equal({ 'data' => { 'author_id' => 1, 'extra' => 2 }, 'expires_at' => 100 },
                    PostsSessionStore.new(guard).load('old'))
     ensure
-      guard&.execute('ROLLBACK') if guard&.transaction_active?
-      if update&.alive?
-        update.kill
-        update.join
-      end
-      writer&.close
-      guard&.close
+      stop_thread(update)
     end
   end
 
@@ -154,6 +130,56 @@ class SessionStoreWritersTest < Minitest::Test
         guard.close
       end
     end
+  end
+
+  private
+
+  def with_facet_sqlite_pair
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, 'sessions.sqlite3')
+      guard = Facet::SQLite.open(path)
+      writer = Facet::SQLite.open(path)
+      create_old_session(guard)
+      yield guard, writer
+    ensure
+      rollback_and_close(guard)
+      writer&.close
+    end
+  end
+
+  def create_old_session(connection)
+    create_session_table(connection)
+    connection.execute('INSERT INTO sessions VALUES (?, ?, ?)', ['old', '{"author_id":1}', 100])
+  end
+
+  def start_facet_update(writer)
+    Thread.new do
+      Thread.current.report_on_exception = false
+      PostsSessionStore.new(writer).update_if_active('old', { 'extra' => [true, 2] }, 50)
+    end
+  end
+
+  def rollback_and_close(connection)
+    connection&.execute('ROLLBACK') if connection&.transaction_active?
+    connection&.close
+  end
+
+  def wait_for_blocked_writer(update, guard)
+    Timeout.timeout(10) do
+      # The writer can only sleep here when SQLite is waiting to retry.
+      Thread.pass while (status = update.status) && status != 'sleep'
+      update.value unless status
+      assert_equal 'sleep', status
+      guard.execute('COMMIT')
+      update.value
+    end
+  end
+
+  def stop_thread(thread)
+    return unless thread&.alive?
+
+    thread.kill
+    thread.join
   end
 end
 
