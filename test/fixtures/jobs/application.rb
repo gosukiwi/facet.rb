@@ -9,7 +9,7 @@ Application = Facet::Application.new(
     JobsTestDatabase.open(build, args)
   },
   jobs: {"deliver" => ->(operations, args) { operations.deliver(args) }},
-  operations: ->(services) { DeliveryOperations.new(services.database, services.jobs) },
+  operations: ->(services) { DeliveryOperations.new(services.database, services.jobs, services.role) },
   reporting: -> {
     raise "private-reporting-startup" if ENV["FACET_TEST_WORKER_FAILURE"] == "reporting"
     if ENV["FACET_TEST_WORKER_FAILURE"] == "invalid-reporting"
@@ -30,12 +30,14 @@ Application = Facet::Application.new(
 )
 
 class DeliveryOperations
-  def initialize(database, jobs)
+  def initialize(database, jobs, role)
     @database = database
     @jobs = jobs
+    @role = role
   end
 
   def enqueue(form)
+    raise "enqueue requires web role" unless @role == :web
     key = form.fetch("key")
     @database.execute("BEGIN", [])
     begin
@@ -55,6 +57,7 @@ class DeliveryOperations
   end
 
   def deliver(args)
+    raise "delivery requires worker role" unless @role == :worker
     port = args.fetch("port")
     if port > 0
       socket = TCPSocket.new("127.0.0.1", port)
