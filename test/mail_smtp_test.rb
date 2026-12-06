@@ -34,17 +34,6 @@ class MailSMTPTest < Minitest::Test
     end
   end
 
-  def test_default_environment_settings_deliver_over_tls
-    Dir.mktmpdir("facet-mail-env") do |directory|
-      key = OpenSSL::PKey::EC.generate("prime256v1")
-      ca = certificate("Facet SMTP test CA", key, 1)
-      ca_file = File.join(directory, "ca.pem")
-      File.write(ca_file, ca.to_pem)
-      run_session([RbConfig.ruby, "-I", FRAMEWORK, FIXTURE], "implicit_tls",
-                  server_context(ca, key, "IP:127.0.0.1"), ca_file, :success, :delivered, from_env: true)
-    end
-  end
-
   private
 
   def check_delivery(command, auth_rejections: 0)
@@ -68,6 +57,7 @@ class MailSMTPTest < Minitest::Test
         end
         run_session(command, mode, trusted, nil, :success, :permanent)
       end
+      run_session(command, "implicit_tls", trusted, ca_file, :success, :delivered, from_env: true)
       run_session(command, nil, trusted, nil, :login, :delivered, system_ca: ca_file)
       run_session(command, nil, trusted, ca_file, :missing_starttls, :permanent)
       run_session(command, "implicit_tls", trusted, ca_file, :stall_tls, :temporary)
