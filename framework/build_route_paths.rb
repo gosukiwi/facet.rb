@@ -47,23 +47,19 @@ class BuildRoutePaths
     options = args[1]
     fail_at.call("invalid Facet.path arguments") unless args.size <= 2 && (!options || options.is_a?(Prism::KeywordHashNode)) && !node.block
     entries = options ? options.elements : []
+    keyword_error = "Facet.path accepts only params: and query:"
     keywords = {}
-    duplicate_keyword = false
     entries.each do |entry|
       unless entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode)
-        fail_at.call("Facet.path accepts only params: and query:")
+        fail_at.call(keyword_error)
       end
       name = entry.key.unescaped
-      unless %w[params query].include?(name)
-        fail_at.call("Facet.path accepts only params: and query:")
+      unless %w[params query].include?(name) && !keywords.key?(name)
+        fail_at.call(keyword_error)
       end
-      duplicate_keyword = true if keywords.key?(name)
-      keywords[name] = entry
+      keywords[name] = entry.value
     end
-    if duplicate_keyword
-      fail_at.call("Facet.path accepts only params: and query:")
-    end
-    params = keywords["params"]&.value
+    params = keywords["params"]
     fail_at.call("Facet.path params must be a literal hash") if params && !params.is_a?(Prism::HashNode)
     keys = (params&.elements || []).map do |entry|
       unless entry.is_a?(Prism::AssocNode) && (entry.key.is_a?(Prism::SymbolNode) || entry.key.is_a?(Prism::StringNode))
