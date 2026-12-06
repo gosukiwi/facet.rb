@@ -110,14 +110,24 @@ class PostsHTTPDraftTest < PostsHTTPTest
       create_draft_accounts
       assert_draft_creation_boundaries
       create_private_draft
-      assert_owner_draft_visibility
-      ['', @other].each { |visitor| assert_hidden_draft(visitor) }
-      assert_draft_unlisted
-      publish_draft_and_restart
-      assert_published_search
-      assert_owner_update_and_delete
-      assert_other_author_api_workflow
+      assert_private_draft_boundaries
+      assert_draft_publication_workflow
     end
+  end
+
+  private
+
+  def assert_draft_publication_workflow
+    publish_draft_and_restart
+    assert_published_search
+    assert_owner_update_and_delete
+    assert_other_author_api_workflow
+  end
+
+  def assert_private_draft_boundaries
+    assert_owner_draft_visibility
+    ['', @other].each { |visitor| assert_hidden_draft(visitor) }
+    assert_draft_unlisted
   end
 end
 
@@ -219,48 +229,10 @@ end
 class PostsHTTPWelcomeTest < PostsHTTPTest
   def test_signup_queues_one_welcome_preview_for_the_author_in_the_selected_database
     skip 'Build the posts app first' unless File.executable?(SERVER)
-    with_database do |configured_database|
-      @database = configured_database
-      migrate_database
-      start_server
-      assert_equal '303', authenticate('/signup', 'configured@example.org', 'correct horse').code
-      stop_server
-      assert_empty query(configured_database, 'SELECT id FROM facet_jobs')
-
-      with_database do |selected_database|
-        @database = selected_database
-        migrate_database
-        Dir.mktmpdir('posts-welcome-preview') do |previews|
-          mail = { 'POSTS_MAIL_MODE' => 'preview', 'POSTS_MAIL_FROM' => MAIL_FROM,
-                   'POSTS_MAIL_PREVIEW_DIR' => previews }
-          start_server(mail: { 'POSTS_MAIL_MODE' => 'preview', 'POSTS_MAIL_FROM' => nil,
-                               'POSTS_MAIL_PREVIEW_DIR' => nil })
-          assert_includes authenticate('/signup', 'invalid..address@example.org', 'correct horse').body, 'valid email'
-          assert_equal '303', authenticate('/signup', 'selected@example.org', 'correct horse').code
-          assert_includes authenticate('/signup', 'SELECTED@example.org', 'correct horse').body, 'already'
-          stop_server
-          assert_empty Dir.children(previews)
-
-          arguments = queued_welcome
-          author_ids = query(selected_database, 'SELECT id FROM authors')
-          assert_equal [[arguments.fetch('author_id').to_s]], author_ids
-          assert_equal author_ids, query(configured_database, 'SELECT id FROM authors')
-
-          with_welcome_worker(mail.merge('FACET_ENV' => 'production', 'FACET_DATABASE' => selected_database),
-                              configured_database) do
-            wait_for_welcome_delivery(1)
-          end
-          files = Dir.glob(File.join(previews, '*.eml'))
-          assert_equal 1, files.length
-          message = File.binread(files.first)
-          assert_includes message, "To: selected@example.org\r\n"
-          assert_includes message, "Subject: Welcome to Posts\r\n"
-          assert_includes message, 'Content-Type: multipart/alternative;'
-          assert_equal arguments.fetch('message_id'), message[/^Message-ID: (.+)\r$/, 1]
-        end
-      ensure
-        stop_server(verify: false)
-      end
+    with_database do |configured|
+      @configured_database = configured
+      assert_disabled_mail_queues_nothing
+      with_selected_welcome_database { |previews| assert_welcome_preview(previews) }
     ensure
       stop_server(verify: false)
     end
@@ -271,29 +243,99 @@ class PostsHTTPWelcomeTest < PostsHTTPTest
     with_database do |database|
       @database = database
       migrate_database
-      TCPServer.open('127.0.0.1', 0) do |relay|
-        recipient = 'retry@example.org'
-        mail = { 'POSTS_MAIL_MODE' => 'smtp', 'POSTS_MAIL_FROM' => MAIL_FROM,
-                 'POSTS_SMTP_HOST' => '127.0.0.1', 'POSTS_SMTP_PORT' => relay.addr[1].to_s,
-                 'POSTS_SMTP_MODE' => 'plain', 'POSTS_SMTP_USERNAME' => nil,
-                 'POSTS_SMTP_PASSWORD' => nil, 'POSTS_SMTP_CA_FILE' => nil }
-        start_server(mail: mail, environment: 'test')
-        assert_equal '303', authenticate('/signup', recipient, 'correct horse').code
-        stop_server
-        message_id = queued_welcome.fetch('message_id')
-
-        with_welcome_worker(mail.merge('FACET_ENV' => 'test', 'FACET_DATABASE' => database)) do
-          first = Timeout.timeout(6) { receive_welcome(relay, recipient, '451 Try again later') }
-          second = Timeout.timeout(20) { receive_welcome(relay, recipient, '250 Accepted') }
-          wait_for_welcome_delivery(2)
-          [first, second].each do |message|
-            assert_includes message, "To: #{recipient}\r\n"
-            assert_equal message_id, message[/^Message-ID: (.+)\r$/, 1]
-          end
-        end
-      end
+      TCPServer.open('127.0.0.1', 0) { |relay| assert_smtp_retry(relay) }
     ensure
       stop_server(verify: false)
+    end
+  end
+
+  private
+
+  def assert_disabled_mail_queues_nothing
+    @database = @configured_database
+    migrate_database
+    start_server
+    assert_equal '303', authenticate('/signup', 'configured@example.org', 'correct horse').code
+    stop_server
+    assert_empty query(@configured_database, 'SELECT id FROM facet_jobs')
+  end
+
+  def with_selected_welcome_database(&block)
+    with_database do |selected|
+      @database = selected
+      migrate_database
+      Dir.mktmpdir('posts-welcome-preview', &block)
+    ensure
+      stop_server(verify: false)
+    end
+  end
+
+  def assert_welcome_preview(previews)
+    queue_selected_welcome
+    assert_empty Dir.children(previews)
+    arguments = queued_welcome
+    assert_welcome_author(arguments)
+    deliver_welcome_preview(previews)
+    assert_preview_message(previews, arguments.fetch('message_id'))
+  end
+
+  def queue_selected_welcome
+    start_server(mail: { 'POSTS_MAIL_MODE' => 'preview', 'POSTS_MAIL_FROM' => nil,
+                         'POSTS_MAIL_PREVIEW_DIR' => nil })
+    assert_includes authenticate('/signup', 'invalid..address@example.org', 'correct horse').body, 'valid email'
+    assert_equal '303', authenticate('/signup', 'selected@example.org', 'correct horse').code
+    assert_includes authenticate('/signup', 'SELECTED@example.org', 'correct horse').body, 'already'
+    stop_server
+  end
+
+  def assert_welcome_author(arguments)
+    author_ids = query(@database, 'SELECT id FROM authors')
+    assert_equal [[arguments.fetch('author_id').to_s]], author_ids
+    assert_equal author_ids, query(@configured_database, 'SELECT id FROM authors')
+  end
+
+  def deliver_welcome_preview(previews)
+    mail = { 'POSTS_MAIL_MODE' => 'preview', 'POSTS_MAIL_FROM' => MAIL_FROM,
+             'POSTS_MAIL_PREVIEW_DIR' => previews, 'FACET_ENV' => 'production', 'FACET_DATABASE' => @database }
+    with_welcome_worker(mail, @configured_database) { wait_for_welcome_delivery(1) }
+  end
+
+  def assert_preview_message(previews, message_id)
+    files = Dir.glob(File.join(previews, '*.eml'))
+    assert_equal 1, files.length
+    message = File.binread(files.first)
+    assert_includes message, "To: selected@example.org\r\n"
+    assert_includes message, "Subject: Welcome to Posts\r\n"
+    assert_includes message, 'Content-Type: multipart/alternative;'
+    assert_equal message_id, message[/^Message-ID: (.+)\r$/, 1]
+  end
+
+  def assert_smtp_retry(relay)
+    recipient = 'retry@example.org'
+    mail = smtp_settings(relay)
+    start_server(mail: mail, environment: 'test')
+    assert_equal '303', authenticate('/signup', recipient, 'correct horse').code
+    stop_server
+    message_id = queued_welcome.fetch('message_id')
+    with_welcome_worker(mail.merge('FACET_ENV' => 'test', 'FACET_DATABASE' => @database)) do
+      assert_retried_delivery(relay, recipient, message_id)
+    end
+  end
+
+  def smtp_settings(relay)
+    { 'POSTS_MAIL_MODE' => 'smtp', 'POSTS_MAIL_FROM' => MAIL_FROM,
+      'POSTS_SMTP_HOST' => '127.0.0.1', 'POSTS_SMTP_PORT' => relay.addr[1].to_s,
+      'POSTS_SMTP_MODE' => 'plain', 'POSTS_SMTP_USERNAME' => nil,
+      'POSTS_SMTP_PASSWORD' => nil, 'POSTS_SMTP_CA_FILE' => nil }
+  end
+
+  def assert_retried_delivery(relay, recipient, message_id)
+    first = Timeout.timeout(6) { receive_welcome(relay, recipient, '451 Try again later') }
+    second = Timeout.timeout(20) { receive_welcome(relay, recipient, '250 Accepted') }
+    wait_for_welcome_delivery(2)
+    [first, second].each do |message|
+      assert_includes message, "To: #{recipient}\r\n"
+      assert_equal message_id, message[/^Message-ID: (.+)\r$/, 1]
     end
   end
 end
