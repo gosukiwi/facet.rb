@@ -10,28 +10,30 @@ class PostsRateLimitStore
   def consume(policy, key, limit, window)
     prune(@clock.call)
     @db.transaction do
-      loop do
-        now = @clock.call
-        break nil if increment(policy, key, limit, window, now)
-
-        row = @db.execute('SELECT expires_at FROM rate_limits WHERE policy = $1 AND key = $2', [policy, key]).first
-        remaining = row[0].to_i - @clock.call
-        break (remaining + 999) / 1000 if remaining.positive?
-      end
+      lock_row(policy, key)
+      decide(policy, key, limit, window)
     end
   end
 
   private
 
-  def increment(policy, key, limit, window, now)
-    @db.execute(<<~SQL, [policy, key, now + (window * 1000), now, limit]).first
-      INSERT INTO rate_limits (policy, key, count, expires_at)
-      VALUES ($1, $2, 1, $3)
-      ON CONFLICT (policy, key) DO UPDATE SET
-        count = CASE WHEN rate_limits.expires_at <= $4 THEN 1 ELSE rate_limits.count + 1 END,
-        expires_at = CASE WHEN rate_limits.expires_at <= $4 THEN $3 ELSE rate_limits.expires_at END
-      WHERE rate_limits.expires_at <= $4 OR rate_limits.count < $5
-      RETURNING expires_at
+  def decide(policy, key, limit, window)
+    row = @db.execute('SELECT count, expires_at FROM rate_limits WHERE policy = $1 AND key = $2', [policy, key]).first
+    now = @clock.call
+    count, expiry = row.map(&:to_i)
+    return (expiry - now + 999) / 1000 if expiry > now && count >= limit
+
+    count, expiry = expiry <= now ? [1, now + (window * 1000)] : [count + 1, expiry]
+    @db.execute('UPDATE rate_limits SET count = $1, expires_at = $2 WHERE policy = $3 AND key = $4',
+                [count, expiry, policy, key])
+    nil
+  end
+
+  def lock_row(policy, key)
+    # The conflicting upsert locks an existing row without changing its counter.
+    @db.execute(<<~SQL, [policy, key])
+      INSERT INTO rate_limits (policy, key, count, expires_at) VALUES ($1, $2, 0, 0)
+      ON CONFLICT (policy, key) DO UPDATE SET count = rate_limits.count WHERE FALSE
     SQL
   end
 

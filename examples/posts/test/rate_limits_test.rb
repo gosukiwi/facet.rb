@@ -43,6 +43,19 @@ module RateLimitTestHelpers
     pruning
   end
 
+  def admit_after_wait(db, waiting_db, clock, url)
+    waiting_store = PostsRateLimitStore.new(waiting_db, clock: -> { clock[0] })
+    pid = waiting_db.execute('SELECT pg_backend_pid()').first[0].to_i
+    waiting = nil
+    db.transaction do
+      db.execute('SELECT count FROM rate_limits WHERE policy = $1 AND key = $2 FOR UPDATE', %w[login client])
+      waiting = Thread.new { waiting_store.consume('login', 'client', 2, 10) }
+      wait_for_blocked_connection(url, pid)
+      clock[0] += 10_000
+    end
+    waiting.value
+  end
+
   def timed_out?(deadline)
     Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
   end
@@ -88,21 +101,17 @@ class RateLimitsTest < Minitest::Test
   include DisposableDatabase
   include RateLimitTestHelpers
 
-  def test_retries_when_window_expires_during_decision
-    with_store do |store, db, clock|
-      assert_nil store.consume('login', 'client', 1, 10)
-      samples = [clock[0], clock[0], clock[0] + 10_000]
-      waiting_store = PostsRateLimitStore.new(db, clock: -> { samples.shift || clock[0] + 10_000 })
-      assert_nil waiting_store.consume('login', 'client', 1, 10)
-    end
-  end
+  def test_waiting_admission_starts_a_new_window_after_expiry
+    skip 'PostgreSQL row lock regression' unless ENV['FACET_TEST_PG_URL']
 
-  def test_denial_uses_time_after_the_decision
-    with_store do |store, db, clock|
-      assert_nil store.consume('login', 'client', 1, 10)
-      samples = [clock[0], clock[0], clock[0] + 2500]
-      waiting_store = PostsRateLimitStore.new(db, clock: -> { samples.shift || clock[0] + 2500 })
-      assert_equal 8, waiting_store.consume('login', 'client', 1, 10)
+    with_store do |store, db, clock, url|
+      assert_nil store.consume('login', 'client', 2, 10)
+      waiting_db = open_database(url)
+      assert_nil admit_after_wait(db, waiting_db, clock, url)
+      assert_nil store.consume('login', 'client', 2, 10)
+      assert_equal 10, store.consume('login', 'client', 2, 10)
+    ensure
+      waiting_db&.close
     end
   end
 
