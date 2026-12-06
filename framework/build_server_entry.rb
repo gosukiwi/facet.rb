@@ -6,7 +6,12 @@ class BuildServerEntry
     require "facet"
     require "facet/environment"
     Facet::Environment.load_file
-    Facet::BasePath.configure unless ["migrate", "worker", "jobs"].include?(ARGV.first)
+    command = case ARGV.first
+              when "migrate" then :migrate
+              when "worker", "jobs" then :jobs
+              else :http
+              end
+    Facet::BasePath.configure if command == :http
 
     module Facet
       EXECUTABLE = %<executable>s
@@ -37,7 +42,7 @@ class BuildServerEntry
   RUBY
 
   JOBS = <<~'RUBY'
-    if ARGV.first == "worker" || ARGV.first == "jobs"
+    if command == :jobs
       if defined?(Facet::Jobs) && Application.jobs_configured?
         database = ->(args) { Application.database(%<operations_build>s, args) }
         handlers = -> { Application.jobs }
@@ -52,7 +57,7 @@ class BuildServerEntry
   MIGRATIONS = <<~'RUBY'
     require "facet/sqlite_migrations"
 
-    if ARGV.first == "migrate"
+    if command == :migrate
       Facet::SQLiteMigrations.run(Application.database(%<operations_build>s, ARGV.drop(1)), [
     %<entries>s
       ])
@@ -90,7 +95,7 @@ class BuildServerEntry
 
   def migration_entry
     migrations = Facet::Migrate.files(@root)
-    return "\nexit if ARGV.first == \"migrate\"\n\n" if migrations.empty?
+    return "\nexit if command == :migrate\n\n" if migrations.empty?
 
     entries = migrations.map do |version, path|
       fields = [version.to_s, File.basename(path), File.read(path)]

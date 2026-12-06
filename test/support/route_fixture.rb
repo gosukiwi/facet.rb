@@ -85,9 +85,10 @@ module RouteFixture
     assert status.success?, output
   end
 
-  def dispatch(method, path, form = {}, root: @root, accept: "", serialize: false, cookie: "")
+  def dispatch(method, path, form = {}, root: @root, accept: "", serialize: false, cookie: "", base_path: nil)
     env = {"ROUTE_REQUEST" => JSON.generate([method, path, form, accept, cookie])}
     env["SERIALIZE_RESPONSE"] = "1" if serialize
+    env["FACET_BASE_PATH"] = base_path if base_path
     output, status = Open3.capture2e(env, RbConfig.ruby, "-I", FRAMEWORK, "-e", DISPATCH, File.join(root, "build", "server.rb"))
     assert status.success?, output
     JSON.parse(output)

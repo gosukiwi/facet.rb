@@ -9,15 +9,13 @@ class RoutePathsTest < Minitest::Test
     page("app/page.rbx", "HomePage", '<Link to="/my-app" query={{q: "a & b"}}>Go</Link>')
     build!
     Facet::BasePath.configure("/my-app")
-    ENV["FACET_BASE_PATH"] = "/my-app"
     assert_equal "/my-app?q=a+b", Facet.path("/", query: {q: "a b"})
     assert_equal "/my-app/my-app", Facet.path("/my-app")
     assert_equal "/my-app/assets/global.css", Facet.asset_path("global.css")
     assert_equal "/my-app/assets/adapters/markdown_preview.js", Facet.asset_path("adapters/markdown_preview.js")
-    assert_includes dispatch("GET", "/my-app")[2], '<a href="/my-app/my-app?q=a+%26+b">Go</a>'
+    assert_includes dispatch("GET", "/my-app", base_path: "/my-app")[2], '<a href="/my-app/my-app?q=a+%26+b">Go</a>'
   ensure
     Facet::BasePath.configure("/")
-    ENV.delete("FACET_BASE_PATH")
   end
 
   def test_load_time_urls_use_the_configured_mount
@@ -32,10 +30,7 @@ class RoutePathsTest < Minitest::Test
       end
     RUBY
     build!
-    ENV["FACET_BASE_PATH"] = "/my-app"
-    assert_equal "/my-app/items/7 /my-app/assets/global.css", dispatch("GET", "/my-app")[2]
-  ensure
-    ENV.delete("FACET_BASE_PATH")
+    assert_equal "/my-app/items/7 /my-app/assets/global.css", dispatch("GET", "/my-app", base_path: "/my-app")[2]
   end
 
   def test_mounted_root_path_is_an_independent_mutable_string
@@ -62,12 +57,9 @@ class RoutePathsTest < Minitest::Test
       Application = Facet::Application.new(operations: ->(_) { Operations.new(Posts.new) })
     RUBY
     build!
-    ENV["FACET_BASE_PATH"] = "/my-app"
-    response = dispatch("GET", "/my-app/api/search", {"q" => "Ruby"})
+    response = dispatch("GET", "/my-app/api/search", {"q" => "Ruby"}, base_path: "/my-app")
     assert_equal 200, response.first
     assert_equal [{"id" => 42, "title" => "Ruby", "path" => "/my-app/posts/42"}], JSON.parse(response[2])
-  ensure
-    ENV.delete("FACET_BASE_PATH")
   end
 
   def test_root_asset_path
