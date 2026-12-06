@@ -4,7 +4,6 @@ require 'nokolexbor'
 
 test 'a draft is visible to its author' do
   author = browser_session
-  guest = browser_session
 
   signup = author.post('/signup', form: { 'email' => 'author@example.org', 'password' => 'correct horse' })
   assert_equal 303, signup.status
@@ -31,7 +30,7 @@ test 'a draft is visible to its author' do
   assert_equal false, author.get(location).body.include?('Draft created.')
   assert_equal 200, detail.status
   assert_includes detail.body, 'Draft body'
-  assert_equal 404, guest.get(location).status
+  assert_equal 404, browser_session.get(location).status
 end
 
 test 'enhanced draft validation returns every field error' do

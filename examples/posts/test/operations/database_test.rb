@@ -73,31 +73,44 @@ def with_previous_sqlite_writer
   Dir.mktmpdir('posts-sqlite') do |directory|
     path = File.join(directory, 'posts.sqlite3')
     existing = SQLite3::Database.new(path)
-    assert_equal 'delete', existing.get_first_value('PRAGMA journal_mode')
-    existing.execute('CREATE TABLE old_data (id INTEGER)')
-    existing.execute('BEGIN IMMEDIATE')
-    ready, signal = IO.pipe
-    pid = Process.spawn([$PROGRAM_NAME, $PROGRAM_NAME], '--open-sqlite', path, out: signal)
-    signal.close
-    raise 'SQLite opener did not start' unless IO.select([ready], nil, nil, 5)
-
-    assert_equal "ready\n", ready.gets
-    yield existing, pid, ready
+    begin_previous_write(existing)
+    with_sqlite_opener(path) { |pid, ready| yield existing, pid, ready }
   ensure
-    if pid
-      begin
-        unless Process.waitpid(pid, Process::WNOHANG)
-          Process.kill('KILL', pid)
-          Process.waitpid(pid)
-        end
-      rescue Errno::ECHILD
-        # The test already reaped the child.
-      end
-    end
-    signal.close if signal && !signal.closed?
-    ready&.close
     existing&.close
   end
+end
+
+def begin_previous_write(existing)
+  assert_equal 'delete', existing.get_first_value('PRAGMA journal_mode')
+  existing.execute('CREATE TABLE old_data (id INTEGER)')
+  existing.execute('BEGIN IMMEDIATE')
+end
+
+def with_sqlite_opener(path)
+  ready, signal = IO.pipe
+  pid = Process.spawn([$PROGRAM_NAME, $PROGRAM_NAME], '--open-sqlite', path, out: signal)
+  signal.close
+  wait_for_sqlite_opener_start(ready)
+  yield pid, ready
+ensure
+  stop_sqlite_opener(pid) if pid
+  signal.close if signal && !signal.closed?
+  ready&.close
+end
+
+def wait_for_sqlite_opener_start(ready)
+  raise 'SQLite opener did not start' unless IO.select([ready], nil, nil, 5)
+
+  assert_equal "ready\n", ready.gets
+end
+
+def stop_sqlite_opener(pid)
+  return if Process.waitpid(pid, Process::WNOHANG)
+
+  Process.kill('KILL', pid)
+  Process.waitpid(pid)
+rescue Errno::ECHILD
+  # The test already reaped the child.
 end
 
 def wait_for_sqlite_opener(pid)

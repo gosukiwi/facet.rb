@@ -4,26 +4,35 @@
 module PostsFormRoute
   def self.post(request)
     author_id = request.session.fetch('author_id', 0)
-    title = request.form.fetch('title', '')
-    body = request.form.fetch('body', '')
+    form = request.form
+    title = form.fetch('title', '')
+    body = form.fetch('body', '')
     result = request.operations.posts.create_draft(author_id, title, body)
-    if result.status == 201
-      location = Facet.path('/posts/[id]', params: { id: result.id })
-      request.flash[:notice] = 'Draft created.'
-      return Facet::FormResponse.redirect(request, location).no_store
+    case result.status
+    when 201 then draft_created(request, result.id)
+    when 401 then sign_in_required(request, result.error)
+    else invalid_draft(request, result.errors, author_id, title, body)
     end
-    if result.status == 401
-      return (if request.accepts_json?
-                Response.json({ 'error' => result.error },
-                              401)
-              else
-                Response.text(result.error, 401)
-              end).no_store
-    end
+  end
 
-    Facet::FormResponse.invalid(request, errors: result.errors) do
+  def self.draft_created(request, id)
+    location = Facet.path('/posts/[id]', params: { id: id })
+    request.flash[:notice] = 'Draft created.'
+    Facet::FormResponse.redirect(request, location).no_store
+  end
+  private_class_method :draft_created
+
+  def self.sign_in_required(request, error)
+    response = request.accepts_json? ? Response.json({ 'error' => error }, 401) : Response.text(error, 401)
+    response.no_store
+  end
+  private_class_method :sign_in_required
+
+  def self.invalid_draft(request, errors, author_id, title, body)
+    Facet::FormResponse.invalid(request, errors: errors) do
       posts = request.operations.posts.author_posts(author_id)
-      RootLayout.render(AuthorPosts.render(posts, result.errors, title, body), request)
+      RootLayout.render(AuthorPosts.render(posts, errors, title, body), request)
     end.no_store
   end
+  private_class_method :invalid_draft
 end

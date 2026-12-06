@@ -26,10 +26,7 @@ class AccountsTest < Minitest::Test
     assert_empty second.error
     assert_operator first.author_id, :>, 0
     refute_equal first.author_id, second.author_id
-    hashes = @database.execute('SELECT salt, password_hash FROM authors')
-    assert_equal 2, hashes.map(&:first).uniq.size
-    assert_equal 2, hashes.map(&:last).uniq.size
-    assert(hashes.all? { |_, hash| hash.match?(/\A[0-9a-f]{64}\z/) })
+    assert_distinct_hashed_passwords
   end
 
   def test_login_returns_author_id
@@ -52,18 +49,15 @@ class AccountsTest < Minitest::Test
   end
 
   def test_lazy_mailer_reuses_its_delivery_after_first_send
-    previous = %w[POSTS_MAIL_MODE POSTS_MAIL_FROM POSTS_MAIL_PREVIEW_DIR].to_h { |key| [key, ENV[key]] }
     Dir.mktmpdir do |directory|
-      ENV.update('POSTS_MAIL_MODE' => 'preview', 'POSTS_MAIL_FROM' => 'posts@example.org',
-                 'POSTS_MAIL_PREVIEW_DIR' => directory)
-      mailer = Facet::Mail.from_env(prefix: 'POSTS_MAIL_', smtp_prefix: 'POSTS_SMTP_')
-      mailer.deliver(to: 'reader@example.org', subject: 'First', text: 'Hello')
-      ENV.update('POSTS_MAIL_FROM' => nil, 'POSTS_MAIL_PREVIEW_DIR' => nil)
-      mailer.deliver(to: 'reader@example.org', subject: 'Second', text: 'Hello')
-      assert_equal 2, Dir.children(directory).length
+      with_mail_preview(directory, 'posts@example.org') do
+        mailer = Facet::Mail.from_env(prefix: 'POSTS_MAIL_', smtp_prefix: 'POSTS_SMTP_')
+        mailer.deliver(to: 'reader@example.org', subject: 'First', text: 'Hello')
+        ENV.update('POSTS_MAIL_FROM' => nil, 'POSTS_MAIL_PREVIEW_DIR' => nil)
+        mailer.deliver(to: 'reader@example.org', subject: 'Second', text: 'Hello')
+        assert_equal 2, Dir.children(directory).length
+      end
     end
-  ensure
-    ENV.update(previous)
   end
 
   def test_disabled_mail_rejects_queued_welcome_mail
@@ -78,19 +72,40 @@ class AccountsTest < Minitest::Test
   end
 
   def test_enabled_welcome_mail_requires_a_bare_sender_address
-    config = { 'POSTS_MAIL_MODE' => 'preview', 'POSTS_MAIL_PREVIEW_DIR' => __dir__,
-               'POSTS_MAIL_FROM' => 'Posts <posts@example.org>' }
+    with_mail_preview(__dir__, 'Posts <posts@example.org>') do
+      mailer = Facet::Mail.from_env(prefix: 'POSTS_MAIL_', smtp_prefix: 'POSTS_SMTP_')
+      accounts = AccountOperations.new(AccountsRepository.new(@database), mailer: mailer)
+      author = accounts.signup('reader@example.org', 'correct horse')
+      with_welcome_template do
+        error = assert_raises(ArgumentError) { accounts.send_welcome_mail(author.author_id, '<id@example.org>') }
+        assert_equal 'POSTS_MAIL_FROM must be a bare ASCII email address', error.message
+      end
+    end
+  end
+
+  private
+
+  def assert_distinct_hashed_passwords
+    hashes = @database.execute('SELECT salt, password_hash FROM authors')
+    assert_equal 2, hashes.map(&:first).uniq.size
+    assert_equal 2, hashes.map(&:last).uniq.size
+    assert(hashes.all? { |_, hash| hash.match?(/\A[0-9a-f]{64}\z/) })
+  end
+
+  def with_mail_preview(directory, sender)
+    config = { 'POSTS_MAIL_MODE' => 'preview', 'POSTS_MAIL_PREVIEW_DIR' => directory, 'POSTS_MAIL_FROM' => sender }
     previous = config.keys.to_h { |key| [key, ENV[key]] }
     ENV.update(config)
+    yield
+  ensure
+    ENV.update(previous)
+  end
 
-    accounts = AccountOperations.new(AccountsRepository.new(@database),
-                                     mailer: Facet::Mail.from_env(prefix: 'POSTS_MAIL_', smtp_prefix: 'POSTS_SMTP_'))
-    author = accounts.signup('reader@example.org', 'correct horse')
-    Object.const_set(:WelcomeMail, Module.new { def self.render = Struct.new(:markup).new('<p>Welcome</p>') })
-    error = assert_raises(ArgumentError) { accounts.send_welcome_mail(author.author_id, '<id@example.org>') }
-    assert_equal 'POSTS_MAIL_FROM must be a bare ASCII email address', error.message
+  def with_welcome_template
+    template = Module.new { def self.render = Struct.new(:markup).new('<p>Welcome</p>') }
+    Object.const_set(:WelcomeMail, template)
+    yield
   ensure
     Object.send(:remove_const, :WelcomeMail) if defined?(WelcomeMail)
-    ENV.update(previous)
   end
 end
