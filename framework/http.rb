@@ -16,7 +16,7 @@ require_relative 'production_worker'
 require_relative 'production'
 
 # HTTP/1.1 adapter for routes and built assets.
-module HTTP
+module HTTP # rubocop:disable Metrics/ModuleLength
   def self.run(build, requested_port, operations, dev_version = '')
     server = TCPServer.new('127.0.0.1', requested_port)
     port = server.addr[1].to_i
@@ -101,6 +101,7 @@ module HTTP
     200 => 'OK', 201 => 'Created', 204 => 'No Content', 303 => 'See Other', 304 => 'Not Modified',
     400 => 'Bad Request', 401 => 'Unauthorized', 403 => 'Forbidden', 404 => 'Not Found', 413 => 'Content Too Large',
     415 => 'Unsupported Media Type', 417 => 'Expectation Failed', 422 => 'Unprocessable Content',
+    429 => 'Too Many Requests',
     500 => 'Internal Server Error', 503 => 'Service Unavailable'
   }.freeze
 
@@ -110,6 +111,7 @@ module HTTP
     append_cookie(head, response.set_cookie, secure_cookies)
     append_cookie(head, response.session_cookie, secure_cookies)
     append_header(head, 'Cache-Control', response.cache_control)
+    append_header(head, 'Retry-After', Response.retry_after(response))
     head << "Vary: Accept\r\n" if Response.vary_accept?(response)
     head << "\r\n"
   end

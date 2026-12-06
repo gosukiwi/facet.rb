@@ -31,6 +31,32 @@ class RouteMiddlewareTest < Minitest::Test
     build!
     assert_equal [403, 'text/plain; charset=utf-8', 'blocked', '', '', 'private'], dispatch('POST', '/child')
   end
+  def test_rate_limit_store_reaches_middleware_and_response_headers
+    write('application.rb', <<~RUBY)
+      require 'facet/rate_limit'
+      class Store
+        def consume(name, key, limit, window)
+          raise 'wrong arguments' unless [name, key, limit, window] == ['login', 'alice', 2, 60]
+          9
+        end
+      end
+      Application = Facet::Application.new(operations: ->(_) { nil }, rate_limit_store: ->(_) { Store.new })
+    RUBY
+    write('app/route.rb', <<~RUBY)
+      module RootRoute
+        SETTINGS = { middleware: { check: :all }, cache_control: 'public' }
+        POLICY = Facet::RateLimit.new('login', limit: 2, window: 60, key: ->(_) { 'alice' })
+        def self.check(request); POLICY.call(request); end
+        def self.get(request); raise 'handler ran'; end
+      end
+    RUBY
+    build!
+    head = dispatch('GET', '/', serialize: true)
+    assert_includes head, "HTTP/1.1 429 Too Many Requests\r\n"
+    assert_includes head, "Retry-After: 9\r\n"
+    assert_includes head, "Cache-Control: no-store\r\n"
+  end
+
   def test_invalid_settings_are_rejected_even_without_endpoints
     write('app/route.rb', "module RootRoute\n  SETTINGS = { middleware: { check: :all } }\n  def self.check(request); nil; end\nend\n")
     write('app/child/route.rb', "module ChildRoute\n  SETTINGS = { middleware: { check: :get } }\n  def self.check(request); nil; end\nend\n")

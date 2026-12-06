@@ -14,7 +14,7 @@ class CacheInstallTest < Minitest::Test
         File.write(File.join(app, "spin.toml"), "[package]\nname = \"cache-install\"\n[dependencies]\nfacet = { path = #{File.join(ROOT, 'framework').dump} }\n")
         FileUtils.mkdir_p(File.join(app, "migrations"))
         File.write(File.join(app, "migrations/009_cache.sql"), "unrelated application migration")
-        commands = jobs_first ? [%w[jobs install], %w[cache install]] : [%w[cache install], %w[jobs install]]
+        commands = jobs_first ? [%w[schema install jobs], %w[schema install cache]] : [%w[schema install cache], %w[schema install jobs]]
         commands.each do |command|
           output, status = Open3.capture2e(File.join(ROOT, "bin/facet"), *command, chdir: app)
           assert status.success?, output
@@ -25,7 +25,7 @@ class CacheInstallTest < Minitest::Test
         assert_equal File.read(File.join(ROOT, "framework/facet/cache/schema/sqlite.sql")), File.read(base)
         assert_equal File.read(File.join(ROOT, "framework/facet/cache/schema/postgresql.sql")), File.read(override)
         File.write(base, "user changes")
-        output, status = Open3.capture2e(File.join(ROOT, "bin/facet"), "cache", "install", chdir: app)
+        output, status = Open3.capture2e(File.join(ROOT, "bin/facet"), "schema", "install", "cache", chdir: app)
         assert status.success?, output
         assert_equal "user changes", File.read(base)
         assert_equal "unrelated application migration", File.read(File.join(app, "migrations/009_cache.sql"))
@@ -43,7 +43,7 @@ class CacheInstallTest < Minitest::Test
       FileUtils.cp_r(File.join(ROOT, "framework"), runtime)
       File.write(File.join(runtime, "facet/cache/schema/sqlite.sql"), "custom schema")
       File.write(File.join(app, "spin.toml"), "[package]\nname = \"cache-runtime\"\n[dependencies]\nfacet = { path = #{runtime.dump} }\n")
-      output, status = Open3.capture2e(File.join(ROOT, "bin/facet"), "cache", "install", chdir: app)
+      output, status = Open3.capture2e(File.join(ROOT, "bin/facet"), "schema", "install", "cache", chdir: app)
       assert status.success?, output
       assert_equal "custom schema", File.read(File.join(app, "migrations/001_facet_cache.sql"))
     end

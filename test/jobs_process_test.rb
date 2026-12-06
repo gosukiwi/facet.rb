@@ -82,7 +82,7 @@ class JobsProcessTest < Minitest::Test
         CREATE TABLE requests (name TEXT PRIMARY KEY);
         CREATE TABLE deliveries (name TEXT, data TEXT);
       SQL
-      command(File.join(ROOT, "bin/facet"), "jobs", "install")
+      command(File.join(ROOT, "bin/facet"), "schema", "install", "jobs")
       Facet::Build.new(@app).run
       yield
     ensure

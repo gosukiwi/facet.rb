@@ -5,11 +5,11 @@ require 'json'
 # Carries an HTTP status, body, and validated response headers.
 class Response
   attr_reader :code, :type, :body, :location, :set_cookie, :cache_control, :session_cookie, :vary_accept,
-              :navigation_location, :flash_render_id
+              :navigation_location, :flash_render_id, :retry_after
 
   EMPTY_HEADER = ''
 
-  def initialize(code, type, body, location = '', attributes = {})
+  def initialize(code, type, body, location = '', attributes = {}) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
     @code = code
     @type = header_value('Content-Type', type)
     @body = body
@@ -17,6 +17,7 @@ class Response
     @set_cookie = header_value('Set-Cookie', attributes.fetch(:set_cookie, ''))
     @session_cookie = header_value('Set-Cookie', attributes.fetch(:session_cookie, ''))
     @cache_control = header_value('Cache-Control', attributes.fetch(:cache_control, ''))
+    @retry_after = header_value('Retry-After', attributes.fetch(:retry_after, ''))
     @vary_accept = attributes.fetch(:vary_accept, false)
     @navigation_location = attributes.fetch(:navigation_location, '').dup.freeze
     @flash_render_id = attributes.fetch(:flash_render_id, '')
@@ -32,6 +33,10 @@ class Response
 
   def self.flash_render_id(response)
     response.respond_to?(:flash_render_id) ? response.flash_render_id : ''
+  end
+
+  def self.retry_after(response)
+    response.respond_to?(:retry_after) ? response.retry_after : ''
   end
 
   def self.body_allowed?(response)
@@ -56,6 +61,7 @@ class Response
       set_cookie: changes.fetch(:set_cookie, response.set_cookie),
       session_cookie: changes.fetch(:session_cookie, response.session_cookie),
       cache_control: changes.fetch(:cache_control, response.cache_control),
+      retry_after: changes.fetch(:retry_after) { retry_after(response) },
       vary_accept: changes.fetch(:vary_accept) { vary_accept?(response) },
       navigation_location: changes.fetch(:navigation_location) { navigation_location(response) },
       flash_render_id: changes.fetch(:flash_render_id) { flash_render_id(response) }

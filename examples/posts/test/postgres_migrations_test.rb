@@ -2,6 +2,7 @@
 
 require 'minitest/autorun'
 require 'open3'
+require 'facet/postgres'
 require_relative 'disposable_database'
 
 class PostgresMigrationsTest < Minitest::Test
@@ -56,7 +57,7 @@ class PostgresSessionMigrationTest < Minitest::Test
 
   def assert_preserved_session(url)
     connection = Facet::Postgres.open(url)
-    assert_updates_preserve_the_session(PostsSessionStore.new(connection))
+    assert_updates_preserve_the_session(Facet::Session::SQLStore.new(connection))
   ensure
     connection&.close
   end

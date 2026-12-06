@@ -1,7 +1,19 @@
 # frozen_string_literal: true
 
+require 'digest'
+require 'facet/rate_limit'
+
 # Authenticates authors and starts sessions.
 module LoginRoute
+  SETTINGS = { middleware: { limit_login: :post } }.freeze
+  LOGIN_LIMIT = Facet::RateLimit.new('posts.login', limit: 5, window: 60, key: lambda { |request|
+    Digest::SHA256.hexdigest(AccountOperations.normalize_email(request.form.fetch('email', '')))
+  })
+
+  def self.limit_login(request)
+    LOGIN_LIMIT.call(request)
+  end
+
   def self.post(request)
     form = request.form
     email = form.fetch('email', '')
