@@ -5,7 +5,11 @@ module PostDetailRoute
     return request.not_found.no_store if post.nil?
 
     page = PostDetail.render(post, post.owned_by?(author_id), "", post.title, post.body)
-    Response.html(RootLayout.render(page)).no_store
+    metadata = {}
+    if post.published
+      metadata = {"title" => post.title, "description" => post.body.gsub(/\s+/, " ").strip[0, 160]}
+    end
+    Response.html(RootLayout.render(page, metadata: metadata)).no_store
   end
 
   def self.post(operations, params, form, request)
