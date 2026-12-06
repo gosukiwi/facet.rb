@@ -188,33 +188,20 @@ class RouteFile
         raise "#{@path}: constraint full-pattern recursion is unsupported"
       end
 
-      compile_constraint(value, suffix)
+      compile_constraint(value)
     end
 
-    def compile_constraint(value, suffix)
+    def compile_constraint(value)
       original = Regexp.new(value.unescaped, value.options)
-      source = anchored_source(original)
-      return hash_delimited_pattern(value, original, source) if value.opening == '%r#'
-
-      escaped = source.gsub(%r{\\.|/}m) { |part| part == '/' ? '\\/' : part }
-      "/#{escaped}/#{suffix}"
+      anchored_constraint(original)
     rescue RegexpError, ArgumentError
       invalid_settings
     end
 
-    def hash_delimited_pattern(value, original, source)
-      newline = source == "\\A(?:#{original.source})\\z" ? '' : "\n"
-      "#{value.opening}\\A(?:#{value.content}#{newline})\\z#{value.closing}"
-    end
-
-    def anchored_source(original)
-      source = "\\A(?:#{original.source})\\z"
-      Regexp.new(source, original.options)
-      source
+    def anchored_constraint(original)
+      Regexp.new("\\A(?:#{original.source})\\z", original.options)
     rescue RegexpError
-      source = "\\A(?:#{original.source}\n)\\z"
-      Regexp.new(source, original.options)
-      source
+      Regexp.new("\\A(?:#{original.source}\n)\\z", original.options)
     end
 
     def header_value(node)

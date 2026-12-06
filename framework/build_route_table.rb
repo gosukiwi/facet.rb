@@ -12,12 +12,15 @@ class BuildRouteTable
     def pattern = "/#{parts.join('/')}"
   end
 
+  attr_reader :constraints
+
   def initialize(views, layout_metadata, declarations)
     @views = views
     @layout_metadata = layout_metadata
     @declarations = declarations
     @settings = RouteSettings.new(declarations)
     @routes = {}
+    @constraints = {}
   end
 
   def build(pages, handlers)
@@ -104,8 +107,12 @@ class BuildRouteTable
     return [segment, "#{field} == #{segment.dump}", nil, nil] unless parameter
 
     rule = constraints[parameter]
-    check = "#{rule}.match?(#{field})" if rule
+    check = "#{constraint_name(rule)}.match?(#{field})" if rule
     [:dynamic, "!#{field}.empty?", "#{parameter.dump} => #{field}", check]
+  end
+
+  def constraint_name(rule)
+    @constraints[rule] ||= "ROUTE_CONSTRAINT_#{@constraints.length + 1}"
   end
 
   def layout_paths(directory)

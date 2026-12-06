@@ -3,6 +3,22 @@ require_relative "support/route_fixture"
 class RouteConstraintsTest < Minitest::Test
   include RouteFixture
 
+  def test_shared_constraint_is_initialized_once_outside_dispatch
+    write("app/route.rb", "module RootRoute\n  SETTINGS = {constraints: {id: /[0-9]+/}}\nend\n")
+    page("app/first/[id]/page.rbx", "FirstPage", "<p>first</p>")
+    page("app/second/[id]/page.rbx", "SecondPage", "<p>second</p>")
+    build!
+
+    source = File.read(File.join(@root, "build/server.rb"))
+    initialization, dispatch_source = source.split("  def self.dispatch", 2)
+    names = initialization.scan(/\b([A-Z][A-Z0-9_]*) = Regexp\.new\(/).flatten
+    assert_equal 1, names.size
+    assert_equal 2, dispatch_source.scan(/\b#{Regexp.escape(names.first)}\.match\?\(/).size
+    refute_includes dispatch_source, "Regexp.new("
+    assert_equal 200, dispatch("GET", "/first/42").first
+    assert_equal 404, dispatch("GET", "/second/no").first
+  end
+
   def test_route_parameter_constraints_match_decoded_segments
     write("app/items/route.rb", "module ItemsRoute\n  SETTINGS = {constraints: {id: /[1-9][0-9]*/}}\nend\n")
     page("app/items/[id]/page.rbx", "ItemPage", '<p>{request.params.fetch("id")}</p>')
