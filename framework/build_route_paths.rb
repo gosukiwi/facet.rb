@@ -19,7 +19,7 @@ class BuildRoutePaths
     end
   end
 
-  def validate(program, path)
+  def validate(program, path, rbx: false)
     pending = [program]
     until pending.empty?
       node = pending.pop
@@ -27,7 +27,7 @@ class BuildRoutePaths
       next unless node.is_a?(Prism::CallNode)
       if node.name == :path && constant_receiver?(node.receiver, :Facet)
         check(node, path)
-      elsif node.name == :link_open && constant_receiver?(node.receiver, :HTML)
+      elsif rbx && node.name == :link_open && node.receiver.is_a?(Prism::ConstantPathNode) && node.receiver.parent.nil? && node.receiver.name == :HTML
         check_link(node, path)
       end
     end
@@ -69,16 +69,22 @@ class BuildRoutePaths
     fail_at = ->(message) { raise "#{path}:#{node.location.start_line}: #{message}" }
     hash = node.arguments&.arguments&.first
     entries = hash.is_a?(Prism::HashNode) ? hash.elements : []
-    props = entries.to_h { |entry| [entry.key.unescaped, entry.value] }
-    pattern = props["to"]
+    props = entries.filter_map do |entry|
+      [entry.key.unescaped, entry.value] if entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::StringNode)
+    end.to_h
+    pattern = unwrap_expression(props["to"])
     fail_at.call("Link requires a literal route pattern") unless pattern.is_a?(Prism::StringNode)
     names = @patterns[pattern.unescaped]
     fail_at.call("unknown route pattern #{pattern.unescaped.inspect}") unless names
-    params = props["params"]
-    if params.is_a?(Prism::ParenthesesNode) && params.body.is_a?(Prism::StatementsNode) && params.body.body.size == 1
-      params = params.body.body.first
+    check_params(unwrap_expression(props["params"]), names, fail_at)
+  end
+
+  def unwrap_expression(node)
+    if node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1
+      node.body.body.first
+    else
+      node
     end
-    check_params(params, names, fail_at)
   end
 
   def check_params(params, names, fail_at)

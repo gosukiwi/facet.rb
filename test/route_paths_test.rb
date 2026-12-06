@@ -61,6 +61,55 @@ class RoutePathsTest < Minitest::Test
     assert_match(/params must be a literal hash/, output)
   end
 
+  def test_link_accepts_a_ruby_literal_route_pattern
+    page("app/page.rbx", "HomePage", '<Link to={"/"}>Home</Link>')
+    build!
+    assert_includes dispatch("GET", "/")[2], '<a href="/">Home</a>'
+  end
+
+  def test_unrelated_html_link_open_calls_are_not_route_links
+    page("app/page.rbx", "HomePage", '<p>Home</p>')
+    write("lib/custom.rb", <<~RUBY)
+      module AppViews
+        module HTML
+          def self.link_open(attrs); attrs.fetch(:markup); end
+        end
+        MARKUP = HTML.link_open({markup: "<a>"})
+      end
+    RUBY
+    write("shared/custom.rbx", <<~RBX)
+      module OtherViews
+        module HTML
+          def self.link_open(attrs); attrs.fetch(:markup); end
+        end
+        MARKUP = HTML.link_open({markup: "<a>"})
+      end
+    RBX
+    write("app/page.rbx", "require_relative \"../shared/custom.rbx\"\nmodule HomePage\n  def self.render(a, b)\n    <p>Home</p>\n  end\nend\n")
+    build!
+  end
+
+  def test_link_rejects_computed_patterns
+    page("app/page.rbx", "HomePage", '<Link to={path}>Home</Link>')
+    output, status = build
+    refute status.success?
+    assert_match(/Link requires a literal route pattern/, output)
+  end
+
+  def test_malformed_absolute_link_helper_reports_validation_error
+    write("app/page.rbx", <<~RUBY)
+      module HomePage
+        def self.render(a, b)
+          ::HTML.link_open({**a})
+        end
+      end
+    RUBY
+    output, status = build
+    refute status.success?
+    assert_match(/Link requires a literal route pattern/, output)
+    refute_match(/NoMethodError/, output)
+  end
+
   def test_link_rejects_href_overrides
     ["href", "HREF"].each do |attribute|
       page("app/page.rbx", "HomePage", "<Link to=\"/\" #{attribute}=\"/elsewhere\">Home</Link>")

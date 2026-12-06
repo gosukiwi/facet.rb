@@ -35,7 +35,7 @@ class RBX
       raise "#{@path}:#{diagnostic.location.start_line}: #{diagnostic.message}"
     end
 
-    route_paths.validate(parsed.value, @path) if route_paths && !client
+    route_paths.validate(parsed.value, @path, rbx: true) if route_paths && !client
     edits = Styles.new(@path, resolve_css).edits(parsed.value)
     edits.concat(import_edits(parsed.value, &resolve_import)) if resolve_import
     edits.concat(mail_render_edits(parsed.value)) if mail == :template
@@ -448,7 +448,7 @@ class RBX
         value = "HTML.attribute(#{key.dump}, #{value})" unless %w[to params query].include?(key)
         "#{key.dump} => #{value}"
       end
-      ["HTML.link_open({#{entries.join(', ')}})"]
+      ["::HTML.link_open({#{entries.join(', ')}})"]
     else
       [("<" + name).dump]
     end
