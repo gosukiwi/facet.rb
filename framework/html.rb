@@ -20,7 +20,6 @@ module HTML
     end
 
     def check_mail!
-      raise @script_location if @script_location && ::Fiber[:facet_mail_render]
     end
   end
 

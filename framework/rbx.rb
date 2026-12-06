@@ -372,7 +372,7 @@ class RBX
     expect(/</)
     name = expect(/[A-Za-z][\w-]*/)
     script = name == "script"
-    tag_line = line if @mail && script
+    tag_line = line if script && !@client
     error("literal script is not allowed in mail views") if script && @mail == :template
     component = name.match?(/\A[A-Z]/)
     tag_line = line if @mail && component
@@ -480,6 +480,9 @@ class RBX
     if @mail == :dependency
       diagnostic = "#{@path}:#{tag_line}: literal script is not allowed in mail views" if script
       "HTML.fragment([#{pieces.join(', ')}], #{diagnostic ? diagnostic.dump : 'nil'})"
+    elsif script && !@client
+      diagnostic = "#{@path}:#{tag_line}: literal script is not allowed in mail views"
+      "HTML::Fragment.new(#{pieces.join(' + ')}, #{diagnostic.dump})"
     else
       "HTML::Fragment.new(#{pieces.join(' + ')})"
     end

@@ -121,7 +121,7 @@ class RoutesTest < Minitest::Test
   end
 
   def test_mail_styles_render_in_shared_component_without_an_asset
-    write("shared/card.mail.css", ".Heading { color: red; font-family: \"A & B\"; background: url(https://example.com/a{b}.png); }\n")
+    write("shared/card.mail.css", ".Heading { color: red; font-family: \"A & B\"; background: url(https://example.com/api/*/v1/*/image{b}.png); }\n")
     write("shared/card.rbx", <<~RBX)
       import_css "./card.mail.css", as: CardStyles
       module Card
@@ -148,13 +148,13 @@ class RoutesTest < Minitest::Test
     RBX
     build!
     _, _, html = dispatch("GET", "/")
-    assert_includes html, 'style="color: red; font-family: &quot;A &amp; B&quot;; background: url(https://example.com/a{b}.png);"'
+    assert_includes html, 'style="color: red; font-family: &quot;A &amp; B&quot;; background: url(https://example.com/api/*/v1/*/image{b}.png);"'
     refute_path_exists File.join(@root, "build/assets/modules.css")
     program = 'require "facet"; load ARGV.first; puts WelcomeMail.render.markup'
     output, status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK, "-e", program, File.join(@root, "build/views/mailers/welcome.rb"))
     assert status.success?, output
     assert_includes output, '<style>.x { color: red }</style>'
-    assert_includes output, 'style="color: red; font-family: &quot;A &amp; B&quot;; background: url(https://example.com/a{b}.png);"'
+    assert_includes output, 'style="color: red; font-family: &quot;A &amp; B&quot;; background: url(https://example.com/api/*/v1/*/image{b}.png);"'
   end
 
   def test_mail_styles_reject_unsupported_rules_and_duplicate_exports
@@ -220,6 +220,39 @@ class RoutesTest < Minitest::Test
     assert status.success?, output
     assert_includes output, '<script>boot()</script>'
     assert_match(/shared\/script\.rbx:3:.*script.*not allowed/i, output)
+  end
+
+  def test_web_loaded_component_rejects_script_in_mail
+    write("shared/web_script.rbx", <<~RBX)
+      module WebScript
+        def self.render
+          <script>boot()</script>
+        end
+      end
+    RBX
+    write("app/page.rbx", <<~RBX)
+      require_relative "../shared/web_script.rbx"
+      module HomePage
+        def self.render(_operations, _params)
+          <WebScript />
+        end
+      end
+    RBX
+    write("mailers/welcome.rbx", <<~RBX)
+      module WelcomeMail
+        def self.render
+          <WebScript />
+        end
+      end
+    RBX
+    build!
+    _, _, html = dispatch("GET", "/")
+    assert_includes html, "<script>boot()</script>"
+    program = 'require "facet"; load ARGV[0]; load ARGV[1]; begin; WelcomeMail.render; rescue => e; puts e.message; end; puts WebScript.render.markup'
+    output, status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK, "-e", program, File.join(@root, "build/views/app/page.rb"), File.join(@root, "build/views/mailers/welcome.rb"))
+    assert status.success?, output
+    assert_match(/shared\/web_script\.rbx:3:.*script.*not allowed/i, output)
+    assert_includes output, "<script>boot()</script>"
   end
 
   def test_cached_script_fragment_is_rejected_in_mail

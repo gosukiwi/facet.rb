@@ -46,7 +46,7 @@ class MailStylesheet
       token = @input.scan(%r{/\*.*?\*/}m) || @input.scan(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/m) || @input.scan(/\\./m)
       if token
         advance(token)
-        result << (token.start_with?("/*") ? " " : token)
+        result << (token.start_with?("/*") && terminator == "{" ? " " : token)
         declaration_start = false unless token.start_with?("/*")
       else
         char = @input.getch
