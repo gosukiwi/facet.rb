@@ -12,12 +12,16 @@ class AccountsTest < Minitest::Test
     @accounts = AccountOperations.new(AccountsRepository.new(@database))
   end
 
-  def test_signup_validation_and_password_storage
+  def test_signup_validates_and_normalizes_email_and_password
     assert_match(/email/i, @accounts.signup('invalid', 'correct horse').error)
     assert_match(/password/i, @accounts.signup('one@example.org', 'short').error)
     first = @accounts.signup(' One@example.org ', 'correct horse')
     assert_empty first.error
     assert_match(/already/i, @accounts.signup('ONE@example.org', 'correct horse').error)
+  end
+
+  def test_signup_stores_distinct_salts_and_password_hashes
+    first = @accounts.signup('one@example.org', 'correct horse')
     second = @accounts.signup('two@example.org', 'correct horse')
     assert_empty second.error
     assert_operator first.author_id, :>, 0
