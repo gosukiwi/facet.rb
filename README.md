@@ -285,6 +285,10 @@ posts app, run `facet lint` or `facet format` without installing Ruby or Bundler
 Paths beginning with `-` must be written with a `./` prefix. RuboCop's
 `.rubocop` options files are rejected; configure rules in `.rubocop.yml`.
 
+Run `git config --local core.hooksPath .githooks` once per clone to enable the
+pre-push hook. It runs `facet format --check` and `facet lint` for the framework
+and posts app. It leaves files untouched and stops the push if any check fails.
+
 The suite uses temporary app fixtures to exercise RBX compilation, route
 generation, HTTP request handling, and client instance state without starting
 the example app. Set `SPINEL_DIR` to enable native integration tests for
