@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # Rejects anonymous post writes before dispatching their handlers.
-module PostsSignIn
+module RequireSignIn
   def self.call(request, json:)
     return nil if request.session.fetch('author_id', 0).positive?
 

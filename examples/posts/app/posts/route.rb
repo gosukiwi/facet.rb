@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
-require_relative '../post_sign_in'
+require_relative '../require_sign_in'
 
 # Creates posts from submitted forms.
 module PostsFormRoute
   SETTINGS = { middleware: { require_sign_in: :post } }.freeze
 
   def self.require_sign_in(request)
-    PostsSignIn.call(request, json: request.accepts_json?)
+    RequireSignIn.call(request, json: request.accepts_json?)
   end
 
   def self.post(request)
