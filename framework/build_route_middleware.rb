@@ -21,6 +21,18 @@ class BuildRouteMiddleware
     @resolved[directory] = inherited
   end
 
+  def source_for(directory, method)
+    self.for(directory).filter_map do |name, (selector, owner)|
+      next unless selector == :all || selector.to_s.upcase == method
+
+      ["middleware_response = #{owner}.#{name}(request)",
+       'unless middleware_response.nil?',
+       '  raise "invalid middleware response" unless middleware_response.is_a?(Response)',
+       "  #{yield('middleware_response')}",
+       'end']
+    end.flatten
+  end
+
   private
 
   def remove(inherited, file)

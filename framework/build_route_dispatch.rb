@@ -20,19 +20,26 @@ class BuildRouteDispatch
   REQUEST = 'Request.new(accept, cookies, slot.session_config, request_id, operations: slot.operations, ' \
             'params: %<params>s, form: form, method: method, path: path)'
 
-  def initialize(routes, views)
+  def initialize(routes, views, constraints)
     @routes = routes
     @views = views
+    @constraints = constraints
   end
 
   def source
-    dispatch = [DISPATCH.chomp, *ordered.flat_map { |route| dispatch_route(route) }]
+    dispatch = [dispatch_prefix, *ordered.flat_map { |route| dispatch_route(route) }]
     fallback = ["    request = #{format(REQUEST, params: 'query')}",
                 '    request.commit_session(request.not_found)', '  end', '']
     (dispatch + fallback + not_found + error_view + ['end', '']).join("\n")
   end
 
   private
+
+  def dispatch_prefix
+    constants = @constraints.map { |regexp, name| "  #{name} = Regexp.new(#{regexp.source.dump}, #{regexp.options})" }
+    prefix = (['module Routes'] + constants).join("\n")
+    DISPATCH.sub('module Routes') { prefix }.chomp
+  end
 
   def ordered
     @routes.sort_by do |route|

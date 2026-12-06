@@ -2,6 +2,8 @@
 
 # Handles API requests for an individual post.
 module PostAPIRoute
+  SETTINGS = { constraints: { id: /[1-9][0-9]{0,17}/ } }.freeze
+
   def self.get(request)
     author_id = request.session.fetch('author_id', 0)
     post = request.operations.posts.find_post(request.params.fetch('id'), author_id)

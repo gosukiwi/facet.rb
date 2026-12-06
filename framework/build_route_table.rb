@@ -2,6 +2,7 @@
 
 require_relative 'route_paths'
 require_relative 'build_route_middleware'
+require_relative 'route_settings'
 
 # Builds the ordered route cases and attaches each route's generated response.
 class BuildRouteTable
@@ -13,11 +14,15 @@ class BuildRouteTable
     def pattern = "/#{parts.join('/')}"
   end
 
+  attr_reader :constraints
+
   def initialize(views, layout_metadata, declarations)
     @views = views
     @layout_metadata = layout_metadata
     @declarations = declarations
+    @settings = RouteSettings.new(declarations)
     @routes = {}
+    @constraints = {}
   end
 
   def build(pages, handlers)
@@ -37,7 +42,7 @@ class BuildRouteTable
     body = ['response = request.render do', "  content = #{@views.fetch(path)}.render(request)",
             '  unless content.nil?', *apply_layouts(directory), '    Response.html(content)', '  end', 'end',
             'response = request.not_found if response.nil?']
-    register('GET', path, route_body(directory, 'GET', body, 'response'))
+    register('GET', path, body, 'response')
   end
 
   def apply_layouts(directory)
@@ -59,36 +64,13 @@ class BuildRouteTable
     file = @declarations.fetch(directory)
     file.handlers.each do |definition|
       method = definition.name
-      body = route_body(directory, method.to_s.upcase, [], "#{file.name}.#{method}(request)")
-      register(method.to_s.upcase, path, body)
+      register(method.to_s.upcase, path, [], "#{file.name}.#{method}(request)")
     end
   end
 
-  def route_body(directory, method, body, expression)
-    cache = cache_control_for(directory)
-    middleware_body(directory, method, cache) + body + [response_return(expression, cache)]
-  end
-
-  def middleware_body(directory, method, cache)
-    @middleware.for(directory).filter_map do |name, (selector, owner)|
-      next unless selector == :all || selector.to_s.upcase == method
-
-      ["middleware_response = #{owner}.#{name}(request)",
-       'unless middleware_response.nil?',
-       '  raise "invalid middleware response" unless middleware_response.is_a?(Response)',
-       "  #{response_return('middleware_response', cache)}",
-       'end']
-    end.flatten
-  end
-
-  def cache_control_for(directory)
-    parts = self.class.segments(directory)
-    parts.length.downto(0) do |length|
-      dir = length.zero? ? '.' : File.join(*parts.take(length))
-      settings = @declarations[dir]&.settings
-      return settings['cache_control'] if settings&.key?('cache_control')
-    end
-    nil
+  def route_body(directory, method, body, expression, cache)
+    middleware = @middleware.source_for(directory, method) { |result| response_return(result, cache) }
+    middleware + body + [response_return(expression, cache)]
   end
 
   def response_return(expression, cache)
@@ -99,29 +81,41 @@ class BuildRouteTable
       "Response.copy(response, cache_control: #{cache.dump}) : response"
   end
 
-  def register(method, path, body)
-    parts = self.class.segments(File.dirname(path))
-    condition, captures = match(parts)
-    key = [method, condition]
+  def register(method, path, body, expression)
+    directory = File.dirname(path)
+    parts = self.class.segments(directory)
+    settings = @settings.for(directory)
+    shape, condition, captures = match(parts, settings['constraints'] || {})
+    key = [method, shape]
     raise "Duplicate #{method} route in #{@routes.fetch(key).path} and #{path}" if @routes.key?(key)
 
+    body = route_body(directory, method, body, expression, settings['cache_control'])
     @routes[key] = Route.new(method, path, parts, condition, captures, body)
   end
 
-  def match(parts)
-    return ['path == "/"', '{}'] if parts.empty?
+  def match(parts, constraints)
+    return [[], 'path == "/"', '{}'] if parts.empty?
 
-    cases = parts.each_with_index.map { |part, index| match_segment(part, index) }
-    conditions = ["parts.length == #{parts.length}", *cases.map(&:first)]
-    [conditions.join(' && '), "{#{cases.filter_map(&:last).join(', ')}}"]
+    shape, conditions, captures, checks = parts.each_with_index.map do |part, index|
+      match_segment(part, index, constraints)
+    end.transpose
+    conditions.unshift("parts.length == #{parts.length}")
+    conditions.concat(checks.compact)
+    [shape, conditions.join(' && '), "{#{captures.compact.join(', ')}}"]
   end
 
-  def match_segment(segment, index)
+  def match_segment(segment, index, constraints)
     parameter = segment[PARAMETER_SEGMENT, 1]
     field = "parts[#{index}]"
-    return ["#{field} == #{segment.dump}", nil] unless parameter
+    return [segment, "#{field} == #{segment.dump}", nil, nil] unless parameter
 
-    ["!#{field}.empty?", "#{parameter.dump} => #{field}"]
+    rule = constraints[parameter]
+    check = "#{constraint_name(rule)}.match?(#{field})" if rule
+    [:dynamic, "!#{field}.empty?", "#{parameter.dump} => #{field}", check]
+  end
+
+  def constraint_name(rule)
+    @constraints[rule] ||= "ROUTE_CONSTRAINT_#{@constraints.length + 1}"
   end
 
   def layout_paths(directory)

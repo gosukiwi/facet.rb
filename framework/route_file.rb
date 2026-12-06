@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'prism'
-require_relative 'route_settings'
+require_relative 'route_file_settings'
 require_relative 'route_middleware_validation'
 
 # Build-time route handler discovery and SETTINGS validation.
