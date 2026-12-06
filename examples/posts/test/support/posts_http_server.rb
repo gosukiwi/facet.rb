@@ -17,6 +17,18 @@ module PostsHTTPServer
     refute_match(/<meta (?:name="description"|property="og:)/, head)
   end
 
+  def with_running_posts_server
+    with_database do |database|
+      @database = database
+      migrate_database
+      start_server
+      yield
+      stop_server
+    ensure
+      stop_server(verify: false)
+    end
+  end
+
   def migrate_database
     command = ENV['FACET_TEST_PG_URL'] ? 'facet' : SERVER
     output, status = Open3.capture2e({ 'FACET_DATABASE' => @database }, command, 'migrate', chdir: APP)

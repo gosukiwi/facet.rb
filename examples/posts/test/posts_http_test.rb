@@ -33,47 +33,68 @@ class PostsHTTPAccountsTest < PostsHTTPTest
 
   def test_account_workflow_across_independent_clients_and_restart
     skip 'Build the posts app first' unless File.executable?(SERVER)
-    with_database do |database|
-      @database = database
-      migrate_database
-      start_server
-      assert_equal 'ok', get('/health?private=log-secret').body
-      assert_equal '404', get('/__facet/version').code
-      refute_includes get('/signup').body, '/__facet/version'
-      assert_includes get('/signup').body, 'autocomplete="new-password"'
-      assert_includes get('/login').body, 'autocomplete="current-password"'
-      assert_includes authenticate('/signup', 'invalid', 'nothing').body, 'valid email'
-      signup = authenticate('/signup', 'author@example.org', 'correct horse')
-      assert_equal '303', signup.code
-      first = signup.fetch('Set-Cookie').split(';').first
-      assert_includes signup.fetch('Set-Cookie'), '; Secure'
-      assert_match(/HttpOnly/, signup.fetch('Set-Cookie'))
-      assert_includes get('/account', first).body, 'signed in as author'
-      assert_includes get('/account').body, 'href="/signup"'
-      assert_includes authenticate('/signup', 'AUTHOR@example.org', 'correct horse').body, 'already'
-      assert_includes authenticate('/login', 'author@example.org', 'wrong').body, 'Invalid'
-      rotated = authenticate('/login', 'author@example.org', 'correct horse',
-                             first).fetch('Set-Cookie').split(';').first
-      refute_equal first, rotated
-      assert_includes get('/account', first).body, 'href="/signup"'
-      stop_server
-      start_server
-      assert_includes get('/account', rotated).body, 'signed in as author'
-      assert_equal '403', post('/logout', {}, rotated, 'http://other.invalid').code
-      assert_includes get('/account', rotated).body, 'signed in as author'
-      assert_includes post('/logout', {}, rotated).fetch('Set-Cookie'), 'Max-Age=0'
-      assert_includes get('/account', rotated).body, 'href="/signup"'
-      fresh = authenticate('/login', 'author@example.org', 'correct horse').fetch('Set-Cookie').split(';').first
-      if ENV['FACET_TEST_PG_URL']
-        PG.connect(@database) { |db| db.exec('UPDATE sessions SET expires_at = 0') }
-      else
-        SQLite3::Database.new(@database) { |db| db.execute('UPDATE sessions SET expires_at = 0') }
-      end
-      assert_includes get('/account', fresh).body, 'href="/signup"'
-      stop_server
-    ensure
-      stop_server(verify: false)
+    with_running_posts_server do
+      assert_account_pages
+      first = sign_up_author
+      rotated = rotate_author_session(first)
+      assert_restart_and_logout(rotated)
+      assert_session_expiry
     end
+  end
+
+  private
+
+  def assert_account_pages
+    assert_equal 'ok', get('/health?private=log-secret').body
+    assert_equal '404', get('/__facet/version').code
+    refute_includes get('/signup').body, '/__facet/version'
+    assert_includes get('/signup').body, 'autocomplete="new-password"'
+    assert_includes get('/login').body, 'autocomplete="current-password"'
+  end
+
+  def sign_up_author
+    assert_includes authenticate('/signup', 'invalid', 'nothing').body, 'valid email'
+    signup = authenticate('/signup', 'author@example.org', 'correct horse')
+    assert_equal '303', signup.code
+    first = signup.fetch('Set-Cookie').split(';').first
+    assert_secure_session_cookie(signup)
+    assert_includes get('/account', first).body, 'signed in as author'
+    assert_includes get('/account').body, 'href="/signup"'
+    first
+  end
+
+  def assert_secure_session_cookie(response)
+    assert_includes response.fetch('Set-Cookie'), '; Secure'
+    assert_match(/HttpOnly/, response.fetch('Set-Cookie'))
+  end
+
+  def rotate_author_session(first)
+    assert_includes authenticate('/signup', 'AUTHOR@example.org', 'correct horse').body, 'already'
+    assert_includes authenticate('/login', 'author@example.org', 'wrong').body, 'Invalid'
+    rotated = authenticate('/login', 'author@example.org', 'correct horse', first).fetch('Set-Cookie').split(';').first
+    refute_equal first, rotated
+    assert_includes get('/account', first).body, 'href="/signup"'
+    rotated
+  end
+
+  def assert_restart_and_logout(rotated)
+    stop_server
+    start_server
+    assert_includes get('/account', rotated).body, 'signed in as author'
+    assert_equal '403', post('/logout', {}, rotated, 'http://other.invalid').code
+    assert_includes get('/account', rotated).body, 'signed in as author'
+    assert_includes post('/logout', {}, rotated).fetch('Set-Cookie'), 'Max-Age=0'
+    assert_includes get('/account', rotated).body, 'href="/signup"'
+  end
+
+  def assert_session_expiry
+    fresh = authenticate('/login', 'author@example.org', 'correct horse').fetch('Set-Cookie').split(';').first
+    if ENV['FACET_TEST_PG_URL']
+      PG.connect(@database) { |db| db.exec('UPDATE sessions SET expires_at = 0') }
+    else
+      SQLite3::Database.new(@database) { |db| db.execute('UPDATE sessions SET expires_at = 0') }
+    end
+    assert_includes get('/account', fresh).body, 'href="/signup"'
   end
 end
 
