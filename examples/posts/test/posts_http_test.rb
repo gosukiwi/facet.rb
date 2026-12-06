@@ -132,6 +132,42 @@ class PostsHTTPDraftTest < PostsHTTPTest
   end
 end
 
+class PostsHTTPRouteConstraintsTest < PostsHTTPTest
+  def test_post_detail_ids_use_route_constraints
+    skip 'Build the posts app first' unless File.executable?(SERVER)
+
+    with_running_posts_server do
+      assert_malformed_post_ids_are_unmatched
+      assert_valid_post_ids_reach_handlers
+    end
+  end
+
+  private
+
+  def assert_malformed_post_ids_are_unmatched
+    unmatched = get('/not-a-route')
+    %w[0 01 abc %D9%A1 1234567890123456789].each do |id|
+      ["/posts/#{id}", "/api/posts/#{id}"].each do |path|
+        response = get(path)
+        assert_equal '404', response.code, path
+        assert_equal unmatched.body, response.body, path
+        assert_equal [unmatched['Cache-Control']], [response['Cache-Control']], path
+      end
+    end
+  end
+
+  def assert_valid_post_ids_reach_handlers
+    %w[1 123456789012345678].each do |id|
+      page = get("/posts/#{id}")
+      assert_equal '404', page.code
+      assert_equal 'no-store', page['Cache-Control']
+      api = get("/api/posts/#{id}")
+      assert_equal '404', api.code
+      assert_equal({ 'error' => 'Not found' }, JSON.parse(api.body))
+    end
+  end
+end
+
 class PostsHTTPMetadataTest < PostsHTTPTest
   def test_published_post_metadata_and_private_response_defaults
     skip 'Build the posts app first' unless File.executable?(SERVER)

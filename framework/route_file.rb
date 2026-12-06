@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'prism'
+require_relative 'route_paths'
 
 # Build-time route handler discovery and SETTINGS validation.
 class RouteFile
@@ -132,13 +133,12 @@ class RouteFile
     end
 
     def parse(hash)
-      hash = hash.receiver if freeze_call?(hash)
-      invalid_settings unless hash.is_a?(Prism::HashNode) && hash.opening_loc
+      hash = literal_hash(hash, allow_freeze: true)
 
       hash.elements.each_with_object({}) do |entry, settings|
         key = settings_key(entry)
         invalid_settings if settings.key?(key)
-        settings[key] = header_value(entry.value)
+        settings[key] = key == 'constraints' ? constraints_value(entry.value) : header_value(entry.value)
       end
     end
 
@@ -148,9 +148,60 @@ class RouteFile
       invalid_settings unless entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode)
 
       key = entry.key.unescaped
-      invalid_settings unless key == 'cache_control'
+      invalid_settings unless %w[cache_control constraints].include?(key)
 
       key
+    end
+
+    def constraints_value(node)
+      return if node.is_a?(Prism::NilNode)
+
+      literal_hash(node).elements.each_with_object({}) do |entry, constraints|
+        key = constraint_key(entry)
+        invalid_settings if constraints.key?(key)
+        constraints[key] = constraint_pattern(entry.value)
+      end
+    end
+
+    def literal_hash(node, allow_freeze: false)
+      node = node.receiver if allow_freeze && freeze_call?(node)
+      invalid_settings unless node.is_a?(Prism::HashNode) && node.opening_loc
+
+      node
+    end
+
+    def constraint_key(entry)
+      invalid_settings unless entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode)
+
+      key = entry.key.unescaped
+      invalid_settings unless Facet::PARAMETER_SEGMENT.match?("[#{key}]")
+      key
+    end
+
+    def constraint_pattern(value)
+      return if value.is_a?(Prism::NilNode)
+
+      invalid_settings unless value.is_a?(Prism::RegularExpressionNode)
+      suffix = value.closing[1..]
+      raise "#{@path}: constraint encoding modifiers /e, /s, and /n are unsupported" if suffix.match?(/[esn]/)
+      if value.unescaped.match?(/(?:\A|[^\\])(?:\\\\)*\\g(?:<0>|'0')/)
+        raise "#{@path}: constraint full-pattern recursion is unsupported"
+      end
+
+      compile_constraint(value)
+    end
+
+    def compile_constraint(value)
+      original = Regexp.new(value.unescaped, value.options)
+      anchored_constraint(original)
+    rescue RegexpError, ArgumentError
+      invalid_settings
+    end
+
+    def anchored_constraint(original)
+      Regexp.new("\\A(?:#{original.source})\\z", original.options)
+    rescue RegexpError
+      Regexp.new("\\A(?:#{original.source}\n)\\z", original.options)
     end
 
     def header_value(node)

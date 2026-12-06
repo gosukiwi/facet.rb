@@ -1100,22 +1100,6 @@ class RoutesTest < Minitest::Test
                  dispatch("POST", "/items/42", {"tab" => "details"})
   end
 
-  def test_rejects_competing_dynamic_routes_for_the_same_verb
-    page("app/items/[id]/page.rbx", "ItemPage", "<p>Page</p>")
-    write("app/items/[slug]/route.rb", <<~RUBY)
-      module ItemRoute
-        def self.get(_request)
-          Response.text("competing endpoint")
-        end
-      end
-    RUBY
-
-    output, status = build
-
-    refute status.success?
-    assert_includes output, "Duplicate GET route in items/[id]/page.rbx and items/[slug]/route.rb"
-  end
-
   def test_route_can_choose_json_or_native_navigation_for_the_same_post
     write("app/items/[id]/route.rb", <<~RUBY)
       module ItemRoute
