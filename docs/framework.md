@@ -102,6 +102,28 @@ in the process environment wins over the file, including an empty value. Facet
 parses the entire file before adding any values to the environment. Keep files
 containing credentials out of version control.
 
+## Configured database connections
+
+Require `facet/database` and use `Facet::Database.from_env` as a database
+factory when `FACET_DATABASE` selects the connection. An unset value returns
+nil; an empty value raises an error. PostgreSQL URLs use the PostgreSQL adapter,
+and other paths (including `:memory:`) use SQLite. Unsupported URL schemes are
+rejected. Each call opens a fresh connection.
+
+SQLite reads `FACET_SQLITE_SYNCHRONOUS`, defaulting to `FULL`. Supply
+`sqlite_synchronous_key:` to use an app-specific key, and `environment:` to
+read from a `Facet::Environment` backed by another source:
+
+```ruby
+Application = Facet::Application.new(
+  database: ->(_build, _args) { Facet::Database.from_env },
+  operations: ->(services) { AppOperations.new(services.database) }
+)
+```
+
+An app can instead supply any `database:` factory that opens its preferred
+connection. Configure a database before using jobs or SQLite migrations.
+
 ## SQLite connections
 
 Apps can `require "facet/sqlite"` and call `Facet::SQLite.open(path)` from their
