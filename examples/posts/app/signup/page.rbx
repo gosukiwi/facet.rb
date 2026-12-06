@@ -2,6 +2,6 @@ require_relative "../../components/account_form.rbx"
 
 module SignupPage
   def self.render(_request)
-    AccountForm.render("/signup", "Create account", "new-password", "", "")
+    AccountForm.render(action: "/signup", label: "Create account", autocomplete: "new-password", email: "", error: "")
   end
 end

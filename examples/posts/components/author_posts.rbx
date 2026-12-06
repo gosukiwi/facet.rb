@@ -2,7 +2,7 @@ require_relative "post_form.client.rbx"
 import_css "./author_posts.module.css", as: AuthorPostsStyles
 
 module AuthorPosts
-  def self.render(posts, errors, title, body)
+  def self.render(posts:, errors:, title:, body:)
     items = posts.map { |post| AuthorPosts.item(post) }
     empty = items.empty? ? "No posts yet. Start a draft to begin." : ""
     <section class="page">

@@ -28,7 +28,10 @@ module PostDetailRoute
     return request.not_found.no_store if post.nil?
 
     form = request.form
-    page = PostDetail.render(post, true, result.error, form.fetch('title', ''), form.fetch('body', ''), nil)
+    page = PostDetail.render(
+      post: post, owner: true, error: result.error, title: form.fetch('title', ''),
+      body: form.fetch('body', ''), notice: nil
+    )
     Response.html(RootLayout.render(page, request), result.status).no_store
   end
   private_class_method :invalid_change

@@ -15,7 +15,9 @@ module SignupRoute
   end
 
   def self.invalid_signup(request, email, error)
-    form = AccountForm.render('/signup', 'Create account', 'new-password', email, error)
+    form = AccountForm.render(
+      action: '/signup', label: 'Create account', autocomplete: 'new-password', email: email, error: error
+    )
     Response.html(RootLayout.render(form, request), 422)
   end
   private_class_method :invalid_signup
