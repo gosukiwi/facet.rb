@@ -52,8 +52,10 @@ class EnvironmentFileTest < Minitest::Test
 
   def test_absent_selection_does_not_read_a_file_and_missing_selection_fails
     Dir.mktmpdir do |directory|
-      output, status = run_loader(directory, {"FACET_ENV_FILE" => nil})
+      File.write(File.join(directory, ".env"), "FACET_SAMPLE_A=sentinel\n")
+      output, status = run_loader(directory, {"FACET_ENV_FILE" => nil, "FACET_SAMPLE_A" => nil})
       assert status.success?, output
+      assert_nil JSON.parse(output).first
       output, status = run_loader(directory, {"FACET_ENV_FILE" => "missing.env"})
       refute status.success?
       assert_includes output, "missing.env"
