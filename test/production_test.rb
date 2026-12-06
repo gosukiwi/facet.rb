@@ -55,6 +55,13 @@ class ProductionTest < Minitest::Test
           end
         end
       RUBY
+      File.write(File.join(app, "app/not-found.rbx"), <<~'RBX')
+        module MissingView
+          def self.render
+            <p>App recovery</p>
+          end
+        end
+      RBX
       FileUtils.mkdir_p(File.join(app, "assets"))
       File.write(File.join(app, "assets/global.css"), "body {}")
       Facet::Build.new(app).run
@@ -65,6 +72,7 @@ class ProductionTest < Minitest::Test
         assert_equal [200, "ready"], response(request(port, "/my-app/"))
         assert_equal [200, "7:hello world"], response(request(port, "/my-app/items/7?query=hello+world"))
         assert_equal [200, "body {}"], response(request(port, "/my-app/assets/global.css"))
+        assert_equal [404, "<!doctype html>\n<p>App recovery</p>"], response(request(port, "/my-app/missing"))
         assert_equal [404, "Not found"], response(request(port, "/my-application"))
         [["/my-app/items/7", "http://#{HOST}:#{port}", 200, "7:hello world"],
          ["/items/7", "http://#{HOST}:#{port}", 404, "Not found"],

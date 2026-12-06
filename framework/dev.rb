@@ -13,8 +13,6 @@ module Facet
     SERVER_STOP_TIMEOUT = 1
 
     def initialize(app, port)
-      Environment.load_file
-      @base_path = BasePath.configure
       @app = File.realpath(app)
       @javascript_config = File.join(@app, JavaScriptPins::PATH)
       @port = Integer(port)
@@ -116,6 +114,9 @@ module Facet
     end
 
     def start_server(build)
+      environment = ENV.to_h
+      Environment.load_file(environment)
+      @base_path = BasePath.configure(environment.fetch("FACET_BASE_PATH", "/"))
       @pid = Process.spawn(File.join(build, "server"), @port.to_s)
       version = File.basename(build)
       deadline = monotonic_time + SERVER_START_TIMEOUT

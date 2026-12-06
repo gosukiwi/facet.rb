@@ -16,8 +16,8 @@ module Facet
       @source.fetch(key, default, &fallback)
     end
 
-    def self.load_file
-      path = ENV["FACET_ENV_FILE"]
+    def self.load_file(target = ENV)
+      path = target["FACET_ENV_FILE"]
       return unless path
 
       entries = {}
@@ -34,7 +34,7 @@ module Facet
           raise ArgumentError, "Invalid environment file #{path}:#{index + 1}"
         end
       end
-      entries.each { |key, value| ENV[key] = value if ENV[key].nil? }
+      entries.each { |key, value| target[key] = value if target[key].nil? }
     end
   end
 end
