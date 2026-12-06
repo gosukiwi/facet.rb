@@ -15,26 +15,35 @@ class RBX
 
       def builtin_link(attributes, closed, context, preserve_whitespace)
         link_line, link_padding = context
-        raise "#{@path}:#{link_line}: Link requires a server web view" if @client || @mail
-        raise "#{@path}:#{link_line}: Link must have children and a closing tag" if closed
-        raise "#{@path}:#{link_line}: Link requires to" unless attributes.any? { |key, _, _| key == 'to' }
-
-        attributes.each { |key, _, _| raise "#{@path}:#{link_line}: Link owns href" if key.downcase == 'href' }
-        error('js_adapter requires a client component HTML container') if attributes.any? do |key, _, _|
-          key == 'js_adapter'
-        end
+        validate_link_tag(attributes.map(&:first), closed, link_line)
         marker = builtin_link_marker(link_line)
 
-        entries = attributes.map do |key, value, _literal|
+        entries = link_attributes(attributes)
+        opening = "::HTML.link_open({#{entries.join(', ')}})"
+        opening = "#{marker}#{opening}" if marker
+        pieces = [opening, *children('Link', preserve_whitespace), '</a>'.dump]
+        "#{link_padding}HTML.fragment([#{pieces.join(', ')}], nil)"
+      end
+
+      def validate_link_tag(names, closed, line)
+        raise "#{@path}:#{line}: Link requires a server web view" if @client || @mail
+        raise "#{@path}:#{line}: Link must have children and a closing tag" if closed
+        raise "#{@path}:#{line}: Link requires to" unless names.include?('to')
+
+        validate_link_attributes(names, line)
+      end
+
+      def validate_link_attributes(names, line)
+        raise "#{@path}:#{line}: Link owns href" if names.any? { |name| name.downcase == 'href' }
+
+        error('js_adapter requires a client component HTML container') if names.include?('js_adapter')
+      end
+
+      def link_attributes(attributes)
+        attributes.map do |key, value, _literal|
           value = "HTML.attribute(#{key.dump}, #{value})" unless %w[to params query].include?(key)
           "#{key.dump} => #{value}"
         end
-        opening = "::HTML.link_open({#{entries.join(', ')}})"
-        opening = "#{marker}#{opening}" if marker
-        pieces = [opening]
-        pieces.concat(children('Link', preserve_whitespace))
-        pieces << '</a>'.dump
-        "#{link_padding}HTML.fragment([#{pieces.join(', ')}], nil)"
       end
     end
   end

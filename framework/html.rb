@@ -48,9 +48,7 @@ module HTML
     def append(value)
       case value
       when Fragment
-        @markup << value.markup
-        @script_location ||= value.script_location
-        @metadata = HTML.merge_metadata(@metadata, value.metadata)
+        append_fragment(value)
       when Array
         value.each { |item| append(item) }
       when nil
@@ -59,19 +57,22 @@ module HTML
         @markup << HTML.escape(value.to_s)
       end
     end
+
+    def append_fragment(value)
+      @markup << value.markup
+      @script_location ||= value.script_location
+      @metadata = HTML.merge_metadata(@metadata, value.metadata)
+    end
   end
 
   def self.fragment(parts, script_location = nil)
-    markup = +''
     metadata = nil
-    parts.each do |part|
-      if part.is_a?(Child)
-        markup << part.markup
-        script_location ||= part.script_location
-        metadata = merge_metadata(metadata, part.metadata)
-      else
-        markup << part
-      end
+    markup = parts.each_with_object(+'') do |part, output|
+      output << (part.is_a?(Child) ? part.markup : part)
+      next unless part.is_a?(Child)
+
+      script_location ||= part.script_location
+      metadata = merge_metadata(metadata, part.metadata)
     end
     Fragment.new(markup, script_location, metadata)
   end

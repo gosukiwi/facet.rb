@@ -27,17 +27,20 @@ class RBX
     def builtin_link_marker(opening_line)
       return unless @route_paths
 
-      unless @builtin_marker_prefix
-        index = 0
-        loop do
-          @builtin_marker_prefix = "\0facet_rbx_link_#{index}_"
-          index += 1
-          break unless @source.include?(@builtin_marker_prefix)
-        end
-      end
+      @builtin_marker_prefix ||= choose_marker_prefix
       marker = "#{@builtin_marker_prefix}#{@builtin_links.length}__"
       @builtin_links[marker] = opening_line
       marker
+    end
+
+    def choose_marker_prefix
+      index = 0
+      loop do
+        prefix = "\0facet_rbx_link_#{index}_"
+        break prefix unless @source.include?(prefix)
+
+        index += 1
+      end
     end
 
     def strip_builtin_markers(markup, root_offset)
