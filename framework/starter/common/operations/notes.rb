@@ -22,7 +22,7 @@ class NoteOperations
   end
 
   def find(id)
-    return nil unless id.match?(/\A[1-9][0-9]{0,17}\z/)
+    return nil unless valid_id?(id)
 
     @notes.find(id)
   end
@@ -38,24 +38,32 @@ class NoteOperations
   end
 
   def update(id, title, body)
-    return NoteResult.new(404, {}) unless find(id)
+    return NoteResult.new(404, {}) unless valid_id?(id)
 
     title = title.strip
     body = body.strip
     errors = validate(title, body)
-    return NoteResult.new(422, errors) unless errors.empty?
+    unless errors.empty?
+      return NoteResult.new(404, {}) unless @notes.find(id)
+
+      return NoteResult.new(422, errors)
+    end
 
     status = @notes.update(id, title, body) ? 200 : 404
     NoteResult.new(status, {})
   end
 
   def delete(id)
-    return false unless find(id)
+    return false unless valid_id?(id)
 
     @notes.delete(id)
   end
 
   private
+
+  def valid_id?(id)
+    id.match?(/\A[1-9][0-9]{0,17}\z/)
+  end
 
   def validate(title, body)
     errors = {}

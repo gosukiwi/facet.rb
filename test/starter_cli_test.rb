@@ -185,4 +185,23 @@ class StarterCLITest < Minitest::Test
     end
   end
 
+  def test_generated_toolchain_values_follow_the_runtime_pin
+    Dir.mktmpdir do |parent|
+      runtime = File.join(parent, 'runtime')
+      FileUtils.cp_r(File.expand_path('../framework', __dir__), runtime)
+      pin = File.join(runtime, 'build_toolchain.rb')
+      source = File.read(pin).sub("SPINEL_RELEASE = '2026.11.29'", "SPINEL_RELEASE = '2099.01.01'")
+      source = source.sub('f596b6ffeac0dc0bca79830288774e0faa8102af7b8bb9723055ecb3c0647f8f', 'a' * 64)
+      File.write(pin, source)
+      output, status = Open3.capture2e(RbConfig.ruby, File.join(runtime, 'cli.rb'), 'new', 'pinned',
+                                       stdin_data: "\n", chdir: parent)
+      assert status.success?, output
+      docker = File.read(File.join(parent, 'pinned', 'Dockerfile'))
+      readme = File.read(File.join(parent, 'pinned', 'README.md'))
+      assert_includes docker, '/2099.01.01/spinel-2099.01.01.tar.xz'
+      assert_includes docker, 'a' * 64
+      assert_includes readme, 'Spinel 2099.01.01'
+    end
+  end
+
 end

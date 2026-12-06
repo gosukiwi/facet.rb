@@ -5,6 +5,6 @@ module NotePage
     note = request.operations.notes.find(request.params.fetch("id"))
     return nil unless note
 
-    NoteEdit.render(note: note, title: note.title, body: note.body, errors: {})
+    NoteEdit.render(id: note.id, title: note.title, body: note.body, errors: {})
   end
 end

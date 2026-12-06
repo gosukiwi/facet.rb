@@ -14,10 +14,7 @@ module NoteRoute
   end
 
   def self.invalid(request, id, title, body, errors)
-    note = request.operations.notes.find(id)
-    return request.not_found unless note
-
-    page = NoteEdit.render(note: note, title: title, body: body, errors: errors)
+    page = NoteEdit.render(id: id, title: title, body: body, errors: errors)
     Response.html(RootLayout.render(page, request), 422)
   end
   private_class_method :invalid

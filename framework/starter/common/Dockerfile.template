@@ -15,8 +15,8 @@ RUN set -eu; \
     actual=$(sha256sum /tmp/facet.tar.gz | cut -d ' ' -f 1); \
     if [ "$expected" != "$actual" ]; then echo "Facet archive checksum mismatch" >&2; exit 1; fi; \
     mkdir -p /opt/facet; tar -xzf /tmp/facet.tar.gz --strip-components=1 -C /opt/facet; \
-    curl -fsSL --retry 3 https://github.com/matz/spinel/releases/download/2026.11.29/spinel-2026.11.29.tar.xz -o /tmp/spinel.tar.xz; \
-    printf '%s  %s\n' f596b6ffeac0dc0bca79830288774e0faa8102af7b8bb9723055ecb3c0647f8f /tmp/spinel.tar.xz | sha256sum --check; \
+    curl -fsSL --retry 3 https://github.com/matz/spinel/releases/download/{{SPINEL_RELEASE}}/spinel-{{SPINEL_RELEASE}}.tar.xz -o /tmp/spinel.tar.xz; \
+    printf '%s  %s\n' {{SPINEL_SOURCE_SHA256}} /tmp/spinel.tar.xz | sha256sum --check; \
     mkdir -p "$SPINEL_DIR"; tar -xJf /tmp/spinel.tar.xz --strip-components=1 -C "$SPINEL_DIR"; \
     make -C "$SPINEL_DIR" -j2; make -C "$SPINEL_DIR" -j2 wasm-rt; \
     mkdir -p .facet; ln -s "$(facet runtime-path)" .facet/runtime; \

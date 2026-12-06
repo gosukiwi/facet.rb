@@ -73,6 +73,7 @@ class StarterHTTPTest < Minitest::Test
         assert_equal '303', post(port, '/notes', 'title' => 'Replacement', 'body' => 'Safe').code
         assert_equal '404', get(port, '/notes/1').code
         assert_equal '404', post(port, '/notes/1', 'title' => 'Hijacked', 'body' => 'Changed').code
+        assert_equal '404', post(port, '/notes/1', 'title' => '', 'body' => '').code
         assert_equal '404', post(port, '/notes/1/delete', {}).code
         assert_includes get(port, '/notes').body, 'Replacement'
       ensure

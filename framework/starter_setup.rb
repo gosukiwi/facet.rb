@@ -1,8 +1,13 @@
 # frozen_string_literal: true
 
+require 'fileutils'
+require 'open3'
+
 module Facet
   # Configures a starter app's local Git hooks and runtime.
   class StarterSetup
+    RUNTIME = File.realpath(__dir__)
+
     def initialize(directory, output)
       @directory = directory
       @output = output
@@ -14,7 +19,7 @@ module Facet
       prepare_git(fresh: fresh)
       runtime = File.join(@directory, '.facet', 'runtime')
       FileUtils.mkdir_p(File.dirname(runtime))
-      File.symlink(Starter::RUNTIME, runtime) unless File.symlink?(runtime)
+      File.symlink(RUNTIME, runtime) unless File.symlink?(runtime)
       @output.puts 'Facet runtime and Git hooks are ready.'
     end
 
@@ -37,7 +42,7 @@ module Facet
 
     def validate_runtime_link(runtime)
       return unless File.exist?(runtime) || File.symlink?(runtime)
-      return if File.symlink?(runtime) && File.exist?(runtime) && File.realpath(runtime) == Starter::RUNTIME
+      return if File.symlink?(runtime) && File.exist?(runtime) && File.realpath(runtime) == RUNTIME
 
       raise "Conflicting runtime path: #{runtime}"
     end

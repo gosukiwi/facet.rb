@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 require 'fileutils'
-require 'open3'
+require_relative 'build_toolchain'
+require_relative 'starter_setup'
 
 module Facet
   # Creates starter apps and prepares their local runtime and Git hooks.
@@ -9,7 +10,6 @@ module Facet
     NAME = /\A[a-z][a-z0-9]*(?:-[a-z0-9]+)*\z/
     NAME_RULE = 'Use lowercase letters and digits, starting with a letter; separate segments with single hyphens.'
     ROOT = File.expand_path('starter', __dir__)
-    RUNTIME = File.realpath(__dir__)
 
     def initialize(directory, input: $stdin, output: $stdout)
       @directory = directory
@@ -28,11 +28,6 @@ module Facet
       @output.puts "Created #{name}"
     end
 
-    def start(fresh: false)
-      require_relative 'starter_setup'
-      StarterSetup.new(@directory, @output).run(fresh: fresh)
-    end
-
     private
 
     def claim(destination, name)
@@ -43,7 +38,7 @@ module Facet
 
     def generate(destination, name, database)
       copy_templates(destination, name, database)
-      self.class.new(destination, input: @input, output: @output).start(fresh: true)
+      StarterSetup.new(destination, @output).run(fresh: true)
     rescue StandardError
       FileUtils.remove_entry(destination) if File.directory?(destination) && !File.symlink?(destination)
       raise
@@ -78,7 +73,7 @@ module Facet
     end
 
     def copy_templates(destination, name, database)
-      version = File.read(File.join(RUNTIME, 'spin.toml'))[/^version\s*=\s*"([^"]+)"/, 1]
+      version = File.read(File.join(StarterSetup::RUNTIME, 'spin.toml'))[/^version\s*=\s*"([^"]+)"/, 1]
       [File.join(ROOT, 'common'), File.join(ROOT, database)].each do |source|
         Dir.glob('**/*', File::FNM_DOTMATCH, base: source).sort.each do |relative|
           next if %w[. ..].include?(File.basename(relative))
@@ -89,7 +84,11 @@ module Facet
     end
 
     def copy_template(from, target, name, version)
-      contents = File.binread(from).gsub('{{APP_NAME}}', name).gsub('{{FACET_VERSION}}', version)
+      values = { 'APP_NAME' => name, 'FACET_VERSION' => version, 'SPINEL_RELEASE' => BuildToolchain::SPINEL_RELEASE,
+                 'SPINEL_SOURCE_SHA256' => BuildToolchain::SPINEL_SOURCE_SHA256 }
+      contents = File.binread(from).gsub(/\{\{(APP_NAME|FACET_VERSION|SPINEL_RELEASE|SPINEL_SOURCE_SHA256)\}\}/) do
+        values.fetch(Regexp.last_match(1))
+      end
       File.binwrite(target, contents)
       File.chmod(File.stat(from).mode & 0o777, target)
     end
