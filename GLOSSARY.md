@@ -4,6 +4,7 @@
 | --- | --- |
 | RBX | Ruby source with embedded markup. Facet compiles RBX expressions into Ruby that renders HTML. |
 | Page | A `page.rbx` view that supplies the GET response at its directory's route. |
+| Page metadata | App-owned, string-keyed data returned with a page and passed to layouts that opt in. |
 | Not-found view | The optional root `app/not-found.rbx` view rendered for app-wide HTML 404 responses. |
 | Error view | The optional standalone root `app/error.rbx` view rendered for unexpected HTML 500 responses. |
 | Layout | A `layout.rbx` view that wraps pages in its route subtree. |
