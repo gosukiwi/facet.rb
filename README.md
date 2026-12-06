@@ -15,7 +15,7 @@ curl -fsSL https://raw.githubusercontent.com/gosukiwi/facet.rb/main/install.sh |
 
 Append `-s -- 0.1.0` to `bash` to install a specific release. The installer
 puts the launcher in `~/.local/bin`. It verifies the release archive and
-installs Ruby, the PostgreSQL gem, browser libraries, and the cross compiler
+installs Ruby, RuboCop, the PostgreSQL gem, browser libraries, and the cross compiler
 bundled with it. You can also download a release archive and extract it
 yourself. See [packaging the CLI](docs/distribution.md) for source builds.
 
@@ -277,8 +277,8 @@ app, run `bundle exec ../../bin/facet lint` or `bundle exec ../../bin/facet form
 from `examples/posts/`. Both commands accept paths and use the current directory's
 RuboCop configuration. Generated build and vendor directories are excluded.
 
-A packaged Facet CLI includes RuboCop and its dependencies: from a standalone
-posts app run `facet lint` or `facet format` without installing Ruby or Bundler.
+The packaged Facet CLI includes RuboCop and its dependencies. From a standalone
+posts app, run `facet lint` or `facet format` without installing Ruby or Bundler.
 Paths beginning with `-` must be written with a `./` prefix. RuboCop's
 `.rubocop` options file is honored, so do not put correction options in it.
 
