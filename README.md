@@ -75,6 +75,15 @@ with form encoding (`+` for spaces):
 Facet.path("/posts/[id]", params: { id: post.id }, query: { tab: "comments" })
 ```
 
+The runtime `FACET_BASE_PATH` is prefixed to generated paths. At `/my-app`,
+`Facet.path("/")` returns `/my-app`, and a query follows that path directly.
+Use `Facet.asset_path("global.css")` for `/assets/global.css` and
+`Facet.asset_path("adapters/markdown_preview.js")` for an app adapter; these
+also include the runtime base path. Supply paths relative to the assets directory.
+Literal URLs in markup, responses, form responses, and browser code are used as
+written. For client components needing URLs, generate them on the server and
+pass them as props or in JSON responses.
+
 In server web RBX, use a paired `Link` for a native anchor to a checked route:
 
 ```ruby
