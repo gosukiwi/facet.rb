@@ -35,10 +35,12 @@ class AccountsTest < Minitest::Test
   end
 
   def test_builder_enables_welcome_queue_without_delivery_settings
-    previous = %w[POSTS_MAIL_MODE POSTS_MAIL_FROM POSTS_MAIL_PREVIEW_DIR].to_h { |key| [key, ENV[key]] }
-    ENV.update("POSTS_MAIL_MODE" => "preview", "POSTS_MAIL_FROM" => nil, "POSTS_MAIL_PREVIEW_DIR" => nil)
-    operations = Posts.operations(Facet::Application::Services.new(@database, Object.new))
-    refute_nil operations.accounts
+    config = {"FACET_DATABASE" => ":memory:", "POSTS_MAIL_MODE" => "preview",
+              "POSTS_MAIL_FROM" => nil, "POSTS_MAIL_PREVIEW_DIR" => nil}
+    previous = config.keys.to_h { |key| [key, ENV[key]] }
+    ENV.update(config)
+    operations = Application.operations(__dir__, [])
+    assert_instance_of AccountOperations, operations.accounts
   ensure
     ENV.update(previous)
   end
@@ -58,13 +60,14 @@ class AccountsTest < Minitest::Test
   end
 
   def test_disabled_mail_rejects_queued_welcome_mail
-    previous = ENV["POSTS_MAIL_MODE"]
-    ENV["POSTS_MAIL_MODE"] = "off"
-    operations = Posts.operations(Facet::Application::Services.new(@database, Object.new))
+    config = {"FACET_DATABASE" => ":memory:", "POSTS_MAIL_MODE" => "off"}
+    previous = config.keys.to_h { |key| [key, ENV[key]] }
+    ENV.update(config)
+    operations = Application.operations(__dir__, [])
     error = assert_raises(RuntimeError) { operations.accounts.send_welcome_mail(1, "id") }
     assert_equal "Welcome mail delivery is disabled", error.message
   ensure
-    ENV["POSTS_MAIL_MODE"] = previous
+    ENV.update(previous)
   end
 
   def test_enabled_welcome_mail_requires_a_bare_sender_address
@@ -73,10 +76,10 @@ class AccountsTest < Minitest::Test
     previous = config.keys.to_h { |key| [key, ENV[key]] }
     ENV.update(config)
 
-    operations = Posts.operations(Facet::Application::Services.new(@database, Object.new))
-    author = @accounts.signup("reader@example.org", "correct horse")
+    accounts = AccountOperations.new(AccountsRepository.new(@database), mailer: Infrastructure::Mail.mailer)
+    author = accounts.signup("reader@example.org", "correct horse")
     Object.const_set(:WelcomeMail, Module.new { def self.render; Struct.new(:markup).new("<p>Welcome</p>"); end })
-    error = assert_raises(ArgumentError) { operations.accounts.send_welcome_mail(author.author_id, "<id@example.org>") }
+    error = assert_raises(ArgumentError) { accounts.send_welcome_mail(author.author_id, "<id@example.org>") }
     assert_equal "POSTS_MAIL_FROM must be a bare ASCII email address", error.message
   ensure
     Object.send(:remove_const, :WelcomeMail) if defined?(WelcomeMail)
