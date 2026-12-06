@@ -9,7 +9,7 @@ class Response
 
   EMPTY_HEADER = ''
 
-  def initialize(code, type, body, location = '', attributes = {})
+  def initialize(code, type, body, location = '', attributes = {}) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
     @code = code
     @type = header_value('Content-Type', type)
     @body = body

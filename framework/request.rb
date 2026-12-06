@@ -22,7 +22,7 @@ class Request
     nil
   end
 
-  def initialize(accept, cookies = '', session_config = nil, id = nil, **details)
+  def initialize(accept, cookies = '', session_config = nil, id = nil, **details) # rubocop:disable Metrics/MethodLength
     @accept = accept
     @cookies = cookies
     @session_config = session_config

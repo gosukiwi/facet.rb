@@ -7,8 +7,9 @@ module Facet
   class RateLimit
     def initialize(name, limit:, window:, key:)
       raise ArgumentError, 'rate limit name must be a nonempty string' unless name.is_a?(String) && !name.empty?
-      raise ArgumentError, 'rate limit must be a positive integer' unless limit.is_a?(Integer) && limit.positive?
-      raise ArgumentError, 'rate limit window must be a positive integer' unless window.is_a?(Integer) && window.positive?
+
+      validate_positive(limit, 'rate limit')
+      validate_positive(window, 'rate limit window')
       raise ArgumentError, 'rate limit key must be callable' unless key.respond_to?(:call)
 
       @name = name.dup.freeze
@@ -16,6 +17,11 @@ module Facet
       @window = window
       @key = key
     end
+
+    def validate_positive(value, label)
+      raise ArgumentError, "#{label} must be a positive integer" unless value.is_a?(Integer) && value.positive?
+    end
+    private :validate_positive
 
     def call(request)
       retry_after = request.rate_limit_store.consume(@name, @key.call(request), @limit, @window)

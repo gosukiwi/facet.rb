@@ -16,7 +16,7 @@ require_relative 'production_worker'
 require_relative 'production'
 
 # HTTP/1.1 adapter for routes and built assets.
-module HTTP
+module HTTP # rubocop:disable Metrics/ModuleLength
   def self.run(build, requested_port, operations, dev_version = '')
     server = TCPServer.new('127.0.0.1', requested_port)
     port = server.addr[1].to_i

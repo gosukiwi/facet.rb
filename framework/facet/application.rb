@@ -26,7 +26,7 @@ module Facet
 
     attr_reader :jobs
 
-    def initialize(operations:, database: nil, jobs: nil, session: nil, reporting: nil, rate_limit_store: nil)
+    def initialize(operations:, database: nil, jobs: nil, session: nil, reporting: nil, rate_limit_store: nil) # rubocop:disable Metrics/ParameterLists
       raise ArgumentError, 'Jobs require an application database factory' if jobs && !database
 
       @database = database
