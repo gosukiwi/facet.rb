@@ -8,7 +8,6 @@ require_relative "operations/posts"
 require_relative "repositories/accounts"
 require_relative "operations/accounts"
 require_relative "operations/welcome_mail"
-require_relative "mailers/posts"
 require_relative "repositories/sessions"
 
 module Posts
@@ -18,7 +17,7 @@ module Posts
     mode = Infrastructure::MailDelivery.mode
     if services.role == :worker && mode != "off"
       delivery = Infrastructure::MailDelivery.build(mode)
-      mailer = PostsMailer.new(from: Infrastructure::MailDelivery.sender, delivery: delivery)
+      mailer = Facet::Mail::Mailer.new(from: Infrastructure::MailDelivery.sender, delivery: delivery)
       welcome_mail = WelcomeMailOperation.new(accounts, mailer: mailer)
     end
     OpenStruct.new(accounts: AccountOperations.new(accounts, welcome_jobs: mode == "off" ? nil : services.jobs),

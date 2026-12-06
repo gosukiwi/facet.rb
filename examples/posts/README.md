@@ -92,7 +92,8 @@ Mail delivery defaults to `off`. In `preview` or `smtp` mode, signing up
 creates the account and queues a welcome email in the same database
 transaction. Signup can complete while the mail worker is offline. These
 modes require a bare ASCII address that Facet Mail accepts for new accounts.
-Existing authors can still sign in with their registered addresses.
+Existing authors can still sign in with their registered addresses. The worker
+injects a shared `Facet::Mail::Mailer` into the welcome operation.
 
 To preview mail locally, create a directory and configure the web process from
 the posts app directory:

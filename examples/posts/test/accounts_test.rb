@@ -42,20 +42,6 @@ class AccountsTest < Minitest::Test
     ENV.update(previous)
   end
 
-  def test_mailer_delivers_an_arbitrary_message
-    delivery = Facet::Mail::MemoryDelivery.new
-    mailer = PostsMailer.new(from: "posts@example.org", delivery: delivery)
-    mailer.deliver(to: "reader@example.org", subject: "News", text: "Update",
-                   html: "<p>Update</p>", message_id: "<news.1@example.org>")
-    message = delivery.messages.fetch(0)
-    assert_equal "posts@example.org", message.from
-    assert_equal ["reader@example.org"], message.to
-    assert_equal "News", message.subject
-    assert_equal "Update", message.text
-    assert_equal "<p>Update</p>", message.html
-    assert_equal "<news.1@example.org>", message.message_id
-  end
-
   def test_disabled_worker_rejects_queued_welcome_mail
     previous = ENV["POSTS_MAIL_MODE"]
     ENV["POSTS_MAIL_MODE"] = "off"
