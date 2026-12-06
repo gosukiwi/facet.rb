@@ -43,25 +43,6 @@ class RoutePathsTest < Minitest::Test
     Facet::BasePath.configure("/")
   end
 
-  def test_posts_search_results_include_mounted_public_paths
-    page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
-    write("app/api/search/route.rb", File.read(File.expand_path("../examples/posts/app/api/search/route.rb", __dir__)))
-    write("application.rb", <<~RUBY)
-      Post = Struct.new(:id, :title)
-      Posts = Struct.new(:unused) do
-        def search_posts(query, limit)
-          [Post.new(42, "Ruby")]
-        end
-      end
-      Operations = Struct.new(:posts)
-      Application = Facet::Application.new(operations: ->(_) { Operations.new(Posts.new) })
-    RUBY
-    build!
-    response = dispatch("GET", "/my-app/api/search", {"q" => "Ruby"}, base_path: "/my-app")
-    assert_equal 200, response.first
-    assert_equal [{"id" => 42, "title" => "Ruby", "path" => "/my-app/posts/42"}], JSON.parse(response[2])
-  end
-
   def test_root_asset_path
     assert_equal "/assets/global.css", Facet.asset_path("global.css")
   end

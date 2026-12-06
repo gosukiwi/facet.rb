@@ -364,28 +364,6 @@ class ClientTest < Minitest::Test
     [nil, :put, "get"].each { |method| assert_raises(ArgumentError) { request.cancel(method: method) } }
   end
 
-  def test_post_search_uses_supplied_public_urls
-    path = File.expand_path("../examples/posts/components/post_search.client.rbx", __dir__)
-    Dir.mktmpdir("facet-search") do |directory|
-      sheet = Struct.new(:classes).new({"field" => "search_field"})
-      compiled = RBX.new(File.read(path), path).compile(client: "post_search", browser_output: File.join(directory, "search.rb"), resolve_css: ->(*) { sheet })
-      result = run_client(compiled.browser_component, <<~RUBY)
-        props = {"id" => "search", "action" => "/my-app/posts", "value" => {"query" => "", "search_url" => "/my-app/api/search"}}
-        handle = FacetClient.mount(JSON.generate(props))
-        initial = FacetClient.value(handle)
-        FacetClient.update(handle, JSON.generate({"type" => "input", "handler" => "changed", "value" => "Ruby", "checked" => false, "key" => ""}))
-        requests = JSON.parse(FacetClient.request(handle))
-        response = {"kind" => "response", "handler" => "received", "status" => 200, "body" => [{"id" => 42, "title" => "Ruby", "path" => "/my-app/posts/42"}]}
-        markup = JSON.parse(FacetClient.update(handle, JSON.generate(response))).fetch("markup")
-        puts JSON.generate([initial, requests, markup])
-      RUBY
-      initial, requests, markup = result
-      assert_includes initial, 'action="/my-app/posts"'
-      assert_equal "/my-app/api/search", requests.first.fetch("url")
-      assert_includes markup, 'href="/my-app/posts/42"'
-    end
-  end
-
   def test_publish_post_preserves_fallback_and_handles_pending_and_responses
     path = File.expand_path("../examples/posts/components/publish_post.client.rbx", __dir__)
     Dir.mktmpdir("facet-publish") do |directory|

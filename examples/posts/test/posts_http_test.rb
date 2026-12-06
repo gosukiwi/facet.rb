@@ -132,6 +132,63 @@ class PostsHTTPDraftTest < PostsHTTPTest
   end
 end
 
+class PostsHTTPSearchTest < PostsHTTPTest
+  def test_mounted_search_returns_public_post_path
+    skip 'Build the posts app first' unless File.executable?(SERVER)
+    with_running_posts_server(base_path: '/my-app') do
+      detail = seed_published_post
+      response = get('/my-app/api/search?q=Mounted')
+      assert_equal '200', response.code
+      assert_equal [{ 'id' => detail.split('/').last.to_i, 'title' => 'Mounted search title', 'path' => detail }],
+                   JSON.parse(response.body)
+    end
+  end
+
+  def test_browser_follows_mounted_search_suggestion
+    skip 'Set FACET_BROWSER to run browser checks' unless ENV['FACET_BROWSER']
+    skip 'Build the posts app first' unless File.executable?(SERVER)
+    with_running_posts_server(base_path: '/my-app', loopback: true) do
+      detail = seed_published_post
+      @driver = Facet::TestWebDriver.new(File.dirname(@database)).start
+      assert_mounted_suggestion(detail)
+    ensure
+      @driver&.close
+    end
+  end
+
+  private
+
+  def assert_mounted_suggestion(detail)
+    @driver.navigate("#{@origin}/my-app/posts")
+    action = @driver.evaluate('return document.querySelector("form[role=search]").getAttribute("action")')
+    assert_equal '/my-app/posts', action
+    @driver.fill_in(@driver.elements('form[role=search] input[name=q]').first, 'Mounted')
+    assert browser_wait(@driver, suggestion_condition, detail), 'Mounted search suggestion did not appear'
+    @driver.evaluate(%q{document.querySelector('[role="option"]').click()})
+    assert browser_wait(@driver, 'location.pathname === arguments[0]', detail), 'Suggestion did not navigate'
+  end
+
+  def suggestion_condition
+    <<~JS.chomp
+      document.querySelectorAll('[role="option"]').length === 1 &&
+        document.querySelector('[role="option"]').getAttribute('href') === arguments[0] &&
+        document.querySelector('[role="option"]').textContent === 'Mounted search title'
+    JS
+  end
+
+  def seed_published_post
+    signup = authenticate('/my-app/signup', 'search@example.org', 'correct horse')
+    assert_equal '303', signup.code
+    owner = signup.fetch('Set-Cookie').split(';').first
+    draft = post('/my-app/posts', { 'title' => 'Mounted search title', 'body' => 'Search body' }, owner)
+    assert_equal '303', draft.code
+    detail = draft.fetch('Location')
+    assert_match %r{\A/my-app/posts/[1-9][0-9]*\z}, detail
+    assert_equal '303', post(detail, { 'action' => 'publish' }, owner).code
+    detail
+  end
+end
+
 class PostsHTTPRouteConstraintsTest < PostsHTTPTest
   def test_post_detail_ids_use_route_constraints
     skip 'Build the posts app first' unless File.executable?(SERVER)
