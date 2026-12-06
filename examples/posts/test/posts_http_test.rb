@@ -268,7 +268,7 @@ class PostsHTTPTest < Minitest::Test
         driver.fill_in(driver.elements('[name="body"]').first, body)
         assert browser_wait(driver, %q{document.querySelector('[aria-label="Body character count"]').textContent.startsWith(arguments[0] + " ")}, body.length), "Form did not mount"
         driver.evaluate(%q{document.querySelector('[name="title"]').focus()}) if field == "body"
-        driver.evaluate(%q{document.querySelector('form[action="/posts"] button').click()})
+        driver.evaluate(%q{document.querySelector('form[action="/posts"] button[type="submit"]').click()})
         assert browser_wait(driver, %q{document.querySelector("#draft-" + arguments[0] + "-errors").textContent.includes("Enter a " + arguments[0] + ".")}, field), "Validation error did not appear"
         assert_equal [title, body, field], driver.evaluate(<<~JS)
           return [document.querySelector('[name="title"]').value,
@@ -276,6 +276,28 @@ class PostsHTTPTest < Minitest::Test
                   document.activeElement.name];
         JS
       end
+      title = "x" * 121
+      body = " "
+      driver.navigate("#{@origin}/posts/mine")
+      driver.fill_in(driver.elements('[name="title"]').first, title)
+      driver.fill_in(driver.elements('[name="body"]').first, body)
+      assert browser_wait(driver, %q{document.querySelector('[aria-label="Body character count"]').textContent.startsWith("1 ")}), "Form did not mount"
+      driver.evaluate(%q{document.querySelector('[name="body"]').focus()})
+      driver.evaluate(%q{document.querySelector('form[action="/posts"] button[type="submit"]').click()})
+      assert browser_wait(driver, %q{document.querySelector('#draft-body-errors')?.textContent.includes("Enter a body.")}), "Validation errors did not appear"
+      assert_equal [title, body, "title"], driver.evaluate(<<~JS)
+        return [document.querySelector('[name="title"]').value,
+                document.querySelector('[name="body"]').value,
+                document.activeElement.name];
+      JS
+      errors = driver.evaluate(<<~JS)
+        return ["title", "body"].map(name => {
+          const field = document.querySelector(`[name="${name}"]`);
+          const error = document.getElementById(field.getAttribute("aria-describedby"));
+          return [field.getAttribute("aria-invalid"), error && error.textContent];
+        });
+      JS
+      assert_equal [["true", "Use at most 120 characters for the title."], ["true", "Enter a body."]], errors
       stop_server
     ensure
       driver&.close
