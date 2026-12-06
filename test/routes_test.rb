@@ -41,6 +41,91 @@ class RoutesTest < Minitest::Test
     FileUtils.remove_entry(@root)
   end
 
+  def test_route_paths_encode_segments_and_query
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>{params[\"id\"]}</p>")
+    write("app/links/route.rb", <<~RUBY)
+      module LinksRoute
+        def self.get(_operations, _params)
+          Response.text(Facet.path("/posts/[id]", params: {id: "a/b + café"}, query: {tab: "comments", q: "ruby & wasm"}))
+        end
+      end
+    RUBY
+    build!
+    assert_equal "/posts/a%2Fb%20%2B%20caf%C3%A9?tab=comments&q=ruby+%26+wasm", dispatch("GET", "/links")[2]
+  end
+
+  def test_invalid_route_path_reports_original_ruby_location
+    write("app/links/route.rb", <<~RUBY)
+      module LinksRoute
+        def self.get(_operations, _params)
+          Response.text(Facet.path("/missing"))
+        end
+      end
+    RUBY
+    output, status = build
+    refute status.success?
+    assert_match %r{app/links/route.rb:3:}, output
+  end
+
+  def test_route_path_validation_covers_ruby_and_imported_rbx
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
+    write("app/page.rbx", <<~RBX)
+      require_relative "../shared/link.rbx"
+      module HomePage
+        def self.render(_operations, _params)
+          <p>Home</p>
+        end
+      end
+    RBX
+    write("shared/link.rbx", <<~RBX)
+      module Link
+        def self.render
+          <a
+            href={\n              ::Facet.path("/posts/[id]", params: { wrong: 1 })}>
+            Link
+          </a>
+        end
+      end
+    RBX
+    output, status = build
+    refute status.success?
+    assert_match %r{shared/link.rbx:5:.*params}, output
+    write("shared/link.rbx", "module Link\nend\n")
+    write("lib/helper.rb", "Facet.path('/posts/[id]', params: {})\n")
+    output, status = build
+    refute status.success?
+    assert_match %r{lib/helper.rb:1:.*params}, output
+  end
+
+  def test_route_path_requires_literal_patterns_and_exact_parameter_names
+    write("app/posts/[id]/route.rb", <<~RUBY)
+      module PostRoute
+        def self.post(_operations, _params, _form)
+          Response.text("ok")
+        end
+      end
+    RUBY
+    ["Facet.path(route)", "Facet.path('/posts/[id]')", "Facet.path('/posts/[id]', params: {id: 1, extra: 2})", "Facet.path('/posts/[id]', params: values)"].each do |call|
+      write("lib/link.rb", "#{call}\n")
+      output, status = build
+      refute status.success?, call
+      assert_match %r{lib/link.rb:1:}, output
+    end
+    write("lib/link.rb", "Facet.path('/posts/[id]', params: {id: 1}, query: {q: 'x'})\n")
+    build!
+  end
+
+  def test_route_path_runtime_edges
+    require_relative "../framework/route_paths"
+    assert_equal "/", Facet.path("/")
+    assert_equal "/items/[ID]", Facet.path("/items/[ID]")
+    assert_equal "/items/42", Facet.path("/items/[id]", params: {id: 42}, query: {})
+    assert_equal "/items/value?q=other", Facet.path("/items/[query]", params: {query: "value"}, query: {q: "other"})
+    ["", ".", ".."].each do |value|
+      assert_raises(ArgumentError) { Facet.path("/items/[id]", params: {id: value}) }
+    end
+  end
+
   def test_not_found_view_wraps_unmatched_and_nil_pages_and_respects_json
     write("app/not-found.rbx", <<~RBX)
       module MissingView

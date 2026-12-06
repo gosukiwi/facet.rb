@@ -1,6 +1,7 @@
 require "pathname"
 require_relative "build_views"
 require_relative "migrate"
+require_relative "build_route_paths"
 
 class BuildRoutes
   PARAMETER_SEGMENT = /\A\[([a-z_]\w*)\]\z/
@@ -11,10 +12,22 @@ class BuildRoutes
     @build = File.realpath(build)
     @runtime = File.expand_path(runtime)
     @app = File.join(@root, "app")
-    @views = BuildViews.new(@root, @build)
+    paths = Dir.glob("**/{page.rbx,route.rb}", base: @app)
+    patterns = paths.to_h do |path|
+      parts = segments(File.dirname(path))
+      ["/" + parts.join("/"), parts.filter_map { |part| part[PARAMETER_SEGMENT, 1] }]
+    end
+    @route_paths = BuildRoutePaths.new(patterns)
+    @views = BuildViews.new(@root, @build, route_paths: @route_paths)
   end
 
   def run
+    Dir.glob("**/*.rb", base: @root).each do |relative|
+      next if relative.split("/").any? { |part| %w[build vendor test .git node_modules].include?(part) || part.start_with?(".facet") }
+      source = File.join(@root, relative)
+      parsed = Prism.parse_file(source)
+      @route_paths.validate(parsed.value, source) if parsed.success?
+    end
     operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     migration = migration_entry(operations_build)
     mailers = @views.compile_mailers
