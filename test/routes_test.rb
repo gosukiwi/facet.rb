@@ -90,6 +90,34 @@ class RoutesTest < Minitest::Test
     end
   end
 
+  def test_rejects_nonliteral_settings_assignment_forms
+    ["self::SETTINGS = {}", "RootRoute::SETTINGS = {}", "SETTINGS += {}",
+     "SETTINGS ||= {}", "SETTINGS &&= {}", "self::SETTINGS += {}",
+     "self::SETTINGS ||= {}", "self::SETTINGS &&= {}",
+     "SETTINGS, OTHER = {}, 1", "OTHER, self::SETTINGS = 1, {}",
+     "SETTINGS = {}\n  self::SETTINGS = {}"].each do |assignment|
+      write("app/route.rb", "module RootRoute\n  #{assignment}\n  def self.get(_operations, _params); Response.text('ok'); end\nend\n")
+      output, status = build
+      refute status.success?, assignment
+      assert_includes output, "app/route.rb", assignment
+    end
+  end
+
+  def test_unrelated_constant_assignments_are_not_route_settings
+    write("app/route.rb", <<~RUBY)
+      module RootRoute
+        module Other
+          SETTINGS = {}
+        end
+        OTHER = 1
+        OTHER += 1
+        Other::SETTINGS = {}
+        def self.get(_operations, _params); Response.text("ok"); end
+      end
+    RUBY
+    build!
+  end
+
   def test_not_found_view_wraps_unmatched_and_nil_pages_and_respects_json
     write("app/not-found.rbx", <<~RBX)
       module MissingView

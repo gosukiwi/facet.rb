@@ -204,6 +204,8 @@ class BuildRoutes
       definition if definition.receiver.is_a?(Prism::SelfNode) && %i[get post put patch delete].include?(definition.name)
     end
     statements = route&.body&.body || []
+    invalid = statements.any? { |node| invalid_settings_assignment?(node, name) }
+    raise "#{path}: invalid SETTINGS declaration" if invalid
     declarations = statements.grep(Prism::ConstantWriteNode).select { |node| node.name == :SETTINGS }
     raise "#{path}: duplicate SETTINGS declaration" if declarations.length > 1
     settings = declarations.empty? ? nil : parse_settings(path, declarations.first.value)
@@ -211,6 +213,40 @@ class BuildRoutes
       raise "#{path}: define self.get, self.post, self.put, self.patch, or self.delete in #{name}"
     end
     [name, methods, settings]
+  end
+
+  def invalid_settings_assignment?(node, module_name)
+    case node
+    when Prism::ConstantOperatorWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantAndWriteNode
+      node.name == :SETTINGS
+    when Prism::ConstantPathWriteNode, Prism::ConstantPathOperatorWriteNode,
+         Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode
+      settings_path?(node.target, module_name)
+    when Prism::MultiWriteNode, Prism::MultiTargetNode
+      node.child_nodes.compact.any? { |child| settings_target?(child, module_name) }
+    else
+      false
+    end
+  end
+
+  def settings_target?(node, module_name)
+    case node
+    when Prism::ConstantTargetNode
+      node.name == :SETTINGS
+    when Prism::ConstantPathTargetNode
+      settings_path?(node, module_name)
+    when Prism::MultiTargetNode
+      node.child_nodes.compact.any? { |child| settings_target?(child, module_name) }
+    when Prism::SplatNode
+      node.expression && settings_target?(node.expression, module_name)
+    else
+      false
+    end
+  end
+
+  def settings_path?(node, module_name)
+    node.name == :SETTINGS && (node.parent.is_a?(Prism::SelfNode) ||
+      (node.parent.is_a?(Prism::ConstantReadNode) && node.parent.name.to_s == module_name))
   end
 
   def parse_settings(path, hash)
