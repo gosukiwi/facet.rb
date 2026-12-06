@@ -54,13 +54,16 @@ class PostsSessionStore
       data = JSON.parse(row[0])
       return false unless yield(data)
 
-      updated = @db.execute(
-        'UPDATE sessions SET data = $1 WHERE token_hash = $2 AND data = $3 ' \
-        'AND expires_at = $4 AND expires_at > $5 RETURNING token_hash', [
-          JSON.generate(data), digest, row[0], row[1], now
-        ]
-      ).first
-      return true if updated
+      return true if replace_if_unchanged(digest, now, row, data)
     end
+  end
+
+  def replace_if_unchanged(digest, now, previous, data)
+    @db.execute(
+      'UPDATE sessions SET data = $1 WHERE token_hash = $2 AND data = $3 ' \
+      'AND expires_at = $4 AND expires_at > $5 RETURNING token_hash', [
+        JSON.generate(data), digest, previous[0], previous[1], now
+      ]
+    ).first
   end
 end
