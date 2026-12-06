@@ -30,6 +30,7 @@ module Facet
       FileUtils.mkdir_p(build)
       workspace = Dir.mktmpdir('dev-', build)
       watch(workspace)
+      nil
     ensure
       stop_server
       FileUtils.rm_rf(workspace) if workspace
