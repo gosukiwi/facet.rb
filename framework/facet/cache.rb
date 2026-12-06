@@ -1,19 +1,17 @@
-require_relative "cache/entry_format"
+# frozen_string_literal: true
+
+require_relative 'cache/entry_format'
 
 module Facet
   module Cache
+    # Stores cache entries in a bounded, process-local LRU cache.
     class MemoryStore
       Entry = Struct.new(:payload, :expires_at, :bytes)
       private_constant :Entry
       include EntryFormat
 
       def initialize(max_entries: 1000, max_bytes: 16 * 1024 * 1024, max_value_bytes: EntryFormat::DEFAULT_MAX_VALUE_BYTES)
-        [max_entries, max_bytes, max_value_bytes].each do |limit|
-          unless limit.is_a?(Integer) && limit > 0
-            raise ArgumentError, "Cache capacity limits must be positive integers"
-          end
-        end
-
+        validate_capacity(max_entries, max_bytes, max_value_bytes)
         @max_entries = max_entries
         @max_bytes = max_bytes
         @max_value_bytes = max_value_bytes
@@ -41,16 +39,7 @@ module Facet
         bytes = key.bytesize + payload.bytesize
         return false if payload.bytesize > @max_value_bytes || bytes > @max_bytes
 
-        @lock.synchronize do
-          now = monotonic_time
-          remove(key)
-          reclaim_expired(now) if full?(bytes)
-          while full?(bytes)
-            _, evicted = @entries.shift
-            @bytes -= evicted.bytes
-          end
-          insert(key, Entry.new(payload, now + ttl, bytes))
-        end
+        @lock.synchronize { store(key, payload, ttl, bytes) }
         true
       end
 
@@ -63,6 +52,17 @@ module Facet
       end
 
       private
+
+      def store(key, payload, ttl, bytes)
+        now = monotonic_time
+        remove(key)
+        reclaim_expired(now) if full?(bytes)
+        while full?(bytes)
+          _, evicted = @entries.shift
+          @bytes -= evicted.bytes
+        end
+        insert(key, Entry.new(payload, now + ttl, bytes))
+      end
 
       def monotonic_time
         Process.clock_gettime(Process::CLOCK_MONOTONIC)

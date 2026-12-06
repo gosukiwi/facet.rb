@@ -16,6 +16,9 @@ under `framework/browser/vendor/`.
   is distributed under the MIT license and includes Lexbor.
 - [pg 1.7.0](https://rubygems.org/gems/pg/versions/1.7.0-arm64-darwin)
   includes PostgreSQL's libpq and OpenSSL in its binary gem.
+- RuboCop and its Ruby gem dependencies use the versions pinned in
+  `Gemfile.lock`. Their license and notice files are included under their
+  respective gem names.
 - [SQLite 3.54.1](https://sqlite.org/releaselog/3_54_1.html) is in the
   public domain. The Linux x86_64 CLI includes its static archive.
 - [browser_wasi_shim](https://www.npmjs.com/package/@bjorn3/browser_wasi_shim)

@@ -1,10 +1,13 @@
+# frozen_string_literal: true
+
+# Tracks pass and fail results for native operation tests.
 module FacetTest
   def self.run(name)
     yield
     puts "PASS #{name}"
-  rescue StandardError => error
+  rescue StandardError => e
     @failed = true
-    warn "FAIL #{name}: #{error.message}"
+    warn "FAIL #{name}: #{e.message}"
   end
 
   def self.success?
@@ -16,8 +19,8 @@ module FacetTest
   end
 end
 
-def test(name)
-  FacetTest.run(name) { yield }
+def test(name, &block)
+  FacetTest.run(name, &block)
 end
 
 def assert_equal(expected, actual)

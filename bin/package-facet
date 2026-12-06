@@ -56,7 +56,8 @@ cp "$root/docs/distribution-notices.md" "$prefix/licenses/README.md"
 
 ruby="$prefix/libexec/ruby/bin/ruby"
 gem_dir="$prefix/libexec/gems"
-for gem in $gems; do
+quality_gems=$("$ruby" --disable-gems "$root/packaging/locked-quality-gems" "$root/Gemfile.lock")
+for gem in $gems $quality_gems; do
   "$ruby" --disable-gems -rdigest -e '
     name, input, lock = ARGV
     checksum = File.readlines(lock).filter_map do |line|
@@ -65,16 +66,20 @@ for gem in $gems; do
     end.first
     abort "Checksum mismatch: #{input}" unless Digest::SHA256.file(input).hexdigest == checksum
   ' "$gem" "$FACET_GEM_CACHE/$gem.gem" "$root/Gemfile.lock"
-  GEM_HOME="$gem_dir" GEM_PATH="$gem_dir" "$ruby" "$prefix/libexec/ruby/bin/gem" install \
+  GEM_HOME="$gem_dir" GEM_PATH="$gem_dir" "$FACET_RUBY_PREFIX/bin/ruby" "$FACET_RUBY_PREFIX/bin/gem" install \
     --local --no-document --ignore-dependencies "$FACET_GEM_CACHE/$gem.gem"
   case "$gem" in
     nokolexbor-*) cp "$root/docs/nokolexbor-notice.txt" "$prefix/licenses/$gem.txt" ;;
-    *) cp "$gem_dir/gems/$gem/LICENSE" "$prefix/licenses/$gem.txt" ;;
+    *)
+      notices=$(find "$gem_dir/gems/$gem" -maxdepth 1 -type f \( -iname "*license*" -o -iname "copying*" -o -iname "notice*" \))
+      [ -n "$notices" ] || { echo "Missing gem license: $gem" >&2; exit 1; }
+      mkdir -p "$prefix/licenses/$gem"
+      find "$gem_dir/gems/$gem" -maxdepth 1 -type f \( -iname "*license*" -o -iname "copying*" -o -iname "notice*" \) -exec cp {} "$prefix/licenses/$gem/" \; ;;
   esac
 done
 rm "$prefix/libexec/ruby/bin/gem"
 rm -r "$gem_dir/cache"
-GEM_HOME="$gem_dir" GEM_PATH="$gem_dir" "$ruby" -e 'require "prism"; require "ripper"; require "pg"; require "net/http"; require "nokolexbor"'
+GEM_HOME="$gem_dir" GEM_PATH="$gem_dir" "$ruby" -e 'require "prism"; require "ripper"; require "pg"; require "net/http"; require "nokolexbor"; require "rubocop"'
 
 cp "$root/package.json" "$root/package-lock.json" "$stage/npm/"
 "$FACET_NODE" "$FACET_NPM" ci --prefix "$stage/npm" --ignore-scripts --no-audit --no-fund
@@ -88,6 +93,19 @@ cp "$modules/morphdom/dist/morphdom-esm.js" "$vendor/morphdom.js"
 cp "$modules/@bjorn3/browser_wasi_shim/LICENSE-APACHE" "$vendor/wasi/"
 cp "$modules/@bjorn3/browser_wasi_shim/LICENSE-MIT" "$vendor/wasi/"
 cp "$modules/morphdom/LICENSE" "$vendor/morphdom-LICENSE"
+
+# Exercise the shipped CLI outside any checkout or app Gemfile.
+mkdir "$stage/smoke-app"
+printf 'AllCops:\n  NewCops: disable\n  DisabledByDefault: true\nLayout/TrailingWhitespace:\n  Enabled: true\n' > "$stage/smoke-app/.rubocop.yml"
+printf 'value = 1  \n' > "$stage/smoke-app/example.rb"
+(
+  cd "$stage/smoke-app"
+  if "$prefix/bin/facet" lint example.rb >/dev/null; then
+    echo "Packaged lint failed to detect an offense" >&2; exit 1
+  fi
+  "$prefix/bin/facet" format example.rb >/dev/null
+  "$prefix/bin/facet" lint example.rb >/dev/null
+)
 
 COPYFILE_DISABLE=1 tar -czf "$stage/$name.tar.gz" -C "$stage" "$name"
 mv "$stage/$name.tar.gz" "$output/$name.tar.gz"

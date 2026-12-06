@@ -1,3 +1,6 @@
+# frozen_string_literal: true
+
+# Represents a post and its publication state.
 class Post
   attr_reader :id, :title, :body, :published
 

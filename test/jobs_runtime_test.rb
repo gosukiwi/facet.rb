@@ -59,6 +59,43 @@ class JobsRuntimeTest < Minitest::Test
     assert_raises(ArgumentError) { queue.enqueue("deliver", recursive) }
   end
 
+  def test_worker_preserves_store_errors_when_sqlite_is_unloaded
+    script = <<~'RUBY'
+      require 'timeout'
+      require 'facet/jobs/worker'
+      abort 'the test requires SQLite to be unloaded' if defined?(SQLite3)
+
+      def expect_original_error(failure)
+        yield
+        abort 'expected the store to raise'
+      rescue StandardError => error
+        raise unless error.equal?(failure)
+      end
+
+      failure = RuntimeError.new('database connection lost')
+      timing = { poll_seconds: 0.05, lease_seconds: 1, renew_seconds: 0.01 }
+      store = Object.new
+      store.define_singleton_method(:claim) { |**| raise failure }
+      worker = Facet::Jobs::Worker.new(store, {}, nil, timing)
+      expect_original_error(failure) { worker.work_once }
+
+      renewed = Queue.new
+      claim = Facet::Jobs::Store::Claim.new(1, ['example', '{}', 1], 'lease', 1_000)
+      store.define_singleton_method(:claim) { |**| claim }
+      store.define_singleton_method(:expired?) { |_| false }
+      store.define_singleton_method(:renew) do |*_, **|
+        renewed << true
+        raise failure
+      end
+      handlers = { 'example' => ->(*) { Timeout.timeout(3) { renewed.pop } } }
+      worker = Facet::Jobs::Worker.new(store, handlers, nil, timing)
+      expect_original_error(failure) { worker.work_once }
+    RUBY
+    framework = File.expand_path('../framework', __dir__)
+    output, status = Open3.capture2e(RbConfig.ruby, '-I', framework, '-e', script)
+    assert status.success?, output
+  end
+
   def test_a_worker_can_neither_renew_nor_finish_after_expiring_while_waiting_for_the_lock
     require_relative "../framework/facet/jobs/store"
     now = 100

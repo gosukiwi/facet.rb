@@ -1,15 +1,18 @@
-require "nokolexbor"
+# frozen_string_literal: true
+
+require 'nokolexbor'
 
 module Facet
+  # Finds fields and controls by their visible or accessible labels.
   module ComponentQueries
     FIELD = 'input:not([type=hidden]), textarea'
 
     def field(name)
-      find_element(FIELD, "field", name)
+      find_element(FIELD, 'field', name)
     end
 
     def output(name = nil)
-      find_element("output", "output", name)
+      find_element('output', 'output', name)
     end
 
     private
@@ -23,13 +26,14 @@ module Facet
     end
   end
 
+  # Wraps parsed component markup for assertions.
   class TestComponentView
     include ComponentQueries
     attr_reader :html
 
     Element = Data.define(:node) do
       def value
-        node.name == "textarea" ? node.text : node["value"].to_s
+        node.name == 'textarea' ? node.text : node['value'].to_s
       end
 
       def text
@@ -51,19 +55,23 @@ module Facet
     end
 
     def accessible_name(node)
-      return node["aria-label"].strip if node["aria-label"] && !node["aria-label"].strip.empty?
-      labels = @root.css("label").select do |label|
-        if label["for"]
-          label["for"] == node["id"]
-        else
-          label.at_css(FIELD) == node
-        end
-      end
-      labels.map do |label|
-        caption = label.dup
-        caption.css(FIELD).each(&:remove)
-        caption.text.strip
-      end.join(" ").gsub(/\s+/, " ")
+      aria_label = node['aria-label']&.strip
+      return aria_label if aria_label && !aria_label.empty?
+
+      labels = @root.css('label').select { |label| label_for?(label, node) }
+      labels.map { |label| caption(label) }.join(' ').gsub(/\s+/, ' ')
+    end
+
+    def caption(label)
+      caption = label.dup
+      caption.css(FIELD).each(&:remove)
+      caption.text.strip
+    end
+
+    def label_for?(label, node)
+      return label['for'] == node['id'] if label['for']
+
+      label.at_css(FIELD) == node
     end
   end
 end

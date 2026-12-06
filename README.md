@@ -15,7 +15,7 @@ curl -fsSL https://raw.githubusercontent.com/gosukiwi/facet.rb/main/install.sh |
 
 Append `-s -- 0.1.0` to `bash` to install a specific release. The installer
 puts the launcher in `~/.local/bin`. It verifies the release archive and
-installs Ruby, the PostgreSQL gem, browser libraries, and the cross compiler
+installs Ruby, RuboCop, the PostgreSQL gem, browser libraries, and the cross compiler
 bundled with it. You can also download a release archive and extract it
 yourself. See [packaging the CLI](docs/distribution.md) for source builds.
 
@@ -271,6 +271,25 @@ From a framework checkout with Node.js 20+ and CRuby 3.4+, run
 `bundle install`, `npm ci`, and `bundle exec bin/test`. The CSS Modules tests
 use the native Lightning CSS compiler installed by npm on Apple Silicon macOS
 and x86-64 Linux.
+Run `bundle exec bin/facet lint framework` from the checkout to check framework
+Ruby, and `bundle exec bin/facet format framework` to correct layout. For the
+posts app, run `bundle exec ../../bin/facet lint` or
+`bundle exec ../../bin/facet format` from `examples/posts/`. The commands accept
+paths and use the current project's RuboCop configuration. Both configurations
+use stock rules and exclude generated build and vendor directories.
+
+`facet lint` reports offenses without changing files. `facet format` writes safe
+layout corrections. Add `--check` to report layout offenses without editing.
+
+The packaged Facet CLI includes RuboCop and its dependencies. From a standalone
+posts app, run `facet lint` or `facet format` without installing Ruby or Bundler.
+Paths beginning with `-` must be written with a `./` prefix. RuboCop's
+`.rubocop` options files are rejected; configure rules in `.rubocop.yml`.
+
+Run `git config --local core.hooksPath .githooks` once per clone to enable the
+pre-push hook. It runs `facet format --check` and `facet lint` for the framework
+and posts app. It leaves files untouched and stops the push if any check fails.
+
 The suite uses temporary app fixtures to exercise RBX compilation, route
 generation, HTTP request handling, and client instance state without starting
 the example app. Set `SPINEL_DIR` to enable native integration tests for

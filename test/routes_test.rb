@@ -57,7 +57,7 @@ class RoutesTest < Minitest::Test
     page("app/page.rbx", "HomePage", "<p>Home</p>")
     write("app/child/route.rb", <<~RUBY)
       module ChildRoute
-        SETTINGS = {cache_control: "private"}
+        SETTINGS = {cache_control: "private"}.freeze
         def self.post(_request)
           Response.redirect("/")
         end
@@ -91,7 +91,7 @@ class RoutesTest < Minitest::Test
   end
 
   def test_invalid_route_settings_fail_build_with_source
-    ["some_method", "{unknown: \"x\"}", "{cache_control: 1}", "{cache_control: \" \"}",
+    ["some_method", "some_method.freeze", "{}.freeze(1)", "{}.freeze {}", "{}.freeze.freeze", "{unknown: \"x\"}", "{cache_control: 1}", "{cache_control: \" \"}",
      "{cache_control: \"bad\\nheader\"}", "{cache_control: \"a\", cache_control: \"b\"}",
      "{cache_control: \"a\"}\n  SETTINGS = {}", "{cache_control: \"#{1}\".upcase}"].each do |value|
       write("app/route.rb", "module RootRoute\n  SETTINGS = #{value}\nend\n")
@@ -614,7 +614,11 @@ class RoutesTest < Minitest::Test
 
   def test_mail_style_urls_preserve_quotes_case_and_escaped_parentheses
     write("mailers/card.mail.css", <<~'CSS')
-      .photo { background: URL("https://example.com/*/image.png"); mask: url(https://example.com/a\)/*/image.png); }
+      .photo {
+        background: URL("https://example.com/*/image.png");
+        mask: url(https://example.com/a\)/*/image.png);
+        border-image: url(a\));
+      }
       /* later */
       .body { color: blue; }
     CSS
@@ -632,6 +636,15 @@ class RoutesTest < Minitest::Test
     assert status.success?, output
     assert_includes output, 'URL(&quot;https://example.com/*/image.png&quot;)'
     assert_includes output, 'url(https://example.com/a\)/*/image.png)'
+    assert_includes output, 'border-image: url(a\));'
+  end
+
+  def test_mail_style_url_requires_an_unescaped_closing_parenthesis
+    write("mailers/card.mail.css", '.button { background: url(a\); color: red; }')
+    write("mailers/welcome.rbx", "import_css \"./card.mail.css\", as: CardStyles\nmodule WelcomeMail; end\n")
+    output, status = build
+    refute status.success?
+    assert_includes output, "card.mail.css:1: expected the end of the declaration block"
   end
 
   def test_mail_styles_reject_unsupported_rules_and_duplicate_exports

@@ -1,0 +1,10 @@
+AllCops:
+  TargetRubyVersion: 3.4
+  NewCops: disable
+  Include:
+    - '**/*.rb'
+    - 'bin/seed-demo'
+  Exclude:
+    - '**/build/**/*'
+    - '**/vendor/**/*'
+    - '**/node_modules/**/*'

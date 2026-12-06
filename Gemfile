@@ -8,3 +8,5 @@ gem "ostruct", "0.6.3"
 gem "pg", "1.7.0"
 gem "prism", "1.8.1"
 gem "sqlite3", "2.10.2"
+
+gem "rubocop", "= 1.93.0", group: :development

@@ -1,5 +1,9 @@
+# frozen_string_literal: true
+
 module Facet
+  # Builds the app dependencies used by each native command and handler.
   class Application
+    # Holds the shared database connection and optional job queue.
     class Services
       attr_reader :database, :jobs
 
@@ -9,6 +13,7 @@ module Facet
       end
     end
 
+    # Keeps the operations and session configuration for one handler slot.
     class HandlerSlot
       attr_reader :operations, :session_config
 
@@ -20,8 +25,9 @@ module Facet
 
     attr_reader :jobs
 
-    def initialize(database: nil, jobs: nil, session: nil, reporting: nil, operations:)
-      raise ArgumentError, "Jobs require an application database factory" if jobs && !database
+    def initialize(operations:, database: nil, jobs: nil, session: nil, reporting: nil)
+      raise ArgumentError, 'Jobs require an application database factory' if jobs && !database
+
       @database = database
       @jobs = jobs
       @session = session
@@ -30,7 +36,11 @@ module Facet
     end
 
     def database(build, args)
-      raise "SQLite migrations require an application database factory. For PostgreSQL, run facet migrate with a PostgreSQL URL." unless @database
+      unless @database
+        raise 'SQLite migrations require an application database factory. ' \
+              'For PostgreSQL, run facet migrate with a PostgreSQL URL.'
+      end
+
       @database.call(build, args)
     end
 
@@ -45,24 +55,26 @@ module Facet
     def handler_slot(build, args)
       shared = services(build, args)
       operations = @operations.call(shared)
-      config = @session.call(shared) if @session
+      config = @session&.call(shared)
       HandlerSlot.new(operations, config)
     end
 
     def reporting
-      @reporting.call if @reporting
+      @reporting&.call
     end
 
     private
 
     def services(build, args)
       connection = @database ? database(build, args) : nil
-      queue = nil
-      if @jobs
-        raise 'Jobs require require "facet/jobs" in the application' unless defined?(Facet::Jobs::Queue)
-        queue = Facet::Jobs::Queue.new(connection, @jobs) if defined?(Facet::Jobs::Queue)
-      end
-      Services.new(connection, queue)
+      Services.new(connection, job_queue(connection))
+    end
+
+    def job_queue(connection)
+      return unless @jobs
+      raise 'Jobs require require "facet/jobs" in the application' unless defined?(Facet::Jobs::Queue)
+
+      Facet::Jobs::Queue.new(connection, @jobs) if defined?(Facet::Jobs::Queue)
     end
   end
 end

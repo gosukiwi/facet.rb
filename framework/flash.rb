@@ -1,7 +1,11 @@
-require "json"
-require "securerandom"
+# frozen_string_literal: true
+
+require 'json'
+require 'securerandom'
+require_relative 'flash_destination'
 
 module Facet
+  # Queues redirect messages and claims them after a successful destination render.
   class Flash
     NO_DEFAULT = Object.new.freeze
     EMPTY = {}.freeze
@@ -39,7 +43,7 @@ module Facet
     end
 
     def []=(key, value)
-      raise "sessions are not configured" unless @session
+      raise 'sessions are not configured' unless @session
 
       @queued[normalize(key)] = value
     end
@@ -76,7 +80,7 @@ module Facet
     def commit(response)
       return if @queued.empty?
 
-      path = navigation_path(Response.navigation_location(response))
+      path = FlashDestination.path(Response.navigation_location(response))
       @session.queue_flash(path, @queued) if path
     end
 
@@ -90,42 +94,23 @@ module Facet
       incoming, view = presentation
       return response if @session.claim_flash(incoming)
 
-      begin
-        begin_render
-        suppress
-        view.call
-      ensure
-        end_render
-      end
+      render_without_flash(view)
     end
 
     private
 
-    def navigation_path(location)
-      path = location.split(/[?#]/, 2).first
-      return nil unless path && path.start_with?("/") && !path.start_with?("//") && !path.match?(/[\\\\\x00-\x20\x7f]/)
-
-      # Browsers remove literal and percent-encoded dot segments before sending the GET.
-      segments = path.delete_prefix("/").split("/", -1)
-      normalized = []
-      segments.each_with_index do |segment, index|
-        case segment.downcase.gsub("%2e", ".")
-        when ".."
-          normalized.pop
-        when "."
-        else
-          normalized << segment
-          next
-        end
-        normalized << "" if index == segments.length - 1
-      end
-      "/" + normalized.join("/")
+    def render_without_flash(view)
+      begin_render
+      suppress
+      view.call
+    ensure
+      end_render
     end
 
     def normalize(key)
       return key.to_s if key.is_a?(String) || key.is_a?(Symbol)
 
-      raise ArgumentError, "flash keys must be strings or symbols"
+      raise ArgumentError, 'flash keys must be strings or symbols'
     end
 
     def incoming_values
@@ -133,7 +118,7 @@ module Facet
       return @values if @values
 
       @incoming = @session.pending_flash(@path)
-      @values = @incoming ? JSON.parse(JSON.generate(@incoming["values"])) : EMPTY
+      @values = @incoming ? JSON.parse(JSON.generate(@incoming['values'])) : EMPTY
     end
   end
 end

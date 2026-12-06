@@ -1,22 +1,35 @@
+# frozen_string_literal: true
+
+# Handles changes to an individual post.
 module PostDetailRoute
-  SETTINGS = {cache_control: "no-store"}
+  SETTINGS = { cache_control: 'no-store' }.freeze
 
   def self.post(request)
-    id = request.params.fetch("id")
-    author_id = request.session.fetch("author_id", 0)
-    action = request.form.fetch("action", "")
-    title = request.form.fetch("title", "")
-    body = request.form.fetch("body", "")
-    result = request.operations.posts.change_post(id, author_id, action, title, body)
-    if result.status == 200
-      return Response.redirect(action == "delete" ? "/posts/mine" : "/posts/#{result.id}")
+    id = request.params.fetch('id')
+    author_id = request.session.fetch('author_id', 0)
+    form = request.form
+    action = form.fetch('action', '')
+    result = change_post(request, id, author_id, action)
+    case result.status
+    when 200 then Response.redirect(action == 'delete' ? '/posts/mine' : "/posts/#{result.id}")
+    when 404 then request.not_found.no_store
+    else invalid_change(request, id, author_id, result)
     end
-    return request.not_found.no_store if result.status == 404
+  end
 
+  def self.change_post(request, id, author_id, action)
+    form = request.form
+    request.operations.posts.change_post(id, author_id, action, form.fetch('title', ''), form.fetch('body', ''))
+  end
+  private_class_method :change_post
+
+  def self.invalid_change(request, id, author_id, result)
     post = request.operations.posts.find_post(id, author_id)
     return request.not_found.no_store if post.nil?
 
-    page = PostDetail.render(post, true, result.error, title, body, nil)
+    form = request.form
+    page = PostDetail.render(post, true, result.error, form.fetch('title', ''), form.fetch('body', ''), nil)
     Response.html(RootLayout.render(page, request), result.status).no_store
   end
+  private_class_method :invalid_change
 end

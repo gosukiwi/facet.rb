@@ -1,223 +1,185 @@
+# frozen_string_literal: true
+
+# Serves HTTP connections and schedules the configured handlers.
 module HTTP
+  # Tracks input, output, and readiness for one HTTP connection.
   class Connection
     TIMEOUT = 5.0
     MAX_REQUESTS = 1000
 
-    attr_reader :socket, :deadline, :report
+    attr_reader :socket, :deadline
 
-    def initialize(socket, build, origin, operations, dev_version, pool, now)
-      @socket = socket
-      @build = build
-      @secure_cookies = origin.start_with?("https://")
-      @operations = operations
-      @dev_version = dev_version
-      @pool = pool
-      @input = RequestBuffer.new(origin)
-      @output = "".b
-      @sent = 0
-      @requests = 0
-      @closing = false
-      @waiting = false
-      @method = ""
-      @report = nil
-      @received_at = now
-      @keep_alive = false
-      @deadline = now + TIMEOUT
+    # Carries the completed request head while its handler and response are pending.
+    class RequestContext
+      attr_reader :method, :report
+
+      def initialize(head, received_at, request_count)
+        @method = head.method
+        @report = RequestReport.new(@method, received_at, head.error) unless @method.empty?
+        @keep_alive = head.keep_alive? && request_count < MAX_REQUESTS
+      end
+
+      def keep_alive?
+        @keep_alive
+      end
     end
 
+    def initialize(socket, origin, dispatcher, pool, now)
+      @socket = socket
+      @secure_cookies = origin.start_with?('https://')
+      @dispatcher = dispatcher
+      @pool = pool
+      @input = RequestBuffer.new(origin)
+      @requests = 0
+      @received_at = now
+      @deadline = now + TIMEOUT
+      reset_response
+    end
+
+    def stopping?
+      return false unless @pool
+
+      @pool.stopping?
+    end
+    private :stopping?
+
     def writing?
-      !@output.empty?
+      @output.pending?
     end
 
     def waiting?
       @waiting
     end
 
+    def report
+      @request&.report
+    end
+
     def read
       bytes = @socket.read_nonblock(8192, exception: false)
-      if bytes.nil?
-        if @input.empty?
-          @socket.close
-        else
-          queue(Response.text("Bad request", 400), false, "")
-          write
-        end
-      elsif bytes.is_a?(String)
-        @received_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        @deadline = @received_at + TIMEOUT if @input.empty? && !bytes.empty?
-        @input.append(bytes)
-        prepare
-        write if writing?
-      end
+      return handle_eof if bytes.nil?
+
+      accept_bytes(bytes) if bytes.is_a?(String)
     rescue IOError, SystemCallError
       @socket.close
     end
 
     def write
-      chunk = @sent.zero? && @output.bytesize <= 65_536 ? @output : @output.byteslice(@sent, 65_536)
-      written = @socket.write_nonblock(chunk, exception: false)
-      return unless written.is_a?(Integer)
-
-      @sent += written
-      return if @sent < @output.bytesize
-
-      if @closing || (@pool && @pool.stopping?)
-        @socket.close
-      else
-        @output = "".b
-        @sent = 0
-        @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TIMEOUT
-        prepare
-      end
+      complete_write if @output.write(@socket)
     rescue IOError, SystemCallError
       @socket.close
     end
 
-    def finish(response, close = false, error = nil)
+    def finish(response, close: false, error: nil)
       @waiting = false
-      @report&.response_ready
-      queue(response, !close && @keep_alive && response.code >= 200, @method)
-      @report&.complete(response.code, error)
-      @report = nil
+      request_report = report
+      request_report&.response_ready
+      keep_alive = !close && @request&.keep_alive? && response.code >= 200
+      queue(response, keep_alive, @request&.method)
+      request_report&.complete(response.code, error)
+      @request = nil
     end
 
     private
+
+    def reset_response
+      @output = ResponseStream.new
+      @waiting = false
+      @request = nil
+    end
+
+    def clock
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    end
+
+    def handle_eof
+      return @socket.close if @input.empty?
+
+      queue(Response.text('Bad request', 400), false, '')
+      write
+    end
+
+    def accept_bytes(bytes)
+      @received_at = clock
+      @deadline = @received_at + TIMEOUT if @input.empty? && !bytes.empty?
+      @input.append(bytes)
+      prepare
+      write if writing?
+    end
+
+    def complete_write
+      return @socket.close if @output.closing || stopping?
+
+      reset_response
+      @deadline = clock + TIMEOUT
+      prepare
+    end
 
     def prepare
       head = @input.next_head
       return unless head && @input.ready?(head)
 
       @requests += 1
-      @method = head.method
-      @report = RequestReport.new(@method, @received_at, head.error) unless @method.empty?
-      @keep_alive = head.keep_alive? && @requests < MAX_REQUESTS
-      if head.error
-        finish(head.error)
-        return
-      end
-      body = @input.take_body(head)
-      if @pool
-        @waiting = true
-        @pool.schedule(self, head, body)
-      else
-        finish(HTTP.dispatch(head, body, @build, @operations, @dev_version, Routes, @report))
-      end
-    rescue StandardError, ScriptError => error
+      @request = RequestContext.new(head, @received_at, @requests)
+      return finish(head.error) if head.error
+
+      dispatch(head, @input.take_body(head))
+    rescue StandardError, ScriptError => e
       # Production handlers contain route errors in their own thread.
       raise if @pool
 
-      finish(HTTP.error_response(head), true, error)
+      finish(HTTP.error_response(head), close: true, error: e)
+    end
+
+    def dispatch(head, body)
+      return finish(@dispatcher.dispatch(head, body, report)) unless @pool
+
+      @waiting = true
+      @pool.schedule(self, head, body)
     end
 
     def queue(response, keep_alive, method)
-      @closing = !keep_alive
-      @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TIMEOUT
-      @output = HTTP.response_head(response, keep_alive, @secure_cookies, @report&.id)
-      @output << response.body.b if method != "HEAD" && HTTP.response_has_body?(response)
+      @deadline = clock + TIMEOUT
+      head = HTTP.response_head(response, keep_alive, secure_cookies: @secure_cookies, request_id: report&.id)
+      head << response.body.b if method != 'HEAD' && Response.body_allowed?(response)
+      @output = ResponseStream.new(head, closing: !keep_alive)
     end
   end
 
-  def self.serve(listener, build, origin, operations, dev_version, pool = nil)
-    connections = {}
-    listener_fd = listener.fileno
-    connection_limit = pool ? pool.connection_limit : 128
-    readers = []
-    writers = []
-    loop do
-      now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      readers.clear
-      writers.clear
-      if pool
-        pool.update(now)
-        listener.close if pool.stopping? && !listener.closed?
-        readers << pool.reader
-      end
+  # Sends a queued byte buffer in bounded nonblocking writes.
+  class ResponseStream
+    WRITE_SIZE = 65_536
 
-      connections.delete_if do |_fd, connection|
-        socket = connection.socket
-        if close_expired(connection, now)
-          true
-        elsif connection.waiting?
-          false
-        elsif connection.writing?
-          writers << socket
-          false
-        elsif pool && pool.stopping?
-          socket.close
-          true
-        else
-          readers << socket
-          false
-        end
-      end
-      break if pool && pool.stopping? && connections.empty?
+    attr_reader :closing
 
-      readers << listener if !listener.closed? && connections.size < connection_limit
-      ready = IO.select(readers, writers, nil, pool ? 0.05 : 0.25)
-      next if ready.nil?
-
-      ready[1].each do |socket|
-        fd = socket.fileno
-        connection = connections.fetch(fd)
-        if close_expired(connection, Process.clock_gettime(Process::CLOCK_MONOTONIC))
-          connections.delete(fd)
-        else
-          connection.write
-        end
-      end
-      ready[0].each do |socket|
-        fd = socket.fileno
-        if pool && fd == pool.reader.fileno
-          pool.complete
-        elsif pool && pool.stopping?
-          next
-        elsif fd == listener_fd
-          accept_connection(listener, connections, build, origin, operations, dev_version, pool)
-        else
-          connection = connections.fetch(fd)
-          if close_expired(connection, Process.clock_gettime(Process::CLOCK_MONOTONIC))
-            connections.delete(fd)
-          else
-            connection.read
-          end
-        end
-      end
+    def initialize(bytes = ''.b, closing: false)
+      @bytes = bytes
+      @closing = closing
+      @sent = 0
     end
-  ensure
-    connections.each_value do |connection|
-      connection.socket.close unless connection.socket.closed?
+
+    def pending?
+      !@bytes.empty?
+    end
+
+    def write(socket)
+      written = socket.write_nonblock(chunk, exception: false)
+      return false unless written.is_a?(Integer)
+
+      @sent += written
+      @sent >= @bytes.bytesize
+    end
+
+    private
+
+    def chunk
+      return @bytes if @sent.zero? && @bytes.bytesize <= WRITE_SIZE
+
+      @bytes.byteslice(@sent, WRITE_SIZE)
     end
   end
 
-  def self.close_expired(connection, now)
-    socket = connection.socket
-    return true if socket.closed?
-    return false if connection.waiting? || connection.deadline > now
-
-    socket.close
-    true
-  end
-
-  def self.accept_connection(listener, connections, build, origin, operations, dev_version, pool = nil)
-    if pool
-      fd = SocketHandoff.facet_receive_client_socket(listener.fileno)
-      return if fd == -1
-      if fd == -2
-        pool.stop
-        return
-      end
-      raise "Could not receive a client socket" if fd < 0
-
-      client = TCPSocket.for_fd(fd)
-    else
-      client = listener.accept_nonblock(exception: false)
-      return if client == :wait_readable
-    end
-
-    connection = Connection.new(client, build, origin, operations, dev_version, pool, Process.clock_gettime(Process::CLOCK_MONOTONIC))
-    connections[client.fileno] = connection
-    connection.read
-  rescue Errno::ECONNABORTED, Errno::ECONNRESET
-    # A peer can disconnect before the listener accepts it.
+  def self.serve(listener, build, origin, operations, dev_version)
+    Server.new(listener, origin, Dispatcher.new(build, operations, dev_version)).run
   end
 end

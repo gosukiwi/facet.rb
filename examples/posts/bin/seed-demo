@@ -1,38 +1,41 @@
 #!/usr/bin/env ruby
-require "open3"
+# frozen_string_literal: false
 
-abort "Usage: bin/seed-demo NEW_DATABASE" unless ARGV.length == 1
-runtime, status = Open3.capture2("facet", "runtime-path")
-abort "Could not locate the Facet runtime" unless status.success?
+require 'open3'
+
+abort 'Usage: bin/seed-demo NEW_DATABASE' unless ARGV.length == 1
+runtime, status = Open3.capture2('facet', 'runtime-path')
+abort 'Could not locate the Facet runtime' unless status.success?
 $LOAD_PATH.unshift(runtime.strip)
-require "facet/environment"
+require 'facet/environment'
 Facet::Environment.load_file
-require_relative "../application"
+require_relative '../application'
 
-app = File.expand_path("..", __dir__)
+app = File.expand_path('..', __dir__)
 database = File.expand_path(ARGV.first)
 
 begin
   File.open(database, File::CREAT | File::EXCL | File::WRONLY, 0o600) {}
-  ENV["FACET_DATABASE"] = database
-  system({"FACET_ENV_FILE" => nil}, "facet", "migrate", chdir: app, exception: true)
+  ENV['FACET_DATABASE'] = database
+  system({ 'FACET_ENV_FILE' => nil }, 'facet', 'migrate', chdir: app, exception: true)
   operations = Application.operations(app, [])
 
-  email = "demo@example.test"
+  email = 'demo@example.test'
   password = SecureRandom.hex(16)
   account = operations.accounts.signup(email, password)
   abort account.error unless account.error.empty?
   author_id = account.author_id
 
-  draft = operations.posts.create_draft(author_id, "Private writing notes", "Only the demo author can read this draft.")
+  draft = operations.posts.create_draft(author_id, 'Private writing notes', 'Only the demo author can read this draft.')
   abort draft.error unless draft.status == 201
-  public_post = operations.posts.create_draft(author_id, "Welcome to the publishing demo", "Browse the post as a guest or sign in to edit it.")
+  public_post = operations.posts.create_draft(author_id, 'Welcome to the publishing demo',
+                                              'Browse the post as a guest or sign in to edit it.')
   abort public_post.error unless public_post.status == 201
-  published = operations.posts.change_post(public_post.id.to_s, author_id, "publish", "", "")
+  published = operations.posts.change_post(public_post.id.to_s, author_id, 'publish', '', '')
   abort published.error unless published.status == 200
 
   puts "Email: #{email}"
   puts "Password: #{password}"
-rescue StandardError => error
-  abort error.message
+rescue StandardError => e
+  abort e.message
 end

@@ -1,0 +1,18 @@
+#!/usr/bin/env ruby
+require "bundler"
+
+# Print the locked RuboCop dependency closure as gem archive basenames.
+specs = Bundler::LockfileParser.new(File.read(ARGV.fetch(0))).specs.group_by(&:name)
+pending = ["rubocop"]
+seen = {}
+until pending.empty?
+  name = pending.shift
+  next if seen[name]
+
+  candidates = specs.fetch(name)
+  abort "Ambiguous locked gem: #{name}" unless candidates.one?
+  spec = candidates.first
+  seen[name] = true
+  puts "#{spec.name}-#{spec.version}"
+  pending.concat(spec.dependencies.map(&:name))
+end

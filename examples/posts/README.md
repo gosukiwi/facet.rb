@@ -233,6 +233,17 @@ The component tests check the initial title and character count, then use
 browser input to verify independent field counts and component instances. See [component tests](../../README.md#component-tests) to set up
 the browser driver.
 
+## Lint and format Ruby
+
+From the app directory, run `facet lint` to check Ruby or `facet format` to
+safely correct layout. Use `facet format --check` to check layout without
+editing files. Both commands accept paths and use the app's RuboCop configuration
+with stock rules.
+
+When developing from a framework checkout, run `bundle install` at the checkout
+root. From the app directory, use `bundle exec ../../bin/facet lint` and
+`bundle exec ../../bin/facet format`.
+
 ## Seed the example and run checkout checks
 
 Run `bundle install` from the framework checkout, put `facet` on `PATH`,

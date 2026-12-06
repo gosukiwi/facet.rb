@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Facet component tests</title>
+  <!-- stylesheets -->
+  <script>
+    window.facetTestErrors = [];
+    window.addEventListener("error", event => {
+      facetTestErrors.push(event.message || "Could not load " + event.target.src);
+    }, true);
+    window.addEventListener("unhandledrejection", event => {
+      facetTestErrors.push(String(event.reason));
+    });
+    const originalError = console.error.bind(console);
+    console.error = (...args) => {
+      facetTestErrors.push(args.map(String).join(" "));
+      originalError(...args);
+    };
+  </script>
+  <!-- import map -->
+  <script type="module" src="/assets/facet.js"></script>
+</head>
+<body></body>
+</html>

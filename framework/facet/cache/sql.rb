@@ -1,7 +1,10 @@
-require_relative "entry_format"
+# frozen_string_literal: true
+
+require_relative 'entry_format'
 
 module Facet
   module Cache
+    # Shares expiring cache entries across workers through a SQL database.
     class SQLStore
       include EntryFormat
 
@@ -9,17 +12,8 @@ module Facet
       private_constant :MAX_SQL_LIMIT
 
       def initialize(database, dialect:, max_value_bytes: EntryFormat::DEFAULT_MAX_VALUE_BYTES)
-        @now = case dialect
-        when :sqlite
-          "((julianday('now') - 2440587.5) * 86400.0)"
-        when :postgresql
-          "EXTRACT(EPOCH FROM statement_timestamp())::double precision"
-        else
-          raise ArgumentError, "Cache dialect must be :sqlite or :postgresql"
-        end
-        unless max_value_bytes.is_a?(Integer) && max_value_bytes > 0
-          raise ArgumentError, "Cache capacity limits must be positive integers"
-        end
+        @now = database_clock(dialect)
+        validate_capacity(max_value_bytes)
 
         @database = database
         @max_value_bytes = max_value_bytes
@@ -39,12 +33,7 @@ module Facet
         payload = encode(value)
         return false if payload.bytesize > @max_value_bytes
 
-        @database.execute(<<~SQL, [key, payload, ttl])
-          INSERT INTO facet_cache_entries (cache_key, payload, expires_at)
-          VALUES ($1, $2, #{@now} + $3)
-          ON CONFLICT (cache_key) DO UPDATE
-          SET payload = EXCLUDED.payload, expires_at = EXCLUDED.expires_at
-        SQL
+        save([key, payload, ttl])
         true
       end
 
@@ -57,25 +46,48 @@ module Facet
       end
 
       def prune(limit: 1000)
-        unless limit.is_a?(Integer) && limit > 0
-          raise ArgumentError, "Cache prune limit must be a positive integer"
+        unless limit.is_a?(Integer) && limit.positive?
+          raise ArgumentError, 'Cache prune limit must be a positive integer'
         end
 
+        prune_expired([limit, MAX_SQL_LIMIT].min)
+      end
+
+      private
+
+      def prune_expired(limit)
         # Recheck expiry on the target row in case a PostgreSQL writer replaces it.
-        @database.execute(<<~SQL, [[limit, MAX_SQL_LIMIT].min]).length
+        @database.execute(<<~SQL, [limit]).length
           DELETE FROM facet_cache_entries
-          WHERE expires_at <= #{@now}
-            AND cache_key IN (
-              SELECT cache_key FROM facet_cache_entries
-              WHERE expires_at <= #{@now}
-              ORDER BY expires_at, cache_key
-              LIMIT $1
-            )
+          WHERE expires_at <= #{@now} AND cache_key IN (
+            SELECT cache_key FROM facet_cache_entries
+            WHERE expires_at <= #{@now}
+            ORDER BY expires_at, cache_key
+            LIMIT $1
+          )
           RETURNING cache_key
         SQL
       end
 
-      private
+      def save(params)
+        @database.execute(<<~SQL, params)
+          INSERT INTO facet_cache_entries (cache_key, payload, expires_at)
+          VALUES ($1, $2, #{@now} + $3)
+          ON CONFLICT (cache_key) DO UPDATE
+          SET payload = EXCLUDED.payload, expires_at = EXCLUDED.expires_at
+        SQL
+      end
+
+      def database_clock(dialect)
+        case dialect
+        when :sqlite
+          "((julianday('now') - 2440587.5) * 86400.0)"
+        when :postgresql
+          'EXTRACT(EPOCH FROM statement_timestamp())::double precision'
+        else
+          raise ArgumentError, 'Cache dialect must be :sqlite or :postgresql'
+        end
+      end
 
       def text_key(key)
         validate_key(key)

@@ -1,4 +1,7 @@
+# frozen_string_literal: true
+
 module HTTP
+  # Tracks a single request while the worker queues and runs it.
   class ProductionJob
     attr_reader :deadline
 
@@ -12,31 +15,38 @@ module HTTP
     end
 
     def run(build, operations)
-      response = HTTP.dispatch(@head, @body, build, operations, "", Routes, @report)
-      raise TypeError, "Invalid response status" unless response.code.is_a?(Integer) && (100..999).cover?(response.code)
-      raise TypeError, "Invalid response body" unless response.body.is_a?(String)
-      raise TypeError, "Invalid response headers" unless response.type.is_a?(String) && response.location.is_a?(String) && response.set_cookie.is_a?(String) && response.session_cookie.is_a?(String) && response.cache_control.is_a?(String)
-
+      response = Dispatcher.new(build, operations).dispatch(@head, @body, @report)
+      validate_response(response)
       @response = response
       @report&.response_ready
-    rescue StandardError, ScriptError => error
+    rescue StandardError, ScriptError => e
       @response = HTTP.error_response(@head)
       # Keep the reporter on the handler slot so it can wait without stalling the socket loop.
-      @report&.complete(@response.code, error)
+      @report&.complete(@response.code, e)
     end
 
     def deliver(stopping)
       return if @connection.socket.closed?
 
-      @connection.finish(@response, stopping)
+      @connection.finish(@response, close: stopping)
       @connection.write
     end
 
     def reject
       return if @connection.socket.closed?
 
-      @report.route = "rejected" if @report
-      @connection.finish(Response.text("Service unavailable", 503), true)
+      @report.route = 'rejected' if @report
+      @connection.finish(Response.text('Service unavailable', 503), close: true)
+    end
+
+    private
+
+    def validate_response(response)
+      raise TypeError, 'Invalid response status' unless response.code.is_a?(Integer) && (100..999).cover?(response.code)
+      raise TypeError, 'Invalid response body' unless response.body.is_a?(String)
+
+      headers = [response.type, response.location, response.set_cookie, response.session_cookie, response.cache_control]
+      raise TypeError, 'Invalid response headers' unless headers.all? { |header| header.is_a?(String) }
     end
   end
 
@@ -46,30 +56,12 @@ module HTTP
     attr_reader :reader, :connection_limit
 
     def initialize(build, operations_slots)
-      @stopping = false
-      @pending = Queue.new
-      @completed = Queue.new
-      @reader, @writer = IO.pipe
-      @queue = []
-      @active = 0
       @capacity = operations_slots.size
-      @queue_limit = ENV.fetch("FACET_LOCAL_QUEUE_LIMIT").to_i
+      @queue_limit = ENV.fetch('FACET_LOCAL_QUEUE_LIMIT').to_i
       @connection_limit = 128 + @capacity + @queue_limit
-      @queue_timeout = ENV.fetch("FACET_QUEUE_TIMEOUT", "2").to_i
-      @threads = operations_slots.map do |operations|
-        Thread.new(operations) do |slot_operations|
-          loop do
-            job = @pending.pop
-            break if job.nil?
-
-            if job.is_a?(ProductionJob)
-              job.run(build, slot_operations)
-              @completed << job
-              @writer.write_nonblock(".", exception: false)
-            end
-          end
-        end
-      end
+      @queue_timeout = ENV.fetch('FACET_QUEUE_TIMEOUT', '2').to_i
+      initialize_queues
+      @threads = operations_slots.map { |operations| start_slot(build, operations) }
     end
 
     def stopping?
@@ -84,21 +76,17 @@ module HTTP
       now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       advance(now)
       job = ProductionJob.new(connection, head, body, now + @queue_timeout)
-      if stopping?
+      if stopping? || queue_full?
         job.reject
       elsif @queue.empty? && @active < @capacity
         submit(job)
-      elsif @queue.size >= @queue_limit
-        job.reject
       else
         @queue << job
       end
     end
 
     def update(now)
-      if @threads.any? { |thread| !thread.alive? }
-        raise "Facet worker slot exited unexpectedly"
-      end
+      raise 'Facet worker slot exited unexpectedly' if @threads.any? { |thread| !thread.alive? }
 
       advance(now)
     end
@@ -107,34 +95,64 @@ module HTTP
       @reader.read_nonblock(8192, exception: false)
       until @completed.empty?
         job = @completed.pop
-        if job.is_a?(ProductionJob)
-          @active -= 1
-          advance(Process.clock_gettime(Process::CLOCK_MONOTONIC))
-          job.deliver(stopping?)
-        end
+        next unless job.is_a?(ProductionJob)
+
+        @active -= 1
+        advance(Process.clock_gettime(Process::CLOCK_MONOTONIC))
+        job.deliver(stopping?)
       end
     end
 
     def close
       @pending.close
-      @threads.each { |thread| thread.join }
+      @threads.each(&:join)
       @writer.close
       @reader.close
     end
 
     private
 
+    def initialize_queues
+      @stopping = false
+      @pending = Queue.new
+      @completed = Queue.new
+      @reader, @writer = IO.pipe
+      @queue = []
+      @active = 0
+    end
+
+    def start_slot(build, operations)
+      Thread.new(operations) do |slot_operations|
+        loop do
+          job = @pending.pop
+          break if job.nil?
+
+          next unless job.is_a?(ProductionJob)
+
+          job.run(build, slot_operations)
+          notify_complete(job)
+        end
+      end
+    end
+
+    def notify_complete(job)
+      @completed << job
+      @writer.write_nonblock('.', exception: false)
+    end
+
+    def queue_full?
+      return false if @queue.empty? && @active < @capacity
+
+      @queue.size >= @queue_limit
+    end
+
     def advance(now)
       while (job = @queue.first)
-        if stopping? || job.deadline <= now
-          @queue.shift
-          job.reject
-        elsif @active < @capacity
-          @queue.shift
-          submit(job)
-        else
-          break
-        end
+        expired = stopping? || job.deadline <= now
+        break unless expired || @active < @capacity
+
+        @queue.shift
+        expired ? job.reject : submit(job)
       end
     end
 
@@ -144,19 +162,26 @@ module HTTP
     end
   end
 
+  # Receives connections and runs HTTP handlers in a worker process.
   class ProductionWorker
     def self.run(build, operations_slots)
       control = UNIXSocket.for_fd(SocketHandoff::FD)
       control.close_on_exec = true
       pool = ProductionPool.new(build, operations_slots)
-      Signal.trap("TERM") { pool.stop }
-      Signal.trap("INT") { pool.stop }
-      $stdout.sync = true
-      control.write(SocketHandoff::READY)
-      HTTP.serve(control, build, ENV.fetch("FACET_ORIGIN"), operations_slots.first, "", pool)
+      configure_control(control, pool)
+      Server.new(control, ENV.fetch('FACET_ORIGIN'), nil, pool).run
       pool.close
     ensure
       control.close if control && !control.closed?
     end
+
+    def self.configure_control(control, pool)
+      Signal.trap('TERM') { pool.stop }
+      Signal.trap('INT') { pool.stop }
+      $stdout.sync = true
+      control.write(SocketHandoff::READY)
+    end
+
+    private_class_method :configure_control
   end
 end

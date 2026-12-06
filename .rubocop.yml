@@ -1,0 +1,9 @@
+AllCops:
+  TargetRubyVersion: 3.4
+  NewCops: disable
+  Include:
+    - 'framework/**/*.rb'
+  Exclude:
+    - '**/build/**/*'
+    - '**/vendor/**/*'
+    - '**/node_modules/**/*'

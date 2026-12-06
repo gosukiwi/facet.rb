@@ -1,26 +1,32 @@
-require_relative "worker"
+# frozen_string_literal: true
+
+require_relative 'worker'
 
 module Facet
+  # Runs and manages application jobs stored in the configured database.
   module Jobs
     def self.run_command(argv, database_for, handlers_for, operations_for, reporting_for = nil)
-      if argv.first == "worker"
-        run_worker(argv.drop(1), database_for, handlers_for, operations_for, reporting_for)
-      elsif argv[1] == "list"
-        failed_only = argv[2] == "--failed"
-        args = argv.drop(failed_only ? 3 : 2)
-        list(database_for.call(args), failed_only)
-      elsif argv[1] == "prune"
-        prune(database_for.call(argv.drop(2)))
-      else
-        abort "Usage: server jobs list [--failed] or server jobs prune"
+      if argv.first == 'worker'
+        return run_worker(argv.drop(1), database_for, handlers_for, operations_for, reporting_for)
+      end
+
+      case argv[1]
+      when 'list' then list_command(argv, database_for)
+      when 'prune' then prune(database_for.call(argv.drop(2)))
+      else abort 'Usage: server jobs list [--failed] or server jobs prune'
       end
     end
 
+    def self.list_command(argv, database_for)
+      failed_only = argv[2] == '--failed'
+      args = argv.drop(failed_only ? 3 : 2)
+      list(database_for.call(args), failed_only)
+    end
+    private_class_method :list_command
+
     def self.seconds(key, default_value)
       value = Float(ENV.fetch(key, default_value))
-      if !value.finite? || value <= 0 || value > 9_000_000_000_000_000
-        raise ArgumentError
-      end
+      raise ArgumentError if !value.finite? || value <= 0 || value > 9_000_000_000_000_000
 
       value
     rescue ArgumentError
@@ -28,30 +34,51 @@ module Facet
     end
 
     def self.run_worker(args, database_for, handlers_for, operations_for, reporting_for)
-      phase = "startup"
+      phase = 'startup'
       Reporting.configure(reporting_for.call) if reporting_for
       reporting = Reporting.config
-      database = database_for.call(args)
-      abort "SQL jobs require a database connection" unless database
-      handlers = handlers_for.call
-      operations = operations_for.call(args)
-      poll = seconds("FACET_JOBS_POLL_SECONDS", "1")
-      lease = seconds("FACET_JOBS_LEASE_SECONDS", "60")
-      renewal = seconds("FACET_JOBS_RENEW_SECONDS", "15")
-      abort "FACET_JOBS_RENEW_SECONDS must be less than FACET_JOBS_LEASE_SECONDS" if renewal >= lease
-
-      worker = Worker.new(Store.new(database), handlers, operations, poll_seconds: poll, lease_seconds: lease, renew_seconds: renewal)
-      Signal.trap("TERM") { worker.stop }
-      Signal.trap("INT") { worker.stop }
-      phase = "run"
+      worker = build_worker(args, database_for, handlers_for, operations_for)
+      trap_signals(worker)
+      phase = 'run'
       worker.run
-    rescue StandardError, ScriptError => error
-      fields = {"phase" => phase, "exception_class" => Reporting.exception_class(error)}
-      reporting ||= Reporting::Config.new
-      reporting.emit(:error, "worker_error", fields)
-      reporting.report(error, fields.merge("event" => "worker_error"))
+    rescue StandardError, ScriptError => e
+      report_worker_error(phase, reporting, e)
       exit 1
     end
+
+    def self.build_worker(args, database_for, handlers_for, operations_for)
+      database = database_for.call(args)
+      abort 'SQL jobs require a database connection' unless database
+
+      handlers = handlers_for.call
+      operations = operations_for.call(args)
+      Worker.new(Store.new(database), handlers, operations, worker_timing)
+    end
+    private_class_method :build_worker
+
+    def self.worker_timing
+      poll = seconds('FACET_JOBS_POLL_SECONDS', '1')
+      lease = seconds('FACET_JOBS_LEASE_SECONDS', '60')
+      renewal = seconds('FACET_JOBS_RENEW_SECONDS', '15')
+      abort 'FACET_JOBS_RENEW_SECONDS must be less than FACET_JOBS_LEASE_SECONDS' if renewal >= lease
+
+      { poll_seconds: poll, lease_seconds: lease, renew_seconds: renewal }
+    end
+    private_class_method :worker_timing
+
+    def self.trap_signals(worker)
+      Signal.trap('TERM') { worker.stop }
+      Signal.trap('INT') { worker.stop }
+    end
+    private_class_method :trap_signals
+
+    def self.report_worker_error(phase, reporting, error)
+      fields = { 'phase' => phase, 'exception_class' => Reporting.exception_class(error) }
+      reporting ||= Reporting::Config.new
+      reporting.emit(:error, 'worker_error', fields)
+      reporting.report(error, fields.merge('event' => 'worker_error'))
+    end
+    private_class_method :report_worker_error
 
     def self.list(database, failed_only)
       summaries = Store.new(database).list(failed_only: failed_only, limit: 50)
@@ -59,17 +86,21 @@ module Facet
     end
 
     def self.prune(database)
-      success_retention = (seconds("FACET_JOBS_SUCCESS_RETENTION_SECONDS", "86400") * 1_000).ceil
-      failure_retention = (seconds("FACET_JOBS_FAILURE_RETENTION_SECONDS", "604800") * 1_000).ceil
-      store = Store.new(database)
-      now = Jobs.now
+      success_retention = (seconds('FACET_JOBS_SUCCESS_RETENTION_SECONDS', '86400') * 1_000).ceil
+      failure_retention = (seconds('FACET_JOBS_FAILURE_RETENTION_SECONDS', '604800') * 1_000).ceil
+      pruned = prune_batches(Store.new(database), Jobs.now, success_retention, failure_retention)
+      puts JSON.generate({ 'pruned' => pruned })
+    end
+
+    def self.prune_batches(store, now, success_retention, failure_retention)
       pruned = 0
       loop do
         count = store.prune(now: now, succeeded_ms: success_retention, failed_ms: failure_retention, batch_size: 500)
         pruned += count
         break if count < 500
       end
-      puts JSON.generate({"pruned" => pruned})
+      pruned
     end
+    private_class_method :prune_batches
   end
 end

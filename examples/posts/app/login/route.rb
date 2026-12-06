@@ -1,13 +1,22 @@
+# frozen_string_literal: true
+
+# Authenticates authors and starts sessions.
 module LoginRoute
   def self.post(request)
-    email = request.form.fetch("email", "")
-    result = request.operations.accounts.login(email, request.form.fetch("password", ""))
-    if result.error.empty?
-      request.session.regenerate
-      request.session["author_id"] = result.author_id
-      return Response.redirect("/account")
-    end
+    form = request.form
+    email = form.fetch('email', '')
+    result = request.operations.accounts.login(email, form.fetch('password', ''))
+    return invalid_credentials(request, email, result.error) unless result.error.empty?
 
-    Response.html(RootLayout.render(AccountForm.render("/login", "Sign in", "current-password", email, result.error), request), 422)
+    session = request.session
+    session.regenerate
+    session['author_id'] = result.author_id
+    Response.redirect('/account')
   end
+
+  def self.invalid_credentials(request, email, error)
+    form = AccountForm.render('/login', 'Sign in', 'current-password', email, error)
+    Response.html(RootLayout.render(form, request), 422)
+  end
+  private_class_method :invalid_credentials
 end

@@ -111,12 +111,14 @@ class BuildTest < Minitest::Test
       source = File.join(root, "#{name}.browser.rb")
       File.write(source, "class Badge; end")
       component = Facet::BrowserComponent.new(name, source, "Badge")
-      build = Facet::Build.new(root, {"SPINEL_DIR" => root, "WASI_SDK" => root})
+      toolchain = Facet::BuildToolchain.new(root, {"SPINEL_DIR" => root, "WASI_SDK" => root})
+      cache = File.join(root, "cache")
+      build = Facet::BuildBrowser.new(toolchain, root, [], cache: cache)
       host = File.expand_path("../framework/browser/host.c", __dir__)
       generated_c = "first"
       links = 0
       link_fails = false
-      build.define_singleton_method(:command) do |program, *args|
+      toolchain.define_singleton_method(:command) do |program, *args|
         case File.basename(program)
         when "spinel"
           File.write(args.last, generated_c)
@@ -127,29 +129,28 @@ class BuildTest < Minitest::Test
           raise "Link failed" if link_fails
         end
       end
-      cache = File.join(root, "cache")
       wasm = File.join(root, "assets/client/#{name}.wasm")
-      build.send(:compile_client, root, component, [], host, cache)
+      build.compile_component(component, host)
       File.unlink(wasm)
-      build.send(:compile_client, root, component, [], host, cache)
+      build.compile_component(component, host)
       assert_equal 1, links
       assert_equal "first", File.read(wasm)
       generated_c = "second"
       link_fails = true
-      assert_raises(RuntimeError) { build.send(:compile_client, root, component, [], host, cache) }
+      assert_raises(RuntimeError) { build.compile_component(component, host) }
       link_fails = false
       generated_c = "first"
-      build.send(:compile_client, root, component, [], host, cache)
+      build.compile_component(component, host)
       assert_equal 2, links
       assert_equal "first", File.read(wasm)
 
       generated_c = "second"
-      build.send(:compile_client, root, component, [], host, cache)
+      build.compile_component(component, host)
       assert_equal 3, links
       assert_equal "second", File.read(wasm)
 
       generated_c = "first"
-      build.send(:compile_client, root, component, [], host, cache)
+      build.compile_component(component, host)
       assert_equal 4, links
       assert_equal "first", File.read(wasm)
     end

@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")/.."
+
+check_ruby() {
+  launcher=$1
+  shift
+  bundle exec "$launcher" format --check "$@" || result=1
+  bundle exec "$launcher" lint "$@" || result=1
+}
+
+result=0
+printf '\nFramework\n'
+check_ruby bin/facet framework
+(
+  cd examples/posts || exit 1
+  printf '\nPosts example\n'
+  check_ruby ../../bin/facet
+  exit "$result"
+) || result=1
+exit "$result"

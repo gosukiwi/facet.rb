@@ -1,9 +1,12 @@
+# frozen_string_literal: true
+
 module HTTP
+  # Transfers accepted socket descriptors to worker processes.
   module SocketHandoff
     FD = 3
-    READY = "R"
+    READY = 'R'
 
-    if RUBY_ENGINE == "spinel"
+    if RUBY_ENGINE == 'spinel'
       # A one-byte message transfers ownership of one accepted socket. The
       # supervisor closes its copy after sendmsg has accepted the message.
       ffi_source <<~C
@@ -107,7 +110,7 @@ module HTTP
         }
       C
       ffi_func :facet_prepare_handoff_channel, [:int], :int
-      ffi_func :facet_send_client_socket, [:int, :int], :int
+      ffi_func :facet_send_client_socket, %i[int int], :int
       ffi_func :facet_receive_client_socket, [:int], :int
     end
   end
