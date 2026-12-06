@@ -63,6 +63,21 @@ module HealthRoute
 end
 ```
 
+Use `Facet.path` to build a URL from a known route pattern. The pattern and
+`params:` hash must be literal at the call site; Facet checks during the build
+that the pattern exists and the parameter names match its dynamic segments.
+Segment values can be computed at runtime. Values are converted to strings and
+URI-component encoded, so slashes and spaces stay inside one segment; empty,
+`.` and `..` values raise `ArgumentError`. The optional `query:` hash is encoded
+with form encoding (`+` for spaces):
+
+```ruby
+Facet.path("/posts/[id]", params: { id: post.id }, query: { tab: "comments" })
+```
+
+This API works in server views and route handlers. Invalid or dynamic patterns,
+nonliteral `params:` hashes, and mismatched parameter names are build errors.
+
 Facet passes the app's operations object and route parameters to handlers. POST,
 PUT, PATCH, and DELETE handlers also receive URL-encoded form data separately
 from path parameters. PUT and PATCH require an explicit Content-Length and
