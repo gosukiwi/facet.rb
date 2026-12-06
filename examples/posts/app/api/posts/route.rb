@@ -1,7 +1,15 @@
 # frozen_string_literal: true
 
+require_relative '../../post_sign_in'
+
 # Handles API requests to list and create posts.
 module PostsRoute
+  SETTINGS = { middleware: { require_sign_in: :post } }.freeze
+
+  def self.require_sign_in(request)
+    PostsSignIn.call(request, json: true)
+  end
+
   def self.get(request)
     posts = request.operations.posts.list_posts.map do |post|
       { 'id' => post.id, 'title' => post.title, 'body' => post.body }
