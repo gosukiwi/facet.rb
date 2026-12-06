@@ -9,13 +9,14 @@ require 'timeout'
 require_relative 'disposable_database'
 require 'sqlite3'
 require_relative '../../../framework/test_web_driver'
+require_relative 'support/posts_http_server'
+require_relative 'support/posts_http_mail'
+require_relative 'support/posts_http_browser'
 
 class PostsHTTPTest < Minitest::Test
-  include DisposableDatabase
-
-  APP = File.expand_path('..', __dir__)
-  SERVER = File.join(APP, 'build/server')
-  MAIL_FROM = 'posts@example.org'.freeze
+  include PostsHTTPServer
+  include PostsHTTPMail
+  include PostsHTTPBrowser
 
   def test_production_requires_an_explicit_bind_address
     skip 'Build the posts app first' unless File.executable?(SERVER)
@@ -453,161 +454,5 @@ class PostsHTTPTest < Minitest::Test
       driver&.close
       stop_server(verify: false)
     end
-  end
-
-  private
-
-  def assert_default_metadata(html)
-    head = html[%r{<head>(.*?)</head>}m, 1]
-    assert_equal 1, head.scan(/<title>/).length
-    assert_includes head, '<title>Facet.rb Posts</title>'
-    refute_match(/<meta (?:name="description"|property="og:)/, head)
-  end
-
-  def query(database, sql)
-    return PG.connect(database) { |connection| connection.exec(sql).values } if ENV['FACET_TEST_PG_URL']
-
-    db = SQLite3::Database.new(database)
-    db.busy_timeout = 1_000
-    db.execute(sql).map { |row| row.map(&:to_s) }
-  ensure
-    db&.close
-  end
-
-  def queued_welcome
-    rows = query(@database, 'SELECT name, status, attempt, arguments_json FROM facet_jobs')
-    assert_equal 1, rows.length
-    name, status, attempt, arguments = rows.first
-    assert_equal ['authors.welcome', 'queued', '0'], [name, status, attempt]
-    JSON.parse(arguments)
-  end
-
-  def wait_for_welcome_delivery(attempt)
-    Timeout.timeout(6) do
-      sleep(0.05) until query(@database, 'SELECT status, attempt FROM facet_jobs') == [['succeeded', attempt.to_s]]
-    end
-  end
-
-  def with_welcome_worker(env, *args)
-    env = { 'FACET_WORKER' => nil, 'FACET_JOBS_POLL_SECONDS' => '0.05' }.merge(env)
-    Open3.popen2e(env, SERVER, 'worker', *args) do |input, output, worker|
-      input.close
-      begin
-        yield
-      rescue Timeout::Error
-        details = output.read_nonblock(4096, exception: false)
-        rows = query(@database, 'SELECT status, attempt, last_error FROM facet_jobs')
-        flunk "Welcome worker timed out. Jobs: #{rows.inspect}. Output: #{details if details.is_a?(String)}"
-      ensure
-        if worker.alive?
-          Process.kill('TERM', worker.pid)
-          unless worker.join(3)
-            Process.kill('KILL', worker.pid)
-            worker.join
-          end
-        end
-      end
-    end
-  end
-
-  def receive_welcome(relay, recipient, result)
-    socket = relay.accept
-    socket.write("220 Posts SMTP test\r\n")
-    [
-      ['EHLO ', '250 localhost'],
-      ["MAIL FROM:<#{MAIL_FROM}>\r\n", '250 Sender OK'],
-      ["RCPT TO:<#{recipient}>\r\n", '250 Recipient OK'],
-      ["DATA\r\n", '354 Send message']
-    ].each do |command, reply|
-      assert socket.gets&.start_with?(command), "Expected SMTP command #{command.chomp}"
-      socket.write("#{reply}\r\n")
-    end
-    message = +''
-    while (line = socket.gets) != ".\r\n"
-      raise EOFError, 'SMTP connection closed before the end of DATA' unless line
-
-      message << line
-    end
-    socket.write("#{result}\r\n")
-    socket.write("221 Goodbye\r\n") if socket.gets == "QUIT\r\n"
-    message
-  ensure
-    socket&.close
-  end
-
-  def browser_wait(driver, condition, *args)
-    driver.evaluate(<<~JS, *args, async: true)
-      const args = arguments;
-      const done = args[args.length - 1];
-      const deadline = Date.now() + 5000;
-      function poll() {
-        if ((function() { return #{condition}; }).apply(null, args)) return done(true);
-        if (Date.now() >= deadline) return done(false);
-        setTimeout(poll, 25);
-      }
-      poll();
-    JS
-  end
-
-  def migrate_database
-    command = ENV['FACET_TEST_PG_URL'] ? 'facet' : SERVER
-    output, status = Open3.capture2e({ 'FACET_DATABASE' => @database }, command, 'migrate', chdir: APP)
-    assert status.success?, output
-  end
-
-  def start_server(loopback: false, mail: {}, environment: 'production')
-    @production_server = environment == 'production'
-    @port = TCPServer.open('127.0.0.1', 0) { |socket| socket.addr[1] }
-    @origin = loopback || !@production_server ? "http://127.0.0.1:#{@port}" : 'https://authors.example'
-    env = { 'FACET_ENV' => environment, 'FACET_WORKER' => nil, 'FACET_BIND' => '127.0.0.1', 'FACET_PORT' => @port.to_s,
-            'FACET_ORIGIN' => @origin, 'FACET_DATABASE' => @database, 'POSTS_MAIL_MODE' => nil }.merge(mail)
-    args = @production_server ? [] : [@port.to_s]
-    @server = IO.popen([env, [SERVER, SERVER], *args], err: %i[child out])
-    startup = @production_server ? "Facet.rb at #{@origin} (4 workers)" : "Facet.rb at #{@origin}"
-    assert_equal startup, Timeout.timeout(10) { @server.gets&.chomp }
-  end
-
-  def stop_server(verify: true)
-    server = @server
-    return unless server
-
-    @server = nil
-    begin
-      Process.kill('TERM', server.pid)
-    rescue Errno::ESRCH
-      # A failed startup can exit before cleanup signals the server.
-    end
-    logs = server.read
-    return unless verify && @production_server
-
-    refute_empty logs
-    requests = logs.lines.map { |line| JSON.parse(line) }.select { |event| event['event'] == 'request' }
-    refute_empty requests
-    assert(requests.all? { |event| event['status'].is_a?(Integer) && (100..599).cover?(event['status']) })
-    refute_match(%r{log-secret|example\.org|correct(?: |\+)horse|password=|session=|postgres(?:ql)?://}i, logs)
-    requests
-  ensure
-    server&.close
-  end
-
-  def get(path, cookie = '', accept: '')
-    Net::HTTP.start('127.0.0.1', @port) do |http|
-      http.response_body_encoding = Encoding::UTF_8
-      http.get(path, { 'Cookie' => cookie, 'Host' => @origin.split('://', 2).last, 'Accept' => accept })
-    end
-  end
-
-  def authenticate(path, email, password, cookie = '')
-    post(path, { 'email' => email, 'password' => password }, cookie)
-  end
-
-  def post(path, fields, cookie, origin = @origin)
-    uri = URI(@origin + path)
-    request = Net::HTTP::Post.new(uri)
-    request['Host'] = @origin.split('://', 2).last
-    request['Origin'] = origin
-    request['Cookie'] = cookie
-    request.set_form_data(fields)
-    Net::HTTP.start('127.0.0.1', @port) { |http| http.request(request) }
   end
 end
