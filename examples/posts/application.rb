@@ -10,6 +10,7 @@ require_relative 'operations/posts'
 require_relative 'repositories/accounts'
 require_relative 'operations/accounts'
 require_relative 'repositories/sessions'
+require_relative 'repositories/rate_limits'
 
 POSTS_ENVIRONMENT = Facet::Environment.new
 
@@ -31,5 +32,6 @@ Application = Facet::Application.new(
       posts: PostOperations.new(PostsRepository.new(database))
     )
   },
-  session: ->(services) { Facet::SessionConfig.new(PostsSessionStore.new(services.database), 14 * 24 * 60 * 60) }
+  session: ->(services) { Facet::SessionConfig.new(PostsSessionStore.new(services.database), 14 * 24 * 60 * 60) },
+  rate_limit_store: ->(services) { PostsRateLimitStore.new(services.database) }
 )

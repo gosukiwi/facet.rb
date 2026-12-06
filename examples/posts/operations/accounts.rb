@@ -16,6 +16,10 @@ end
 
 # Registers and authenticates authors.
 class AccountOperations
+  def self.normalize_email(email)
+    email.strip.downcase
+  end
+
   def initialize(repository, jobs: nil, mailer: nil)
     @repository = repository
     @jobs = jobs
@@ -24,7 +28,7 @@ class AccountOperations
 
   def signup(email, password)
     send_welcome = @jobs && @mailer
-    email = email.strip.downcase
+    email = self.class.normalize_email(email)
     error = signup_error(email, password, send_welcome)
     return AuthenticationResult.new('', error) if error
 
@@ -48,7 +52,7 @@ class AccountOperations
   end
 
   def login(email, password)
-    row = @repository.credentials(email.strip.downcase)
+    row = @repository.credentials(self.class.normalize_email(email))
     if row.nil? || password.bytesize > 1024 || !OpenSSL.fixed_length_secure_compare(
       password_hash(password, row[1].to_s), row[2].to_s
     )

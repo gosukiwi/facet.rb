@@ -23,6 +23,13 @@ Start with a fresh database. Older prototype posts have no author IDs. Edit `.en
 to choose a different database, or export `FACET_DATABASE` to override it.
 Use the same `FACET_ENV_FILE` in terminals running the server and worker.
 
+Login accepts five POST attempts per normalized email address in a 60-second
+window, including successful attempts. Email addresses are trimmed and folded
+to lowercase, then hashed for the shared rate-limit store; blank and missing
+addresses share a limit. Further attempts receive HTTP 429 with `Retry-After`.
+GET requests and signup are unaffected. Run `facet migrate` before starting an
+upgraded release so migration `006` creates the shared rate-limit table.
+
 ## Run in a container
 
 From the repository root, build the Linux amd64 image from source. It contains

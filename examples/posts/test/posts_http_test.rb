@@ -23,6 +23,25 @@ class PostsHTTPTest < Minitest::Test
 end
 
 class PostsHTTPAccountsTest < PostsHTTPTest
+  def test_login_rate_limit_shares_normalized_email_keys
+    skip 'Build the posts app first' unless File.executable?(SERVER)
+    with_running_posts_server do
+      assert_equal '303', authenticate('/signup', 'author@example.org', 'correct horse').code
+      assert_equal '200', get('/login').code
+      assert_equal '303', authenticate('/login', ' AUTHOR@example.org ', 'correct horse').code
+      4.times { assert_equal '422', authenticate('/login', 'author@example.org', 'wrong').code }
+      denied = authenticate('/login', 'Author@Example.org', 'correct horse')
+      assert_equal '429', denied.code
+      assert_operator denied.fetch('Retry-After').to_i, :>, 0
+      assert_equal 'no-store', denied.fetch('Cache-Control')
+      assert_equal '200', get('/login').code
+      assert_equal '422', authenticate('/login', 'other@example.org', 'wrong').code
+      3.times { assert_equal '422', post('/login', {}, '').code }
+      2.times { assert_equal '422', authenticate('/login', '  ', 'wrong').code }
+      assert_equal '429', post('/login', {}, '').code
+    end
+  end
+
   def test_production_requires_an_explicit_bind_address
     skip 'Build the posts app first' unless File.executable?(SERVER)
     TCPServer.open('127.0.0.1', 0) do |reserved|
