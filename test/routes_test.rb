@@ -15,7 +15,7 @@ class RoutesTest < Minitest::Test
       def self.run(_build, _port, operations, _dev_version = nil)
         method, path, form, accept = JSON.parse(ENV.fetch("ROUTE_REQUEST"))
         response = Routes.dispatch(method, path, form, operations, accept)
-        puts JSON.generate([response.code, response.type, response.body, response.location, response.session_cookie])
+        puts JSON.generate([response.code, response.type, response.body, response.location, response.session_cookie, response.cache_control])
       end
     end
 
@@ -33,6 +33,40 @@ class RoutesTest < Minitest::Test
 
   def teardown
     FileUtils.remove_entry(@root)
+  end
+
+  def test_not_found_view_wraps_unmatched_and_nil_pages_and_respects_json
+    write("app/not-found.rbx", <<~RBX)
+      module MissingView
+        def self.render
+          <p>Recovery</p>
+        end
+      end
+    RBX
+    layout("app/layout.rbx", "RootLayout", "main")
+    write("app/page.rbx", <<~RBX)
+      module HomePage
+        def self.render(_operations, _params)
+          nil
+        end
+      end
+    RBX
+    write("app/opt/route.rb", <<~RUBY)
+      module OptRoute
+        def self.get(_operations, _params, request)
+          request.not_found.no_store
+        end
+      end
+    RUBY
+    build!
+    opted = dispatch("GET", "/opt")
+    assert_equal [404, "text/html; charset=utf-8", "<!doctype html>\n<main><p>Recovery</p></main>"], opted.take(3)
+    assert_equal "no-store", opted.last
+    assert_equal [404, "text/plain; charset=utf-8", "Not found"], dispatch("GET", "/opt", accept: "application/json").take(3)
+    ["/missing", "/"].each do |path|
+      assert_equal [404, "text/html; charset=utf-8", "<!doctype html>\n<main><p>Recovery</p></main>"], dispatch("GET", path).take(3)
+      assert_equal [404, "text/plain; charset=utf-8", "Not found"], dispatch("GET", path, accept: "application/json").take(3)
+    end
   end
 
   def test_layout_embeds_the_recorded_import_map_before_the_module_script
@@ -351,8 +385,8 @@ class RoutesTest < Minitest::Test
 
     build!
 
-    assert_equal [200, "text/plain; charset=utf-8", "search endpoint", "", ""], dispatch("GET", "/items/search")
-    assert_equal [200, "text/plain; charset=utf-8", "search endpoint", "", ""], dispatch("GET", "/items/%73earch")
+    assert_equal [200, "text/plain; charset=utf-8", "search endpoint", "", "", ""], dispatch("GET", "/items/search")
+    assert_equal [200, "text/plain; charset=utf-8", "search endpoint", "", "", ""], dispatch("GET", "/items/%73earch")
     assert_equal 404, dispatch("GET", "/missing").first
   end
 
@@ -457,7 +491,7 @@ class RoutesTest < Minitest::Test
     build!
 
     assert_equal "<!doctype html>\n<p>42</p>", dispatch("GET", "/items/42")[2]
-    assert_equal [303, "text/plain; charset=utf-8", "", "/items/42/details", ""],
+    assert_equal [303, "text/plain; charset=utf-8", "", "/items/42/details", "", ""],
                  dispatch("POST", "/items/42", {"tab" => "details"})
   end
 

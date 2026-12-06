@@ -47,6 +47,10 @@ class Request
     @session ? @session.commit(response) : response
   end
 
+  def not_found
+    Routes.not_found(@accept)
+  end
+
   def accepts_json?
     @accept.split(",").any? do |entry|
       parts = entry.split(";").map { |part| part.strip.downcase }

@@ -23,6 +23,11 @@ class BuildRoutes
       @views.compile(source)
       [path, module_name(source)]
     end
+    not_found = File.join(@app, "not-found.rbx")
+    if File.file?(not_found)
+      @views.compile(not_found)
+      views["not-found.rbx"] = module_name(not_found)
+    end
     @views.write_stylesheets
     endpoints = Dir.glob("**/route.rb", base: @app)
     app = Pathname.new(@root).relative_path_from(Pathname.new(@build).realpath).to_s
@@ -36,7 +41,7 @@ class BuildRoutes
       directory = File.dirname(path)
       _, params = match(directory)
       body = ["content = #{views.fetch(path)}.render(operations, form.merge(#{params}))",
-              'return Response.text("Not found", 404) if content.nil?']
+              'return not_found(accept) if content.nil?']
       layouts(directory).each do |layout|
         body << "content = #{views.fetch(layout)}.render(content)" if views.key?(layout)
       end
@@ -81,7 +86,16 @@ class BuildRoutes
       route_lines.concat(body.map { |line| "      #{line}" })
       route_lines << "    end"
     end
-    route_lines.concat(['    Response.text("Not found", 404)', "  end", "end", ""])
+    route_lines.concat(['    not_found(accept)', "  end", "", "  def self.not_found(accept)"])
+    if views.key?("not-found.rbx")
+      route_lines << '    return Response.text("Not found", 404) if Request.new(accept).accepts_json?'
+      route_lines << "    content = #{views.fetch('not-found.rbx')}.render"
+      route_lines << "    content = #{views.fetch('layout.rbx')}.render(content)" if views.key?("layout.rbx")
+      route_lines << "    Response.html(content, 404)"
+    else
+      route_lines << '    Response.text("Not found", 404)'
+    end
+    route_lines.concat(["  end", "end", ""])
 
     executable = @dev_version ? '""' : "HTTP::Production.executable_path($PROGRAM_NAME)"
     runtime = @dev_version ? @runtime.dump : "File.dirname(EXECUTABLE)"
