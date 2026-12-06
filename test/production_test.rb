@@ -39,6 +39,118 @@ class ProductionTest < Minitest::Test
     end
   end
 
+  def test_compiled_response_like_objects_serialize_and_reload
+    skip "Set SPINEL_DIR for the compiled response test" unless ENV["SPINEL_DIR"]
+
+    Dir.mktmpdir("facet-response-like") do |app|
+      write_app(app)
+      FileUtils.mkdir_p(File.join(app, "app", "custom"))
+      File.write(File.join(app, "app", "custom", "route.rb"), <<~'RUBY')
+        class CustomResponse
+          attr_reader :code, :type, :body, :location, :set_cookie, :cache_control, :session_cookie
+          def initialize
+            @code = 200
+            @type = "text/html"
+            @body = "<p>Custom</p>"
+            @location = ""
+            @set_cookie = "theme=dark"
+            @cache_control = "no-store"
+            @session_cookie = ""
+          end
+        end
+        module CustomRoute
+          def self.get(_directory, params)
+            response = CustomResponse.new
+            params["reload"] == "1" ? HTTP.with_live_reload(response, "abc") : response
+          end
+        end
+      RUBY
+      Facet::Build.new(app).run
+      with_server(app, File.join(app, "build"), workers: "1", shutdown_timeout: "2") do |_pid, port|
+        ["/custom", "/custom?reload=1"].each do |path|
+          client = request(port, path)
+          status, body, headers = response_with_headers(client)
+          assert_equal 200, status
+          assert_includes body, "<p>Custom</p>"
+          assert_includes body, "/__facet/version" if path.include?("reload")
+          assert_equal "theme=dark", headers.fetch("set-cookie")
+          assert_equal "no-store", headers.fetch("cache-control")
+          refute headers.key?("vary")
+          client.close
+        end
+      end
+    end
+  end
+
+  def test_compiled_custom_error_view_in_both_server_modes
+    skip "Set SPINEL_DIR for the compiled error view test" unless ENV["SPINEL_DIR"]
+
+    Dir.mktmpdir("facet-error-view") do |app|
+      write_app(app)
+      write_reporting_routes(app)
+      File.write(File.join(app, "app/error.rbx"), <<~'RBX')
+        module ErrorView
+          def self.render
+            raise "private-view-error" if File.exist?(File.join(ENV.fetch("FIXTURE_DIRECTORY"), "break-error-view"))
+            <html><body>Standalone recovery</body></html>
+          end
+        end
+      RBX
+      File.write(File.join(app, "app/layout.rbx"), <<~'RBX')
+        module RootLayout
+          def self.render(_content)
+            raise "private-layout-error"
+          end
+        end
+      RBX
+      FileUtils.mkdir_p(File.join(app, "app/page"))
+      File.write(File.join(app, "app/page/page.rbx"), <<~'RBX')
+        module FixturePage
+          def self.render(_operations, _params)
+            <p>Page</p>
+          end
+        end
+      RBX
+      Facet::Build.new(app).run
+      build = File.join(app, "build")
+      check = ->(port, connection) do
+        ["/items/exception", "/page"].each do |path|
+          client = request(port, path)
+          status, body, headers = response_with_headers(client)
+          assert_equal [500, "<!doctype html>\n<html><body>Standalone recovery</body></html>"], [status, body]
+          assert_equal "text/html; charset=utf-8", headers.fetch("content-type")
+          client.close
+        end
+        client = TCPSocket.new(HOST, port)
+        client.write("GET /items/exception HTTP/1.1\r\nHost: #{HOST}:#{port}\r\nAccept: application/json\r\n\r\n")
+        status, body, headers = response_with_headers(client)
+        assert_equal [500, "Internal server error", connection], [status, body, headers.fetch("connection")]
+        client.close
+        File.write(File.join(app, "break-error-view"), "")
+        client = request(port, "/items/exception")
+        assert_equal [500, "Internal server error"], response(client)
+        client.close
+        File.unlink(File.join(app, "break-error-view"))
+        log = File.read(File.join(app, "server.log"))
+        reports = log.lines.filter_map { |line| JSON.parse(line) if line.start_with?("{") }.select { |record| record["event"] == "fixture_report" }
+        assert_equal %w[ArgumentError RuntimeError ArgumentError ArgumentError], reports.last(4).map { |record| record.fetch("exception_class") }
+        refute_includes log, "private-view-error"
+      end
+      with_server(app, build, workers: "1", shutdown_timeout: "2") { |_pid, port| check.call(port, "keep-alive") }
+      log = File.join(app, "server.log")
+      pid = Process.spawn({"FACET_ENV" => "development", "FIXTURE_DIRECTORY" => app}, File.join(build, "server"), "0", out: log, err: [:child, :out])
+      begin
+        Timeout.timeout(10) do
+          port = nil
+          wait_until { port = File.read(log)[/^Facet\.rb at http:\/\/127\.0\.0\.1:(\d+)$/, 1] }
+          check.call(port.to_i, "close")
+        end
+      ensure
+        stop_server(pid)
+      end
+    end
+  end
+
   def test_compiled_reporter_can_wait_while_another_handler_responds
     skip "Set SPINEL_DIR for the compiled reporting test" unless ENV["SPINEL_DIR"]
 

@@ -59,6 +59,27 @@ RBX compilation produces server source and an optional browser component
 descriptor. The descriptor carries the generated Ruby path, component name,
 and render owner directly to the WASM entry generator.
 
+## Not-found view
+
+An optional root `app/not-found.rbx` defines a named module with a zero-argument
+`self.render`. Facet renders it inside the root layout, when present, with status
+404 for unmatched routes and pages that return nil. A handler can return
+`request.not_found` and chain response methods such as `.no_store`. Requests
+accepting JSON and apps without the view receive the plain-text `Not found` 404.
+When the view is configured, both representations include `Vary: Accept` so
+caches distinguish them. Explicit responses and missing assets keep their own
+behavior.
+
+## Error view
+
+An optional root `app/error.rbx` defines a named module with a zero-argument
+`self.render` that returns a complete HTML document. Facet renders it with
+status 500 when a request raises an unexpected exception, without applying any
+layout. Requests accepting JSON, apps without the view, and failures while
+rendering the view receive the plain-text `Internal server error` response.
+The original exception is reported as usual; it is not passed to the view.
+Explicit responses and HTTP protocol errors keep their own behavior.
+
 ## Application declaration
 
 Declare `Application = Facet::Application.new(...)` in `application.rb`. Supply

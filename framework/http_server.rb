@@ -106,7 +106,7 @@ module HTTP
       # Production handlers contain route errors in their own thread.
       raise if @pool
 
-      finish(Response.text("Internal server error", 500), true, error)
+      finish(HTTP.error_response(head), true, error)
     end
 
     def queue(response, keep_alive, method)

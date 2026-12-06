@@ -73,6 +73,21 @@ class HTTPTest < Minitest::Test
     assert_includes output, "Cache-Control: no-store\r\n"
   end
 
+  def test_response_like_objects_serialize_and_support_live_reload
+    response = Struct.new(:code, :type, :body, :location, :set_cookie, :cache_control, :session_cookie)
+      .new(422, "text/html", "<p>Invalid</p>", "/next", "theme=dark", "no-store", "session=abc")
+
+    head = HTTP.response_head(response, false)
+    refute_includes head, "Vary: Accept"
+    assert_includes head, "Set-Cookie: theme=dark\r\n"
+    page = HTTP.with_live_reload(response, "abc")
+    assert_instance_of Response, page
+    assert_equal 422, page.code
+    assert_includes page.body, "/__facet/version"
+    assert_includes HTTP.response_head(page, false), "Set-Cookie: session=abc\r\n"
+    refute_includes HTTP.response_head(page, false), "Vary: Accept"
+  end
+
   def test_private_response_keeps_no_store_after_live_reload
     response = Response.new(200, "text/html", "<main>Draft</main>").no_store
     socket = StringIO.new

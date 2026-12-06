@@ -35,6 +35,17 @@ module HTTP
     input.empty? ? nil : Response.text("Bad request", 400)
   end
 
+  def self.error_response(head, routes = Routes)
+    fallback = Response.text("Internal server error", 500)
+    return fallback if head.nil? || Request.new(head.headers.fetch("accept", "")).accepts_json?
+    return fallback unless routes.respond_to?(:error_view)
+
+    content = routes.error_view
+    content ? Response.html(content, 500) : fallback
+  rescue StandardError, ScriptError
+    fallback
+  end
+
   def self.dispatch(head, body, build, operations, dev_version, routes = Routes, report = nil)
     method = head.method
     path, query = head.target.split("?", 2)
@@ -101,7 +112,7 @@ module HTTP
 
     script = "<script>setInterval(async()=>{try{const r=await fetch('/__facet/version',{cache:'no-store'});if(r.ok && await r.text()!=='#{version}') location.reload()}catch{}},500)</script>"
     # The HTML parser handles trailing scripts in the document body.
-    Response.new(response.code, response.type, response.body + script, response.location, response.set_cookie, response.cache_control, response.session_cookie)
+    Response.copy(response, body: response.body + script)
   end
 
   def self.asset(build, name)
@@ -150,6 +161,7 @@ module HTTP
     append_cookie(head, response.set_cookie, secure_cookies)
     append_cookie(head, response.session_cookie, secure_cookies)
     head << "Cache-Control: ".b << response.cache_control.b << "\r\n" unless response.cache_control.empty?
+    head << "Vary: Accept\r\n" if Response.vary_accept?(response)
     head << "\r\n"
   end
 
