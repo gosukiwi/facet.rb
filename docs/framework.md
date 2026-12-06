@@ -21,6 +21,14 @@ paths alone.
   in `app/`. `page.rbx` renders GET, and `route.rb` can return a response for
   GET, POST, PUT, PATCH, or DELETE. Layouts wrap page HTML. Both pages and route handlers receive
   path parameters from directories such as `app/posts/[id]/`.
+- A named module in `route.rb` can declare a literal `SETTINGS` hash with or
+  without handler methods. The router applies each setting independently to
+  pages and handlers in that directory and its descendants, using the nearest
+  declaration (including one in the route's own directory). An omitted key
+  inherits; a key set to `nil` clears the inherited value. For response headers,
+  an explicitly returned header wins over the route setting, which wins over a
+  framework-generated fallback. Invalid declarations fail the build. See the
+  [README routing section](../README.md#routing-and-rendering) for an example.
 - [rbx.rb](../framework/rbx.rb) lowers tags to Ruby. For example, `<PostForm />`
   becomes a call to `PostForm.render`. HTML text and attribute values are
   escaped. Literal `require_relative` paths are resolved from the source
