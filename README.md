@@ -86,7 +86,7 @@ directory's own `page.rbx` and handlers. Omit a key to inherit its parent value;
 set it to `nil` to clear the inherited value. An explicit response header takes
 precedence over a route setting, which takes precedence over framework-generated
 fallback headers. Invalid `SETTINGS` declarations fail the build. See the
-[routing notes](docs/framework.md#route-settings) for details.
+[routing notes](docs/framework.md#build-and-request-flow) for details.
 
 Applications can opt into durable sessions by providing a store through
 the application `session:` callable. See the [session API and store contract](docs/framework.md#sessions).
