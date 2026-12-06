@@ -120,6 +120,88 @@ class RoutesTest < Minitest::Test
     refute_path_exists File.join(@root, "build", "views", "components", "unused.rb")
   end
 
+  def test_mail_styles_render_in_shared_component_without_an_asset
+    write("shared/card.mail.css", ".heading { color: red; font-family: \"A & B\"; }\n")
+    write("shared/card.rbx", <<~RBX)
+      import_css "./card.mail.css", as: CardStyles
+      module Card
+        def self.render
+          <h1 style={CardStyles.heading}>Hello</h1>
+        end
+      end
+    RBX
+    write("mailers/welcome.rbx", <<~RBX)
+      require_relative "../shared/card.rbx"
+      module WelcomeMail
+        def self.render
+          <div><style>.x { color: red }</style><Card /></div>
+        end
+      end
+    RBX
+    write("app/page.rbx", <<~RBX)
+      require_relative "../shared/card.rbx"
+      module HomePage
+        def self.render(_operations, _params)
+          <Card />
+        end
+      end
+    RBX
+    build!
+    _, _, html = dispatch("GET", "/")
+    assert_includes html, 'style="color: red; font-family: &quot;A &amp; B&quot;;"'
+    refute_path_exists File.join(@root, "build/assets/modules.css")
+    program = 'require "facet"; load ARGV.first; puts WelcomeMail.render.markup'
+    output, status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK, "-e", program, File.join(@root, "build/views/mailers/welcome.rb"))
+    assert status.success?, output
+    assert_includes output, '<style>.x { color: red }</style>'
+    assert_includes output, 'style="color: red; font-family: &quot;A &amp; B&quot;;"'
+  end
+
+  def test_mail_styles_reject_unsupported_rules_and_duplicate_exports
+    { ".a, .b { color: red }" => 1, ".a:hover { color: red }" => 1,
+      "@media screen { .a { color: red } }" => 1, ".a { color:red }\n.a { color:blue }" => 2 }.each do |css, line|
+      write("mailers/card.mail.css", css)
+      write("mailers/welcome.rbx", "import_css \"./card.mail.css\", as: CardStyles\nmodule WelcomeMail; end\n")
+      output, status = build
+      refute status.success?, css
+      assert_match(/card\.mail\.css:#{line}:/, output, css)
+    end
+  end
+
+  def test_mail_template_rejects_literal_script
+    ["script", "SCRIPT", "Script"].each do |tag|
+      write("mailers/welcome.rbx", "module WelcomeMail\n  def self.render\n    <#{tag}>alert(1)</#{tag}>\n  end\nend\n")
+      output, status = build
+      refute status.success?
+      assert_match(/welcome\.rbx:3:.*script.*not allowed/i, output)
+    end
+  end
+
+  def test_shared_literal_script_fails_only_when_rendered_in_mail
+    write("shared/script.rbx", <<~RBX)
+      module SharedScript
+        def self.render
+          <script>boot()</script>
+        end
+      end
+    RBX
+    write("mailers/welcome.rbx", <<~RBX)
+      require_relative "../shared/script.rbx"
+      module WelcomeMail
+        def self.render
+          <SharedScript />
+        end
+      end
+    RBX
+    page("app/page.rbx", "HomePage", "<p>Home</p>")
+    build!
+    program = 'require "facet"; load ARGV.first; puts SharedScript.render.markup; begin; WelcomeMail.render; rescue => e; puts e.message; end; puts SharedScript.render.markup'
+    output, status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK, "-e", program, File.join(@root, "build/views/mailers/welcome.rb"))
+    assert status.success?, output
+    assert_equal 2, output.scan('<script>boot()</script>').length
+    assert_match(/shared\/script\.rbx:3:.*script.*not allowed/i, output)
+  end
+
   def test_css_modules_scope_classes_per_file_and_use_the_same_class_in_browser_output
     write("components/label.module.css", <<~CSS)
       /*! Reference syntax:

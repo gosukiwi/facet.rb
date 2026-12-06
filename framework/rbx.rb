@@ -371,7 +371,10 @@ class RBX
   def element(preserve_whitespace = false)
     expect(/</)
     name = expect(/[A-Za-z][\w-]*/)
-    component = name.match?(/\A[A-Z]/)
+    script = name.downcase == "script"
+    tag_line = line if @mail && script
+    error("literal script is not allowed in mail views") if script && @mail == :template
+    component = name.match?(/\A[A-Z]/) && !script
     tag_line = line if @mail && component
     attributes = []
     until @input.check(%r{\s*/?>})
@@ -464,7 +467,7 @@ class RBX
     pieces = opening
     unless VOID.include?(name)
       unless closed
-        if RAW_TEXT.include?(name)
+        if RAW_TEXT.include?(name.downcase)
           expect(%r{(.*?)</#{Regexp.escape(name)}\s*>}m)
           pieces << @input[1].dump
         else
@@ -474,7 +477,12 @@ class RBX
       pieces << ("</" + name + ">").dump
     end
 
-    "HTML::Fragment.new(#{pieces.join(' + ')})"
+    fragment = "HTML::Fragment.new(#{pieces.join(' + ')})"
+    if script && @mail == :dependency
+      diagnostic = "#{@path}:#{tag_line}: literal script is not allowed in mail views"
+      return "(if ::Fiber[:facet_mail_render] then raise #{diagnostic.dump} else #{fragment} end)"
+    end
+    fragment
   end
 
   def children(name, preserve_whitespace)

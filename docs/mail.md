@@ -62,19 +62,38 @@ module's `render` method with ordinary Ruby arguments and pass the fragment's
 Templates can import other server RBX files with literal `require_relative`
 paths. Mail views support inline styles and plain HTML. The compiler rejects
 `.client.rbx` imports, CSS module imports, and `JavaScriptImportMap` throughout
-the mail view graph. During a mail render, Facet also rejects a tag that
+the mail view graph. Literal script tags in a mail template fail the build.
+In shared components, script tags fail only when rendered in mail. During a
+mail render, Facet also rejects a tag that
 resolves to a browser component loaded by a web view. A shared server RBX
 component can render a browser component when called from a web view.
 
 In `mailers/welcome.rbx`:
 
 ```ruby
+import_css "./welcome.mail.css", as: WelcomeStyles
+
 module WelcomeMail
   def self.render(name)
-    <p style="font-family: sans-serif">Welcome, {name}!</p>
+    <p style={WelcomeStyles.heading}>Welcome, {name}!</p>
   end
 end
 ```
+
+In `mailers/welcome.mail.css`:
+
+```css
+.heading { font-family: sans-serif; color: #334155; }
+```
+
+A `.mail.css` file exports the declarations from each simple class selector as
+a string. Use Ruby method names for the class names and place one declaration
+block per name. Grouped and complex selectors, duplicate names, nested rules,
+and at-rules such as `@media` are rejected with a source location. Facet inserts
+the string into the `style` attribute with normal RBX escaping and does not
+emit a stylesheet asset. The same import also works in a shared server component
+rendered by both web pages and mail. Literal `<style>` elements remain available.
+These files do not apply a CSS cascade or automatically inline styles.
 
 In `operations/send_welcome.rb`:
 

@@ -61,7 +61,7 @@ class BuildViews
     browser_output = "#{output}.browser.rb" if client
     @client_views[client] = nil if client # Reserve the name while resolving nested imports.
     resolve_css = ->(requested, line) do
-      raise "#{source}:#{line}: CSS module imports are not allowed in mail views" if mail
+      raise "#{source}:#{line}: CSS module imports are not allowed in mail views" if mail && !requested.end_with?(".mail.css")
 
       @styles.import(source, line, requested)
     end
