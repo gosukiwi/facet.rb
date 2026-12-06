@@ -363,12 +363,14 @@ over HTTP.
 
 An application opts into sessions with a `session:` callable returning a
 `Facet::SessionConfig` with a durable store and a positive integer lifetime in
-seconds. Facet calls it once for each handler slot.
+seconds. Facet calls it once for each handler slot, passing the same services
+object used to build that slot’s operations. Workers build only operations.
 
 ```ruby
 Application = Facet::Application.new(
+  database: ->(_build, _args) { AppDatabase.open },
   operations: ->(services) { AppOperations.new(services.database) },
-  session: ->(operations) { Facet::SessionConfig.new(operations.session_store, 14 * 24 * 60 * 60) }
+  session: ->(services) { Facet::SessionConfig.new(SessionStore.new(services.database), 14 * 24 * 60 * 60) }
 )
 ```
 

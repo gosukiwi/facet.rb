@@ -16,8 +16,7 @@ module Posts
     mode = Infrastructure::Mail.mode
     mailer = Infrastructure::Mail::LazyMailer.new(mode) unless mode == "off"
     OpenStruct.new(accounts: AccountOperations.new(accounts, jobs: services.jobs, mailer: mailer),
-                   posts: PostOperations.new(PostsRepository.new(database)),
-                   session_store: PostsSessionStore.new(database))
+                   posts: PostOperations.new(PostsRepository.new(database)))
   end
 end
 
@@ -25,5 +24,5 @@ Application = Facet::Application.new(
   database: ->(_build, _args) { Infrastructure::Database.open },
   jobs: {"authors.welcome" => ->(operations, args) { operations.accounts.send_welcome_mail(args.fetch("author_id"), args.fetch("message_id")) }},
   operations: ->(services) { Posts.operations(services) },
-  session: ->(operations) { Facet::SessionConfig.new(operations.session_store, 14 * 24 * 60 * 60) }
+  session: ->(services) { Facet::SessionConfig.new(PostsSessionStore.new(services.database), 14 * 24 * 60 * 60) }
 )

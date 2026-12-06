@@ -485,8 +485,9 @@ class RoutesTest < Minitest::Test
 
   def test_opted_in_handler_commits_session_before_redirect
     assert_session_hook(<<~RUBY)
-      Application = Facet::Application.new(operations: ->(_services) { Store.new },
-        session: ->(operations) { Facet::SessionConfig.new(operations, 300) })
+      Application = Facet::Application.new(database: ->(_build, _args) { Store.new },
+        operations: ->(_services) { Object.new },
+        session: ->(services) { Facet::SessionConfig.new(services.database, 300) })
     RUBY
   end
 

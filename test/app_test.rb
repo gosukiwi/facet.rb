@@ -225,8 +225,13 @@ class AppTest < Minitest::Test
             def delete(key); @writes += 1; @records.delete(key); end
           end
         end
-        Application = Facet::Application.new(operations: ->(_services) { Fixture::Store.new },
-          session: ->(operations) { Facet::SessionConfig.new(operations, 300) })
+        class Fixture::Operations
+          def initialize(store); @store = store; end
+          def writes; @store.writes; end
+        end
+        Application = Facet::Application.new(database: ->(_build, _args) { Fixture::Store.new },
+          operations: ->(services) { Fixture::Operations.new(services.database) },
+          session: ->(services) { Facet::SessionConfig.new(services.database, 300) })
       RUBY
       write(app, "app/route.rb", <<~RUBY)
         module Index

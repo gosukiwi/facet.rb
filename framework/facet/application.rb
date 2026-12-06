@@ -9,6 +9,15 @@ module Facet
       end
     end
 
+    class HandlerSlot
+      attr_reader :operations, :session_config
+
+      def initialize(operations, session_config)
+        @operations = operations
+        @session_config = session_config
+      end
+    end
+
     attr_reader :jobs
 
     def initialize(database: nil, jobs: nil, session: nil, reporting: nil, operations:)
@@ -30,21 +39,30 @@ module Facet
     end
 
     def operations(build, args)
+      @operations.call(services(build, args))
+    end
+
+    def handler_slot(build, args)
+      shared = services(build, args)
+      operations = @operations.call(shared)
+      config = @session.call(shared) if @session
+      HandlerSlot.new(operations, config)
+    end
+
+    def reporting
+      @reporting.call if @reporting
+    end
+
+    private
+
+    def services(build, args)
       connection = @database ? database(build, args) : nil
       queue = nil
       if @jobs
         raise 'Jobs require require "facet/jobs" in the application' unless defined?(Facet::Jobs::Queue)
         queue = Facet::Jobs::Queue.new(connection, @jobs) if defined?(Facet::Jobs::Queue)
       end
-      @operations.call(Services.new(connection, queue))
-    end
-
-    def session_config(operations)
-      @session.call(operations) if @session
-    end
-
-    def reporting
-      @reporting.call if @reporting
+      Services.new(connection, queue)
     end
   end
 end

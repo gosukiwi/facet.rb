@@ -66,21 +66,6 @@ class BuildRoutes
 
     route_lines = <<~'RUBY'.lines(chomp: true)
       module Routes
-        class HandlerSlot
-          attr_reader :operations, :session_config
-
-          def initialize(operations, session_config)
-            @operations = operations
-            @session_config = session_config
-          end
-        end
-
-        def self.handler_slot(build, args)
-          operations = Application.operations(build, args)
-          config = Application.session_config(operations)
-          HandlerSlot.new(operations, config)
-        end
-
         def self.dispatch(method, path, form, slot, accept = "", cookies = "", report = nil)
           parts = Request.path_segments(path)
           if parts.nil?
@@ -126,7 +111,7 @@ class BuildRoutes
         if ENV["FACET_WORKER"] == "1"
           Facet::Reporting.configure(reporting.call) if defined?(Facet::Reporting)
           operations_slots = Array.new(ENV.fetch("FACET_HANDLERS_PER_WORKER").to_i) do
-            Routes.handler_slot(#{operations_build}, ARGV.drop(1))
+            Application.handler_slot(#{operations_build}, ARGV.drop(1))
           end
           HTTP::ProductionWorker.run(Facet::BUILD_DIR, operations_slots)
         else
@@ -135,7 +120,7 @@ class BuildRoutes
       else
         Facet::Reporting.configure(reporting.call) if defined?(Facet::Reporting)
         port = ARGV.fetch(0, "3000").to_i
-        slot = Routes.handler_slot(#{operations_build}, ARGV.drop(1))
+        slot = Application.handler_slot(#{operations_build}, ARGV.drop(1))
         HTTP.run(Facet::BUILD_DIR, port, slot#{", #{@dev_version.dump}" if @dev_version})
       end
     RUBY
