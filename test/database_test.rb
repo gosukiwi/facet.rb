@@ -27,12 +27,25 @@ class DatabaseTest < Minitest::Test
       first = Facet::Database.from_env(environment: env, sqlite_synchronous_key: "APP_SYNC")
       second = Facet::Database.from_env(environment: env, sqlite_synchronous_key: "APP_SYNC")
       refute_same first, second
-      assert_equal 1, first.get_first_value("PRAGMA synchronous")
+      assert_equal 1, first.get_first_value("PRAGMA synchronous") if SQLite3.libversion >= 3_051_003
       first.execute("CREATE TABLE records (id INTEGER)")
       assert_equal "records", second.get_first_value("SELECT name FROM sqlite_master WHERE name = 'records'")
     ensure
       first&.close
       second&.close
+    end
+  end
+
+  def test_sqlite_defaults_to_full_synchronous_on_wal_engines
+    require "sqlite3"
+    skip "SQLite WAL configuration requires SQLite 3.51.3 or newer" if SQLite3.libversion < 3_051_003
+    Dir.mktmpdir do |directory|
+      environment = Facet::Environment.new({"FACET_DATABASE" => File.join(directory, "test.sqlite3")})
+      database = Facet::Database.from_env(environment: environment)
+      assert_equal "wal", database.get_first_value("PRAGMA journal_mode")
+      assert_equal 2, database.get_first_value("PRAGMA synchronous")
+    ensure
+      database&.close
     end
   end
 
