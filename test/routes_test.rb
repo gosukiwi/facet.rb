@@ -53,34 +53,24 @@ class RoutesTest < Minitest::Test
     write("app/nested/deep/layout.rbx", <<~RBX)
       module InnerLayout
         def self.render(content, metadata: {"title" => "Inner default"})
-          <section><h2>{metadata.fetch("title")}</h2>{content}</section>
+          <section data-description={metadata.fetch("description")}><h2>{metadata.fetch("title")}</h2>{content}</section>
         end
       end
     RBX
     write("app/nested/deep/page.rbx", <<~RBX)
       module MetadataPage
         def self.render(_operations, params)
-          content =
-            <p>Content</p>
-          Facet::RenderedPage.new(content, {"title" => params.fetch("title")})
+          <p><Metadata title="Earlier title" />Content<Metadata title={params.fetch("title")} description="Nested description" /></p>
         end
       end
     RBX
     page("app/page.rbx", "HomePage", "<p>Home</p>")
     write("app/nil/page.rbx", "module NilPage\n  def self.render(_operations, _params); nil; end\nend\n")
-    write("app/rendered-nil/page.rbx", <<~RBX)
-      module RenderedNilPage
-        def self.render(_operations, _params)
-          Facet::RenderedPage.new(nil, {"title" => "Unused"})
-        end
-      end
-    RBX
     build!
 
-    assert_equal "<!doctype html>\n<main><h1>Custom</h1><article><section><h2>Custom</h2><p>Content</p></section></article></main>", dispatch("GET", "/nested/deep", {"title" => "Custom"})[2]
+    assert_equal "<!doctype html>\n<main><h1>Custom</h1><article><section data-description=\"Nested description\"><h2>Custom</h2><p>Content</p></section></article></main>", dispatch("GET", "/nested/deep", {"title" => "Custom"})[2]
     assert_equal "<!doctype html>\n<main><h1>Default</h1><p>Home</p></main>", dispatch("GET", "/")[2]
     assert_equal 404, dispatch("GET", "/nil").first
-    assert_equal 404, dispatch("GET", "/rendered-nil").first
     assert_equal 404, dispatch("GET", "/missing").first
 
     File.unlink(File.join(@root, "app/layout.rbx"))
@@ -89,9 +79,7 @@ class RoutesTest < Minitest::Test
     write("app/page.rbx", <<~RBX)
       module HomePage
         def self.render(_operations, _params)
-          content =
-            <p>Unwrapped</p>
-          Facet::RenderedPage.new(content, {"title" => "Unused"})
+          <p><Metadata title="Unused" />Unwrapped</p>
         end
       end
     RBX

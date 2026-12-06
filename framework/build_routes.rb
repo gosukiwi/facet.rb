@@ -46,15 +46,16 @@ class BuildRoutes
       directory = File.dirname(path)
       _, params = match(directory)
       body = ["content = #{views.fetch(path)}.render(operations, form.merge(#{params}))",
-              "page = content",
-              "content = page.content if page.is_a?(Facet::RenderedPage)",
               'return not_found(accept) if content.nil?']
-      layouts(directory).each do |layout|
-        next unless views.key?(layout)
+      page_layouts = layouts(directory).select { |layout| views.key?(layout) }
+      if page_layouts.any? { |layout| layout_metadata.fetch(layout) }
+        body << "metadata = content.is_a?(HTML::Fragment) ? content.metadata : nil"
+      end
 
+      page_layouts.each do |layout|
         call = "#{views.fetch(layout)}.render(content)"
         if layout_metadata.fetch(layout)
-          body << "content = page.is_a?(Facet::RenderedPage) ? #{views.fetch(layout)}.render(content, metadata: page.metadata) : #{call}"
+          body << "content = metadata ? #{views.fetch(layout)}.render(content, metadata: metadata) : #{call}"
         else
           body << "content = #{call}"
         end

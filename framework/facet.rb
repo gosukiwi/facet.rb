@@ -6,5 +6,4 @@ require_relative "form_data"
 require_relative "form_response"
 require_relative "http"
 
-require_relative "facet/rendered_page"
 require_relative "facet/application"

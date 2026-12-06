@@ -61,17 +61,25 @@ and render owner directly to the WASM entry generator.
 
 ## Page metadata
 
-A page can return `Facet::RenderedPage.new(content, metadata)` to provide an
-app-owned, string-keyed hash to layouts. Layouts opt in with an optional
-`metadata:` keyword. To receive it, a layout module defines `self.render` directly
-with a `metadata:` keyword; nested layouts receive the same hash. Other layouts
-use their keyword defaults. Layouts choose how to render metadata.
+A server page can declare metadata with `<Metadata />` inside its rendered RBX.
+The tag contributes data to the layout and emits no HTML. Props become string
+keys. Multiple declarations merge in render order, with later values taking
+precedence for the same key.
+
+A layout opts in by defining `self.render` directly with an optional
+`metadata:` keyword. Nested layouts receive the same hash. Pages without
+metadata use each layout's keyword default. Layouts choose how to render
+metadata. Route handlers that call a layout directly can pass the keyword
+themselves.
 
 ```ruby
-# In page.rbx, after rendering content:
-Facet::RenderedPage.new(content, {"title" => "About"})
+# In the page's self.render method
+<section>
+  <Metadata title="About" description="Learn about this site." />
+  <h1>About</h1>
+</section>
 
-# In layout.rbx:
+# In layout.rbx
 def self.render(content, metadata: {})
   title = metadata.fetch("title", "My site")
   # Render title and content in the layout.
