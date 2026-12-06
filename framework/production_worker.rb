@@ -12,17 +12,20 @@ module HTTP
     end
 
     def run(build, operations)
-      response = HTTP.dispatch(@head, @body, build, operations, "", Routes, @report)
-      raise TypeError, "Invalid response status" unless response.code.is_a?(Integer) && (100..999).cover?(response.code)
-      raise TypeError, "Invalid response body" unless response.body.is_a?(String)
-      raise TypeError, "Invalid response headers" unless response.type.is_a?(String) && response.location.is_a?(String) && response.set_cookie.is_a?(String) && response.session_cookie.is_a?(String) && response.cache_control.is_a?(String)
+      response = HTTP.dispatch(@head, @body, build, operations, '', Routes, @report)
+      raise TypeError, 'Invalid response status' unless response.code.is_a?(Integer) && (100..999).cover?(response.code)
+      raise TypeError, 'Invalid response body' unless response.body.is_a?(String)
+      unless response.type.is_a?(String) && response.location.is_a?(String) && response.set_cookie.is_a?(String) && response.session_cookie.is_a?(String) && response.cache_control.is_a?(String)
+        raise TypeError,
+              'Invalid response headers'
+      end
 
       @response = response
       @report&.response_ready
-    rescue StandardError, ScriptError => error
+    rescue StandardError, ScriptError => e
       @response = HTTP.error_response(@head)
       # Keep the reporter on the handler slot so it can wait without stalling the socket loop.
-      @report&.complete(@response.code, error)
+      @report&.complete(@response.code, e)
     end
 
     def deliver(stopping)
@@ -35,8 +38,8 @@ module HTTP
     def reject
       return if @connection.socket.closed?
 
-      @report.route = "rejected" if @report
-      @connection.finish(Response.text("Service unavailable", 503), true)
+      @report.route = 'rejected' if @report
+      @connection.finish(Response.text('Service unavailable', 503), true)
     end
   end
 
@@ -53,20 +56,20 @@ module HTTP
       @queue = []
       @active = 0
       @capacity = operations_slots.size
-      @queue_limit = ENV.fetch("FACET_LOCAL_QUEUE_LIMIT").to_i
+      @queue_limit = ENV.fetch('FACET_LOCAL_QUEUE_LIMIT').to_i
       @connection_limit = 128 + @capacity + @queue_limit
-      @queue_timeout = ENV.fetch("FACET_QUEUE_TIMEOUT", "2").to_i
+      @queue_timeout = ENV.fetch('FACET_QUEUE_TIMEOUT', '2').to_i
       @threads = operations_slots.map do |operations|
         Thread.new(operations) do |slot_operations|
           loop do
             job = @pending.pop
             break if job.nil?
 
-            if job.is_a?(ProductionJob)
-              job.run(build, slot_operations)
-              @completed << job
-              @writer.write_nonblock(".", exception: false)
-            end
+            next unless job.is_a?(ProductionJob)
+
+            job.run(build, slot_operations)
+            @completed << job
+            @writer.write_nonblock('.', exception: false)
           end
         end
       end
@@ -96,9 +99,7 @@ module HTTP
     end
 
     def update(now)
-      if @threads.any? { |thread| !thread.alive? }
-        raise "Facet worker slot exited unexpectedly"
-      end
+      raise 'Facet worker slot exited unexpectedly' if @threads.any? { |thread| !thread.alive? }
 
       advance(now)
     end
@@ -107,11 +108,11 @@ module HTTP
       @reader.read_nonblock(8192, exception: false)
       until @completed.empty?
         job = @completed.pop
-        if job.is_a?(ProductionJob)
-          @active -= 1
-          advance(Process.clock_gettime(Process::CLOCK_MONOTONIC))
-          job.deliver(stopping?)
-        end
+        next unless job.is_a?(ProductionJob)
+
+        @active -= 1
+        advance(Process.clock_gettime(Process::CLOCK_MONOTONIC))
+        job.deliver(stopping?)
       end
     end
 
@@ -149,11 +150,11 @@ module HTTP
       control = UNIXSocket.for_fd(SocketHandoff::FD)
       control.close_on_exec = true
       pool = ProductionPool.new(build, operations_slots)
-      Signal.trap("TERM") { pool.stop }
-      Signal.trap("INT") { pool.stop }
+      Signal.trap('TERM') { pool.stop }
+      Signal.trap('INT') { pool.stop }
       $stdout.sync = true
       control.write(SocketHandoff::READY)
-      HTTP.serve(control, build, ENV.fetch("FACET_ORIGIN"), operations_slots.first, "", pool)
+      HTTP.serve(control, build, ENV.fetch('FACET_ORIGIN'), operations_slots.first, '', pool)
       pool.close
     ensure
       control.close if control && !control.closed?

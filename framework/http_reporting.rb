@@ -1,5 +1,5 @@
-require "securerandom"
-require_relative "facet/reporting"
+require 'securerandom'
+require_relative 'facet/reporting'
 
 module HTTP
   class RequestReport
@@ -10,7 +10,7 @@ module HTTP
       @id = SecureRandom.hex(16).freeze
       @method = method.byteslice(0, 64).freeze
       @received_at = received_at
-      @route = rejected ? "rejected" : "unmatched"
+      @route = rejected ? 'rejected' : 'unmatched'
       @config = Facet::Reporting.config
       @query_pairs = []
       @query = {}
@@ -32,14 +32,14 @@ module HTTP
       return if @completed
 
       @completed = true
-      fields = {"request_id" => @id, "method" => @method, "route" => @route,
-                "status" => status, "duration_ms" => response_ready}
+      fields = { 'request_id' => @id, 'method' => @method, 'route' => @route,
+                 'status' => status, 'duration_ms' => response_ready }
       if error
-        fields["exception_class"] = Facet::Reporting.exception_class(error)
-        @config.report(error, fields.merge("event" => "request"))
+        fields['exception_class'] = Facet::Reporting.exception_class(error)
+        @config.report(error, fields.merge('event' => 'request'))
       end
-      fields["query"] = @query unless @query.empty?
-      @config.emit(error ? :error : :info, "request", fields)
+      fields['query'] = @query unless @query.empty?
+      @config.emit(error ? :error : :info, 'request', fields)
     end
   end
 end

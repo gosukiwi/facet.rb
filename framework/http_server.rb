@@ -8,17 +8,17 @@ module HTTP
     def initialize(socket, build, origin, operations, dev_version, pool, now)
       @socket = socket
       @build = build
-      @secure_cookies = origin.start_with?("https://")
+      @secure_cookies = origin.start_with?('https://')
       @operations = operations
       @dev_version = dev_version
       @pool = pool
       @input = RequestBuffer.new(origin)
-      @output = "".b
+      @output = ''.b
       @sent = 0
       @requests = 0
       @closing = false
       @waiting = false
-      @method = ""
+      @method = ''
       @report = nil
       @received_at = now
       @keep_alive = false
@@ -39,7 +39,7 @@ module HTTP
         if @input.empty?
           @socket.close
         else
-          queue(Response.text("Bad request", 400), false, "")
+          queue(Response.text('Bad request', 400), false, '')
           write
         end
       elsif bytes.is_a?(String)
@@ -64,7 +64,7 @@ module HTTP
       if @closing || (@pool && @pool.stopping?)
         @socket.close
       else
-        @output = "".b
+        @output = ''.b
         @sent = 0
         @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TIMEOUT
         prepare
@@ -102,18 +102,18 @@ module HTTP
       else
         finish(HTTP.dispatch(head, body, @build, @operations, @dev_version, Routes, @report))
       end
-    rescue StandardError, ScriptError => error
+    rescue StandardError, ScriptError => e
       # Production handlers contain route errors in their own thread.
       raise if @pool
 
-      finish(HTTP.error_response(head), true, error)
+      finish(HTTP.error_response(head), true, e)
     end
 
     def queue(response, keep_alive, method)
       @closing = !keep_alive
       @deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + TIMEOUT
       @output = HTTP.response_head(response, keep_alive, @secure_cookies, @report&.id)
-      @output << response.body.b if method != "HEAD" && HTTP.response_has_body?(response)
+      @output << response.body.b if method != 'HEAD' && HTTP.response_has_body?(response)
     end
   end
 
@@ -202,11 +202,12 @@ module HTTP
     if pool
       fd = SocketHandoff.facet_receive_client_socket(listener.fileno)
       return if fd == -1
+
       if fd == -2
         pool.stop
         return
       end
-      raise "Could not receive a client socket" if fd < 0
+      raise 'Could not receive a client socket' if fd < 0
 
       client = TCPSocket.for_fd(fd)
     else

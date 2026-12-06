@@ -1,17 +1,17 @@
-require "uri"
-require_relative "form_data"
-require_relative "session"
-require_relative "flash"
+require 'uri'
+require_relative 'form_data'
+require_relative 'session'
+require_relative 'flash'
 
 class Request
   attr_reader :id, :operations, :params
 
   def self.path_segments(path)
-    raw = path.delete_prefix("/")
+    raw = path.delete_prefix('/')
     # Plain ASCII paths have no escapes to decode or UTF-8 to validate.
-    return raw.force_encoding(Encoding::UTF_8).split("/", -1) if raw.ascii_only? && !raw.include?("%")
+    return raw.force_encoding(Encoding::UTF_8).split('/', -1) if raw.ascii_only? && !raw.include?('%')
 
-    segments = raw.split("/", -1).map { |segment| URI.decode_uri_component(segment) }
+    segments = raw.split('/', -1).map { |segment| URI.decode_uri_component(segment) }
     return nil unless segments.all? { |segment| segment.valid_encoding? }
 
     segments
@@ -19,7 +19,8 @@ class Request
     nil
   end
 
-  def initialize(accept, cookies = "", session_config = nil, id = nil, operations: nil, params: {}, form: nil, method: nil, path: nil)
+  def initialize(accept, cookies = '', session_config = nil, id = nil, operations: nil, params: {}, form: nil,
+                 method: nil, path: nil)
     @accept = accept
     @cookies = cookies
     @session_config = session_config
@@ -28,7 +29,7 @@ class Request
     @params = params
     @form = form
     @session = nil
-    @flash_path = method == "GET" ? path : nil
+    @flash_path = method == 'GET' ? path : nil
     @flash = nil
   end
 
@@ -37,12 +38,13 @@ class Request
   end
 
   def cookie(name)
-    value = ""
+    value = ''
     found = false
-    @cookies.split(";").each do |entry|
-      key, candidate = entry.strip.split("=", 2)
+    @cookies.split(';').each do |entry|
+      key, candidate = entry.strip.split('=', 2)
       next unless key == name
-      return "" if found
+      return '' if found
+
       found = true
       value = candidate.to_s
     end
@@ -50,7 +52,8 @@ class Request
   end
 
   def session
-    raise "sessions are not configured" unless @session_config
+    raise 'sessions are not configured' unless @session_config
+
     @session ||= Facet::Session.new(@session_config, cookie(Facet::Session::COOKIE_NAME))
   end
 
@@ -86,12 +89,12 @@ class Request
   end
 
   def accepts_json?
-    @accept.split(",").any? do |entry|
-      parts = entry.split(";").map { |part| part.strip.downcase }
-      next false unless parts.first == "application/json"
+    @accept.split(',').any? do |entry|
+      parts = entry.split(';').map { |part| part.strip.downcase }
+      next false unless parts.first == 'application/json'
 
-      quality = parts.find { |part| part.start_with?("q=") }
-      quality.nil? || quality.delete_prefix("q=").to_f > 0
+      quality = parts.find { |part| part.start_with?('q=') }
+      quality.nil? || quality.delete_prefix('q=').to_f > 0
     end
   end
 
@@ -103,6 +106,6 @@ class Request
 
     rendered ||= not_found
     Response.copy(rendered, set_cookie: response.set_cookie, session_cookie: response.session_cookie,
-      cache_control: response.cache_control, vary_accept: Response.vary_accept?(response) || Response.vary_accept?(rendered))
+                            cache_control: response.cache_control, vary_accept: Response.vary_accept?(response) || Response.vary_accept?(rendered))
   end
 end

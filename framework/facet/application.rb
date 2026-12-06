@@ -20,8 +20,9 @@ module Facet
 
     attr_reader :jobs
 
-    def initialize(database: nil, jobs: nil, session: nil, reporting: nil, operations:)
-      raise ArgumentError, "Jobs require an application database factory" if jobs && !database
+    def initialize(operations:, database: nil, jobs: nil, session: nil, reporting: nil)
+      raise ArgumentError, 'Jobs require an application database factory' if jobs && !database
+
       @database = database
       @jobs = jobs
       @session = session
@@ -30,7 +31,10 @@ module Facet
     end
 
     def database(build, args)
-      raise "SQLite migrations require an application database factory. For PostgreSQL, run facet migrate with a PostgreSQL URL." unless @database
+      unless @database
+        raise 'SQLite migrations require an application database factory. For PostgreSQL, run facet migrate with a PostgreSQL URL.'
+      end
+
       @database.call(build, args)
     end
 
@@ -60,6 +64,7 @@ module Facet
       queue = nil
       if @jobs
         raise 'Jobs require require "facet/jobs" in the application' unless defined?(Facet::Jobs::Queue)
+
         queue = Facet::Jobs::Queue.new(connection, @jobs) if defined?(Facet::Jobs::Queue)
       end
       Services.new(connection, queue)

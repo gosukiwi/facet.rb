@@ -1,4 +1,4 @@
-require "securerandom"
+require 'securerandom'
 
 module Facet
   module Jobs
@@ -24,7 +24,8 @@ module Facet
       end
 
       def initialize(database, clock: nil)
-        raise "SQL jobs require a database connection" unless database
+        raise 'SQL jobs require a database connection' unless database
+
         @db = database
         @clock = clock
       end
@@ -37,7 +38,7 @@ module Facet
         SQL
       end
 
-      def claim(now: nil, lease_ms:, stopping: nil, on_recovery: nil)
+      def claim(lease_ms:, now: nil, stopping: nil, on_recovery: nil)
         recover_expired(timestamp(now), stopping, on_recovery)
 
         loop do
@@ -74,7 +75,7 @@ module Facet
         deadline <= timestamp(nil)
       end
 
-      def renew(claim, now: nil, lease_ms:)
+      def renew(claim, lease_ms:, now: nil)
         with_lock(claim.id, claim.token) do
           current = timestamp(now)
           deadline = current + lease_ms
@@ -100,10 +101,11 @@ module Facet
       end
 
       def fail(claim, message, now: nil, terminal: false)
-        summary = message.to_s.dup.force_encoding("UTF-8").scrub("?").gsub(/[[:cntrl:]\u2028\u2029]/, " ")
-        summary = summary.byteslice(0, MAX_ERROR_BYTES).scrub("")
+        summary = message.to_s.dup.force_encoding('UTF-8').scrub('?').gsub(/[[:cntrl:]\u2028\u2029]/, ' ')
+        summary = summary.byteslice(0, MAX_ERROR_BYTES).scrub('')
         with_lock(claim.id, claim.token) do
-          record_failure(claim.id, claim.token, claim.attempt, summary, now: timestamp(now), terminal: terminal, expired: false)
+          record_failure(claim.id, claim.token, claim.attempt, summary, now: timestamp(now), terminal: terminal,
+                                                                        expired: false)
         end
       end
 
@@ -117,8 +119,8 @@ module Facet
           LIMIT $1
         SQL
         rows.map do |row|
-          {"id" => row[0].to_i, "name" => row[1], "status" => row[2], "attempt" => row[3].to_i,
-           "enqueued_at" => row[4].to_i, "finished_at" => row[5].to_i, "last_error" => row[6]}
+          { 'id' => row[0].to_i, 'name' => row[1], 'status' => row[2], 'attempt' => row[3].to_i,
+            'enqueued_at' => row[4].to_i, 'finished_at' => row[5].to_i, 'last_error' => row[6] }
         end
       end
 
@@ -148,23 +150,24 @@ module Facet
       end
 
       def with_lock(id, token = nil, stopping: nil)
-        @db.execute("BEGIN", [])
+        @db.execute('BEGIN', [])
         committed = false
         begin
           # Acquire the SQLite writer lock or PostgreSQL row lock before reading the clock.
           if token
-            @db.execute("UPDATE facet_jobs SET token = token WHERE id = $1 AND token = $2 AND status = 'running'", [id, token])
+            @db.execute("UPDATE facet_jobs SET token = token WHERE id = $1 AND token = $2 AND status = 'running'",
+                        [id, token])
           else
             @db.execute("UPDATE facet_jobs SET token = token WHERE id = $1 AND status = 'queued'", [id])
           end
           result = yield
           return nil if result && stopping && stopping.call
 
-          @db.execute("COMMIT", [])
+          @db.execute('COMMIT', [])
           committed = true
           result
         ensure
-          @db.execute("ROLLBACK", []) unless committed
+          @db.execute('ROLLBACK', []) unless committed
         end
       end
 
@@ -182,14 +185,15 @@ module Facet
 
           id = row[0].to_i
           attempt = row[2].to_i
-          outcome = record_failure(id, row[1], attempt, "Job lease expired", now: row[3].to_i, terminal: false, expired: true)
+          outcome = record_failure(id, row[1], attempt, 'Job lease expired', now: row[3].to_i, terminal: false,
+                                                                             expired: true)
           on_recovery.call(id, row[4], attempt, outcome) if outcome && on_recovery
         end
       end
 
       def record_failure(id, token, attempt, summary, now:, terminal:, expired:)
         # A recovery must match the deadline it observed, even if the token survived a concurrent renewal.
-        lease_test = expired ? "=" : ">"
+        lease_test = expired ? '=' : '>'
         delay = RETRY_DELAYS_MS[attempt - 1]
         if terminal || !delay
           rows = @db.execute(<<~SQL, [now, summary, id, token, now])
@@ -199,7 +203,7 @@ module Facet
             WHERE id = $3 AND token = $4 AND status = 'running' AND lease_expires_at #{lease_test} $5
             RETURNING id
           SQL
-          "failed" unless rows.empty?
+          'failed' unless rows.empty?
         else
           rows = @db.execute(<<~SQL, [now + delay, summary, id, token, now])
             UPDATE facet_jobs
@@ -207,7 +211,7 @@ module Facet
             WHERE id = $3 AND token = $4 AND status = 'running' AND lease_expires_at #{lease_test} $5
             RETURNING id
           SQL
-          "retry" unless rows.empty?
+          'retry' unless rows.empty?
         end
       end
     end

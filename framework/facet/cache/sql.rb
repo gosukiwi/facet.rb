@@ -1,4 +1,4 @@
-require_relative "entry_format"
+require_relative 'entry_format'
 
 module Facet
   module Cache
@@ -10,15 +10,15 @@ module Facet
 
       def initialize(database, dialect:, max_value_bytes: EntryFormat::DEFAULT_MAX_VALUE_BYTES)
         @now = case dialect
-        when :sqlite
-          "((julianday('now') - 2440587.5) * 86400.0)"
-        when :postgresql
-          "EXTRACT(EPOCH FROM statement_timestamp())::double precision"
-        else
-          raise ArgumentError, "Cache dialect must be :sqlite or :postgresql"
-        end
+               when :sqlite
+                 "((julianday('now') - 2440587.5) * 86400.0)"
+               when :postgresql
+                 'EXTRACT(EPOCH FROM statement_timestamp())::double precision'
+               else
+                 raise ArgumentError, 'Cache dialect must be :sqlite or :postgresql'
+               end
         unless max_value_bytes.is_a?(Integer) && max_value_bytes > 0
-          raise ArgumentError, "Cache capacity limits must be positive integers"
+          raise ArgumentError, 'Cache capacity limits must be positive integers'
         end
 
         @database = database
@@ -57,9 +57,7 @@ module Facet
       end
 
       def prune(limit: 1000)
-        unless limit.is_a?(Integer) && limit > 0
-          raise ArgumentError, "Cache prune limit must be a positive integer"
-        end
+        raise ArgumentError, 'Cache prune limit must be a positive integer' unless limit.is_a?(Integer) && limit > 0
 
         # Recheck expiry on the target row in case a PostgreSQL writer replaces it.
         @database.execute(<<~SQL, [[limit, MAX_SQL_LIMIT].min]).length

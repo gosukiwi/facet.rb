@@ -1,6 +1,6 @@
-require "net/smtp"
-require "openssl"
-require_relative "../mail"
+require 'net/smtp'
+require 'openssl'
+require_relative '../mail'
 
 module Facet
   module Mail
@@ -20,32 +20,33 @@ module Facet
       PORTS = { starttls: 587, implicit_tls: 465, plain: 25 }.freeze
       private_constant :PORTS
 
-      def self.from_env(prefix: "SMTP_", env: ENV)
+      def self.from_env(prefix: 'SMTP_', env: ENV)
         port = env["#{prefix}PORT"]
         new(host: env.fetch("#{prefix}HOST"), port: port && Integer(port, 10),
-            mode: env.fetch("#{prefix}MODE", "starttls").to_sym,
+            mode: env.fetch("#{prefix}MODE", 'starttls').to_sym,
             username: env["#{prefix}USERNAME"], password: env["#{prefix}PASSWORD"],
             ca_file: env["#{prefix}CA_FILE"])
       end
 
       def initialize(host:, port: nil, mode: :starttls, username: nil, password: nil,
-          auth: :plain, ca_file: nil, open_timeout: 10, read_timeout: 30)
+                     auth: :plain, ca_file: nil, open_timeout: 10, read_timeout: 30)
         unless host.is_a?(String) && host.match?(/\A[a-zA-Z0-9.:-]+\z/)
-          raise ArgumentError, "SMTP requires a hostname or IP address"
+          raise ArgumentError, 'SMTP requires a hostname or IP address'
         end
+
         @port = port || PORTS[mode]
         unless PORTS.key?(mode) && @port.is_a?(Integer) && @port.between?(1, 65_535)
-          raise ArgumentError, "Invalid SMTP mode or port"
+          raise ArgumentError, 'Invalid SMTP mode or port'
         end
-        unless [:plain, :login].include?(auth) &&
-            ((username.nil? && password.nil?) || (credential?(username) && credential?(password)))
-          raise ArgumentError, "SMTP requires both credentials and a supported authentication mechanism"
+        unless %i[plain login].include?(auth) &&
+               ((username.nil? && password.nil?) || (credential?(username) && credential?(password)))
+          raise ArgumentError, 'SMTP requires both credentials and a supported authentication mechanism'
         end
         unless timeout?(open_timeout) && timeout?(read_timeout)
-          raise ArgumentError, "SMTP timeouts must be finite positive numbers"
+          raise ArgumentError, 'SMTP timeouts must be finite positive numbers'
         end
-        if mode == :plain && (!["127.0.0.1", "::1"].include?(host) || username || ca_file)
-          raise ArgumentError, "Plain SMTP requires a literal loopback address without credentials or a CA file"
+        if mode == :plain && (!['127.0.0.1', '::1'].include?(host) || username || ca_file)
+          raise ArgumentError, 'Plain SMTP requires a literal loopback address without credentials or a CA file'
         end
 
         @host = host.dup.freeze
@@ -73,8 +74,8 @@ module Facet
             status = reply_status(session.send_message(eml, from, to))
             raise DeliveryError.new(:uncertain, status), cause: nil unless status == 250
           end
-        rescue Net::SMTPError, OpenSSL::SSL::SSLError, SocketError, SystemCallError, IOError, Timeout::Error => error
-          raise delivery_error(error, smtp.data_started), cause: nil
+        rescue Net::SMTPError, OpenSSL::SSL::SSLError, SocketError, SystemCallError, IOError, Timeout::Error => e
+          raise delivery_error(e, smtp.data_started), cause: nil
         end
         message
       end
@@ -82,9 +83,9 @@ module Facet
       private
 
       def check_plain_environment
-        if @mode == :plain && ![nil, "development", "test"].include?(ENV["FACET_ENV"])
-          raise ArgumentError, "Plain SMTP is available only in development and test"
-        end
+        return unless @mode == :plain && ![nil, 'development', 'test'].include?(ENV['FACET_ENV'])
+
+        raise ArgumentError, 'Plain SMTP is available only in development and test'
       end
 
       def credential?(value)
@@ -102,8 +103,9 @@ module Facet
           bundle = File.binread(@ca_file)
           start = bundle.index(/^-----BEGIN CERTIFICATE-----[ \t]*\r?$/)
           if !start || bundle.match?(/^-----BEGIN (?!CERTIFICATE-----[ \t]*\r?$)/)
-            raise OpenSSL::X509::CertificateError, "Expected a PEM certificate bundle"
+            raise OpenSSL::X509::CertificateError, 'Expected a PEM certificate bundle'
           end
+
           store = OpenSSL::X509::Store.new
           OpenSSL::X509::Certificate.load(bundle.byteslice(start, bundle.bytesize - start)).each do |cert|
             store.add_cert(cert)
@@ -126,19 +128,19 @@ module Facet
       def delivery_error(error, data_started)
         code = reply_status(error.response) if error.is_a?(Net::SMTPError)
         kind = if code && code.between?(400, 499)
-          :temporary
-        elsif code && code.between?(500, 599)
-          :permanent
-        elsif data_started
-          :uncertain
-        elsif error.is_a?(OpenSSL::SSL::SSLError) && error.message.end_with?("unexpected eof while reading")
-          # OpenSSL wraps a peer closing without close_notify in SSLError.
-          :temporary
-        elsif error.is_a?(Net::SMTPError) || error.is_a?(OpenSSL::SSL::SSLError)
-          :permanent
-        else
-          :temporary
-        end
+                 :temporary
+               elsif code && code.between?(500, 599)
+                 :permanent
+               elsif data_started
+                 :uncertain
+               elsif error.is_a?(OpenSSL::SSL::SSLError) && error.message.end_with?('unexpected eof while reading')
+                 # OpenSSL wraps a peer closing without close_notify in SSLError.
+                 :temporary
+               elsif error.is_a?(Net::SMTPError) || error.is_a?(OpenSSL::SSL::SSLError)
+                 :permanent
+               else
+                 :temporary
+               end
         DeliveryError.new(kind, code)
       end
 
@@ -166,14 +168,14 @@ module Facet
           begin
             super
           ensure
-            @tls_socket&.sysclose if RUBY_ENGINE == "spinel"
+            @tls_socket&.sysclose if RUBY_ENGINE == 'spinel'
           end
         rescue StandardError
           # QUIT and socket shutdown cannot change the result of the mail transaction.
           nil
         end
 
-        if RUBY_ENGINE == "spinel"
+        if RUBY_ENGINE == 'spinel'
           def tcp_socket(address, port)
             TCPSocket.new(address, port, connect_timeout: open_timeout)
           rescue IO::TimeoutError

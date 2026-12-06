@@ -1,10 +1,10 @@
-require "prism"
-require "ripper"
-require "strscan"
-require_relative "browser_component"
-require_relative "html"
-require_relative "rbx_styles"
-require_relative "rbx/builtins"
+require 'prism'
+require 'ripper'
+require 'strscan'
+require_relative 'browser_component'
+require_relative 'html'
+require_relative 'rbx_styles'
+require_relative 'rbx/builtins'
 
 # RBX expressions begin at the start of a Ruby line, optionally after "return".
 # The rest of the file is ordinary Ruby. Tags may span several lines.
@@ -26,7 +26,8 @@ class RBX
 
   Compilation = Data.define(:server_source, :browser_component)
 
-  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: "", mail: nil, route_paths: nil, &resolve_import)
+  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: '', mail: nil,
+              route_paths: nil, &resolve_import)
     @client = client
     @javascript_import_map = javascript_import_map
     @mail = mail
@@ -71,7 +72,7 @@ class RBX
   end
 
   def lower_markup
-    output = +""
+    output = +''
     roots = {}
     # The lexer distinguishes Ruby code from literals and other non-code text.
     lexer = MarkupLexer.new(@source) do |stream|
@@ -88,7 +89,7 @@ class RBX
           output << markup
           output << "\n" * (line - start_line - markup.count("\n"))
           tail = @input.scan(/[ \t]*(?:#[^\n]*)?(?:\n|\z)/)
-          error("expected end of line after markup") unless tail
+          error('expected end of line after markup') unless tail
           output << tail
           stream.markup(markup)
         else
@@ -173,8 +174,8 @@ class RBX
       pending.concat(node.compact_child_nodes)
       next unless node.is_a?(Prism::DefNode) && node.name == :render
 
-      previous = "__facet_previous_mail_render"
-      previous += "_" while node.locals.include?(previous.to_sym)
+      previous = '__facet_previous_mail_render'
+      previous += '_' while node.locals.include?(previous.to_sym)
       # Preserve any rescue or ensure clauses already in the render body.
       start = "; #{previous} = ::Fiber[:facet_mail_render]; ::Fiber[:facet_mail_render] = true; begin; "
       finish = "; end; ensure; ::Fiber[:facet_mail_render] = #{previous}; "
@@ -184,13 +185,13 @@ class RBX
         defaults.each do |parameter|
           location = parameter.value.location
           edits << [location.start_offset, 0, "(begin#{start}"]
-          edits << [location.end_offset, 0, finish + "end)"]
+          edits << [location.end_offset, 0, finish + 'end)']
         end
       end
 
       if node.equal_loc
         edits << [node.equal_loc.start_offset, node.equal_loc.length, start]
-        edits << [node.location.end_offset, 0, finish + "end"]
+        edits << [node.location.end_offset, 0, finish + 'end']
       else
         header = node.rparen_loc || node.parameters&.location || node.name_loc
         edits << [header.end_offset, 0, start]
@@ -212,14 +213,18 @@ class RBX
     unless renders.length == 1 && render.body.is_a?(Prism::StatementsNode)
       raise "#{@path}: a client view needs one class with an instance render method"
     end
+
     [owner, render]
   end
 
   def render_keywords(render)
     keywords = render.parameters&.keywords || []
-    if (render.parameters && render.parameters.compact_child_nodes != keywords) || keywords.any? { |prop| prop.name == :value }
+    if (render.parameters && render.parameters.compact_child_nodes != keywords) || keywords.any? do |prop|
+      prop.name == :value
+    end
       raise "#{@path}:#{render.location.start_line}: client render takes keyword props other than value"
     end
+
     keywords
   end
 
@@ -230,10 +235,11 @@ class RBX
       until pending.empty?
         node = pending.pop
         pending.concat(node.compact_child_nodes)
-        next unless node.is_a?(Prism::CallNode) && [:get, :post].include?(node.name)
+        next unless node.is_a?(Prism::CallNode) && %i[get post].include?(node.name)
+
         receiver = node.receiver
         next unless receiver.is_a?(Prism::CallNode) && receiver.name == :request &&
-          receiver.arguments.nil? && (receiver.receiver.nil? || receiver.receiver.is_a?(Prism::SelfNode))
+                    receiver.arguments.nil? && (receiver.receiver.nil? || receiver.receiver.is_a?(Prism::SelfNode))
 
         verb = node.name.to_s
         args = node.arguments&.arguments || []
@@ -241,19 +247,27 @@ class RBX
         unless args.size == 2 && options.is_a?(Prism::KeywordHashNode)
           raise "#{@path}:#{node.location.start_line}: request.#{verb} expects a URL and keyword options"
         end
+
         values = {}
         options.elements.each do |option|
           unless option.is_a?(Prism::AssocNode) && option.key.is_a?(Prism::SymbolNode) &&
-              (verb == "get" ? %w[as query on_response slot] : %w[fields on_response slot]).include?(option.key.unescaped)
+                 (if verb == 'get'
+                    %w[as query on_response
+                       slot]
+                  else
+                    %w[fields on_response slot]
+                  end).include?(option.key.unescaped)
             raise "#{@path}:#{node.location.start_line}: unsupported request.#{verb} keyword"
           end
+
           values[option.key.unescaped] = option.value
         end
-        format = values["as"]
-        callback = values["on_response"]
-        unless callback.is_a?(Prism::SymbolNode) && (verb == "post" ? values.key?("fields") : (format.is_a?(Prism::SymbolNode) && format.unescaped == "json"))
+        format = values['as']
+        callback = values['on_response']
+        unless callback.is_a?(Prism::SymbolNode) && (verb == 'post' ? values.key?('fields') : (format.is_a?(Prism::SymbolNode) && format.unescaped == 'json'))
           raise "#{@path}:#{node.location.start_line}: request.#{verb} requires its options and a literal on_response: callback symbol"
         end
+
         @handlers << callback.unescaped
       end
     end
@@ -263,7 +277,9 @@ class RBX
 
     @request_start_handlers.each do |handler|
       parameters = methods.fetch(handler.to_sym).parameters
-      raise "#{@path}: on_request_start handler #{handler} must take no parameters" if parameters && !parameters.compact_child_nodes.empty?
+      if parameters && !parameters.compact_child_nodes.empty?
+        raise "#{@path}: on_request_start handler #{handler} must take no parameters"
+      end
     end
 
     mount = mount_edit(render, roots, client)
@@ -277,11 +293,13 @@ class RBX
       File.write(browser_output, apply_edits(output, edits + [[output.bytesize, 0, browser_entry]]))
     end
 
-    initial_value = "__facet_initial_value"
-    initial_value += "_" while keywords.any? { |prop| prop.name.to_s == initial_value }
-    parameters = [initial_value, *keywords.map { |prop| edited_source(prop.location, edits) }].join(", ")
-    props = keywords.map { |prop| "#{prop.name}: #{prop.name}" }.join(", ")
-    values = ['"value" => ' + initial_value, *keywords.map { |prop| "#{prop.name.to_s.dump} => #{prop.name}" }].join(", ")
+    initial_value = '__facet_initial_value'
+    initial_value += '_' while keywords.any? { |prop| prop.name.to_s == initial_value }
+    parameters = [initial_value, *keywords.map { |prop| edited_source(prop.location, edits) }].join(', ')
+    props = keywords.map { |prop| "#{prop.name}: #{prop.name}" }.join(', ')
+    values = ['"value" => ' + initial_value, *keywords.map do |prop|
+      "#{prop.name.to_s.dump} => #{prop.name}"
+    end].join(', ')
     edits << [output.bytesize, 0, <<~RUBY]
 
       class #{owner.constant_path.slice}
@@ -303,15 +321,15 @@ class RBX
   end
 
   def event_browser_entry(owner, keywords, methods)
-    props = keywords.map { |prop| "#{prop.name}: @facet_props.fetch(#{prop.name.to_s.dump})" }.join(", ")
+    props = keywords.map { |prop| "#{prop.name}: @facet_props.fetch(#{prop.name.to_s.dump})" }.join(', ')
     calls = @handlers.uniq.map do |handler|
       parameters = methods.fetch(handler.to_sym).parameters&.compact_child_nodes || []
-      arg = parameters.empty? ? "" : "event"
+      arg = parameters.empty? ? '' : 'event'
       "    when #{handler.dump} then #{handler}(#{arg})"
     end.join("\n")
     dispatch = "case handler\n#{calls}\n    end" unless calls.empty?
-    mounted = "instance.mounted" if methods.key?(:mounted)
-    unmounted = "unmounted" if methods.key?(:unmounted)
+    mounted = 'instance.mounted' if methods.key?(:mounted)
+    unmounted = 'unmounted' if methods.key?(:unmounted)
     <<~RUBY
 
       class #{owner.constant_path.slice}
@@ -381,9 +399,9 @@ class RBX
     component = name.match?(/\A[A-Z]/)
     builtin = builtin_handler(name)
     builtin_context = send(builtin.last) if builtin && builtin.last
-    script = !component && name.casecmp?("script")
+    script = !component && name.casecmp?('script')
     tag_line = line if script && !@client
-    error("literal script is not allowed in mail views") if script && @mail == :template
+    error('literal script is not allowed in mail views') if script && @mail == :template
     tag_line = line if @mail && component
     attributes = []
     until @input.check(%r{\s*/?>})
@@ -397,11 +415,11 @@ class RBX
       attributes << [key, value, literal]
     end
 
-    closed = expect(%r{\s*/?>}).end_with?("/>")
+    closed = expect(%r{\s*/?>}).end_with?('/>')
     return send(builtin.first, attributes, closed, builtin_context, preserve_whitespace) if builtin
 
     if component
-      error("components must be self-closing") unless closed
+      error('components must be self-closing') unless closed
       args = attributes.map do |key, value|
         error("invalid component prop #{key}") unless key.match?(/\A[a-z_]\w*\z/)
         "#{key}: #{value}"
@@ -413,59 +431,63 @@ class RBX
       return "(if #{name}.respond_to?(:facet_client_component?) && ::Fiber[:facet_mail_render] then raise #{diagnostic.dump} else HTML.mail_child(#{render}) end)"
     end
 
-    adapter = attributes.find { |key, _, _| key == "js_adapter" }
+    adapter = attributes.find { |key, _, _| key == 'js_adapter' }
     if adapter
-      error("js_adapter requires a client component HTML container") unless @client && !VOID.include?(name) && !RAW_TEXT.include?(name)
+      unless @client && !VOID.include?(name) && !RAW_TEXT.include?(name)
+        error('js_adapter requires a client component HTML container')
+      end
       unless adapter.last&.match?(/\A[a-z][a-z0-9_]*\z/)
-        error("js_adapter expects a literal adapter name using lowercase letters, digits, or underscores")
+        error('js_adapter expects a literal adapter name using lowercase letters, digits, or underscores')
       end
     end
 
-    if @client && !adapter && attributes.any? { |key, _, _| key == "on_request_start" }
-      error("on_request_start requires a form with on_response") unless name == "form" && attributes.any? { |key, _, _| key == "on_response" }
+    if @client && !adapter && attributes.any? do |key, _, _|
+      key == 'on_request_start'
+    end && !(name == 'form' && attributes.any? do |key, _, _|
+             key == 'on_response'
+           end)
+      error('on_request_start requires a form with on_response')
     end
 
-    opening = [("<" + name).dump]
+    opening = [('<' + name).dump]
     attributes.each do |key, value, literal|
-      if adapter && key == "js_adapter"
-        key = "data-ruby-adapter"
-      elsif adapter && key == "options"
-        key = "data-ruby-adapter-options"
+      if adapter && key == 'js_adapter'
+        key = 'data-ruby-adapter'
+      elsif adapter && key == 'options'
+        key = 'data-ruby-adapter-options'
         value = "JSON.generate(#{value})"
         literal = nil
-      elsif @client && key == "ref"
+      elsif @client && key == 'ref'
         ref_name = value[/\A\(\s*:([a-z_][a-z0-9_]*)\s*\)\z/, 1]
-        error("ref expects a literal name symbol") unless ref_name && !literal
-        key = "data-ruby-ref"
+        error('ref expects a literal name symbol') unless ref_name && !literal
+        key = 'data-ruby-ref'
         value = ref_name.dump + "\n" * value.count("\n")
-      elsif @client && key.start_with?("on_")
+      elsif @client && key.start_with?('on_')
         handler = value[/\A\(\s*:([a-z_][a-z0-9_]*)\s*\)\z/, 1]
         error("#{key} expects a method symbol") unless handler
 
         @handlers << handler
-        type = key.delete_prefix("on_").tr("_", "-")
+        type = key.delete_prefix('on_').tr('_', '-')
         error("invalid event name #{key}") unless type.match?(/\A[a-z][a-z0-9-]*\z/)
         if adapter
           key = "data-ruby-adapter-on-#{type}"
         else
-          if type == "response" && name != "form"
-            error("on_response can only be used on a form")
-          end
-          if key == "on_request_start"
+          error('on_response can only be used on a form') if type == 'response' && name != 'form'
+          if key == 'on_request_start'
             @request_start_handlers << handler
-            key = "data-ruby-form-request-start"
+            key = 'data-ruby-form-request-start'
           else
-            @events << (type == "response" ? "submit" : type)
+            @events << (type == 'response' ? 'submit' : type)
             key = "data-ruby-on-#{type}"
           end
         end
         value = handler.dump + "\n" * value.count("\n")
       end
       opening << if literal
-        HTML.attribute(key, literal).dump
-      else
-        "HTML.attribute(#{key.dump}, #{value})"
-      end
+                   HTML.attribute(key, literal).dump
+                 else
+                   "HTML.attribute(#{key.dump}, #{value})"
+                 end
     end
     opening << '">"'
     pieces = opening
@@ -475,10 +497,10 @@ class RBX
           expect(%r{(.*?)</#{Regexp.escape(name)}\s*>}m)
           pieces << @input[1].dump
         else
-          pieces.concat(children(name, preserve_whitespace || name == "pre"))
+          pieces.concat(children(name, preserve_whitespace || name == 'pre'))
         end
       end
-      pieces << ("</" + name + ">").dump
+      pieces << ('</' + name + '>').dump
     end
 
     if captures_child_data?
@@ -494,7 +516,7 @@ class RBX
 
   def children(name, preserve_whitespace)
     pieces = []
-    wrap_child = captures_child_data? ? "HTML::Child.new" : "HTML.child"
+    wrap_child = captures_child_data? ? 'HTML::Child.new' : 'HTML.child'
     until @input.scan(%r{</#{Regexp.escape(name)}\s*>})
       if @input.check(/<[A-Za-z]/)
         child = element(preserve_whitespace)
@@ -503,10 +525,8 @@ class RBX
         child = expression
         pieces << "#{wrap_child}(#{child})"
       elsif (literal = @input.scan(/[^<{]+/))
-        text = preserve_whitespace ? literal : literal.gsub(/\s+/, " ")
-        if preserve_whitespace || !text.strip.empty? || !literal.include?("\n")
-          pieces << HTML.escape(text).dump
-        end
+        text = preserve_whitespace ? literal : literal.gsub(/\s+/, ' ')
+        pieces << HTML.escape(text).dump if preserve_whitespace || !text.strip.empty? || !literal.include?("\n")
       else
         error("expected content or </#{name}>")
       end
@@ -529,9 +549,10 @@ class RBX
     loop do
       depth = 1
       snippet = @source.byteslice(start, length)
-      Prism.lex("{" + snippet).value.drop(1).each do |token, _state|
+      Prism.lex('{' + snippet).value.drop(1).each do |token, _state|
         depth += 1 if %i[BRACE_LEFT LAMBDA_BEGIN].include?(token.type)
         next unless token.type == :BRACE_RIGHT
+
         depth -= 1
         next unless depth.zero?
 
@@ -540,12 +561,13 @@ class RBX
         # Match the source location of Ruby expressions after lowering markup.
         padding = "\n" * (start_line - @markup_line)
         @markup_line = line
-        return "(" + padding + @source.byteslice(start...finish) + ")"
+        return '(' + padding + @source.byteslice(start...finish) + ')'
       end
       break if length == available
+
       length = [length * 2, available].min
     end
-    error("missing } in Ruby expression")
+    error('missing } in Ruby expression')
   end
 
   def expect(pattern)

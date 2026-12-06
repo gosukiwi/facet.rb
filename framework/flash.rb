@@ -1,5 +1,5 @@
-require "json"
-require "securerandom"
+require 'json'
+require 'securerandom'
 
 module Facet
   class Flash
@@ -39,7 +39,7 @@ module Facet
     end
 
     def []=(key, value)
-      raise "sessions are not configured" unless @session
+      raise 'sessions are not configured' unless @session
 
       @queued[normalize(key)] = value
     end
@@ -103,29 +103,29 @@ module Facet
 
     def navigation_path(location)
       path = location.split(/[?#]/, 2).first
-      return nil unless path && path.start_with?("/") && !path.start_with?("//") && !path.match?(/[\\\\\x00-\x20\x7f]/)
+      return nil unless path && path.start_with?('/') && !path.start_with?('//') && !path.match?(/[\\\\\x00-\x20\x7f]/)
 
       # Browsers remove literal and percent-encoded dot segments before sending the GET.
-      segments = path.delete_prefix("/").split("/", -1)
+      segments = path.delete_prefix('/').split('/', -1)
       normalized = []
       segments.each_with_index do |segment, index|
-        case segment.downcase.gsub("%2e", ".")
-        when ".."
+        case segment.downcase.gsub('%2e', '.')
+        when '..'
           normalized.pop
-        when "."
+        when '.'
         else
           normalized << segment
           next
         end
-        normalized << "" if index == segments.length - 1
+        normalized << '' if index == segments.length - 1
       end
-      "/" + normalized.join("/")
+      '/' + normalized.join('/')
     end
 
     def normalize(key)
       return key.to_s if key.is_a?(String) || key.is_a?(Symbol)
 
-      raise ArgumentError, "flash keys must be strings or symbols"
+      raise ArgumentError, 'flash keys must be strings or symbols'
     end
 
     def incoming_values
@@ -133,7 +133,7 @@ module Facet
       return @values if @values
 
       @incoming = @session.pending_flash(@path)
-      @values = @incoming ? JSON.parse(JSON.generate(@incoming["values"])) : EMPTY
+      @values = @incoming ? JSON.parse(JSON.generate(@incoming['values'])) : EMPTY
     end
   end
 end

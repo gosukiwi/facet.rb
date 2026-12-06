@@ -1,4 +1,4 @@
-require "json"
+require 'json'
 
 module Facet
   module Cache
@@ -13,7 +13,7 @@ module Facet
       def validate_key(key)
         unless key.is_a?(String) && (key.encoding == Encoding::UTF_8 || key.ascii_only?) &&
                key.valid_encoding? && !key.empty? && key.bytesize <= MAX_KEY_BYTES && !key.include?("\0")
-          raise ArgumentError, "Cache keys must be nonempty UTF-8 strings of at most 1024 bytes without NUL"
+          raise ArgumentError, 'Cache keys must be nonempty UTF-8 strings of at most 1024 bytes without NUL'
         end
       end
 
@@ -22,15 +22,15 @@ module Facet
           seconds = expires_in.to_f
           return seconds if seconds.finite? && seconds > 0
         end
-        raise ArgumentError, "Cache expiration must be a positive finite number of seconds"
+        raise ArgumentError, 'Cache expiration must be a positive finite number of seconds'
       end
 
       def encode(value)
-        raise ArgumentError, "Cache values cannot be nil" if value.nil?
+        raise ArgumentError, 'Cache values cannot be nil' if value.nil?
 
         JSON.generate(json_value(value, 0))
-      rescue JSON::GeneratorError, EncodingError => error
-        raise ArgumentError, error.message
+      rescue JSON::GeneratorError, EncodingError => e
+        raise ArgumentError, e.message
       end
 
       # Build plain values so caller-defined serializers cannot change the cached data.
@@ -41,7 +41,7 @@ module Facet
         when Integer, TrueClass, FalseClass, NilClass
           value
         when Float
-          raise ArgumentError, "Cache numbers must be finite" unless value.finite?
+          raise ArgumentError, 'Cache numbers must be finite' unless value.finite?
 
           value
         when Array
@@ -55,16 +55,16 @@ module Facet
 
           object = {}
           value.each_pair do |key, item|
-            raise ArgumentError, "Cache JSON objects must have string keys" unless key.is_a?(String)
+            raise ArgumentError, 'Cache JSON objects must have string keys' unless key.is_a?(String)
 
             name = String.new(key).encode(Encoding::UTF_8)
-            raise ArgumentError, "Cache JSON objects must have unique UTF-8 keys" if object.key?(name)
+            raise ArgumentError, 'Cache JSON objects must have unique UTF-8 keys' if object.key?(name)
 
             object[name] = json_value(item, depth + 1)
           end
           object
         else
-          raise ArgumentError, "Cache values must be JSON-compatible"
+          raise ArgumentError, 'Cache values must be JSON-compatible'
         end
       end
     end

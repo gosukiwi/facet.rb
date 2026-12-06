@@ -1,15 +1,15 @@
-require "pg"
-require "socket"
-require "openssl"
+require 'pg'
+require 'socket'
+require 'openssl'
 
 module Facet
   module PostgresDriver
     def self.connect(config)
-      transport = if config.sslmode == "disable"
-        PgTransport.new(config.host, config.port)
-      else
-        PostgresTLSTransport.new(config.host, config.port, config.root_certificate_pem)
-      end
+      transport = if config.sslmode == 'disable'
+                    PgTransport.new(config.host, config.port)
+                  else
+                    PostgresTLSTransport.new(config.host, config.port, config.root_certificate_pem)
+                  end
       connected = false
       begin
         nonce = PgRand.sp_crypto_random_b64url(18)
@@ -44,7 +44,7 @@ module Facet
       message = super
       # spinel-pg 0.2.0 loses DataRow counts when no column values are stored.
       # A DataRow containing just the two-byte zero column count is an empty row.
-      @empty_row_count += 1 if message.kind == "D" && message.body == "\0\0"
+      @empty_row_count += 1 if message.kind == 'D' && message.body == "\0\0"
       message
     end
   end
@@ -55,7 +55,7 @@ module Facet
       if root_pem
         OpenSSL::X509::Certificate.load(root_pem).each { |cert| store.add_cert(cert) }
       else
-        raise "Cannot load the system trust store" unless store.set_default_paths == 1
+        raise 'Cannot load the system trust store' unless store.set_default_paths == 1
       end
       context = OpenSSL::SSL::SSLContext.new
       context.cert_store = store
@@ -67,8 +67,8 @@ module Facet
       connected = false
       begin
         # The PostgreSQL SSLRequest precedes the TLS handshake.
-        write_bytes(tcp, [8, 80877103].pack("NN"))
-        raise "PostgreSQL did not accept TLS" unless tcp.sysread(1) == "S"
+        write_bytes(tcp, [8, 80_877_103].pack('NN'))
+        raise 'PostgreSQL did not accept TLS' unless tcp.sysread(1) == 'S'
 
         ssl = OpenSSL::SSL::SSLSocket.new(tcp, context)
         ssl.sync_close = true
@@ -92,7 +92,7 @@ module Facet
     end
 
     def read_some(max)
-      @socket.sysread(max) || ""
+      @socket.sysread(max) || ''
     end
 
     def close
@@ -105,7 +105,7 @@ module Facet
       offset = 0
       while offset < data.bytesize
         written = socket.syswrite(data.byteslice(offset, data.bytesize - offset))
-        raise "PostgreSQL socket write failed" unless written > 0
+        raise 'PostgreSQL socket write failed' unless written > 0
 
         offset += written
       end

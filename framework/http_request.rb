@@ -9,8 +9,8 @@ module HTTP
     MAX_BODY = 65_536
 
     def initialize(text, origin, host)
-      @method = ""
-      @target = ""
+      @method = ''
+      @target = ''
       @headers = {}
       @body_size = 0
       @error = nil
@@ -18,23 +18,23 @@ module HTTP
       lines = text.split("\r\n")
       line = lines.shift.to_s
       unless valid_line?(line) && line.match?(%r{\A[!-~]+ /[!-~]* HTTP/1\.1\z})
-        @error = Response.text("Bad request", 400)
+        @error = Response.text('Bad request', 400)
         return
       end
-      @method, @target = line.split(" ")
+      @method, @target = line.split(' ')
 
       header_bytes = 0
       lines.each do |header|
         header_bytes += header.bytesize + 2
-        key, value = header.split(":", 2)
+        key, value = header.split(':', 2)
         unless valid_line?(header) && header_bytes <= MAX_HEADERS &&
                key.to_s.match?(/\A[!#$%&'*+.^_`|~0-9A-Za-z-]+\z/) && value
-          @error = Response.text("Bad request", 400)
+          @error = Response.text('Bad request', 400)
           return
         end
         key = key.downcase
         if @headers.key?(key)
-          @error = Response.text("Bad request", 400)
+          @error = Response.text('Bad request', 400)
           return
         end
         @headers[key] = value.strip
@@ -44,13 +44,13 @@ module HTTP
     end
 
     def keep_alive?
-      return false if @error || (@method != "GET" && !WRITE_METHODS.include?(@method))
+      return false if @error || (@method != 'GET' && !WRITE_METHODS.include?(@method))
 
-      connection = @headers.fetch("connection", "")
-      return true if connection.empty? || connection == "keep-alive"
-      return false if connection == "close"
+      connection = @headers.fetch('connection', '')
+      return true if connection.empty? || connection == 'keep-alive'
+      return false if connection == 'close'
 
-      !connection.downcase.split(",").any? { |token| token.strip == "close" }
+      !connection.downcase.split(',').any? { |token| token.strip == 'close' }
     end
 
     private
@@ -60,32 +60,31 @@ module HTTP
     end
 
     def validate_headers(origin, host)
-      return Response.text("Forbidden", 403) unless @headers["host"] == host
-      return Response.text("Bad request", 400) if @headers.key?("transfer-encoding")
+      return Response.text('Forbidden', 403) unless @headers['host'] == host
+      return Response.text('Bad request', 400) if @headers.key?('transfer-encoding')
 
-      length = @headers["content-length"]
+      length = @headers['content-length']
       write_method = WRITE_METHODS.include?(@method)
-      if write_method
-        return Response.text("Forbidden", 403) unless @headers["origin"] == origin
-      end
+      return Response.text('Forbidden', 403) if write_method && !(@headers['origin'] == origin)
+
       valid_length = length && length.match?(/\A[0-9]{1,6}\z/)
       size = valid_length ? length.to_i : 0
-      form_required = write_method && (@method != "DELETE" || size > 0)
+      form_required = write_method && (@method != 'DELETE' || size > 0)
       if form_required
-        media_type = @headers.fetch("content-type", "")
-        if media_type != "application/x-www-form-urlencoded"
-          media_type = media_type.split(";", 2).first.to_s.strip.downcase
-          return Response.text("Unsupported media type", 415) unless media_type == "application/x-www-form-urlencoded"
+        media_type = @headers.fetch('content-type', '')
+        if media_type != 'application/x-www-form-urlencoded'
+          media_type = media_type.split(';', 2).first.to_s.strip.downcase
+          return Response.text('Unsupported media type', 415) unless media_type == 'application/x-www-form-urlencoded'
         end
       end
-      return Response.text("Bad request", 400) if (length || form_required) && !valid_length
+      return Response.text('Bad request', 400) if (length || form_required) && !valid_length
 
       if valid_length
         @body_size = size
-        return Response.text("Request too large", 413) if size > MAX_BODY
-        return Response.text("Bad request", 400) if !write_method && size > 0
+        return Response.text('Request too large', 413) if size > MAX_BODY
+        return Response.text('Bad request', 400) if !write_method && size > 0
       end
-      return Response.text("Expectation failed", 417) if @headers.key?("expect")
+      return Response.text('Expectation failed', 417) if @headers.key?('expect')
 
       nil
     end
@@ -94,8 +93,8 @@ module HTTP
   class RequestBuffer
     def initialize(origin)
       @origin = origin
-      @host = origin.delete_prefix("https://").delete_prefix("http://")
-      @bytes = "".b
+      @host = origin.delete_prefix('https://').delete_prefix('http://')
+      @bytes = ''.b
       @head = nil
     end
 
@@ -121,7 +120,7 @@ module HTTP
         @head = RequestHead.new(@bytes.byteslice(0, boundary), @origin, @host)
         @bytes = @bytes.byteslice(boundary + 4, @bytes.bytesize)
       elsif @bytes.bytesize > RequestHead::MAX_LINE + RequestHead::MAX_HEADERS + 2
-        @head = RequestHead.new("", @origin, @host)
+        @head = RequestHead.new('', @origin, @host)
       end
       @head
     end
@@ -132,7 +131,7 @@ module HTTP
 
     def take_body(head)
       @head = nil
-      return "".b if head.body_size.zero?
+      return ''.b if head.body_size.zero?
 
       body = @bytes.byteslice(0, head.body_size)
       @bytes = @bytes.byteslice(head.body_size, @bytes.bytesize)

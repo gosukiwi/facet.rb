@@ -1,22 +1,22 @@
-require "pathname"
-require_relative "build_views"
-require_relative "route_file"
-require_relative "migrate"
-require_relative "build_route_paths"
-require_relative "route_paths"
+require 'pathname'
+require_relative 'build_views'
+require_relative 'route_file'
+require_relative 'migrate'
+require_relative 'build_route_paths'
+require_relative 'route_paths'
 
 class BuildRoutes
   PARAMETER_SEGMENT = Facet::PARAMETER_SEGMENT
 
-  def initialize(root, build = File.join(root, "build"), runtime = build, dev_version = nil)
+  def initialize(root, build = File.join(root, 'build'), runtime = build, dev_version = nil)
     @dev_version = dev_version
     @root = File.realpath(root)
     @build = File.realpath(build)
     @runtime = File.expand_path(runtime)
-    @app = File.join(@root, "app")
-    @view_paths = Dir.glob("**/{layout,page}.rbx", base: @app)
-    @endpoints = Dir.glob("**/route.rb", base: @app)
-    @pages = @view_paths.select { |path| File.basename(path) == "page.rbx" }
+    @app = File.join(@root, 'app')
+    @view_paths = Dir.glob('**/{layout,page}.rbx', base: @app)
+    @endpoints = Dir.glob('**/route.rb', base: @app)
+    @pages = @view_paths.select { |path| File.basename(path) == 'page.rbx' }
   end
 
   def run
@@ -27,14 +27,14 @@ class BuildRoutes
     handler_paths = @endpoints.reject { |path| declarations.fetch(File.dirname(path)).methods.empty? }
     patterns = (@pages + handler_paths).to_h do |path|
       parts = segments(File.dirname(path))
-      ["/" + parts.join("/"), parts.filter_map { |part| part[PARAMETER_SEGMENT, 1] }.uniq]
+      ['/' + parts.join('/'), parts.filter_map { |part| part[PARAMETER_SEGMENT, 1] }.uniq]
     end
     route_paths = BuildRoutePaths.new(patterns)
     excluded = %w[build test node_modules].map { |name| File.join(@root, name) }
     excluded.concat([@build, @runtime].reject { |path| path == @root })
     route_paths.validate_ruby_sources(@root, excluded)
     view_builder = BuildViews.new(@root, @build, route_paths: route_paths)
-    operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
+    operations_build = @dev_version ? File.join(@root, 'build').dump : 'Facet::BUILD_DIR'
     migration = migration_entry(operations_build)
     mailers = view_builder.compile_mailers
     layout_metadata = {}
@@ -42,7 +42,7 @@ class BuildRoutes
       source = File.join(@app, path)
       compiled = view_builder.compile(source)
       name = module_name(source)
-      layout_metadata[path] = accepts_metadata?(compiled, name) if File.basename(path) == "layout.rbx"
+      layout_metadata[path] = accepts_metadata?(compiled, name) if File.basename(path) == 'layout.rbx'
       [path, name]
     end
     %w[not-found.rbx error.rbx].each do |path|
@@ -61,26 +61,26 @@ class BuildRoutes
     routes = {}
     @pages.each do |path|
       directory = File.dirname(path)
-      body = ["response = request.render do",
+      body = ['response = request.render do',
               "  content = #{views.fetch(path)}.render(request)",
-              "  unless content.nil?"]
+              '  unless content.nil?']
       page_layouts = layouts(directory).select { |layout| views.key?(layout) }
       if page_layouts.any? { |layout| layout_metadata.fetch(layout) }
-        body << "    metadata = content.is_a?(HTML::Fragment) ? content.metadata : nil"
+        body << '    metadata = content.is_a?(HTML::Fragment) ? content.metadata : nil'
       end
 
       page_layouts.each do |layout|
         call = "#{views.fetch(layout)}.render(content, request)"
-        if layout_metadata.fetch(layout)
-          body << "    content = metadata ? #{views.fetch(layout)}.render(content, request, metadata: metadata) : #{call}"
-        else
-          body << "    content = #{call}"
-        end
+        body << if layout_metadata.fetch(layout)
+                  "    content = metadata ? #{views.fetch(layout)}.render(content, request, metadata: metadata) : #{call}"
+                else
+                  "    content = #{call}"
+                end
       end
-      body.concat(["    Response.html(content)", "  end", "end"])
-      body << "response = request.not_found if response.nil?"
-      body << response_return("request.commit_session(response)", settings_for(directory, declarations))
-      register(routes, "GET", path, body)
+      body.concat(['    Response.html(content)', '  end', 'end'])
+      body << 'response = request.not_found if response.nil?'
+      body << response_return('request.commit_session(response)', settings_for(directory, declarations))
+      register(routes, 'GET', path, body)
     end
 
     handler_paths.each do |path|
@@ -107,33 +107,33 @@ class BuildRoutes
           request_id = report&.id
     RUBY
     ordered(routes).each do |(method, condition), (path, body)|
-      route = "/" + segments(File.dirname(path)).join("/")
+      route = '/' + segments(File.dirname(path)).join('/')
       _, captures = match(File.dirname(path))
-      params = method == "GET" ? "query.merge(#{captures})" : captures
+      params = method == 'GET' ? "query.merge(#{captures})" : captures
       route_lines << "    if method == #{method.dump} && #{condition}"
       route_lines << "      report.match(#{route.dump}) if report"
       route_lines << "      request = Request.new(accept, cookies, slot.session_config, request_id, operations: slot.operations, params: #{params}, form: form, method: method, path: path)"
       route_lines.concat(body.map { |line| "      #{line}" })
-      route_lines << "    end"
+      route_lines << '    end'
     end
     route_lines.concat([
-      "    request = Request.new(accept, cookies, slot.session_config, request_id, operations: slot.operations, params: query, form: form, method: method, path: path)",
-      "    request.commit_session(request.not_found)", "  end", "", "  def self.not_found(request)"
-    ])
-    if views.key?("not-found.rbx")
+                         '    request = Request.new(accept, cookies, slot.session_config, request_id, operations: slot.operations, params: query, form: form, method: method, path: path)',
+                         '    request.commit_session(request.not_found)', '  end', '', '  def self.not_found(request)'
+                       ])
+    if views.key?('not-found.rbx')
       route_lines << '    return Response.text("Not found", 404).with_vary_accept if request.accepts_json?'
       route_lines << "    content = #{views.fetch('not-found.rbx')}.render"
-      route_lines << "    content = #{views.fetch('layout.rbx')}.render(content, request)" if views.key?("layout.rbx")
-      route_lines << "    Response.html(content, 404).with_vary_accept"
+      route_lines << "    content = #{views.fetch('layout.rbx')}.render(content, request)" if views.key?('layout.rbx')
+      route_lines << '    Response.html(content, 404).with_vary_accept'
     else
       route_lines << '    Response.text("Not found", 404)'
     end
-    route_lines.concat(["  end", "", "  def self.error_view"])
-    route_lines << (views.key?("error.rbx") ? "    #{views.fetch('error.rbx')}.render" : "    nil")
-    route_lines.concat(["  end", "end", ""])
+    route_lines.concat(['  end', '', '  def self.error_view'])
+    route_lines << (views.key?('error.rbx') ? "    #{views.fetch('error.rbx')}.render" : '    nil')
+    route_lines.concat(['  end', 'end', ''])
 
-    executable = @dev_version ? '""' : "HTTP::Production.executable_path($PROGRAM_NAME)"
-    runtime = @dev_version ? @runtime.dump : "File.dirname(EXECUTABLE)"
+    executable = @dev_version ? '""' : 'HTTP::Production.executable_path($PROGRAM_NAME)'
+    runtime = @dev_version ? @runtime.dump : 'File.dirname(EXECUTABLE)'
     entry = <<~RUBY
       require "facet"
       require "facet/environment"
@@ -159,7 +159,7 @@ class BuildRoutes
 
       Facet::BasePath.configure
       if ENV["FACET_ENV"] == "production"
-        #{"raise \"Production requires a release build\"" if @dev_version}
+        #{'raise "Production requires a release build"' if @dev_version}
         if ENV["FACET_WORKER"] == "1"
           Facet::Reporting.configure(reporting.call) if defined?(Facet::Reporting)
           operations_slots = Array.new(ENV.fetch("FACET_HANDLERS_PER_WORKER").to_i) do
@@ -176,7 +176,7 @@ class BuildRoutes
         HTTP.run(Facet::BUILD_DIR, port, slot#{", #{@dev_version.dump}" if @dev_version})
       end
     RUBY
-    File.write(File.join(@build, "server.rb"), entry)
+    File.write(File.join(@build, 'server.rb'), entry)
     view_builder.browser_components
   end
 
@@ -188,7 +188,7 @@ class BuildRoutes
 
     entries = migrations.map do |version, path|
       fields = [version.to_s, File.basename(path), File.read(path)]
-      "      [#{fields.map(&:dump).join(", ")}],"
+      "      [#{fields.map(&:dump).join(', ')}],"
     end
     # Spinel resolves the optional hook inside the respond_to? branch at compile time.
     <<~RUBY
@@ -231,14 +231,16 @@ class BuildRoutes
     owner = parsed.value.statements.body.grep(Prism::ModuleNode).find { |node| node.constant_path.slice == name }
     definitions = (owner&.body&.body || []).grep(Prism::DefNode)
     render = definitions.find { |node| node.receiver.is_a?(Prism::SelfNode) && node.name == :render }
-    render&.parameters&.keywords&.any? { |keyword| keyword.is_a?(Prism::OptionalKeywordParameterNode) && keyword.name == :metadata } || false
+    render&.parameters&.keywords&.any? do |keyword|
+      keyword.is_a?(Prism::OptionalKeywordParameterNode) && keyword.name == :metadata
+    end || false
   end
 
   def settings_for(directory, declarations)
     result = {}
     parts = segments(directory)
     (0..parts.length).each do |length|
-      dir = length.zero? ? "." : File.join(*parts.take(length))
+      dir = length.zero? ? '.' : File.join(*parts.take(length))
       info = declarations[dir]
       result.merge!(info.settings) if info && info.settings
     end
@@ -246,7 +248,7 @@ class BuildRoutes
   end
 
   def response_return(expression, settings)
-    cache = settings["cache_control"]
+    cache = settings['cache_control']
     return "return #{expression}" unless cache
 
     "response = #{expression}; return response.cache_control.empty? ? Response.copy(response, cache_control: #{cache.dump}) : response"
@@ -255,15 +257,13 @@ class BuildRoutes
   def register(routes, method, path, body)
     condition, = match(File.dirname(path))
     key = [method, condition]
-    if routes.key?(key)
-      raise "Duplicate #{method} route in #{routes.fetch(key).first} and #{path}"
-    end
+    raise "Duplicate #{method} route in #{routes.fetch(key).first} and #{path}" if routes.key?(key)
 
     routes[key] = [path, body]
   end
 
   def segments(directory)
-    directory == "." ? [] : directory.split("/")
+    directory == '.' ? [] : directory.split('/')
   end
 
   def ordered(routes)
@@ -274,7 +274,7 @@ class BuildRoutes
 
   def match(directory)
     segments = segments(directory)
-    return ['path == "/"', "{}"] if segments.empty?
+    return ['path == "/"', '{}'] if segments.empty?
 
     conditions = ["parts.length == #{segments.length}"]
     captures = []
@@ -286,12 +286,12 @@ class BuildRoutes
         conditions << "parts[#{index}] == #{segment.dump}"
       end
     end
-    [conditions.join(" && "), "{#{captures.join(', ')}}"]
+    [conditions.join(' && '), "{#{captures.join(', ')}}"]
   end
 
   def layouts(directory)
     paths = segments(directory)
-    paths.length.downto(0).map { |length| File.join(*paths.take(length), "layout.rbx") }
+    paths.length.downto(0).map { |length| File.join(*paths.take(length), 'layout.rbx') }
   end
 end
 

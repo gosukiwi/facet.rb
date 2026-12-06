@@ -1,6 +1,6 @@
-require_relative "build_views"
-require_relative "facet"
-require_relative "test_assertions"
+require_relative 'build_views'
+require_relative 'facet'
+require_relative 'test_assertions'
 
 module Facet
   class TestComponents
@@ -32,20 +32,21 @@ module Facet
 
     def require_component(path)
       source = File.realpath(path, @app)
-      unless source.start_with?("#{@app}/") && source.end_with?(".rbx")
-        raise ArgumentError, "require_component expects an RBX path within the app"
+      unless source.start_with?("#{@app}/") && source.end_with?('.rbx')
+        raise ArgumentError, 'require_component expects an RBX path within the app'
       end
+
       require @views.compile(source)
     end
 
     def render(component, *args, **props)
-      require_relative "test_component_view"
+      require_relative 'test_component_view'
       TestComponentView.new(markup(component, *args, **props))
     end
 
     def browser_test(name, &block)
       FacetTest.run(name) do
-        raise "browser_test cannot be nested" if @browser_test
+        raise 'browser_test cannot be nested' if @browser_test
 
         @browser_test = true
         begin
@@ -58,15 +59,15 @@ module Facet
     end
 
     def mount(component, *args, **props)
-      raise "Call mount inside a browser_test" unless @browser_test
+      raise 'Call mount inside a browser_test' unless @browser_test
 
-      require_relative "build"
-      require_relative "test_web_driver"
-      require_relative "test_mount_page"
+      require_relative 'build'
+      require_relative 'test_web_driver'
+      require_relative 'test_mount_page'
 
       html = markup(component, *args, **props)
-      unless Nokolexbor::DocumentFragment.parse(html).at_css("[data-ruby-component]")
-        raise "Server markup contains no client component"
+      unless Nokolexbor::DocumentFragment.parse(html).at_css('[data-ruby-component]')
+        raise 'Server markup contains no client component'
       end
 
       components = @views.browser_components

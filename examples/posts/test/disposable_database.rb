@@ -1,15 +1,13 @@
-require "securerandom"
-require "uri"
-require "tmpdir"
+require 'securerandom'
+require 'uri'
+require 'tmpdir'
 
 module DisposableDatabase
   def with_database
-    admin = ENV["FACET_TEST_PG_URL"]
-    unless admin
-      return Dir.mktmpdir { |directory| yield File.join(directory, "posts.sqlite3") }
-    end
+    admin = ENV['FACET_TEST_PG_URL']
+    return Dir.mktmpdir { |directory| yield File.join(directory, 'posts.sqlite3') } unless admin
 
-    require "pg"
+    require 'pg'
     name = "facet_test_#{SecureRandom.hex(8)}"
     PG.connect(admin) do |control|
       control.exec("CREATE DATABASE #{name}")

@@ -1,7 +1,7 @@
 class PostResult
   attr_reader :id, :status, :error, :errors
 
-  def initialize(id, status, error = "", errors = {})
+  def initialize(id, status, error = '', errors = {})
     @id = id
     @status = status
     @error = error
@@ -35,7 +35,7 @@ class PostOperations
   end
 
   def create_draft(author_id, title, body)
-    return PostResult.new(0, 401, "Sign in to create a draft.") if author_id <= 0
+    return PostResult.new(0, 401, 'Sign in to create a draft.') if author_id <= 0
 
     title = title.strip
     body = body.strip
@@ -47,24 +47,24 @@ class PostOperations
 
   def change_post(id, author_id, action, title, body)
     post = find_post(id, author_id)
-    return PostResult.new(0, 404, "Not found") if post.nil? || !post.owned_by?(author_id)
+    return PostResult.new(0, 404, 'Not found') if post.nil? || !post.owned_by?(author_id)
 
     changed = case action
-    when "publish"
-      @posts.publish(post.id, author_id)
-    when "edit"
-      title = title.strip
-      body = body.strip
-      error, errors = validation_error(title, body)
-      return PostResult.new(post.id, 422, error, errors) unless errors.empty?
+              when 'publish'
+                @posts.publish(post.id, author_id)
+              when 'edit'
+                title = title.strip
+                body = body.strip
+                error, errors = validation_error(title, body)
+                return PostResult.new(post.id, 422, error, errors) unless errors.empty?
 
-      @posts.update(post.id, author_id, title, body)
-    when "delete"
-      @posts.delete(post.id, author_id)
-    else
-      return PostResult.new(post.id, 422, "Choose publish, edit or delete.")
-    end
-    return PostResult.new(0, 404, "Not found") unless changed
+                @posts.update(post.id, author_id, title, body)
+              when 'delete'
+                @posts.delete(post.id, author_id)
+              else
+                return PostResult.new(post.id, 422, 'Choose publish, edit or delete.')
+              end
+    return PostResult.new(0, 404, 'Not found') unless changed
 
     PostResult.new(post.id, 200)
   end
@@ -75,14 +75,14 @@ class PostOperations
     title_blank = title.empty?
     body_blank = body.empty?
     errors = {}
-    errors["title"] = ["Enter a title."] if title_blank
-    errors["title"] = ["Use at most 120 characters for the title."] if title.length > 120
-    errors["body"] = ["Enter a body."] if body_blank
-    errors["body"] = ["Use at most 4,000 characters for the body."] if body.length > 4_000
-    return ["", errors] if errors.empty?
+    errors['title'] = ['Enter a title.'] if title_blank
+    errors['title'] = ['Use at most 120 characters for the title.'] if title.length > 120
+    errors['body'] = ['Enter a body.'] if body_blank
+    errors['body'] = ['Use at most 4,000 characters for the body.'] if body.length > 4_000
+    return ['', errors] if errors.empty?
 
-    missing = "Enter a title and body."
-    too_long = "Use at most 120 characters for the title and 4,000 for the body."
+    missing = 'Enter a title and body.'
+    too_long = 'Use at most 120 characters for the title and 4,000 for the body.'
     aggregate = title_blank || body_blank ? missing : too_long
     [aggregate, errors]
   end

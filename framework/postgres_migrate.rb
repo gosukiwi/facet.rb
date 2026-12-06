@@ -1,5 +1,5 @@
-require_relative "facet/postgres_libpq"
-require_relative "facet/postgres_config"
+require_relative 'facet/postgres_libpq'
+require_relative 'facet/postgres_config'
 
 module Facet
   module PostgresMigrate
@@ -7,20 +7,21 @@ module Facet
       db = PostgresDriver.connect(PostgresConfig.parse(url))
       begin
         migrations.each do |version, path|
-          override = File.join(File.dirname(path), "postgresql", File.basename(path))
+          override = File.join(File.dirname(path), 'postgresql', File.basename(path))
           migration = File.file?(override) ? override : path
           db.transaction do |tx|
-            tx.exec("SELECT pg_advisory_xact_lock(92165821)")
-            tx.exec("CREATE TABLE IF NOT EXISTS facet_schema_migrations (version TEXT PRIMARY KEY NOT NULL)")
-            next unless tx.exec_params("SELECT 1 FROM facet_schema_migrations WHERE version = $1", [version]).ntuples.zero?
+            tx.exec('SELECT pg_advisory_xact_lock(92165821)')
+            tx.exec('CREATE TABLE IF NOT EXISTS facet_schema_migrations (version TEXT PRIMARY KEY NOT NULL)')
+            next unless tx.exec_params('SELECT 1 FROM facet_schema_migrations WHERE version = $1',
+                                       [version]).ntuples.zero?
 
             # A DO block within a transaction forbids migration-level COMMIT/ROLLBACK.
             body = "BEGIN\n#{File.read(migration)}\nEND"
             tx.exec("DO #{tx.escape_literal(body)}")
-            tx.exec_params("INSERT INTO facet_schema_migrations (version) VALUES ($1)", [version])
+            tx.exec_params('INSERT INTO facet_schema_migrations (version) VALUES ($1)', [version])
           end
-        rescue PG::Error => error
-          raise "#{File.basename(path)}: PostgreSQL migration failed (#{error.result&.error_field(PG::PG_DIAG_SQLSTATE)})"
+        rescue PG::Error => e
+          raise "#{File.basename(path)}: PostgreSQL migration failed (#{e.result&.error_field(PG::PG_DIAG_SQLSTATE)})"
         end
       ensure
         db.close

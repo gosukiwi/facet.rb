@@ -1,15 +1,15 @@
-require "nokolexbor"
+require 'nokolexbor'
 
 module Facet
   module ComponentQueries
     FIELD = 'input:not([type=hidden]), textarea'
 
     def field(name)
-      find_element(FIELD, "field", name)
+      find_element(FIELD, 'field', name)
     end
 
     def output(name = nil)
-      find_element("output", "output", name)
+      find_element('output', 'output', name)
     end
 
     private
@@ -29,7 +29,7 @@ module Facet
 
     Element = Data.define(:node) do
       def value
-        node.name == "textarea" ? node.text : node["value"].to_s
+        node.name == 'textarea' ? node.text : node['value'].to_s
       end
 
       def text
@@ -51,10 +51,11 @@ module Facet
     end
 
     def accessible_name(node)
-      return node["aria-label"].strip if node["aria-label"] && !node["aria-label"].strip.empty?
-      labels = @root.css("label").select do |label|
-        if label["for"]
-          label["for"] == node["id"]
+      return node['aria-label'].strip if node['aria-label'] && !node['aria-label'].strip.empty?
+
+      labels = @root.css('label').select do |label|
+        if label['for']
+          label['for'] == node['id']
         else
           label.at_css(FIELD) == node
         end
@@ -63,7 +64,7 @@ module Facet
         caption = label.dup
         caption.css(FIELD).each(&:remove)
         caption.text.strip
-      end.join(" ").gsub(/\s+/, " ")
+      end.join(' ').gsub(/\s+/, ' ')
     end
   end
 end

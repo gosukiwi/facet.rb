@@ -1,6 +1,6 @@
-require_relative "builtins/link"
-require_relative "builtins/metadata"
-require_relative "builtins/javascript_import_map"
+require_relative 'builtins/link'
+require_relative 'builtins/metadata'
+require_relative 'builtins/javascript_import_map'
 
 class RBX
   module Builtins
@@ -9,9 +9,9 @@ class RBX
     include JavaScriptImportMap
 
     REGISTRY = {
-      "Link" => [:builtin_link, :prepare_link],
-      "Metadata" => [:builtin_metadata, nil],
-      "JavaScriptImportMap" => [:builtin_javascript_import_map, nil]
+      'Link' => %i[builtin_link prepare_link],
+      'Metadata' => [:builtin_metadata, nil],
+      'JavaScriptImportMap' => [:builtin_javascript_import_map, nil]
     }.freeze
     private_constant :REGISTRY
 
@@ -44,7 +44,7 @@ class RBX
       stripped = markup.b.gsub(pattern) do |marker|
         @builtin_link_locations[root_offset + Regexp.last_match.begin(0) - removed] = @builtin_links.fetch(marker)
         removed += marker.bytesize
-        ""
+        ''
       end
       stripped.force_encoding(markup.encoding)
     end

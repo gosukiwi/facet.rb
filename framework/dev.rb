@@ -1,12 +1,12 @@
-require "fileutils"
-require "net/http"
-require "tmpdir"
-require "securerandom"
-require "timeout"
-require_relative "javascript_pins"
-require_relative "facet/environment"
-require_relative "facet/base_path"
-require_relative "facet/dev_version"
+require 'fileutils'
+require 'net/http'
+require 'tmpdir'
+require 'securerandom'
+require 'timeout'
+require_relative 'javascript_pins'
+require_relative 'facet/environment'
+require_relative 'facet/base_path'
+require_relative 'facet/dev_version'
 
 module Facet
   class Dev
@@ -17,7 +17,7 @@ module Facet
       @app = File.realpath(app)
       @javascript_config = File.join(@app, JavaScriptPins::PATH)
       @port = Integer(port)
-      raise ArgumentError, "port must be between 1 and 65535" unless (1..65_535).cover?(@port)
+      raise ArgumentError, 'port must be between 1 and 65535' unless (1..65_535).cover?(@port)
     end
 
     def snapshot
@@ -51,9 +51,9 @@ module Facet
     end
 
     def run
-      build = File.join(@app, "build")
+      build = File.join(@app, 'build')
       FileUtils.mkdir_p(build)
-      workspace = Dir.mktmpdir("dev-", build)
+      workspace = Dir.mktmpdir('dev-', build)
       previous = nil
       dirty = true
       until @stopping
@@ -79,7 +79,7 @@ module Facet
     private
 
     def generated_directory
-      path = File.join(@app, "build")
+      path = File.join(@app, 'build')
       File.realdirpath(path)
     rescue Errno::ENOENT, Errno::ENOTDIR, Errno::ELOOP, Errno::EACCES
       path
@@ -91,19 +91,21 @@ module Facet
       candidate = File.join(workspace, version)
       # Load build tooling afresh so edits to the compiler apply on the next save.
       program = 'Facet::Build.new(ARGV[0]).run(ARGV[1], dev_version: ARGV[2], cache: ARGV[3])'
-      unless system(RbConfig.ruby, "-r", File.join(__dir__, "build"), "-e", program, @app, candidate, version, File.join(workspace, "cache"))
+      unless system(RbConfig.ruby, '-r', File.join(__dir__, 'build'), '-e', program, @app, candidate, version,
+                    File.join(workspace, 'cache'))
         FileUtils.rm_rf(candidate)
-        warn "Build failed. Watching for changes."
+        warn 'Build failed. Watching for changes.'
         return
       end
       return if @stopping
+
       begin
         environment = ENV.to_h
         Environment.load_file(environment)
-        base_path = BasePath.parse(environment.fetch("FACET_BASE_PATH", "/"))
-      rescue ArgumentError, EncodingError, SystemCallError => error
+        base_path = BasePath.parse(environment.fetch('FACET_BASE_PATH', '/'))
+      rescue ArgumentError, EncodingError, SystemCallError => e
         FileUtils.rm_rf(candidate)
-        warn "#{error.message}. Build failed. Watching for changes."
+        warn "#{e.message}. Build failed. Watching for changes."
         return
       end
       stop_server
@@ -112,19 +114,19 @@ module Facet
         return if @stopping
 
         if @active && start_server(@active, base_path)
-          warn "Server startup failed. Restored the previous build."
+          warn 'Server startup failed. Restored the previous build.'
         else
-          warn "Server startup failed. Watching for changes."
+          warn 'Server startup failed. Watching for changes.'
         end
         return
       end
       FileUtils.rm_rf(@active) if @active
       @active = candidate
-      warn format("Rebuilt in %.2fs", monotonic_time - started)
+      warn format('Rebuilt in %.2fs', monotonic_time - started)
     end
 
     def start_server(build, base_path)
-      @pid = Process.spawn({"FACET_BASE_PATH" => base_path}, File.join(build, "server"), @port.to_s)
+      @pid = Process.spawn({ 'FACET_BASE_PATH' => base_path }, File.join(build, 'server'), @port.to_s)
       version = File.basename(build)
       deadline = monotonic_time + SERVER_START_TIMEOUT
       until @stopping || monotonic_time >= deadline
@@ -133,20 +135,21 @@ module Facet
           return false
         end
         return true if server_ready?(version, base_path)
+
         sleep 0.05
       end
       stop_server
       false
-    rescue SystemCallError => error
-      warn error.message
+    rescue SystemCallError => e
+      warn e.message
       stop_server
       false
     end
 
     def server_ready?(version, base_path)
-      http = Net::HTTP.new("127.0.0.1", @port, nil)
+      http = Net::HTTP.new('127.0.0.1', @port, nil)
       response = Timeout.timeout(0.15) { http.get(DevVersion.path(base_path)) }
-      response.code == "200" && response.body == version
+      response.code == '200' && response.body == version
     rescue SystemCallError, IOError, Net::HTTPBadResponse, Net::ProtocolError, Timeout::Error
       false
     end
@@ -157,11 +160,12 @@ module Facet
 
     def stop_server
       return unless @pid
-      Process.kill("TERM", @pid)
+
+      Process.kill('TERM', @pid)
       begin
         Timeout.timeout(SERVER_STOP_TIMEOUT) { Process.wait(@pid) }
       rescue Timeout::Error
-        Process.kill("KILL", @pid)
+        Process.kill('KILL', @pid)
         Process.wait(@pid)
       end
     rescue Errno::ESRCH, Errno::ECHILD

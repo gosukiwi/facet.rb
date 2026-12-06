@@ -1,4 +1,4 @@
-require "prism"
+require 'prism'
 
 # Build-time route handler discovery and SETTINGS validation.
 class RouteFile
@@ -9,7 +9,8 @@ class RouteFile
   end
 
   def initialize(path, name)
-    @path, @name = path, name
+    @path = path
+    @name = name
     @declarations = []
   end
 
@@ -22,14 +23,17 @@ class RouteFile
     body = @route&.body
     statements = body.is_a?(Prism::StatementsNode) ? body.body : []
     methods = statements.grep(Prism::DefNode).filter_map do |definition|
-      definition if definition.receiver.is_a?(Prism::SelfNode) && %i[get post put patch delete].include?(definition.name)
+      definition if definition.receiver.is_a?(Prism::SelfNode) && %i[get post put patch
+                                                                     delete].include?(definition.name)
     end
     nodes.each { |node| visit(node, :outside) }
     raise "#{@path}: duplicate SETTINGS declaration" if @declarations.length > 1
+
     settings = @declarations.empty? ? nil : parse_settings(@path, @declarations.first.value)
     if methods.empty? && settings.nil?
       raise "#{@path}: define self.get, self.post, self.put, self.patch, or self.delete in #{@name}"
     end
+
     Info.new(name: @name, methods: methods, settings: settings)
   end
 
@@ -56,11 +60,12 @@ class RouteFile
     end
 
     if settings_write?(node, scope)
-      if direct && node.is_a?(Prism::ConstantWriteNode) && node.name == :SETTINGS
-        @declarations << node
-      else
+      unless direct && node.is_a?(Prism::ConstantWriteNode) && node.name == :SETTINGS
         raise "#{@path}: invalid SETTINGS declaration"
       end
+
+      @declarations << node
+
     end
     node.child_nodes.compact.each { |child| visit(child, scope) }
   end
@@ -104,7 +109,7 @@ class RouteFile
     hash.elements.each do |entry|
       invalid.call unless entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode)
       key = entry.key.unescaped
-      invalid.call unless key == "cache_control" && !settings.key?(key)
+      invalid.call unless key == 'cache_control' && !settings.key?(key)
       value = entry.value
       if value.is_a?(Prism::NilNode)
         settings[key] = nil
@@ -118,5 +123,4 @@ class RouteFile
     end
     settings
   end
-
 end

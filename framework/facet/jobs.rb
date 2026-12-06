@@ -1,6 +1,6 @@
-require "json"
-require_relative "jobs/commands"
-require_relative "jobs/store"
+require 'json'
+require_relative 'jobs/commands'
+require_relative 'jobs/store'
 
 module Facet
   module Jobs
@@ -12,10 +12,10 @@ module Facet
 
       def enqueue(name, arguments, available_at: Time.now)
         unless name.is_a?(String) && @handlers.key?(name)
-          raise ArgumentError, "Job name must be registered in Application.jobs"
+          raise ArgumentError, 'Job name must be registered in Application.jobs'
         end
         unless arguments.is_a?(Hash) && json_value?(arguments, 0)
-          raise ArgumentError, "Job arguments must be a JSON object with string keys"
+          raise ArgumentError, 'Job arguments must be a JSON object with string keys'
         end
 
         @store.enqueue(name, JSON.generate(arguments), now: Jobs.now, available_at: (available_at.to_f * 1_000).to_i)

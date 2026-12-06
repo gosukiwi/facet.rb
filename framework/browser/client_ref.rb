@@ -1,6 +1,6 @@
 class FacetClientFocus
   def initialize
-    @command = ""
+    @command = ''
   end
 
   def queue(name)
@@ -9,7 +9,7 @@ class FacetClientFocus
 
   def take_command
     command = @command
-    @command = ""
+    @command = ''
     command
   end
 end

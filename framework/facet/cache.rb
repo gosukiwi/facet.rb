@@ -1,4 +1,4 @@
-require_relative "cache/entry_format"
+require_relative 'cache/entry_format'
 
 module Facet
   module Cache
@@ -10,7 +10,7 @@ module Facet
       def initialize(max_entries: 1000, max_bytes: 16 * 1024 * 1024, max_value_bytes: EntryFormat::DEFAULT_MAX_VALUE_BYTES)
         [max_entries, max_bytes, max_value_bytes].each do |limit|
           unless limit.is_a?(Integer) && limit > 0
-            raise ArgumentError, "Cache capacity limits must be positive integers"
+            raise ArgumentError, 'Cache capacity limits must be positive integers'
           end
         end
 

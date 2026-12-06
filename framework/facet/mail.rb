@@ -5,7 +5,7 @@ module Facet
     class Message
       attr_reader :from, :to, :subject, :text, :html, :message_id
 
-      DOT_ATOM = /\A[A-Za-z0-9!\#$%&'*+\-\/=?^_`{|}~]+(?:\.[A-Za-z0-9!\#$%&'*+\-\/=?^_`{|}~]+)*\z/
+      DOT_ATOM = %r{\A[A-Za-z0-9!\#$%&'*+\-/=?^_`{|}~]+(?:\.[A-Za-z0-9!\#$%&'*+\-/=?^_`{|}~]+)*\z}
       DOMAIN_LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
       DOMAIN_NAME = /\A#{DOMAIN_LABEL}(?:\.#{DOMAIN_LABEL})*\z/
 
@@ -22,19 +22,21 @@ module Facet
         unless recipients.is_a?(Array) && !recipients.empty?
           raise ArgumentError, 'to must contain at least one email address'
         end
+
         @to = recipients.map { |recipient| address(recipient, 'to') }.freeze
         @subject = utf8(subject, 'subject')
         if @subject.match?(/[[:cntrl:]\u2028\u2029]/)
           raise ArgumentError, 'subject must not contain control characters or line breaks'
         end
+
         @text = utf8(text, 'text')
         @html = utf8(html, 'html') unless html.nil?
 
         @message_id = if message_id.nil?
-          "<#{SecureRandom.hex(16)}@#{@from.split('@', 2).last}>".freeze
-        else
-          supplied_message_id(message_id)
-        end
+                        "<#{SecureRandom.hex(16)}@#{@from.split('@', 2).last}>".freeze
+                      else
+                        supplied_message_id(message_id)
+                      end
         @date = Time.now.utc.strftime('%a, %d %b %Y %H:%M:%S +0000').freeze
         @boundary = "facet-#{SecureRandom.hex(16)}".freeze unless @html.nil?
         freeze
@@ -71,17 +73,14 @@ module Facet
       def supplied_message_id(value)
         if value.is_a?(String) && value.ascii_only? && value.start_with?('<') && value.end_with?('>')
           local, _, domain = value[1...-1].partition('@')
-          if value.bytesize <= 986 && local.match?(DOT_ATOM) && domain.match?(DOMAIN_NAME)
-            return value.dup.freeze
-          end
+          return value.dup.freeze if value.bytesize <= 986 && local.match?(DOT_ATOM) && domain.match?(DOMAIN_NAME)
         end
         raise ArgumentError, 'message_id must have the form <local@domain>'
       end
 
       def utf8(value, field)
-        unless value.is_a?(String) && value.valid_encoding?
-          raise ArgumentError, "#{field} must be a valid UTF-8 string"
-        end
+        raise ArgumentError, "#{field} must be a valid UTF-8 string" unless value.is_a?(String) && value.valid_encoding?
+
         value.encode(Encoding::UTF_8).freeze
       rescue EncodingError
         raise ArgumentError, "#{field} must be a valid UTF-8 string"
@@ -126,8 +125,8 @@ module Facet
 
       def deliver(to:, subject:, text:, html: nil, message_id: nil)
         @delivery.deliver(Message.new(
-          from: @from, to: to, subject: subject, text: text, html: html, message_id: message_id
-        ))
+                            from: @from, to: to, subject: subject, text: text, html: html, message_id: message_id
+                          ))
       end
     end
 

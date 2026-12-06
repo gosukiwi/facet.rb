@@ -1,8 +1,8 @@
-require "fileutils"
-require "pathname"
-require_relative "rbx"
-require_relative "css_modules"
-require_relative "javascript_pins"
+require 'fileutils'
+require 'pathname'
+require_relative 'rbx'
+require_relative 'css_modules'
+require_relative 'javascript_pins'
 
 class BuildViews
   attr_reader :javascript_import_map
@@ -20,9 +20,9 @@ class BuildViews
   def compile_mailers
     return @compiled_mailers.dup if @compiled_mailers
     # Both modes share cached RBX paths, so validate mail imports before any web output is cached.
-    raise "Compile mail views before other RBX views" unless @compiled_views.empty?
+    raise 'Compile mail views before other RBX views' unless @compiled_views.empty?
 
-    @mail_templates = Dir.glob("mailers/**/*.rbx", base: @root).filter_map do |path|
+    @mail_templates = Dir.glob('mailers/**/*.rbx', base: @root).filter_map do |path|
       source = File.join(@root, path)
       File.realpath(source) if File.file?(source)
     end
@@ -47,29 +47,29 @@ class BuildViews
   private
 
   def compile_view(source, mail:)
-    if mail && source.end_with?(".client.rbx")
-      raise "#{source}: client components are not allowed in mail views"
-    end
+    raise "#{source}: client components are not allowed in mail views" if mail && source.end_with?('.client.rbx')
     return @compiled_views.fetch(source) if @compiled_views.key?(source)
 
     path = source.delete_prefix("#{@root}/")
     raise "#{source}: RBX views must be inside the app directory" if path == source
 
-    output = File.join(@build, "views", path.delete_suffix(".rbx") + ".rb")
+    output = File.join(@build, 'views', path.delete_suffix('.rbx') + '.rb')
     @compiled_views[source] = output
     FileUtils.mkdir_p(File.dirname(output))
     client = client_component(source)
     browser_output = "#{output}.browser.rb" if client
     @client_views[client] = nil if client # Reserve the name while resolving nested imports.
-    resolve_css = ->(requested, line) do
-      raise "#{source}:#{line}: CSS module imports are not allowed in mail views" if mail && !requested.end_with?(".mail.css")
+    resolve_css = lambda do |requested, line|
+      if mail && !requested.end_with?('.mail.css')
+        raise "#{source}:#{line}: CSS module imports are not allowed in mail views"
+      end
 
       @styles.import(source, line, requested)
     end
     mail_view = @mail_templates.include?(source) ? :template : :dependency if mail
     compiled = RBX.new(File.read(source), source).compile(client: client, browser_output: browser_output,
-                                                         resolve_css: resolve_css, javascript_import_map: @javascript_import_map,
-                                                         mail: mail_view, route_paths: @route_paths) do |requested, line|
+                                                          resolve_css: resolve_css, javascript_import_map: @javascript_import_map,
+                                                          mail: mail_view, route_paths: @route_paths) do |requested, line|
       resolve_view_import(source, output, requested, line, mail: mail)
     end
     @client_views[client] = compiled.browser_component if client
@@ -78,13 +78,12 @@ class BuildViews
   end
 
   def client_component(source)
-    return unless source.end_with?(".client.rbx")
+    return unless source.end_with?('.client.rbx')
 
-    name = File.basename(source, ".client.rbx")
+    name = File.basename(source, '.client.rbx')
     raise "#{source}: invalid client component name" unless name.match?(/\A[a-z][a-z0-9_]*\z/)
-    if @client_views.key?(name)
-      raise "#{source}: duplicate client component #{name}"
-    end
+    raise "#{source}: duplicate client component #{name}" if @client_views.key?(name)
+
     name
   end
 
@@ -94,13 +93,12 @@ class BuildViews
     raise "#{source}:#{line}: cannot find require_relative #{requested.inspect}" unless target
 
     target = File.realpath(target)
-    if target.end_with?(".rbx")
-      unless target.start_with?("#{@root}/")
-        raise "#{source}:#{line}: RBX imports must be inside the app directory"
-      end
-      if mail && target.end_with?(".client.rbx")
+    if target.end_with?('.rbx')
+      raise "#{source}:#{line}: RBX imports must be inside the app directory" unless target.start_with?("#{@root}/")
+      if mail && target.end_with?('.client.rbx')
         raise "#{source}:#{line}: #{requested.inspect} imports a client component, which is not allowed in mail views"
       end
+
       target = compile_view(target, mail: mail)
     end
 

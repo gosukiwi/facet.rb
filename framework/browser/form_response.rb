@@ -4,7 +4,7 @@ class FacetFormResponse
   def initialize(status, body)
     @status = status
     @body = body
-    @location = ""
+    @location = ''
   end
 
   def navigate(path)

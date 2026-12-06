@@ -20,8 +20,7 @@ module HTML
       @markup
     end
 
-    def check_mail!
-    end
+    def check_mail!; end
   end
 
   def self.mail_child(value)
@@ -34,7 +33,7 @@ module HTML
     attr_reader :markup, :script_location, :metadata
 
     def initialize(value)
-      @markup = +""
+      @markup = +''
       @script_location = nil
       @metadata = nil
       append(value)
@@ -59,7 +58,7 @@ module HTML
   end
 
   def self.fragment(parts, script_location = nil)
-    markup = +""
+    markup = +''
     metadata = nil
     parts.each do |part|
       if part.is_a?(Child)
@@ -80,26 +79,26 @@ module HTML
   end
 
   def self.escape(text)
-    text.gsub("&", "&amp;").gsub("<", "&lt;").gsub(">", "&gt;")
-        .gsub('"', "&quot;").gsub("'", "&#39;")
+    text.gsub('&', '&amp;').gsub('<', '&lt;').gsub('>', '&gt;')
+        .gsub('"', '&quot;').gsub("'", '&#39;')
   end
 
   def self.attribute(name, value)
     if BOOLEAN_ATTRIBUTES.include?(name.downcase)
-      return "" if value.nil? || value == false
-      return " " + name if value == true
+      return '' if value.nil? || value == false
+      return ' ' + name if value == true
     end
 
-    " " + name + '="' + escape(value.to_s) + '"'
+    ' ' + name + '="' + escape(value.to_s) + '"'
   end
 
   def self.link_open(props)
-    path = Facet.path(props["to"], params: props.fetch("params", {}), query: props.fetch("query", {}))
-    result = "<a" + attribute("href", path)
+    path = Facet.path(props['to'], params: props.fetch('params', {}), query: props.fetch('query', {}))
+    result = '<a' + attribute('href', path)
     props.each do |key, value|
-      result += value unless key == "to" || key == "params" || key == "query"
+      result += value unless %w[to params query].include?(key)
     end
-    result + ">"
+    result + '>'
   end
 
   def self.child(value)
@@ -109,7 +108,7 @@ module HTML
     when Array
       value.map { |item| child(item) }.join
     when nil
-      ""
+      ''
     else
       escape(value.to_s)
     end
