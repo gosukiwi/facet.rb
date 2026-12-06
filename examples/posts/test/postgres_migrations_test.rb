@@ -10,7 +10,7 @@ class PostgresMigrationsTest < Minitest::Test
     with_database do |url|
       app = File.expand_path("..", __dir__)
       2.times do
-        output, status = Open3.capture2e("facet", "migrate", url, chdir: app)
+        output, status = Open3.capture2e({"FACET_DATABASE" => url}, "facet", "migrate", chdir: app)
         assert status.success?, output
       end
       PG.connect(url) do |db|

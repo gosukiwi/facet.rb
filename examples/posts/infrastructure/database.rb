@@ -3,10 +3,8 @@ require "facet/postgres"
 
 module Infrastructure
   module Database
-    def self.for_application(build, args)
-      production = ENV["FACET_ENV"] == "production"
-      path = args.first unless production && ENV["FACET_WORKER"] == "1"
-      path ||= production ? ENV.fetch("FACET_DATABASE") : ENV.fetch("FACET_DATABASE", File.join(build, "app.sqlite3"))
+    def self.for_application(_build, _args)
+      path = ENV.fetch("FACET_DATABASE")
       raise "FACET_DATABASE must name a database" if path.empty?
       open(path)
     end

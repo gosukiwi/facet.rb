@@ -10,13 +10,14 @@ Run commands in this README from the posts app directory. In the repository, tha
 
 ```sh
 facet build
+export FACET_DATABASE="$PWD/build/app.sqlite3"
 facet migrate
 facet dev
 ```
 
 Open [Posts](http://127.0.0.1:3000/posts). Use `facet dev 4000` to choose another port. To serve the compiled release, run `./build/server`.
 
-Start with a fresh database. Older prototype posts have no author IDs. To keep a local database outside `build/`, set `FACET_DATABASE` before running the migration command and starting the app.
+Start with a fresh database. Older prototype posts have no author IDs. Set `FACET_DATABASE` to choose a different database before running migrations and starting the app.
 
 ## App structure
 
@@ -193,7 +194,7 @@ To try the workflow with sample content, create a disposable database.
 facet build
 demo=$(mktemp -d)
 bundle exec bin/seed-demo "$demo/posts.sqlite3"
-./build/server 3000 "$demo/posts.sqlite3"
+FACET_DATABASE="$demo/posts.sqlite3" ./build/server
 ```
 
 The seed command creates one published post and one private draft. It prints

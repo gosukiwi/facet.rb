@@ -12,9 +12,10 @@ class AuthenticationResult
 end
 
 class AccountOperations
-  def initialize(repository, welcome_jobs: nil)
+  def initialize(repository, welcome_jobs: nil, mailer: nil)
     @repository = repository
     @welcome_jobs = welcome_jobs
+    @mailer = mailer
   end
 
   def signup(email, password)
@@ -41,6 +42,16 @@ class AccountOperations
     return AuthenticationResult.new("", "That email address already has an account.") if id == 0
 
     AuthenticationResult.new(id, "")
+  end
+
+  def send_welcome_mail(author_id, message_id)
+    raise "Welcome mail delivery is disabled" unless @mailer
+    email = @repository.email_for(author_id)
+    raise KeyError, "No author for welcome mail" unless email
+
+    @mailer.deliver(to: email, subject: "Welcome to Posts",
+                    text: "Welcome to Posts! Your author account is ready.",
+                    html: WelcomeMail.render.markup, message_id: message_id)
   end
 
   def login(email, password)

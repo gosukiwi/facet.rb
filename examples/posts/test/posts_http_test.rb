@@ -149,7 +149,7 @@ class PostsHTTPTest < Minitest::Test
              "POSTS_MAIL_MODE" => "preview", "POSTS_MAIL_FROM" => nil,
              "POSTS_MAIL_PREVIEW_DIR" => nil}
       migrate = ENV["FACET_TEST_PG_URL"] ? "facet" : SERVER
-      output, status = Open3.capture2e(env, migrate, "migrate", database, chdir: APP)
+      output, status = Open3.capture2e(env, migrate, "migrate", chdir: APP)
       assert status.success?, output
       output, status = Open3.capture2e(env, SERVER, "jobs", "list", chdir: APP)
       assert status.success?, output
@@ -185,7 +185,7 @@ class PostsHTTPTest < Minitest::Test
           assert_equal [[arguments.fetch("author_id").to_s]], author_ids
           assert_equal author_ids, query(configured_database, "SELECT id FROM authors")
 
-          with_welcome_worker(mail.merge("FACET_ENV" => "production", "FACET_DATABASE" => configured_database), selected_database) do
+          with_welcome_worker(mail.merge("FACET_ENV" => "production", "FACET_DATABASE" => selected_database), configured_database) do
             wait_for_welcome_delivery(1)
           end
           files = Dir.glob(File.join(previews, "*.eml"))
@@ -363,7 +363,7 @@ class PostsHTTPTest < Minitest::Test
 
   def migrate_database
     command = ENV["FACET_TEST_PG_URL"] ? "facet" : SERVER
-    output, status = Open3.capture2e(command, "migrate", @database, chdir: APP)
+    output, status = Open3.capture2e({"FACET_DATABASE" => @database}, command, "migrate", chdir: APP)
     assert status.success?, output
   end
 

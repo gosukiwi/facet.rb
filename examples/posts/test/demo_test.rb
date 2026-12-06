@@ -6,6 +6,33 @@ require_relative "../application"
 class DemoTest < Minitest::Test
   SEED = File.expand_path("../bin/seed-demo", __dir__)
 
+  def test_application_database_uses_environment_instead_of_positional_path
+    Dir.mktmpdir do |directory|
+      selected = File.join(directory, "selected.sqlite3")
+      ignored = File.join(directory, "ignored.sqlite3")
+      previous = ENV["FACET_DATABASE"]
+      ENV["FACET_DATABASE"] = selected
+      database = Application.database(directory, [ignored])
+      database.execute("CREATE TABLE selected (id INTEGER)")
+      database.close
+      assert File.exist?(selected)
+      refute File.exist?(ignored)
+    ensure
+      ENV["FACET_DATABASE"] = previous
+    end
+  end
+
+  def test_application_database_requires_a_nonempty_environment_value
+    previous = ENV["FACET_DATABASE"]
+    ENV.delete("FACET_DATABASE")
+    assert_raises(KeyError) { Application.database("build", []) }
+    ENV["FACET_DATABASE"] = ""
+    error = assert_raises(RuntimeError) { Application.database("build", []) }
+    assert_equal "FACET_DATABASE must name a database", error.message
+  ensure
+    ENV["FACET_DATABASE"] = previous
+  end
+
   def test_seeding_creates_a_private_draft_and_a_published_post_in_a_new_database
     Dir.mktmpdir do |directory|
       path = File.join(directory, "demo.sqlite3")
@@ -17,7 +44,9 @@ class DemoTest < Minitest::Test
       assert_equal original, File.binread(sentinel)
       assert status.success?, error
       email, password = output.lines.map { |line| line.split(": ", 2).last.strip }
-      operations = Application.operations(directory, [path])
+      previous = ENV["FACET_DATABASE"]
+      ENV["FACET_DATABASE"] = path
+      operations = Application.operations(directory, [])
       author_id = operations.accounts.login(email, password).author_id
       assert_operator author_id, :>, 0
       public_posts = operations.posts.list_posts
@@ -30,6 +59,8 @@ class DemoTest < Minitest::Test
       _output, _error, status = Open3.capture3(RbConfig.ruby, SEED, path)
       refute status.success?
       assert_equal 2, operations.posts.author_posts(author_id).size
+    ensure
+      ENV["FACET_DATABASE"] = previous
     end
   end
 end

@@ -46,7 +46,7 @@ class AccountsTest < Minitest::Test
     previous = ENV["POSTS_MAIL_MODE"]
     ENV["POSTS_MAIL_MODE"] = "off"
     operations = Posts.operations(Facet::Application::Services.new(@database, Object.new, :worker))
-    error = assert_raises(RuntimeError) { WelcomeMailOperation.perform(operations, {"author_id" => 1, "message_id" => "id"}) }
+    error = assert_raises(RuntimeError) { operations.accounts.send_welcome_mail(1, "id") }
     assert_equal "Welcome mail delivery is disabled", error.message
   ensure
     ENV["POSTS_MAIL_MODE"] = previous
