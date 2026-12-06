@@ -327,10 +327,14 @@ Use the hook to set per-instance pending state and clear it in the response
 handler. The response goes to the submitting component instance even if its
 form is removed, replaced, or moved. Unmounting the instance suppresses it.
 
-A `route.rb` POST handler can accept `request` as its fourth argument and
-check `request.accepts_json?`. Return `Response.json` for the enhanced form
-and a native response for the ordinary form. Both paths can use the same
-operation. The client handler receives `response.status` and `response.body`,
+A `route.rb` POST handler can accept `request` as its fourth argument. Use
+`Facet::FormResponse.redirect(request, location)` for a 303 native redirect or
+a 200 JSON response containing `location`. For validation failures, use
+`Facet::FormResponse.invalid(request, errors: errors) { fragment }`, where
+`errors` maps field names to arrays of messages. It returns 422 JSON for an
+enhanced form or renders the block as 422 HTML for a native form. The block is
+only evaluated for HTML. Add `.no_store` when the response contains private data.
+Both paths can use the same operation. The client handler receives `response.status` and `response.body`,
 including JSON bodies on `422`. Status `0` indicates the bridge could not
 obtain a JSON response. Call `response.navigate(path)` to navigate within
 the same site after handling the response.

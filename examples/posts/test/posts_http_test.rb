@@ -268,15 +268,96 @@ class PostsHTTPTest < Minitest::Test
         driver.fill_in(driver.elements('[name="body"]').first, body)
         assert browser_wait(driver, %q{document.querySelector('[aria-label="Body character count"]').textContent.startsWith(arguments[0] + " ")}, body.length), "Form did not mount"
         driver.evaluate(%q{document.querySelector('[name="title"]').focus()}) if field == "body"
-        driver.evaluate(%q{document.querySelector('form[action="/posts"] button').click()})
-        assert browser_wait(driver, %q{document.querySelector('form[action="/posts"] [role="alert"]').textContent.includes("Enter a title and body.")}), "Validation error did not appear"
+        driver.evaluate(%q{document.querySelector('form[action="/posts"] button[type="submit"]').click()})
+        assert browser_wait(driver, %q{document.querySelector("#draft-" + arguments[0] + "-errors").textContent.includes("Enter a " + arguments[0] + ".")}, field), "Validation error did not appear"
         assert_equal [title, body, field], driver.evaluate(<<~JS)
           return [document.querySelector('[name="title"]').value,
                   document.querySelector('[name="body"]').value,
                   document.activeElement.name];
         JS
       end
+      title = "x" * 121
+      body = " "
+      driver.navigate("#{@origin}/posts/mine")
+      driver.fill_in(driver.elements('[name="title"]').first, title)
+      driver.fill_in(driver.elements('[name="body"]').first, body)
+      assert browser_wait(driver, %q{document.querySelector('[aria-label="Body character count"]').textContent.startsWith("1 ")}), "Form did not mount"
+      driver.evaluate(%q{document.querySelector('[name="body"]').focus()})
+      driver.evaluate(%q{document.querySelector('form[action="/posts"] button[type="submit"]').click()})
+      assert browser_wait(driver, %q{document.querySelector('#draft-body-errors')?.textContent.includes("Enter a body.")}), "Validation errors did not appear"
+      assert_equal [title, body, "title"], driver.evaluate(<<~JS)
+        return [document.querySelector('[name="title"]').value,
+                document.querySelector('[name="body"]').value,
+                document.activeElement.name];
+      JS
+      errors = driver.evaluate(<<~JS)
+        return ["title", "body"].map(name => {
+          const field = document.querySelector(`[name="${name}"]`);
+          const error = document.getElementById(field.getAttribute("aria-describedby"));
+          return [field.getAttribute("aria-invalid"), error && error.textContent];
+        });
+      JS
+      assert_equal [["true", "Use at most 120 characters for the title."], ["true", "Enter a body."]], errors
+
+      logout_status = driver.evaluate(<<~JS, async: true)
+        const done = arguments[arguments.length - 1];
+        fetch('/logout', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: ''})
+          .then(response => done(response.status));
+      JS
+      assert_equal 200, logout_status
+      driver.fill_in(driver.elements('[name="title"]').first, "Valid title")
+      valid_body = "Valid body"
+      driver.fill_in(driver.elements('[name="body"]').first, valid_body)
+      assert browser_wait(driver, %q{document.querySelector('[aria-label="Body character count"]').textContent.startsWith(arguments[0] + " ")}, valid_body.length), "Form did not update"
+      driver.evaluate(%q{document.querySelector('form[action="/posts"] button[type="submit"]').click()})
+      assert browser_wait(driver, %q{document.querySelector('form[action="/posts"] [role="alert"]').textContent.includes("Could not submit the post.")}), "Submission failure did not appear"
+      assert_equal [["false", ""], ["false", ""]], driver.evaluate(<<~JS)
+        return ["title", "body"].map(name => {
+          const field = document.querySelector(`[name="${name}"]`);
+          return [field.getAttribute("aria-invalid"), document.getElementById(field.getAttribute("aria-describedby")).textContent];
+        });
+      JS
       stop_server
+    ensure
+      driver&.close
+      stop_server(verify: false)
+    end
+  end
+
+  def test_browser_enhanced_draft_submission_navigates_to_created_post
+    skip "Set FACET_BROWSER to run browser checks" unless ENV["FACET_BROWSER"]
+    skip "Build the posts app first" unless File.executable?(SERVER)
+    with_database do |database|
+      @database = database
+      migrate_database
+      start_server(loopback: true)
+      driver = Facet::TestWebDriver.new(File.dirname(database)).start
+      driver.navigate("#{@origin}/signup")
+      driver.fill_in(driver.elements('[name="email"]').first, "browser-success@example.org")
+      driver.fill_in(driver.elements('[name="password"]').first, "correct horse")
+      driver.evaluate('document.querySelector("form button").click()')
+      assert browser_wait(driver, 'location.pathname === "/account"'), "Signup did not complete"
+
+      title = "Browser draft title"
+      body = "Browser draft body"
+      driver.navigate("#{@origin}/posts/mine")
+      driver.fill_in(driver.elements('[name="title"]').first, title)
+      driver.fill_in(driver.elements('[name="body"]').first, body)
+      assert browser_wait(driver, %q{document.querySelector('[aria-label="Body character count"]').textContent.startsWith(arguments[0] + " ")}, body.length), "Form did not mount"
+      driver.evaluate(%q{setTimeout(() => document.querySelector('form[action="/posts"] button[type="submit"]').click(), 0)})
+      path = nil
+      Timeout.timeout(10) do
+        loop do
+          path = driver.evaluate("return location.pathname")
+          break if path.match?(/\A\/posts\/[1-9][0-9]*\z/)
+          sleep 0.05
+        end
+      end
+      assert_match %r{\A/posts/[1-9][0-9]*\z}, path
+      assert_equal title, driver.evaluate("return document.querySelector('article h1').textContent")
+      assert_includes driver.evaluate("return document.querySelector('article').textContent"), body
+      requests = stop_server
+      assert requests.any? { |event| event["method"] == "POST" && event["route"] == "/posts" && event["status"] == 200 }, "Expected an enhanced POST /posts response"
     ensure
       driver&.close
       stop_server(verify: false)
@@ -410,6 +491,7 @@ class PostsHTTPTest < Minitest::Test
     refute_empty requests
     assert requests.all? { |event| event["status"].is_a?(Integer) && (100..599).cover?(event["status"]) }
     refute_match(/log-secret|example\.org|correct(?: |\+)horse|password=|session=|postgres(?:ql)?:\/\//i, logs)
+    requests
   ensure
     server&.close
   end

@@ -1,7 +1,20 @@
+require "nokolexbor"
 require_component "components/post_form.client.rbx"
 
+test "PostForm associates errors with each instance's fields" do
+  ["first", "second"].each do |id|
+    form = render(PostForm, form_id: id, errors: {"title" => ["Title error"], "body" => ["Body error"]})
+    document = Nokolexbor::DocumentFragment.parse(form.html)
+    ["title", "body"].each do |field|
+      input = document.at_css("[name='#{field}']")
+      assert_equal "#{id}-#{field}-errors", input["aria-describedby"]
+      assert_equal "#{field.capitalize} error", document.at_css("##{input['aria-describedby']}").text
+    end
+  end
+end
+
 test "PostForm renders normalized initial values and character counts" do
-  form = render(PostForm, value: {"title" => "a\r\nb", "body" => "a\r\nb\rc"})
+  form = render(PostForm, form_id: "draft", value: {"title" => "a\r\nb", "body" => "a\r\nb\rc"})
 
   assert_equal "ab", form.field("Title").value
   assert_equal "a\nb\nc", form.field("Body").value
@@ -10,8 +23,8 @@ test "PostForm renders normalized initial values and character counts" do
 end
 
 browser_test "PostForm fields and instances update independently" do
-  first = mount(PostForm, value: {"title" => "Seed", "body" => "Body"})
-  second = mount(PostForm)
+  first = mount(PostForm, form_id: "first", value: {"title" => "Seed", "body" => "Body"})
+  second = mount(PostForm, form_id: "second")
 
   first.field("Title").fill_in("Ruby")
   first.field("Body").fill_in("Hello")

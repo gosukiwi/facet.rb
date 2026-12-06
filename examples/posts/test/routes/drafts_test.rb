@@ -8,27 +8,25 @@ test "a draft is visible to its author" do
   assert_equal 303, signup.status
 
   draft = author.post("/posts", form: {"title" => "Private draft", "body" => "Draft body"}, accept: :json)
-  assert_equal 201, draft.status
-  id = draft.json.fetch("id")
+  assert_equal 200, draft.status
+  location = draft.json.fetch("location")
+  assert_equal true, location.match?(/\A\/posts\/[1-9][0-9]*\z/)
 
-  detail = author.get("/posts/#{id}")
+  detail = author.get(location)
   assert_equal 200, detail.status
   assert_includes detail.body, "Draft body"
-  assert_equal 404, guest.get("/posts/#{id}").status
+  assert_equal 404, guest.get(location).status
 end
 
-test "enhanced draft validation identifies the first invalid field" do
+test "enhanced draft validation returns every field error" do
   author = browser_session
   author.post("/signup", form: {"email" => "validation@example.org", "password" => "correct horse"})
-
-  empty = "Enter a title and body."
-  long = "Use at most 120 characters for the title and 4,000 for the body."
-  [[" ", "body", "title", empty], ["title", " ", "body", empty], [" ", " ", "title", empty], ["x" * 121, " ", "title", long], ["title", "x" * 4001, "body", long]].each do |title, body, field, error|
-    response = author.post("/posts", form: {"title" => title, "body" => body}, accept: :json)
-    assert_equal 422, response.status
-    assert_equal field, response.json.fetch("field")
-    assert_equal error, response.json.fetch("error")
-  end
+  response = author.post("/posts", form: {"title" => "x" * 121, "body" => " "}, accept: :json)
+  assert_equal 422, response.status
+  assert_equal({"title" => ["Use at most 120 characters for the title."], "body" => ["Enter a body."]}, response.json.fetch("errors"))
+  body_too_long = author.post("/posts", form: {"title" => "Title", "body" => "x" * 4001}, accept: :json)
+  assert_equal 422, body_too_long.status
+  assert_equal({"body" => ["Use at most 4,000 characters for the body."]}, body_too_long.json.fetch("errors"))
 end
 
 test "native draft validation retains submitted values" do
@@ -59,12 +57,20 @@ test "API draft validation keeps its error response shape" do
   assert_equal({"error" => "Enter a title and body."}, response.json)
 end
 
-test "native draft validation prioritizes missing values over length" do
+test "native draft validation displays both errors beside retained values" do
   author = browser_session
   author.post("/signup", form: {"email" => "native-mixed@example.org", "password" => "correct horse"})
   response = author.post("/posts", form: {"title" => "x" * 121, "body" => " "})
   assert_equal 422, response.status
-  assert_includes response.body, "Enter a title and body."
+  assert_includes response.body, "Enter a body."
+  assert_includes response.body, "Use at most 120 characters for the title."
+  document = Nokolexbor::HTML(response.body)
+  assert_equal "x" * 121, document.at_css('input[name="title"]')["value"]
+  assert_equal " ", document.at_css('textarea[name="body"]').text
+  assert_equal "true", document.at_css('input[name="title"]')["aria-invalid"]
+  assert_equal "draft-title-errors", document.at_css('input[name="title"]')["aria-describedby"]
+  assert_includes document.at_css('#draft-title-errors').text, "Use at most 120 characters"
+  assert_includes document.at_css('#draft-body-errors').text, "Enter a body."
 end
 
 test "API draft validation prioritizes missing values over length" do
@@ -79,7 +85,7 @@ test "editing a draft prioritizes missing values over length" do
   author = browser_session
   author.post("/signup", form: {"email" => "edit-mixed@example.org", "password" => "correct horse"})
   draft = author.post("/posts", form: {"title" => "Title", "body" => "Body"}, accept: :json)
-  id = draft.json.fetch("id")
+  id = draft.json.fetch("location").split("/").last
   response = author.post("/posts/#{id}", form: {"action" => "edit", "title" => "x" * 121, "body" => " "})
   assert_equal 422, response.status
   assert_includes response.body, "Enter a title and body."

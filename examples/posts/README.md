@@ -99,8 +99,8 @@ browser. The `.shared.rb` suffix is a convention today.
 
 The draft form owns its title and body values and character counts. The server
 includes both values in the initial HTML. After the form mounts, editing either
-field updates its count. Enhanced validation displays the server error and focuses
-the first invalid field; ordinary form submission works without JavaScript.
+field updates its count. Validation displays all server errors beside their fields; enhanced submission
+focuses the first invalid field. Ordinary form submission works without JavaScript.
 Choose **Show Markdown preview** to preview the draft body or **Copy preview**
 to copy the rendered text. The preview loads a version-pinned Markdown-it
 module from jsDelivr in the browser with raw HTML disabled. The layout embeds
