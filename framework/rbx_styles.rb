@@ -32,7 +32,8 @@ class RBX
             fail_at(node, "CSS exports use #{node.receiver.name}.#{node.name} without arguments or a block")
           end
           value = exports.fetch(node.name.to_s) do
-            fail_at(node, "CSS module #{requested.inspect} has no export #{node.name.to_s.inspect}")
+            kind = requested.end_with?(".mail.css") ? "mail stylesheet" : "CSS module"
+            fail_at(node, "#{kind} #{requested.inspect} has no export #{node.name.to_s.inspect}")
           end
           replacements << edit(node, value.dump)
         else
@@ -54,7 +55,7 @@ class RBX
       unless args.size == 2 && path.is_a?(Prism::StringNode) && keyword.is_a?(Prism::AssocNode) &&
           keyword.key.is_a?(Prism::SymbolNode) && keyword.key.unescaped == "as" &&
           keyword.value.is_a?(Prism::ConstantReadNode) && !node.block
-        fail_at(node, 'use import_css "./name.module.css", as: NameStyles')
+        fail_at(node, 'use import_css "./name.module.css" or "./name.mail.css", as: NameStyles')
       end
 
       [keyword.value.name, path.unescaped]

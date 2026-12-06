@@ -22,7 +22,8 @@ test "welcome mail uses the current author email and the job's message id" do
   assert_equal "<welcome.42@example.org>", mail.message_id
   assert_equal "Welcome to Posts", mail.subject
   assert_equal "Welcome to Posts! Your author account is ready.", mail.text
-  assert_includes mail.html, "<p>Your author account is ready.</p>"
+  assert_includes mail.html, '<h1 style="color: #1e293b; font-family: sans-serif;">Welcome to Posts!</h1>'
+  assert_includes mail.html, '<p style="color: #475569; font-family: sans-serif;">Your author account is ready.</p>'
 ensure
   database.close if database
 end

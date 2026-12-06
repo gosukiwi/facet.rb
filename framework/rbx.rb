@@ -372,6 +372,9 @@ class RBX
     expect(/</)
     name = expect(/[A-Za-z][\w-]*/)
     component = name.match?(/\A[A-Z]/)
+    script = !component && name.casecmp?("script")
+    tag_line = line if script && !@client
+    error("literal script is not allowed in mail views") if script && @mail == :template
     tag_line = line if @mail && component
     attributes = []
     until @input.check(%r{\s*/?>})
@@ -403,7 +406,7 @@ class RBX
       return render unless @mail
 
       diagnostic = "#{@path}:#{tag_line}: client component <#{name}> is not allowed in mail views"
-      return "(if #{name}.respond_to?(:facet_client_component?) && ::Fiber[:facet_mail_render] then raise #{diagnostic.dump} else #{render} end)"
+      return "(if #{name}.respond_to?(:facet_client_component?) && ::Fiber[:facet_mail_render] then raise #{diagnostic.dump} else HTML.mail_child(#{render}) end)"
     end
 
     adapter = attributes.find { |key, _, _| key == "js_adapter" }
@@ -474,16 +477,26 @@ class RBX
       pieces << ("</" + name + ">").dump
     end
 
-    "HTML::Fragment.new(#{pieces.join(' + ')})"
+    if @mail == :dependency
+      diagnostic = "#{@path}:#{tag_line}: literal script is not allowed in mail views" if script
+      "HTML.fragment([#{pieces.join(', ')}], #{diagnostic ? diagnostic.dump : 'nil'})"
+    elsif script && !@client
+      diagnostic = "#{@path}:#{tag_line}: literal script is not allowed in mail views"
+      "HTML::Fragment.new(#{pieces.join(' + ')}, #{diagnostic.dump})"
+    else
+      "HTML::Fragment.new(#{pieces.join(' + ')})"
+    end
   end
 
   def children(name, preserve_whitespace)
     pieces = []
     until @input.scan(%r{</#{Regexp.escape(name)}\s*>})
       if @input.check(/<[A-Za-z]/)
-        pieces << "HTML.child(#{element(preserve_whitespace)})"
+        child = element(preserve_whitespace)
+        pieces << (@mail == :dependency ? "HTML::Child.new(#{child})" : "HTML.child(#{child})")
       elsif @input.check(/\{/)
-        pieces << "HTML.child(#{expression})"
+        child = expression
+        pieces << (@mail == :dependency ? "HTML::Child.new(#{child})" : "HTML.child(#{child})")
       elsif (literal = @input.scan(/[^<{]+/))
         text = preserve_whitespace ? literal : literal.gsub(/\s+/, " ")
         if preserve_whitespace || !text.strip.empty? || !literal.include?("\n")

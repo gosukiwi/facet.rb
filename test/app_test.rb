@@ -42,6 +42,45 @@ class AppTest < Minitest::Test
     end
   end
 
+  def test_cached_shared_script_is_rejected_in_native_mail_render
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+
+    with_mail_app do |app|
+      write(app, "shared/cached_greeting.rbx", <<~RBX)
+        module CachedGreeting
+          BOOT =
+            <script>boot()</script>
+          WRAPPED =
+            <div>{[BOOT]}</div>
+          def self.render = WRAPPED
+        end
+      RBX
+      write(app, "mailers/notices/welcome.rbx", <<~RBX)
+        require_relative "../../shared/cached_greeting.rbx"
+        module WelcomeMail
+          def self.render
+            <CachedGreeting />
+          end
+        end
+      RBX
+      write(app, "test/operations/cached_mail_test.rb", <<~RUBY)
+        test "cached shared script is rejected and mail scope is restored" do
+          error = nil
+          begin
+            WelcomeMail.render
+          rescue RuntimeError => exception
+            error = exception.message
+          end
+          assert_includes error, "literal script is not allowed in mail views"
+          assert_includes CachedGreeting.render.markup, "<script>boot()</script>"
+        end
+      RUBY
+      output, status = facet_test(app, "test/operations/cached_mail_test.rb")
+      assert status.success?, output
+      assert_includes output, "PASS cached shared script"
+    end
+  end
+
   def test_mail_view_renders_in_a_native_route
     skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
 

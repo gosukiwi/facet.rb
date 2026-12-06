@@ -7,6 +7,7 @@
 | Not-found view | The optional root `app/not-found.rbx` view rendered for app-wide HTML 404 responses. |
 | Error view | The optional standalone root `app/error.rbx` view rendered for unexpected HTML 500 responses. |
 | Layout | A `layout.rbx` view that wraps pages in its route subtree. |
+| Mail view | An **RBX** template rendered on the server to supply the HTML body of an email. |
 | Route handler | A GET, POST, PUT, PATCH, or DELETE method in a `route.rb` module. It returns a `Response`. |
 | Dynamic segment | A directory such as `[id]` that captures part of the URL in the route parameters. |
 | Client component | A class declared in a `.client.rbx` file. It renders initial HTML on the server and handles browser events through compiled WebAssembly. Each mounted instance has its own Ruby state. |

@@ -1,6 +1,7 @@
 require "fileutils"
 require "json"
 require "open3"
+require_relative "mail_stylesheet"
 
 class CSSModules
   Stylesheet = Data.define(:code, :classes)
@@ -13,13 +14,14 @@ class CSSModules
   end
 
   def import(source, line, requested)
-    unless requested.start_with?("./", "../") && requested.end_with?(".module.css") && !requested.include?("\0")
-      raise "#{source}:#{line}: import_css needs a relative path ending in .module.css"
+    unless requested.start_with?("./", "../") && (requested.end_with?(".module.css") || requested.end_with?(".mail.css")) && !requested.include?("\0")
+      raise "#{source}:#{line}: import_css needs a relative path ending in .module.css or .mail.css"
     end
 
     path = File.expand_path(requested, File.dirname(source))
     unless File.file?(path)
-      raise "#{source}:#{line}: cannot find CSS module #{requested.inspect}"
+      kind = requested.end_with?(".mail.css") ? "mail stylesheet" : "CSS module"
+      raise "#{source}:#{line}: cannot find #{kind} #{requested.inspect}"
     end
 
     path = File.realpath(path)
@@ -28,6 +30,8 @@ class CSSModules
     end
 
     relative = path.delete_prefix("#{@root}/")
+    return Stylesheet.new(nil, MailStylesheet.new(path).exports) if requested.end_with?(".mail.css")
+
     @modules[relative] ||= compile(relative, "#{source}:#{line}")
   end
 
