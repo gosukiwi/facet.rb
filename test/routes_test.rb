@@ -197,6 +197,25 @@ class RoutesTest < Minitest::Test
     build!
   end
 
+  def test_route_path_validates_kernel_imports_and_autoloads
+    write("vendor/links.rb", "Facet.path('/missing')\n")
+    imports = [
+      "autoload :Links, 'vendor/links'",
+      "Kernel.require_relative '../../vendor/links'",
+      "::Kernel.require_relative '../../vendor/links'",
+      "Kernel.require 'vendor/links'",
+      "::Kernel.require 'vendor/links'",
+      "self.autoload :Links, 'vendor/links'",
+      "SomeModule.autoload :Links, 'vendor/links'"
+    ]
+    imports.each do |import|
+      write("app/links/route.rb", "#{import}\nmodule LinksRoute\n  def self.get(a, b)\n    Response.text('ok')\n  end\nend\n")
+      output, status = build
+      refute status.success?, import
+      assert_match %r{vendor/links.rb:1:.*unknown route}, output
+    end
+  end
+
   def test_route_path_runtime_edges
     require_relative "../framework/route_paths"
     assert_equal "/", Facet.path("/")
