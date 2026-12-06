@@ -32,6 +32,8 @@ Application = Facet::Application.new(
       posts: PostOperations.new(PostsRepository.new(database))
     )
   },
-  session: ->(services) { Facet::SessionConfig.new(Facet::Session::SQLStore.new(services.database), 14 * 24 * 60 * 60) },
+  session: lambda { |services|
+    Facet::SessionConfig.new(Facet::Session::SQLStore.new(services.database), 14 * 24 * 60 * 60)
+  },
   rate_limit_store: ->(services) { Facet::RateLimit::SQLStore.new(services.database) }
 )
