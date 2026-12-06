@@ -10,9 +10,10 @@ module PostsRoute
   end
 
   def self.post(request)
+    form = request.form
     author_id = request.session.fetch('author_id', 0)
-    result = request.operations.posts.create_draft(author_id, request.form.fetch('title', ''),
-                                                   request.form.fetch('body', ''))
+    result = request.operations.posts.create_draft(author_id, form.fetch('title', ''),
+                                                   form.fetch('body', ''))
     return Response.json({ 'error' => result.error }, result.status).no_store unless result.status == 201
 
     Response.json({ 'id' => result.id }, 201).no_store

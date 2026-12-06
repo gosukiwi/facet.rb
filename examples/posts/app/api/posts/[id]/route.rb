@@ -12,10 +12,11 @@ module PostAPIRoute
   end
 
   def self.post(request)
+    form = request.form
     author_id = request.session.fetch('author_id', 0)
     result = request.operations.posts.change_post(request.params.fetch('id'), author_id,
-                                                  request.form.fetch('action', ''), request.form.fetch('title', ''),
-                                                  request.form.fetch('body', ''))
+                                                  form.fetch('action', ''), form.fetch('title', ''),
+                                                  form.fetch('body', ''))
     return Response.json({ 'error' => result.error }, result.status).no_store unless result.status == 200
 
     Response.json({ 'id' => result.id }).no_store
