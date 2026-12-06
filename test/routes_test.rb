@@ -614,7 +614,11 @@ class RoutesTest < Minitest::Test
 
   def test_mail_style_urls_preserve_quotes_case_and_escaped_parentheses
     write("mailers/card.mail.css", <<~'CSS')
-      .photo { background: URL("https://example.com/*/image.png"); mask: url(https://example.com/a\)/*/image.png); }
+      .photo {
+        background: URL("https://example.com/*/image.png");
+        mask: url(https://example.com/a\)/*/image.png);
+        border-image: url(a\));
+      }
       /* later */
       .body { color: blue; }
     CSS
@@ -632,6 +636,15 @@ class RoutesTest < Minitest::Test
     assert status.success?, output
     assert_includes output, 'URL(&quot;https://example.com/*/image.png&quot;)'
     assert_includes output, 'url(https://example.com/a\)/*/image.png)'
+    assert_includes output, 'border-image: url(a\));'
+  end
+
+  def test_mail_style_url_requires_an_unescaped_closing_parenthesis
+    write("mailers/card.mail.css", '.button { background: url(a\); color: red; }')
+    write("mailers/welcome.rbx", "import_css \"./card.mail.css\", as: CardStyles\nmodule WelcomeMail; end\n")
+    output, status = build
+    refute status.success?
+    assert_includes output, "card.mail.css:1: expected the end of the declaration block"
   end
 
   def test_mail_styles_reject_unsupported_rules_and_duplicate_exports

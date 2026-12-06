@@ -60,7 +60,7 @@ class MailStylesheet
 
   def read_token
     url = unless @result[-1]&.match?(/[a-zA-Z0-9_-]/)
-            @input.scan(/url\((?:\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^)"'(])*\)/im)
+            @input.scan(/url\((?:\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\\)"'(])*\)/im)
           end
     url || @input.scan(%r{/\*.*?\*/}m) || @input.scan(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/m) || @input.scan(/\\./m)
   end
