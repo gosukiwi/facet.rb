@@ -42,7 +42,7 @@ module Facet
         @deadline = @store.renew(@claim, lease_ms: @lease_ms)
         @interval if @deadline
       rescue StandardError => e
-        raise unless e.instance_of?(::SQLite3::BusyException)
+        raise unless Jobs.sqlite_busy?(e)
 
         [@interval, BUSY_RETRY_SECONDS].min unless @store.expired?(@deadline)
       end

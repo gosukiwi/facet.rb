@@ -101,7 +101,7 @@ module Facet
         }
         @store.claim(lease_ms: @lease_ms, stopping: -> { @stopping }, on_recovery: on_recovery)
       rescue StandardError => e
-        raise unless sqlite_busy?(e)
+        raise unless Jobs.sqlite_busy?(e)
 
         nil
       end
@@ -111,16 +111,12 @@ module Facet
           begin
             return yield
           rescue StandardError => e
-            raise unless sqlite_busy?(e)
+            raise unless Jobs.sqlite_busy?(e)
 
             sleep BUSY_RETRY_SECONDS
           end
         end
         false
-      end
-
-      def sqlite_busy?(error)
-        error.instance_of?(::SQLite3::BusyException)
       end
 
       def wait_for_poll

@@ -10,6 +10,10 @@ module Facet
       (Time.now.to_f * 1_000).to_i
     end
 
+    def self.sqlite_busy?(error)
+      defined?(::SQLite3::BusyException) && error.instance_of?(::SQLite3::BusyException)
+    end
+
     # Persists queued jobs and manages claims across worker processes.
     class Store
       # Carries a claimed job and the lease that identifies its worker.
