@@ -39,6 +39,62 @@ class ProductionTest < Minitest::Test
     end
   end
 
+  def test_compiled_base_path_in_local_server_and_production_worker
+    skip "Set SPINEL_DIR for the compiled mount test" unless ENV["SPINEL_DIR"]
+
+    Dir.mktmpdir("facet-mount") do |app|
+      write_app(app)
+      FileUtils.mkdir_p(File.join(app, "app/items/[id]"))
+      File.write(File.join(app, "app/items/[id]/route.rb"), <<~'RUBY')
+        module ItemRoute
+          def self.get(_operations, params)
+            Response.text(params.fetch("id") + ":" + params.fetch("query"))
+          end
+          def self.post(_operations, params, form)
+            Response.text(params.fetch("id") + ":" + form.fetch("payload"))
+          end
+        end
+      RUBY
+      FileUtils.mkdir_p(File.join(app, "assets"))
+      File.write(File.join(app, "assets/global.css"), "body {}")
+      Facet::Build.new(app).run
+      build = File.join(app, "build")
+      File.write(File.join(app, ".env"), "FACET_BASE_PATH=/my-app\n")
+      check = lambda do |port|
+        assert_equal [200, "ready"], response(request(port, "/my-app"))
+        assert_equal [200, "ready"], response(request(port, "/my-app/"))
+        assert_equal [200, "7:hello world"], response(request(port, "/my-app/items/7?query=hello+world"))
+        assert_equal [200, "body {}"], response(request(port, "/my-app/assets/global.css"))
+        assert_equal [404, "Not found"], response(request(port, "/my-application"))
+        [["/my-app/items/7", "http://#{HOST}:#{port}", 200, "7:hello world"],
+         ["/items/7", "http://#{HOST}:#{port}", 404, "Not found"],
+         ["/items/7", "http://wrong", 403, "Forbidden"]].each do |path, origin, code, expected|
+          socket = TCPSocket.new(HOST, port)
+          body = "payload=hello+world"
+          socket.write("POST #{path} HTTP/1.1\r\nHost: #{HOST}:#{port}\r\nOrigin: #{origin}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}")
+          assert_equal [code, expected], response(socket)
+          socket.close
+        end
+      end
+      env = {"FACET_ENV_FILE" => ".env", "FACET_BASE_PATH" => nil}
+      with_server(app, build, workers: "1", shutdown_timeout: "2", extra_env: env) { |_pid, port| check.call(port) }
+      log = File.join(app, "server.log")
+      pid = Process.spawn(env.merge("FACET_ENV" => "development", "FIXTURE_DIRECTORY" => app), File.join(build, "server"), "0", chdir: app, out: log, err: [:child, :out])
+      begin
+        Timeout.timeout(10) do
+          port = nil
+          wait_until { port = File.read(log)[/^Facet\.rb at http:\/\/127\.0\.0\.1:(\d+)$/, 1] }
+          check.call(port.to_i)
+        end
+      ensure
+        stop_server(pid)
+      end
+      output, status = Open3.capture2e({"FACET_BASE_PATH" => "/bad/", "FACET_ENV_FILE" => nil}, File.join(build, "server"), "0", chdir: app)
+      refute status.success?
+      assert_includes output, "FACET_BASE_PATH"
+    end
+  end
+
   def test_compiled_response_like_objects_serialize_and_reload
     skip "Set SPINEL_DIR for the compiled response test" unless ENV["SPINEL_DIR"]
 
