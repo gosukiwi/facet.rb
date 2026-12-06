@@ -16,7 +16,10 @@ class BuildTest < Minitest::Test
         greetings = { path = "../greetings" }
       TOML
       write(root, "facet runtime/spin.toml", "[package]\nname = \"facet\"\n")
+      write(root, "facet runtime/facet/application.rb", File.read(File.expand_path("../framework/facet/application.rb", __dir__)))
       write(root, "facet runtime/facet.rb", <<~RUBY)
+        require_relative "facet/application"
+
         module Request
           def self.path_segments(_path)
             []
@@ -59,11 +62,7 @@ class BuildTest < Minitest::Test
       write(app, "application.rb", <<~RUBY)
         require "greetings"
 
-        module Application
-          def self.operations(_build, _args)
-            GREETINGS
-          end
-        end
+        Application = Facet::Application.new(operations: ->(_services) { GREETINGS })
       RUBY
       write(app, "app/route.rb", <<~RUBY)
         require "facet"
@@ -171,11 +170,7 @@ class BuildTest < Minitest::Test
       TOML
       FileUtils.mkdir_p([File.join(app, "app"), File.join(app, "client")])
       File.write(File.join(app, "application.rb"), <<~RUBY)
-        module Application
-          def self.operations(_build, _args)
-            "fixture"
-          end
-        end
+        Application = Facet::Application.new(operations: ->(_services) { "fixture" })
       RUBY
       page = File.join(app, "app/page.rbx")
       File.write(page, <<~RBX)

@@ -5,6 +5,26 @@ $LOAD_PATH.unshift(File.expand_path('../framework', __dir__))
 require 'facet/mail'
 
 class MailTest < Minitest::Test
+  def test_mailer_delivers_an_arbitrary_message
+    delivery = Facet::Mail::MemoryDelivery.new
+    mailer = Facet::Mail::Mailer.new(from: "posts@example.org", delivery: delivery)
+    result = mailer.deliver(to: "reader@example.org", subject: "News", text: "Update",
+                   html: "<p>Update</p>", message_id: "<news.1@example.org>")
+    message = delivery.messages.fetch(0)
+    assert_same message, result
+    assert_equal "posts@example.org", message.from
+    assert_equal ["reader@example.org"], message.to
+    assert_equal "News", message.subject
+    assert_equal "Update", message.text
+    assert_equal "<p>Update</p>", message.html
+    assert_equal "<news.1@example.org>", message.message_id
+    Dir.mktmpdir do |directory|
+      file_mailer = Facet::Mail::Mailer.new(from: "posts@example.org", delivery: Facet::Mail::FileDelivery.new(directory))
+      path = file_mailer.deliver(to: "reader@example.org", subject: "News", text: "Update")
+      assert File.file?(path)
+    end
+  end
+
   def test_plain_email_has_standard_headers_and_a_utf8_body
     email = build_message(to: 'reader@example.com', text: "Café\n. hello\rbye\r\n")
     headers, body = email.to_eml.split("\r\n\r\n", 2)

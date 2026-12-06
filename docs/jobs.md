@@ -28,42 +28,34 @@ require "facet/jobs"
 require_relative "infrastructure/database"
 require_relative "operations/reports"
 
-module Application
-  def self.database(_build, _args)
-    Infrastructure::Database.open(ENV.fetch("FACET_DATABASE"))
-  end
-
-  def self.operations(build, args)
-    ReportOperations.new(database(build, args))
-  end
-
-  def self.jobs
-    {"reports.generate" => ->(operations, args) { operations.generate(args.fetch("report_id")) }}
-  end
-end
+Application = Facet::Application.new(
+  database: ->(_build, _args) { Infrastructure::Database.open(ENV.fetch("FACET_DATABASE")) },
+  jobs: {"reports.generate" => ->(operations, args) { operations.generate(args.fetch("report_id")) }},
+  operations: ->(services) { ReportOperations.new(services.database, services.jobs) }
+)
 ```
 
-`Application.database(build, args)` opens a fresh app adapter or connection
+The database factory opens a fresh app adapter or connection
 to the same database used by the app. The worker uses it to claim, renew,
 and finish jobs. The adapter provides `execute(sql, parameters)` with
 numbered placeholders such as `$1` and returns rows as arrays. The worker also
-calls `Application.operations(build, args)` to open a separate app connection
-and initialize the operation's other dependencies. Both methods receive the
-build directory and any app arguments after `worker`. Job inspection and
+builds operations with a separate connection and initializes their other
+dependencies. The database factory receives the build directory and any app
+arguments after `worker`. Job inspection and
 pruning only open the database connection.
 
 ## Enqueue in an operation
 
-Create a queue with the connection used by the operation's database
+Facet passes a queue using the same connection as the operation’s database
 transaction. The example assumes the app adapter provides `transaction`
 and returns the result of the block. If the transaction rolls back, both
 writes roll back.
 
 ```ruby
 class ReportOperations
-  def initialize(database)
+  def initialize(database, jobs)
     @database = database
-    @jobs = Facet::Jobs::Queue.new(database, Application.jobs)
+    @jobs = jobs
   end
 
   def request_report(report_id)

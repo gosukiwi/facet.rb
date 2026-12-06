@@ -118,6 +118,19 @@ module Facet
       end
     end
 
+    class Mailer
+      def initialize(from:, delivery:)
+        @from = from
+        @delivery = delivery
+      end
+
+      def deliver(to:, subject:, text:, html: nil, message_id: nil)
+        @delivery.deliver(Message.new(
+          from: @from, to: to, subject: subject, text: text, html: html, message_id: message_id
+        ))
+      end
+    end
+
     class MemoryDelivery
       attr_reader :messages
 

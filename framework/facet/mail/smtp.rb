@@ -20,6 +20,14 @@ module Facet
       PORTS = { starttls: 587, implicit_tls: 465, plain: 25 }.freeze
       private_constant :PORTS
 
+      def self.from_env(prefix: "SMTP_")
+        port = ENV["#{prefix}PORT"]
+        new(host: ENV.fetch("#{prefix}HOST"), port: port && Integer(port, 10),
+            mode: ENV.fetch("#{prefix}MODE", "starttls").to_sym,
+            username: ENV["#{prefix}USERNAME"], password: ENV["#{prefix}PASSWORD"],
+            ca_file: ENV["#{prefix}CA_FILE"])
+      end
+
       def initialize(host:, port: nil, mode: :starttls, username: nil, password: nil,
           auth: :plain, ca_file: nil, open_timeout: 10, read_timeout: 30)
         unless host.is_a?(String) && host.match?(/\A[a-zA-Z0-9.:-]+\z/)

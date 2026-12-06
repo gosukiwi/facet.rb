@@ -64,7 +64,11 @@ if mode != "plain"
 end
 
 begin
-  delivery = Facet::Mail::SMTPDelivery.new(**options)
+  delivery = if ENV["SMTP_TEST_FROM_ENV"]
+    Facet::Mail::SMTPDelivery.from_env
+  else
+    Facet::Mail::SMTPDelivery.new(**options)
+  end
   ENV["SMTP_TEST_REJECTIONS"].to_i.times do
     begin
       delivery.deliver(message)

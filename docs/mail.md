@@ -4,6 +4,19 @@ An application operation builds a message and passes it to an injected delivery
 adapter. Require `facet/mail` to use messages, capture mail in tests, or write
 local previews. Require `facet/mail/smtp` to send through an SMTP relay.
 
+## Use a configured mailer
+
+A `Facet::Mail::Mailer` binds a sender to a delivery adapter. Inject it into
+operations that compose mail, and call `deliver` with the message details:
+
+```ruby
+mailer = Facet::Mail::Mailer.new(from: "hello@example.org", delivery: delivery)
+mailer.deliver(to: "reader@example.org", subject: "Welcome", text: "Welcome!")
+```
+
+`deliver` also accepts `html:` and `message_id:` and returns the adapter's
+result. You can instead build and deliver a `Message` directly.
+
 ## Build a message
 
 Create a `Facet::Mail::Message` with `from:`, `to:`, `subject:`, and `text:`.
@@ -131,6 +144,12 @@ delivery = Facet::Mail::SMTPDelivery.new(
 )
 SendWelcome.new(delivery).call("reader@example.org", "Ada")
 ```
+
+Alternatively, `Facet::Mail::SMTPDelivery.from_env` reads `SMTP_HOST`,
+`SMTP_PORT`, `SMTP_MODE`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_CA_FILE`.
+Pass `prefix: "POSTS_SMTP_"` to use that prefix instead. Port is parsed as an
+integer and mode as a symbol; the same constructor validation applies. Other
+options use their constructor defaults.
 
 The adapter accepts these options in addition to the required `host:`.
 

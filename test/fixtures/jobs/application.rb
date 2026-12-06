@@ -3,42 +3,36 @@ require "json"
 require "socket"
 require_relative "database"
 
-module Application
-  def self.database(build, args)
+Application = Facet::Application.new(
+  database: ->(build, args) {
     raise "private-startup" if ENV["FACET_TEST_WORKER_FAILURE"] == "1"
-
     JobsTestDatabase.open(build, args)
-  end
-
-  def self.operations(build, args)
-    DeliveryOperations.new(database(build, args))
-  end
-
-  def self.jobs
-    {"deliver" => ->(operations, args) { operations.deliver(args) }}
-  end
-
-  def self.reporting
+  },
+  jobs: {"deliver" => ->(operations, args) { operations.deliver(args) }},
+  operations: ->(services) { DeliveryOperations.new(services.database, services.jobs) },
+  reporting: -> {
     raise "private-reporting-startup" if ENV["FACET_TEST_WORKER_FAILURE"] == "reporting"
-    return {} if ENV["FACET_TEST_WORKER_FAILURE"] == "invalid-reporting"
-
-    Facet::Reporting::Config.new(level: ENV.fetch("FACET_TEST_REPORTING_LEVEL", "info"), reporter: ->(error, context) {
-      klass = nil
-      original = false
-      if error
-        klass = error.class.name
-        original = ["Fixture failure for private-attempt", "private-startup"].include?(error.message)
-      end
-      puts JSON.generate({"context" => context, "exception_class" => klass, "original_error" => original})
-      raise NotImplementedError, "private-reporter" if ENV["FACET_TEST_REPORTER_FAILURE"] == "1"
-    })
-  end
-end
+    if ENV["FACET_TEST_WORKER_FAILURE"] == "invalid-reporting"
+      {}
+    else
+      Facet::Reporting::Config.new(level: ENV.fetch("FACET_TEST_REPORTING_LEVEL", "info"), reporter: ->(error, context) {
+        klass = nil
+        original = false
+        if error
+          klass = error.class.name
+          original = ["Fixture failure for private-attempt", "private-startup"].include?(error.message)
+        end
+        puts JSON.generate({"context" => context, "exception_class" => klass, "original_error" => original})
+        raise NotImplementedError, "private-reporter" if ENV["FACET_TEST_REPORTER_FAILURE"] == "1"
+      })
+    end
+  }
+)
 
 class DeliveryOperations
-  def initialize(database)
+  def initialize(database, jobs)
     @database = database
-    @jobs = Facet::Jobs::Queue.new(database, Application.jobs)
+    @jobs = jobs
   end
 
   def enqueue(form)

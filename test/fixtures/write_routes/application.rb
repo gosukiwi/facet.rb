@@ -1,5 +1,1 @@
-module Application
-  def self.operations(_build, _args)
-    "fixture"
-  end
-end
+Application = Facet::Application.new(operations: ->(_services) { "fixture" })

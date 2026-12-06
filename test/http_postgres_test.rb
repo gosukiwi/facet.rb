@@ -80,11 +80,7 @@ class HTTPPostgresTest < Minitest::Test
     TOML
     File.write(File.join(app, "application.rb"), <<~RUBY)
       require "facet/postgres"
-      module Application
-        def self.operations(_build, _args)
-          Facet::Postgres.open(ENV.fetch("TEST_PG_URL"))
-        end
-      end
+      Application = Facet::Application.new(operations: ->(_services) { Facet::Postgres.open(ENV.fetch("TEST_PG_URL")) })
     RUBY
     FileUtils.mkdir_p(File.join(app, "app/slow"))
     File.write(File.join(app, "app/route.rb"), <<~RUBY)

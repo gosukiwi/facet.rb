@@ -57,6 +57,7 @@ class MailSMTPTest < Minitest::Test
         end
         run_session(command, mode, trusted, nil, :success, :permanent)
       end
+      run_session(command, "implicit_tls", trusted, ca_file, :success, :delivered, from_env: true)
       run_session(command, nil, trusted, nil, :login, :delivered, system_ca: ca_file)
       run_session(command, nil, trusted, ca_file, :missing_starttls, :permanent)
       run_session(command, "implicit_tls", trusted, ca_file, :stall_tls, :temporary)
@@ -105,7 +106,7 @@ class MailSMTPTest < Minitest::Test
   end
 
   def run_session(command, mode, context, ca_file, behavior, outcome, reply = nil,
-      system_ca: nil, auth_rejections: 0)
+      system_ca: nil, auth_rejections: 0, from_env: false)
     transcript = []
     received = nil
     server = TCPServer.new("127.0.0.1", 0)
@@ -122,7 +123,11 @@ class MailSMTPTest < Minitest::Test
       "SMTP_TEST_HOST" => "127.0.0.1", "SMTP_TEST_PORT" => server.addr[1].to_s,
       "SSL_CERT_FILE" => system_ca, "SSL_CERT_DIR" => nil,
       "SMTP_TEST_LOGIN" => (behavior == :login ? "1" : nil),
-      "SMTP_TEST_REJECTIONS" => auth_rejections.to_s
+      "SMTP_TEST_REJECTIONS" => auth_rejections.to_s,
+      "SMTP_TEST_FROM_ENV" => (from_env ? "1" : nil),
+      "SMTP_HOST" => "127.0.0.1", "SMTP_PORT" => server.addr[1].to_s,
+      "SMTP_MODE" => mode, "SMTP_CA_FILE" => ca_file,
+      "SMTP_USERNAME" => "fixture-user", "SMTP_PASSWORD" => "fixture-password"
     }
     output, errors, status = capture_client(env, command, timeout: auth_rejections.positive? ? 45 : 10)
     server.close

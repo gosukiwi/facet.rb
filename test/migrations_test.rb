@@ -24,17 +24,13 @@ class MigrationsTest < Minitest::Test
     File.write(File.join(@app, "application.rb"), <<~RUBY)
       require "sqlite3"
 
-      module Application
-        def self.database(build, args)
-          db = SQLite3::Database.new(args.fetch(0, ENV.fetch("FACET_DATABASE", File.join(build, "app.sqlite3"))))
-          db.execute("PRAGMA foreign_keys = ON")
-          db
-        end
-
-        def self.operations(_build, _args)
-          raise "Migrations must run before creating operations"
-        end
-      end
+      DATABASE = ->(build, args) {
+        db = SQLite3::Database.new(args.fetch(0, ENV.fetch("FACET_DATABASE", File.join(build, "app.sqlite3"))))
+        db.execute("PRAGMA foreign_keys = ON")
+        db
+      }
+      Application = Facet::Application.new(database: DATABASE,
+        operations: ->(_services) { raise "Migrations must run before creating operations" })
     RUBY
     @migrations = File.join(@app, "migrations")
     Dir.mkdir(@migrations)
@@ -207,15 +203,9 @@ class MigrationsTest < Minitest::Test
 
   def test_relocated_release_serves_from_its_migrated_default_database
     application = File.join(@app, "application.rb")
-    File.open(application, "a") do |file|
-      file.write(<<~RUBY)
-        module Application
-          def self.operations(build, args)
-            self.database(build, args)
-          end
-        end
-      RUBY
-    end
+    source = File.read(application).sub('->(_services) { raise "Migrations must run before creating operations" }',
+      '->(services) { services.database }')
+    File.write(application, source)
     Dir.mkdir(File.join(@app, "app"))
     File.write(File.join(@app, "app", "route.rb"), <<~RUBY)
       module Index
@@ -257,11 +247,7 @@ class MigrationsTest < Minitest::Test
 
   def test_application_with_only_operations_can_build_with_postgresql_migrations
     File.write(File.join(@app, "application.rb"), <<~RUBY)
-      module Application
-        def self.operations(_build, _args)
-          "PostgreSQL operations"
-        end
-      end
+      Application = Facet::Application.new(operations: ->(_services) { "PostgreSQL operations" })
     RUBY
     write_migration("1_create_posts.sql", "CREATE TABLE posts (id BIGSERIAL PRIMARY KEY);")
 
@@ -269,7 +255,7 @@ class MigrationsTest < Minitest::Test
     executable = File.join(@app, "build", "server")
     output, status = Open3.capture2e(executable, "migrate", chdir: @app)
     refute status.success?, output
-    assert_includes output, "SQLite migrations require Application.database(build, args)"
+    assert_includes output, "SQLite migrations require an application database factory"
   end
 
   def test_build_rejects_invalid_names_and_duplicate_numeric_versions

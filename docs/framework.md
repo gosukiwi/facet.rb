@@ -59,6 +59,21 @@ RBX compilation produces server source and an optional browser component
 descriptor. The descriptor carries the generated Ruby path, component name,
 and render owner directly to the WASM entry generator.
 
+## Application declaration
+
+Declare `Application = Facet::Application.new(...)` in `application.rb`. Supply
+`operations:` as a callable receiving a services object. Its `database` is the
+fresh connection returned by the optional `database:` factory; `jobs` is a queue
+using that same connection when a `jobs:` registry is configured. Use the same
+operations builder for HTTP and workers, and defer optional dependencies until
+they are needed. The optional `session:` and `reporting:` callables configure
+those features.
+
+The database factory receives `(build, args)`. Facet builds operations for each
+HTTP handler slot and for a worker, but migration and job inspection commands
+only open the database. A worker uses a separate database connection to claim and
+renew jobs. Job registries require both a database factory and `require "facet/jobs"`.
+
 ## SQLite connections
 
 Apps can `require "facet/sqlite"` and call `Facet::SQLite.open(path)` from their
@@ -75,13 +90,10 @@ at a time, and a request reports the database error if its lock wait expires.
 
 The native entry point embeds the ordered SQL from the app's root
 `migrations/` directory and dispatches `migrate` before HTTP startup.
-Both `Application.database(build, args)` for migrations and
-`Application.operations(build, args)` for serving receive the directory
-containing the release executable. Development builds pass the app's
-stable `build/` directory to both hooks and serve assets from the active
-build. The database hook opens a fresh SQLite connection using the app's
+The application database factory receives the directory containing the release
+executable and command arguments. Development builds pass the app's stable `build/` directory and serve assets from the active build. The factory opens a fresh SQLite connection using the app's
 database selection and connection setup. PostgreSQL apps can omit the
-hook and use `facet migrate` with a PostgreSQL URL from the app directory.
+factory and use `facet migrate` with a PostgreSQL URL from the app directory.
 
 The runner uses an immediate transaction for each migration. It reads
 migration history under the write lock, and commits the SQL and the version
@@ -349,14 +361,17 @@ over HTTP.
 
 ## Sessions
 
-An application opts into sessions by defining `Application.session_config(operations)`
-and returning a `Facet::SessionConfig` with a durable store and a positive integer
-lifetime in seconds. Facet calls the hook once for each handler slot.
+An application opts into sessions with a `session:` callable returning a
+`Facet::SessionConfig` with a durable store and a positive integer lifetime in
+seconds. Facet calls it once for each handler slot, passing the same services
+object used to build that slot’s operations. Workers build only operations.
 
 ```ruby
-def self.session_config(operations)
-  Facet::SessionConfig.new(operations.session_store, 14 * 24 * 60 * 60)
-end
+Application = Facet::Application.new(
+  database: ->(_build, _args) { AppDatabase.open },
+  operations: ->(services) { AppOperations.new(services.database) },
+  session: ->(services) { Facet::SessionConfig.new(SessionStore.new(services.database), 14 * 24 * 60 * 60) }
+)
 ```
 
 In a route, use `request.session["key"]`, `request.session["key"] = value`,

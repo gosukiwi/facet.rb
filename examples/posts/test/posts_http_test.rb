@@ -142,6 +142,21 @@ class PostsHTTPTest < Minitest::Test
     end
   end
 
+  def test_migrations_and_job_inspection_do_not_boot_mail
+    skip "Build the posts app first" unless File.executable?(SERVER)
+    with_database do |database|
+      env = {"FACET_ENV" => "test", "FACET_DATABASE" => database,
+             "POSTS_MAIL_MODE" => "preview", "POSTS_MAIL_FROM" => nil,
+             "POSTS_MAIL_PREVIEW_DIR" => nil}
+      migrate = ENV["FACET_TEST_PG_URL"] ? "facet" : SERVER
+      output, status = Open3.capture2e(env, migrate, "migrate", chdir: APP)
+      assert status.success?, output
+      output, status = Open3.capture2e(env, SERVER, "jobs", "list", chdir: APP)
+      assert status.success?, output
+      assert_equal [], JSON.parse(output)
+    end
+  end
+
   def test_signup_queues_one_welcome_preview_for_the_author_in_the_selected_database
     skip "Build the posts app first" unless File.executable?(SERVER)
     with_database do |configured_database|
@@ -156,9 +171,9 @@ class PostsHTTPTest < Minitest::Test
         @database = selected_database
         migrate_database
         Dir.mktmpdir("posts-welcome-preview") do |previews|
-          mail = {"POSTS_WELCOME_MAIL" => "preview", "POSTS_WELCOME_FROM" => MAIL_FROM,
-                  "POSTS_WELCOME_PREVIEW_DIR" => previews}
-          start_server(mail: mail)
+          mail = {"POSTS_MAIL_MODE" => "preview", "POSTS_MAIL_FROM" => MAIL_FROM,
+                  "POSTS_MAIL_PREVIEW_DIR" => previews}
+          start_server(mail: {"POSTS_MAIL_MODE" => "preview", "POSTS_MAIL_FROM" => nil, "POSTS_MAIL_PREVIEW_DIR" => nil})
           assert_includes authenticate("/signup", "invalid..address@example.org", "correct horse").body, "valid email"
           assert_equal "303", authenticate("/signup", "selected@example.org", "correct horse").code
           assert_includes authenticate("/signup", "SELECTED@example.org", "correct horse").body, "already"
@@ -170,7 +185,7 @@ class PostsHTTPTest < Minitest::Test
           assert_equal [[arguments.fetch("author_id").to_s]], author_ids
           assert_equal author_ids, query(configured_database, "SELECT id FROM authors")
 
-          with_welcome_worker(mail.merge("FACET_ENV" => "production", "FACET_DATABASE" => configured_database), selected_database) do
+          with_welcome_worker(mail.merge("FACET_ENV" => "production", "FACET_DATABASE" => selected_database), configured_database) do
             wait_for_welcome_delivery(1)
           end
           files = Dir.glob(File.join(previews, "*.eml"))
@@ -196,7 +211,7 @@ class PostsHTTPTest < Minitest::Test
       migrate_database
       TCPServer.open("127.0.0.1", 0) do |relay|
         recipient = "retry@example.org"
-        mail = {"POSTS_WELCOME_MAIL" => "smtp", "POSTS_WELCOME_FROM" => MAIL_FROM,
+        mail = {"POSTS_MAIL_MODE" => "smtp", "POSTS_MAIL_FROM" => MAIL_FROM,
                 "POSTS_SMTP_HOST" => "127.0.0.1", "POSTS_SMTP_PORT" => relay.addr[1].to_s,
                 "POSTS_SMTP_MODE" => "plain", "POSTS_SMTP_USERNAME" => nil,
                 "POSTS_SMTP_PASSWORD" => nil, "POSTS_SMTP_CA_FILE" => nil}
@@ -348,7 +363,7 @@ class PostsHTTPTest < Minitest::Test
 
   def migrate_database
     command = ENV["FACET_TEST_PG_URL"] ? "facet" : SERVER
-    output, status = Open3.capture2e(command, "migrate", @database, chdir: APP)
+    output, status = Open3.capture2e({"FACET_DATABASE" => @database}, command, "migrate", chdir: APP)
     assert status.success?, output
   end
 
@@ -357,7 +372,7 @@ class PostsHTTPTest < Minitest::Test
     @port = TCPServer.open("127.0.0.1", 0) { |socket| socket.addr[1] }
     @origin = loopback || !@production_server ? "http://127.0.0.1:#{@port}" : "https://authors.example"
     env = {"FACET_ENV" => environment, "FACET_WORKER" => nil, "FACET_BIND" => "127.0.0.1", "FACET_PORT" => @port.to_s,
-           "FACET_ORIGIN" => @origin, "FACET_DATABASE" => @database, "POSTS_WELCOME_MAIL" => nil}.merge(mail)
+           "FACET_ORIGIN" => @origin, "FACET_DATABASE" => @database, "POSTS_MAIL_MODE" => nil}.merge(mail)
     args = @production_server ? [] : [@port.to_s]
     @server = IO.popen([env, [SERVER, SERVER], *args], err: [:child, :out])
     startup = @production_server ? "Facet.rb at #{@origin} (4 workers)" : "Facet.rb at #{@origin}"

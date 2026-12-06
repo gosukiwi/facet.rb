@@ -1,7 +1,7 @@
 require_relative "../../infrastructure/database"
 require_relative "../../repositories/accounts"
 require_relative "../../operations/accounts"
-require_relative "../../operations/welcome_mail"
+require "facet/mail"
 
 test "welcome mail uses the current author email and the job's message id" do
   database = Infrastructure::Database.open(":memory:")
@@ -11,9 +11,9 @@ test "welcome mail uses the current author email and the job's message id" do
   assert_equal "", signup.error
   database.execute("UPDATE authors SET email = $1 WHERE id = $2", ["current@example.org", signup.author_id])
   delivery = Facet::Mail::MemoryDelivery.new
-  operation = WelcomeMailOperation.new(repository, from: "posts@example.org", delivery: delivery)
+  operation = AccountOperations.new(repository, mailer: Facet::Mail::Mailer.new(from: "posts@example.org", delivery: delivery))
 
-  operation.call(signup.author_id, "<welcome.42@example.org>")
+  operation.send_welcome_mail(signup.author_id, "<welcome.42@example.org>")
 
   assert_equal 1, delivery.messages.length
   mail = delivery.messages.first
@@ -31,11 +31,11 @@ test "welcome mail for a missing author fails without delivering mail" do
   database = Infrastructure::Database.open(":memory:")
   database.execute_batch(File.read(File.expand_path("../../migrations/002_accounts.sql", __dir__)))
   delivery = Facet::Mail::MemoryDelivery.new
-  operation = WelcomeMailOperation.new(AccountsRepository.new(database), from: "posts@example.org", delivery: delivery)
+  operation = AccountOperations.new(AccountsRepository.new(database), mailer: Facet::Mail::Mailer.new(from: "posts@example.org", delivery: delivery))
 
   error = nil
   begin
-    operation.call(42, "<welcome.42@example.org>")
+    operation.send_welcome_mail(42, "<welcome.42@example.org>")
   rescue KeyError => exception
     error = exception.message
   end

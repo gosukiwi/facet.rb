@@ -66,21 +66,6 @@ class BuildRoutes
 
     route_lines = <<~'RUBY'.lines(chomp: true)
       module Routes
-        class HandlerSlot
-          attr_reader :operations, :session_config
-
-          def initialize(operations, session_config)
-            @operations = operations
-            @session_config = session_config
-          end
-        end
-
-        def self.handler_slot(build, args)
-          operations = Application.operations(build, args)
-          config = Application.session_config(operations) if Application.respond_to?(:session_config)
-          HandlerSlot.new(operations, config)
-        end
-
         def self.dispatch(method, path, form, slot, accept = "", cookies = "", report = nil)
           parts = Request.path_segments(path)
           if parts.nil?
@@ -114,7 +99,7 @@ class BuildRoutes
     entry += migration
     entry += <<~RUBY
 
-      reporting = -> { Application.public_send(:reporting) if Application.respond_to?(:reporting) }
+      reporting = -> { Application.reporting }
 
     RUBY
     entry += jobs_entry(operations_build)
@@ -126,7 +111,7 @@ class BuildRoutes
         if ENV["FACET_WORKER"] == "1"
           Facet::Reporting.configure(reporting.call) if defined?(Facet::Reporting)
           operations_slots = Array.new(ENV.fetch("FACET_HANDLERS_PER_WORKER").to_i) do
-            Routes.handler_slot(#{operations_build}, ARGV.drop(1))
+            Application.handler_slot(#{operations_build}, ARGV.drop(1))
           end
           HTTP::ProductionWorker.run(Facet::BUILD_DIR, operations_slots)
         else
@@ -135,7 +120,7 @@ class BuildRoutes
       else
         Facet::Reporting.configure(reporting.call) if defined?(Facet::Reporting)
         port = ARGV.fetch(0, "3000").to_i
-        slot = Routes.handler_slot(#{operations_build}, ARGV.drop(1))
+        slot = Application.handler_slot(#{operations_build}, ARGV.drop(1))
         HTTP.run(Facet::BUILD_DIR, port, slot#{", #{@dev_version.dump}" if @dev_version})
       end
     RUBY
@@ -158,13 +143,9 @@ class BuildRoutes
       require "facet/sqlite_migrations"
 
       if ARGV.first == "migrate"
-        if Application.respond_to?(:database)
-          Facet::SQLiteMigrations.run(Application.public_send(:database, #{operations_build}, ARGV.drop(1)), [
+        Facet::SQLiteMigrations.run(Application.database(#{operations_build}, ARGV.drop(1)), [
       #{entries.join("\n")}
-          ])
-        else
-          raise "SQLite migrations require Application.database(build, args). For PostgreSQL, run facet migrate with a PostgreSQL URL."
-        end
+        ])
         exit
       end
 
@@ -174,16 +155,14 @@ class BuildRoutes
   def jobs_entry(operations_build)
     <<~RUBY
       if ARGV.first == "worker" || ARGV.first == "jobs"
-        if defined?(Facet::Jobs) && Application.respond_to?(:jobs)
-          if Application.respond_to?(:database)
-            database = ->(args) { Application.public_send(:database, #{operations_build}, args) }
-            handlers = -> { Application.public_send(:jobs) }
-            operations = ->(args) { Application.operations(#{operations_build}, args) }
-            Facet::Jobs.run_command(ARGV, database, handlers, operations, reporting)
-            exit
-          end
+        if defined?(Facet::Jobs) && Application.jobs_configured?
+          database = ->(args) { Application.database(#{operations_build}, args) }
+          handlers = -> { Application.jobs }
+          operations = ->(args) { Application.operations(#{operations_build}, args) }
+          Facet::Jobs.run_command(ARGV, database, handlers, operations, reporting)
+          exit
         end
-        abort 'Job commands require Application.jobs and Application.database(build, args), plus require "facet/jobs" in the application.'
+        abort 'Job commands require an application jobs registry and database factory, plus require "facet/jobs" in the application.'
       end
 
     RUBY
