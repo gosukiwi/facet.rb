@@ -280,7 +280,7 @@ RuboCop configuration. Generated build and vendor directories are excluded.
 The packaged Facet CLI includes RuboCop and its dependencies. From a standalone
 posts app, run `facet lint` or `facet format` without installing Ruby or Bundler.
 Paths beginning with `-` must be written with a `./` prefix. RuboCop's
-`.rubocop` options file is honored, so do not put correction options in it.
+`.rubocop` options files are rejected; configure rules in `.rubocop.yml`.
 
 The suite uses temporary app fixtures to exercise RBX compilation, route
 generation, HTTP request handling, and client instance state without starting

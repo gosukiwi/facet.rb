@@ -31,6 +31,21 @@ class QualityCLITest < Minitest::Test
     end
   end
 
+  def test_rejects_rubocop_options_file_without_changing_source
+    Dir.mktmpdir do |app|
+      File.write(File.join(app, ".rubocop"), "--autocorrect-all\n")
+      file = File.join(app, "example.rb")
+      source = "value = 1  \n"
+      File.write(file, source)
+      %w[lint format].each do |command|
+        output, status = run_facet(app, command, "example.rb")
+        refute status.success?, output
+        assert_includes output, ".rubocop.yml"
+        assert_equal source, File.read(file)
+      end
+    end
+  end
+
   def test_rejects_option_arguments
     Dir.mktmpdir do |app|
       output, status = run_facet(app, "lint", "--autocorrect-all")

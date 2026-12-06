@@ -15,6 +15,9 @@ module Facet
         require_relative "migrate"
         Migrate.run(Dir.pwd, args)
       in [command, *paths] if %w[lint format].include?(command)
+        if File.exist?(".rubocop") && !File.directory?(".rubocop")
+          abort "Remove .rubocop; configure rules in .rubocop.yml. Facet lint and format use fixed modes."
+        end
         abort "Paths must not start with -; use ./ for such paths" if paths.any? { |path| path.start_with?("-") }
 
         require "rbconfig"
