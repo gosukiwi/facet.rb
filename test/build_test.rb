@@ -17,6 +17,7 @@ class BuildTest < Minitest::Test
       TOML
       write(root, "facet runtime/spin.toml", "[package]\nname = \"facet\"\n")
       write(root, "facet runtime/facet/application.rb", File.read(File.expand_path("../framework/facet/application.rb", __dir__)))
+      write(root, "facet runtime/facet/environment_file.rb", File.read(File.expand_path("../framework/facet/environment_file.rb", __dir__)))
       write(root, "facet runtime/facet.rb", <<~RUBY)
         require_relative "facet/application"
 

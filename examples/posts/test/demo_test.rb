@@ -39,7 +39,9 @@ class DemoTest < Minitest::Test
       sentinel = File.join(directory, "production.sqlite3")
       SQLite3::Database.new(sentinel) { |db| db.execute("CREATE TABLE existing_data (id INTEGER)") }
       original = File.binread(sentinel)
-      production = {"FACET_ENV" => "production", "FACET_DATABASE" => sentinel}
+      settings = File.join(directory, "posts.env")
+      File.write(settings, "FACET_DATABASE=#{sentinel}\nPOSTS_MAIL_MODE=off\n")
+      production = {"FACET_ENV" => "production", "FACET_DATABASE" => nil, "FACET_ENV_FILE" => settings}
       output, error, status = Open3.capture3(production, RbConfig.ruby, SEED, path)
       assert_equal original, File.binread(sentinel)
       assert status.success?, error

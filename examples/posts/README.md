@@ -10,14 +10,18 @@ Run commands in this README from the posts app directory. In the repository, tha
 
 ```sh
 facet build
-export FACET_DATABASE="$PWD/build/app.sqlite3"
+cp .env.example .env
+mkdir -p -m 700 tmp/welcome-mail
+export FACET_ENV_FILE=.env
 facet migrate
 facet dev
 ```
 
 Open [Posts](http://127.0.0.1:3000/posts). Use `facet dev 4000` to choose another port. To serve the compiled release, run `./build/server`.
 
-Start with a fresh database. Older prototype posts have no author IDs. Set `FACET_DATABASE` to choose a different database before running migrations and starting the app.
+Start with a fresh database. Older prototype posts have no author IDs. Edit `.env`
+to choose a different database, or export `FACET_DATABASE` to override it.
+Use the same `FACET_ENV_FILE` in terminals running the server and worker.
 
 ## App structure
 

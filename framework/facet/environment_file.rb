@@ -1,0 +1,24 @@
+module Facet
+  module EnvironmentFile
+    def self.load
+      path = ENV["FACET_ENV_FILE"]
+      return unless path
+
+      entries = {}
+      File.read(path).lines.each_with_index do |line, index|
+        begin
+          line = line.chomp
+          next if line.strip.empty? || line.lstrip.start_with?("#")
+
+          raise ArgumentError if line.include?("\0")
+          match = /\A[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(?:'([^']*)'|"([^"]*)"|([^ \t#'"]*))(?:[ \t]+#.*|[ \t]*)\z/.match(line)
+          raise ArgumentError unless match
+          entries[match[1]] = match[2] || match[3] || match[4]
+        rescue ArgumentError, EncodingError
+          raise ArgumentError, "Invalid environment file #{path}:#{index + 1}"
+        end
+      end
+      entries.each { |key, value| ENV[key] = value if ENV[key].nil? }
+    end
+  end
+end

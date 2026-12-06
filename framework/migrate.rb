@@ -1,6 +1,9 @@
+require_relative "facet/environment_file"
+
 module Facet
   module Migrate
     def self.run(app, args)
+      EnvironmentFile.load
       database = args.first || ENV["FACET_DATABASE"]
       if database&.start_with?("postgresql://", "postgres://")
         require_relative "postgres_migrate"
