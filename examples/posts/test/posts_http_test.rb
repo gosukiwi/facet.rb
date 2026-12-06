@@ -186,7 +186,7 @@ class PostsHTTPTest < Minitest::Test
       start_server(environment: 'test')
       owner = authenticate('/signup', 'metadata@example.org', 'correct horse').fetch('Set-Cookie').split(';').first
       title = 'A <script> & "quoted" title'
-      body = "  First <tag> & \"quote\"\n\t\u00a0\u2003" + ('x' * 170) + '  '
+      body = "  First <tag> & \"quote\"\n\t\u00a0\u2003#{'x' * 170}  "
       detail = post('/posts', { 'title' => title, 'body' => body }, owner).fetch('Location')
       assert_default_metadata(get('/').body)
       browse_head = get('/posts').body[%r{<head>(.*?)</head>}m, 1]
@@ -207,7 +207,7 @@ class PostsHTTPTest < Minitest::Test
       head = html[%r{<head>(.*?)</head>}m, 1]
       assert_equal 1, head.scan(/<title>/).length
       assert_includes head, '<title>A &lt;script&gt; &amp; &quot;quoted&quot; title</title>'
-      description = 'First &lt;tag&gt; &amp; &quot;quote&quot; ' + ('x' * 138)
+      description = "First &lt;tag&gt; &amp; &quot;quote&quot; #{'x' * 138}"
       assert_includes head, %(<meta name="description" content="#{description}">)
       assert_includes head, %(<meta property="og:title" content="A &lt;script&gt; &amp; &quot;quoted&quot; title">)
       assert_includes head, %(<meta property="og:description" content="#{description}">)
