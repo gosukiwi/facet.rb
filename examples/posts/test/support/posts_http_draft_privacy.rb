@@ -54,7 +54,9 @@ module PostsHTTPDraftPrivacy
     assert_hidden_html(visitor)
     assert_hidden_json(visitor)
     assert_equal '404', get(@api_detail, visitor).code
-    %w[publish edit delete].each { |action| assert_hidden_change(visitor, action) }
+    %w[publish edit delete].each do |action|
+      visitor.empty? ? assert_guest_change(action) : assert_hidden_change(visitor, action)
+    end
   end
 
   def assert_hidden_html(visitor)

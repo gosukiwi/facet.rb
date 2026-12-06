@@ -1,7 +1,15 @@
 # frozen_string_literal: true
 
+require_relative '../require_sign_in'
+
 # Creates posts from submitted forms.
 module PostsFormRoute
+  SETTINGS = { middleware: { require_sign_in: :post } }.freeze
+
+  def self.require_sign_in(request)
+    RequireSignIn.call(request, json: request.accepts_json?)
+  end
+
   def self.post(request)
     author_id = request.session.fetch('author_id', 0)
     form = request.form
@@ -10,7 +18,6 @@ module PostsFormRoute
     result = request.operations.posts.create_draft(author_id, title, body)
     case result.status
     when 201 then draft_created(request, result.id)
-    when 401 then sign_in_required(request, result.error)
     else invalid_draft(request, result.errors, author_id, title, body)
     end
   end
@@ -21,12 +28,6 @@ module PostsFormRoute
     Facet::FormResponse.redirect(request, location).no_store
   end
   private_class_method :draft_created
-
-  def self.sign_in_required(request, error)
-    response = request.accepts_json? ? Response.json({ 'error' => error }, 401) : Response.text(error, 401)
-    response.no_store
-  end
-  private_class_method :sign_in_required
 
   def self.invalid_draft(request, errors, author_id, title, body)
     Facet::FormResponse.invalid(request, errors: errors) do

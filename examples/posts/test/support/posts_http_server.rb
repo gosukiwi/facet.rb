@@ -87,12 +87,13 @@ module PostsHTTPServer
     post(path, { 'email' => email, 'password' => password }, cookie)
   end
 
-  def post(path, fields, cookie, origin = @origin)
+  def post(path, fields, cookie, origin = @origin, accept: nil)
     uri = URI(@origin + path)
     request = Net::HTTP::Post.new(uri)
     request['Host'] = @origin.split('://', 2).last
     request['Origin'] = origin
     request['Cookie'] = cookie
+    request['Accept'] = accept if accept
     request.set_form_data(fields)
     Net::HTTP.start('127.0.0.1', @port) { |http| http.request(request) }
   end

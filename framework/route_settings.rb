@@ -19,7 +19,10 @@ class RouteSettings
 
   def merge(result, settings)
     settings.each do |key, value|
-      result[key] = key == 'constraints' && value ? (result[key] || {}).merge(value) : value
+      case key
+      when 'cache_control' then result[key] = value
+      when 'constraints' then result[key] = value && (result[key] || {}).merge(value)
+      end
     end
   end
 end

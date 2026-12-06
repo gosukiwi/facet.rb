@@ -118,6 +118,22 @@ class PostsHTTPDraftTest < PostsHTTPTest
 
   private
 
+  def assert_guest_change(action)
+    fields = { 'action' => action }
+    html = post(@detail, fields, '')
+    assert_equal '401', html.code
+    assert_equal 'Sign in to change a post.', html.body
+    assert_equal 'no-store', html.fetch('Cache-Control')
+    assert_guest_json_change(post(@detail, fields, '', accept: 'application/json'))
+    assert_guest_json_change(post(@api_detail, fields, ''))
+  end
+
+  def assert_guest_json_change(response)
+    assert_equal '401', response.code
+    assert_equal({ 'error' => 'Sign in to change a post.' }, JSON.parse(response.body))
+    assert_equal 'no-store', response.fetch('Cache-Control')
+  end
+
   def assert_draft_publication_workflow
     publish_draft_and_restart
     assert_published_search
@@ -152,6 +168,7 @@ class PostsHTTPRouteConstraintsTest < PostsHTTPTest
         assert_equal '404', response.code, path
         assert_equal unmatched.body, response.body, path
         assert_equal [unmatched['Cache-Control']], [response['Cache-Control']], path
+        assert_equal '404', post(path, { 'action' => 'publish' }, '').code, path
       end
     end
   end

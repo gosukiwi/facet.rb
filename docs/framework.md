@@ -33,6 +33,15 @@ paths alone.
   framework-generated fallback. A matched page returning nil applies its settings
   to the generated 404; an unmatched path has no route settings. Invalid declarations fail the build. See the
   [README routing section](../README.md#routing-and-rendering) for an example.
+- Route middleware is declared with literal `middleware` and `skip_middleware`
+  settings. Each directory removes inherited names first, then appends its own
+  declarations. Middleware runs from root to child, in declaration order within
+  each directory. The build validates all route modules, including settings-only
+  directories, and emits direct calls to their public methods. A nil result
+  continues dispatch. A Response stops dispatch and receives the same session
+  commit and cache defaults as the route response. Other results raise a request
+  error. Middleware runs on matched routes after request validation. It does not
+  run for unmatched paths or assets. See the [README](../README.md#routing-and-rendering).
 - [rbx.rb](../framework/rbx.rb) lowers tags to Ruby. For example, `<PostForm />`
   becomes a call to `PostForm.render`. HTML text and attribute values are
   escaped. Literal `require_relative` paths are resolved from the source
