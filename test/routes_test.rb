@@ -121,7 +121,7 @@ class RoutesTest < Minitest::Test
   end
 
   def test_mail_styles_render_in_shared_component_without_an_asset
-    write("shared/card.mail.css", ".Heading { color: red; font-family: \"A & B\"; background: url(https://example.com/api/*/v1/*/image{b}.png); }\n")
+    write("shared/card.mail.css", ".Heading { color: red; font-family: \"A & B\"; background: url(https://example.com/api/*/image{b}.png); } /* later */ .body { color: blue; }\n")
     write("shared/card.rbx", <<~RBX)
       import_css "./card.mail.css", as: CardStyles
       module Card
@@ -148,13 +148,35 @@ class RoutesTest < Minitest::Test
     RBX
     build!
     _, _, html = dispatch("GET", "/")
-    assert_includes html, 'style="color: red; font-family: &quot;A &amp; B&quot;; background: url(https://example.com/api/*/v1/*/image{b}.png);"'
+    assert_includes html, 'style="color: red; font-family: &quot;A &amp; B&quot;; background: url(https://example.com/api/*/image{b}.png);"'
     refute_path_exists File.join(@root, "build/assets/modules.css")
     program = 'require "facet"; load ARGV.first; puts WelcomeMail.render.markup'
     output, status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK, "-e", program, File.join(@root, "build/views/mailers/welcome.rb"))
     assert status.success?, output
     assert_includes output, '<style>.x { color: red }</style>'
-    assert_includes output, 'style="color: red; font-family: &quot;A &amp; B&quot;; background: url(https://example.com/api/*/v1/*/image{b}.png);"'
+    assert_includes output, 'style="color: red; font-family: &quot;A &amp; B&quot;; background: url(https://example.com/api/*/image{b}.png);"'
+  end
+
+  def test_mail_style_urls_preserve_quotes_case_and_escaped_parentheses
+    write("mailers/card.mail.css", <<~'CSS')
+      .photo { background: URL("https://example.com/*/image.png"); mask: url(https://example.com/a\)/*/image.png); }
+      /* later */
+      .body { color: blue; }
+    CSS
+    write("mailers/welcome.rbx", <<~RBX)
+      import_css "./card.mail.css", as: CardStyles
+      module WelcomeMail
+        def self.render
+          <p style={CardStyles.photo}>Hello</p>
+        end
+      end
+    RBX
+    build!
+    program = 'require "facet"; load ARGV.first; puts WelcomeMail.render.markup'
+    output, status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK, "-e", program, File.join(@root, "build/views/mailers/welcome.rb"))
+    assert status.success?, output
+    assert_includes output, 'URL(&quot;https://example.com/*/image.png&quot;)'
+    assert_includes output, 'url(https://example.com/a\)/*/image.png)'
   end
 
   def test_mail_styles_reject_unsupported_rules_and_duplicate_exports

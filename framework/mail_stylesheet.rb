@@ -43,7 +43,10 @@ class MailStylesheet
     declaration_start = true
     until @input.eos? || (depth.zero? && @input.check(Regexp.new(Regexp.escape(terminator))))
       line = current_line
-      token = @input.scan(%r{/\*.*?\*/}m) || @input.scan(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/m) || @input.scan(/\\./m)
+      url = if terminator == "}" && !result[-1]&.match?(/[a-zA-Z0-9_-]/)
+        @input.scan(/url\((?:\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\\)'"\(])*\)/im)
+      end
+      token = url || @input.scan(%r{/\*.*?\*/}m) || @input.scan(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/m) || @input.scan(/\\./m)
       if token
         advance(token)
         result << (token.start_with?("/*") && terminator == "{" ? " " : token)
