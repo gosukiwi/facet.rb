@@ -474,7 +474,9 @@ successful render in `request.session.with_flash_notice(path) { |notice| ... }`.
 The block receives the message or nil. A successful render claims the notice;
 if another request claimed it first, Facet calls the block again with nil. A
 render that raises leaves the notice pending. Escape the message in the view.
-Other paths and sessions leave it untouched.
+Other paths and sessions leave it untouched. A notice set in the current
+request remains pending for a later request; the block receives nil in that
+request.
 
 The store implements four methods; stores used with flash notices also implement
 the fifth method below.

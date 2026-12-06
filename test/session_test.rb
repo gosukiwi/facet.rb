@@ -64,9 +64,9 @@ class SessionTest < Minitest::Test
 
     current = Request.new('', cookie, config)
     current.session.set_flash_notice('/two', 'local')
-    assert_equal 'local', current.session.with_flash_notice('/two') { |notice| notice }
+    assert_nil current.session.with_flash_notice('/two') { |notice| notice }
     current.commit_session(Response.text(''))
-    assert_nil Request.new('', cookie, config).session.with_flash_notice('/two') { |notice| notice }
+    assert_equal 'local', Request.new('', cookie, config).session.with_flash_notice('/two') { |notice| notice }
   end
 
   def test_flash_does_not_claim_an_expired_session
