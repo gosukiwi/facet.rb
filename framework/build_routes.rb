@@ -1,5 +1,6 @@
 require "pathname"
 require_relative "build_views"
+require_relative "route_file"
 require_relative "migrate"
 
 class BuildRoutes
@@ -32,7 +33,7 @@ class BuildRoutes
     end
     @views.write_stylesheets
     endpoints = Dir.glob("**/route.rb", base: @app)
-    declarations = endpoints.to_h { |path| [File.dirname(path), endpoint_info(File.join(@app, path))] }
+    declarations = endpoints.to_h { |path| [File.dirname(path), RouteFile.read(File.join(@app, path), module_name(File.join(@app, path)))] }
     app = Pathname.new(@root).relative_path_from(Pathname.new(@build).realpath).to_s
     imports = mailers + ["#{app}/application"]
     imports.concat(views.keys.map { |path| "./views/app/#{path.delete_suffix('.rbx')}" })
@@ -53,7 +54,9 @@ class BuildRoutes
     end
 
     endpoints.each do |path|
-      name, methods, = declarations.fetch(File.dirname(path))
+      route_file = declarations.fetch(File.dirname(path))
+      name = route_file.name
+      methods = route_file.methods
       settings = settings_for(File.dirname(path), declarations)
       _, params = match(File.dirname(path))
       methods.each do |definition|
@@ -194,141 +197,13 @@ class BuildRoutes
     File.read(path)[/^module ([A-Z]\w*)$/, 1] || raise("expected a named module in #{path}")
   end
 
-  def endpoint_info(path)
-    name = module_name(path)
-    parsed = Prism.parse_file(path)
-    raise "#{path}: #{parsed.errors.first.message}" unless parsed.success?
-
-    route = parsed.value.statements.body.grep(Prism::ModuleNode).find { |node| node.constant_path.slice == name }
-    statements = route&.body&.body || []
-    methods = statements.grep(Prism::DefNode).filter_map do |definition|
-      definition if definition.receiver.is_a?(Prism::SelfNode) && %i[get post put patch delete].include?(definition.name)
-    end
-    invalid = statements.any? { |node| invalid_settings_assignment?(node, name) || nested_settings_assignment?(node, name) }
-    invalid ||= parsed.value.statements.body.any? { |node| external_settings_assignment?(node, route, name) }
-    raise "#{path}: invalid SETTINGS declaration" if invalid
-    declarations = statements.grep(Prism::ConstantWriteNode).select { |node| node.name == :SETTINGS }
-    raise "#{path}: duplicate SETTINGS declaration" if declarations.length > 1
-    settings = declarations.empty? ? nil : parse_settings(path, declarations.first.value)
-    if methods.empty? && settings.nil?
-      raise "#{path}: define self.get, self.post, self.put, self.patch, or self.delete in #{name}"
-    end
-    [name, methods, settings]
-  end
-
-  def external_settings_assignment?(node, route, module_name)
-    return false if node.equal?(route)
-    case node
-    when Prism::ModuleNode
-      path = node.constant_path
-      recognized = path.slice == module_name ||
-        (path.is_a?(Prism::ConstantPathNode) && path.parent.nil? && path.name.to_s == module_name)
-      return false unless recognized
-
-      return (node.body&.body || []).any? do |statement|
-        (statement.is_a?(Prism::ConstantWriteNode) && statement.name == :SETTINGS) ||
-          invalid_settings_assignment?(statement, module_name) || nested_settings_assignment?(statement, module_name)
-      end
-    when Prism::DefNode, Prism::ClassNode, Prism::SingletonClassNode, Prism::LambdaNode
-      return false
-    when Prism::ConstantPathWriteNode, Prism::ConstantPathOperatorWriteNode,
-         Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode
-      return qualified_settings_target?(node.target, module_name)
-    when Prism::MultiWriteNode
-      return node.child_nodes.compact.any? { |child| qualified_settings_target?(child, module_name) }
-    end
-    node.child_nodes.compact.any? { |child| external_settings_assignment?(child, route, module_name) }
-  end
-
-  def qualified_settings_target?(node, module_name)
-    case node
-    when Prism::ConstantPathNode, Prism::ConstantPathTargetNode
-      !node.parent.is_a?(Prism::SelfNode) && settings_path?(node, module_name)
-    when Prism::MultiTargetNode
-      node.child_nodes.compact.any? { |child| qualified_settings_target?(child, module_name) }
-    when Prism::SplatNode
-      node.expression && qualified_settings_target?(node.expression, module_name)
-    else
-      false
-    end
-  end
-
-  def nested_settings_assignment?(node, module_name)
-    return false if node.is_a?(Prism::DefNode) || node.is_a?(Prism::ModuleNode) ||
-      node.is_a?(Prism::ClassNode) || node.is_a?(Prism::SingletonClassNode) || node.is_a?(Prism::LambdaNode)
-    return false if node.is_a?(Prism::ConstantWriteNode) && node.name == :SETTINGS
-
-    node.child_nodes.compact.any? do |child|
-      (child.is_a?(Prism::ConstantWriteNode) && child.name == :SETTINGS) ||
-        invalid_settings_assignment?(child, module_name) || nested_settings_assignment?(child, module_name)
-    end
-  end
-
-  def invalid_settings_assignment?(node, module_name)
-    case node
-    when Prism::ConstantOperatorWriteNode, Prism::ConstantOrWriteNode, Prism::ConstantAndWriteNode
-      node.name == :SETTINGS
-    when Prism::ConstantPathWriteNode, Prism::ConstantPathOperatorWriteNode,
-         Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode
-      settings_path?(node.target, module_name)
-    when Prism::MultiWriteNode, Prism::MultiTargetNode
-      node.child_nodes.compact.any? { |child| settings_target?(child, module_name) }
-    else
-      false
-    end
-  end
-
-  def settings_target?(node, module_name)
-    case node
-    when Prism::ConstantTargetNode
-      node.name == :SETTINGS
-    when Prism::ConstantPathTargetNode
-      settings_path?(node, module_name)
-    when Prism::MultiTargetNode
-      node.child_nodes.compact.any? { |child| settings_target?(child, module_name) }
-    when Prism::SplatNode
-      node.expression && settings_target?(node.expression, module_name)
-    else
-      false
-    end
-  end
-
-  def settings_path?(node, module_name)
-    parent = node.parent
-    named_module = (parent.is_a?(Prism::ConstantReadNode) ||
-      (parent.is_a?(Prism::ConstantPathNode) && parent.parent.nil?)) && parent.name.to_s == module_name
-    node.name == :SETTINGS && (parent.is_a?(Prism::SelfNode) || named_module)
-  end
-
-  def parse_settings(path, hash)
-    invalid = -> { raise "#{path}: invalid SETTINGS declaration" }
-    invalid.call unless hash.is_a?(Prism::HashNode) && hash.opening_loc
-    settings = {}
-    hash.elements.each do |entry|
-      invalid.call unless entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode)
-      key = entry.key.unescaped
-      invalid.call unless key == "cache_control" && !settings.key?(key)
-      value = entry.value
-      if value.is_a?(Prism::NilNode)
-        settings[key] = nil
-      elsif value.is_a?(Prism::StringNode)
-        string = value.unescaped
-        invalid.call if !string.valid_encoding? || string.strip.empty? || string.b.match?(/[\x00-\x08\x0a-\x1f\x7f]/)
-        settings[key] = string
-      else
-        invalid.call
-      end
-    end
-    settings
-  end
-
   def settings_for(directory, declarations)
     result = {}
     parts = segments(directory)
     (0..parts.length).each do |length|
       dir = length.zero? ? "." : File.join(*parts.take(length))
       info = declarations[dir]
-      result.merge!(info[2]) if info && info[2]
+      result.merge!(info.settings) if info && info.settings
     end
     result
   end

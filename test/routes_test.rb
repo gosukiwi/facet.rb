@@ -138,6 +138,7 @@ class RoutesTest < Minitest::Test
     ["::RootRoute::SETTINGS = {cache_control: 'no-store'}",
      "module RootRoute\n  SETTINGS = {cache_control: 'no-store'}\nend",
      "module ::RootRoute\n  SETTINGS = {cache_control: 'no-store'}\nend",
+     "module Other\n  module ::RootRoute\n    SETTINGS = {cache_control: 'no-store'}\n  end\nend",
      "begin\n  module RootRoute\n    SETTINGS = {cache_control: 'no-store'}\n  end\nend"].each do |later|
       write("app/route.rb", "module RootRoute\n  SETTINGS = {cache_control: 'public'}\n  def self.get(_operations, _params); Response.text('ok'); end\nend\n#{later}\n")
       output, status = build
@@ -146,11 +147,35 @@ class RoutesTest < Minitest::Test
     end
   end
 
+  def test_route_settings_reads_are_not_writes
+    write("app/route.rb", <<~RUBY)
+      module RootRoute
+        SETTINGS = {cache_control: "public"}
+        def self.get(_operations, _params); Response.text("ok"); end
+      end
+      first, second = ::RootRoute::SETTINGS
+    RUBY
+    build!
+  end
+
+  def test_rejects_settings_writes_nested_in_other_assignments
+    ["first, second = (::RootRoute::SETTINGS = {})",
+     "Other::CONSTANT = (::RootRoute::SETTINGS = {})"].each do |assignment|
+      write("app/route.rb", "module RootRoute\n  SETTINGS = {cache_control: 'public'}\n  def self.get(_operations, _params); Response.text('ok'); end\nend\n#{assignment}\n")
+      output, status = build
+      refute status.success?, assignment
+      assert_includes output, "app/route.rb", assignment
+    end
+  end
+
   def test_unrelated_constant_assignments_are_not_route_settings
     write("app/route.rb", <<~RUBY)
       module RootRoute
         module Other
           SETTINGS = {}
+          module RootRoute
+            SETTINGS = {}
+          end
         end
         OTHER = 1
         OTHER += 1
