@@ -1,7 +1,10 @@
+# frozen_string_literal: true
+
 require 'timeout'
 require_relative 'build'
 
 module Facet
+  # Starts an isolated native server for app route tests.
   class TestServer
     START_TIMEOUT = 10
     STOP_TIMEOUT = 1
@@ -32,19 +35,27 @@ module Facet
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + START_TIMEOUT
       loop do
         log = File.read(@log)
-        if Process.waitpid(@pid, Process::WNOHANG)
-          @pid = nil
-          raise "Test server exited during startup\n#{File.read(@log)}"
-        end
-        if (origin = log[%r{^Facet\.rb at (http://127\.0\.0\.1:\d+)$}, 1])
-          return origin
-        end
-        if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-          raise "Test server did not start within #{START_TIMEOUT} seconds\n#{log}"
-        end
+        ensure_running
+        origin = log[%r{^Facet\.rb at (http://127\.0\.0\.1:\d+)$}, 1]
+        return origin if origin
+
+        check_startup_timeout(deadline, log)
 
         sleep 0.05
       end
+    end
+
+    def check_startup_timeout(deadline, log)
+      return if Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+
+      raise "Test server did not start within #{START_TIMEOUT} seconds\n#{log}"
+    end
+
+    def ensure_running
+      return unless Process.waitpid(@pid, Process::WNOHANG)
+
+      @pid = nil
+      raise "Test server exited during startup\n#{File.read(@log)}"
     end
 
     def stop

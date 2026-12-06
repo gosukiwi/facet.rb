@@ -1,9 +1,12 @@
+# frozen_string_literal: true
+
 require 'fileutils'
 require 'tempfile'
 require_relative 'build'
 require_relative 'migrate'
 
 module Facet
+  # Adds the framework’s cache or job schema to an app’s migrations.
   class SchemaInstall
     SCHEMAS = {
       jobs: { name: 'background_jobs', label: 'Background jobs', path: 'jobs',

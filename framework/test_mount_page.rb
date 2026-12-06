@@ -1,9 +1,12 @@
+# frozen_string_literal: true
+
 require 'timeout'
 require_relative 'http'
 require_relative 'response'
 require_relative 'test_component_view'
 
 module Facet
+  # Serves the page into which browser tests mount components.
   class TestMountPage
     PAGE = <<~HTML
       <!doctype html>
@@ -137,6 +140,7 @@ module Facet
     end
   end
 
+  # Drives one mounted component and exposes its rendered HTML.
   class TestMountedComponent
     include ComponentQueries
 

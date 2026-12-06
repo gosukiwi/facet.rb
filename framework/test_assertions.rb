@@ -1,3 +1,6 @@
+# frozen_string_literal: true
+
+# Tracks pass and fail results for native operation tests.
 module FacetTest
   def self.run(name)
     yield

@@ -1,7 +1,10 @@
+# frozen_string_literal: true
+
 require 'pathname'
 require 'tmpdir'
 
 module Facet
+  # Runs an app’s native operations, HTTP route, and browser component tests.
   class AppTest
     TEST_DIRECTORIES = %w[operations routes components].freeze
 
@@ -54,7 +57,7 @@ module Facet
           relative = Pathname.new(source).relative_path_from(Pathname.new(workspace)).to_s
           "require_relative #{relative.dump}"
         end
-        File.write(entry, (mail_imports + imports + ['exit 1 unless FacetTest.success?']).join("\n") + "\n")
+        File.write(entry, "#{(mail_imports + imports + ['exit 1 unless FacetTest.success?']).join("\n")}\n")
         build.compile_operation_test(entry, executable)
         system({ 'FACET_ENV' => 'test', 'FACET_DATABASE' => nil }, [executable, executable], chdir: @app)
       end.all?

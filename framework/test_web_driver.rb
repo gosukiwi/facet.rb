@@ -1,9 +1,12 @@
+# frozen_string_literal: true
+
 require 'json'
 require 'net/http'
 require 'socket'
 require 'timeout'
 
 module Facet
+  # Starts a local WebDriver process for app component tests.
   class TestWebDriver
     START_TIMEOUT = 10
     COMMAND_TIMEOUT = 30

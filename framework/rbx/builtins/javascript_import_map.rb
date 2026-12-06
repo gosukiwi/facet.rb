@@ -1,5 +1,8 @@
+# frozen_string_literal: true
+
 class RBX
   module Builtins
+    # Emits the app import map as a self-closing server component.
     module JavaScriptImportMap
       private
 

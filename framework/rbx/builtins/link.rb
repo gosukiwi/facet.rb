@@ -1,5 +1,8 @@
+# frozen_string_literal: true
+
 class RBX
   module Builtins
+    # Compiles links and records their source locations for route validation.
     module Link
       private
 

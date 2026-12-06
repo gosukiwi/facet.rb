@@ -1,8 +1,11 @@
+# frozen_string_literal: true
+
 require 'fileutils'
 require 'json'
 require 'open3'
 require_relative 'mail_stylesheet'
 
+# Compiles app CSS modules and records the generated class names.
 class CSSModules
   Stylesheet = Data.define(:code, :classes)
   private_constant :Stylesheet

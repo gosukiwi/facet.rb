@@ -1,25 +1,31 @@
+# frozen_string_literal: true
+
 require_relative 'facet/environment'
 
 module Facet
+  # Selects an app database and applies its pending schema migrations.
   module Migrate
     def self.run(app, args)
       Environment.load_file
       database = args.first || ENV['FACET_DATABASE']
-      if database&.start_with?('postgresql://', 'postgres://')
-        require_relative 'postgres_migrate'
-        migrations = files(app)
-        raise "No SQL migrations in #{File.join(app, 'migrations')}" if migrations.empty?
-
-        # This CLI process uses the database URL instead of libpq service files.
-        ENV.delete('PGSERVICE')
-        return PostgresMigrate.run(database, migrations)
-      end
+      return migrate_postgres(database, app) if database&.start_with?('postgresql://', 'postgres://')
 
       executable = File.join(app, 'build', 'server')
       raise 'Run facet build before facet migrate' unless File.executable?(executable)
 
       exec({ 'FACET_ENV_FILE' => nil }, executable, 'migrate', *args)
     end
+
+    def self.migrate_postgres(database, app)
+      require_relative 'postgres_migrate'
+      migrations = files(app)
+      raise "No SQL migrations in #{File.join(app, 'migrations')}" if migrations.empty?
+
+      # This CLI process uses the database URL instead of libpq service files.
+      ENV.delete('PGSERVICE')
+      PostgresMigrate.run(database, migrations)
+    end
+    private_class_method :migrate_postgres
 
     def self.files(app)
       directory = File.join(app, 'migrations')

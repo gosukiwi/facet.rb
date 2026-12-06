@@ -12,50 +12,20 @@ module Facet
              facet js unpin PACKAGE
     USAGE
 
+    COMMANDS = {
+      'migrate' => [:migrate, 0..1], 'build' => [:build, 0..0], 'test' => [:test, 0..1], 'dev' => [:dev, 0..1],
+      'runtime-path' => [:runtime_path, 0..0], '--help' => [:help, 0..0], '-h' => [:help, 0..0],
+      'jobs' => [:install_jobs, 1..1], 'cache' => [:install_cache, 1..1], 'js' => [:javascript, 2..4],
+      'lint' => [:lint, 0..], 'format' => [:format, 0..]
+    }.freeze
+    private_constant :COMMANDS
+
     def self.run(argv)
-      case argv
-      in ['migrate', *args] if args.size <= 1
-        require_relative 'migrate'
-        Migrate.run(Dir.pwd, args)
-      in [command, *paths] if %w[lint format].include?(command)
-        check = command == 'format' && paths.first == '--check'
-        quality(paths.drop(check ? 1 : 0), layout: command == 'format', correct: command == 'format' && !check)
-      in ['build']
-        require_relative 'build'
-        Build.new(Dir.pwd).run
-      in ['test', *args] if args.size <= 1
-        require_relative 'app_test'
-        exit 1 unless AppTest.new(Dir.pwd).run(args.first)
-      in ['dev', *args] if args.size <= 1
-        require_relative 'dev'
-        dev = Dev.new(Dir.pwd, args.first || 3000)
-        %w[INT TERM].each { |signal| Signal.trap(signal) { dev.shutdown } }
-        dev.run
-      in ['jobs', 'install']
-        require_relative 'schema_install'
-        SchemaInstall.new(Dir.pwd, :jobs).run
-      in ['cache', 'install']
-        require_relative 'schema_install'
-        SchemaInstall.new(Dir.pwd, :cache).run
-      in ['runtime-path']
-        puts __dir__
-      in ['js', 'pin', package, requested, '--path', path]
-        require_relative 'javascript_pins'
-        pin = JavaScriptPins.new(Dir.pwd).pin(package, requested, path)
-        puts "Pinned #{package} at #{pin.fetch('version')}"
-      in ['js', 'update', package]
-        require_relative 'javascript_pins'
-        pin = JavaScriptPins.new(Dir.pwd).update(package)
-        puts "Updated #{package} to #{pin.fetch('version')}"
-      in ['js', 'unpin', package]
-        require_relative 'javascript_pins'
-        JavaScriptPins.new(Dir.pwd).unpin(package)
-        puts "Unpinned #{package}"
-      in ['--help'] | ['-h']
-        puts USAGE
-      else
-        abort USAGE
-      end
+      command, *args = argv
+      handler, arity = COMMANDS.fetch(command) { abort USAGE }
+      abort USAGE unless arity.cover?(args.size)
+
+      send(handler, *args)
     rescue LoadError => e
       raise unless e.path == 'pg'
 
@@ -63,6 +33,80 @@ module Facet
     rescue StandardError => e
       abort e.message
     end
+
+    def self.migrate(*args)
+      require_relative 'migrate'
+      Migrate.run(Dir.pwd, args)
+    end
+
+    def self.build
+      require_relative 'build'
+      Build.new(Dir.pwd).run
+    end
+
+    def self.test(path = nil)
+      require_relative 'app_test'
+      exit 1 unless AppTest.new(Dir.pwd).run(path)
+    end
+
+    def self.dev(port = 3000)
+      require_relative 'dev'
+      dev = Dev.new(Dir.pwd, port)
+      %w[INT TERM].each { |signal| Signal.trap(signal) { dev.shutdown } }
+      dev.run
+    end
+
+    def self.runtime_path
+      puts __dir__
+    end
+
+    def self.help
+      puts USAGE
+    end
+
+    def self.install_jobs(action)
+      install(action, :jobs)
+    end
+
+    def self.install_cache(action)
+      install(action, :cache)
+    end
+
+    def self.install(action, schema)
+      abort USAGE unless action == 'install'
+
+      require_relative 'schema_install'
+      SchemaInstall.new(Dir.pwd, schema).run
+    end
+
+    def self.javascript(*args)
+      case args
+      in ['pin', package, requested, '--path', path]
+        puts "Pinned #{package} at #{javascript_pins.pin(package, requested, path).fetch('version')}"
+      in ['update', package] then puts "Updated #{package} to #{javascript_pins.update(package).fetch('version')}"
+      in ['unpin', package]
+        javascript_pins.unpin(package)
+        puts "Unpinned #{package}"
+      else
+        abort USAGE
+      end
+    end
+
+    def self.javascript_pins
+      require_relative 'javascript_pins'
+      JavaScriptPins.new(Dir.pwd)
+    end
+
+    def self.lint(*paths)
+      quality(paths, layout: false, correct: false)
+    end
+
+    def self.format(*paths)
+      check = paths.first == '--check'
+      paths.shift if check
+      quality(paths, layout: true, correct: !check)
+    end
+
     def self.quality(paths, layout:, correct:)
       if File.exist?('.rubocop') && !File.directory?('.rubocop')
         abort 'Remove .rubocop; configure rules in .rubocop.yml. Facet lint and format use fixed modes.'
@@ -76,8 +120,8 @@ module Facet
       options << '--autocorrect' if correct
       exit RuboCop::CLI.new.run([*options, '--', *paths])
     end
-    private_class_method :quality
-
+    private_class_method :migrate, :build, :test, :dev, :runtime_path, :help, :install_jobs, :install_cache, :install,
+                         :javascript, :javascript_pins, :lint, :format, :quality
   end
 end
 

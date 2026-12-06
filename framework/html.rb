@@ -1,3 +1,6 @@
+# frozen_string_literal: true
+
+# Escapes and assembles HTML produced by RBX views.
 module HTML
   BOOLEAN_ATTRIBUTES = %w[
     allowfullscreen async autofocus autoplay checked controls default defer disabled
@@ -5,6 +8,7 @@ module HTML
     open playsinline readonly required reversed selected
   ].freeze
 
+  # Rendered markup with optional metadata and script provenance.
   class Fragment
     attr_reader :script_location, :metadata
 
@@ -86,19 +90,19 @@ module HTML
   def self.attribute(name, value)
     if BOOLEAN_ATTRIBUTES.include?(name.downcase)
       return '' if value.nil? || value == false
-      return ' ' + name if value == true
+      return " #{name}" if value == true
     end
 
-    ' ' + name + '="' + escape(value.to_s) + '"'
+    " #{name}=\"#{escape(value.to_s)}\""
   end
 
   def self.link_open(props)
     path = Facet.path(props['to'], params: props.fetch('params', {}), query: props.fetch('query', {}))
-    result = '<a' + attribute('href', path)
+    result = "<a#{attribute('href', path)}"
     props.each do |key, value|
       result += value unless %w[to params query].include?(key)
     end
-    result + '>'
+    "#{result}>"
   end
 
   def self.child(value)

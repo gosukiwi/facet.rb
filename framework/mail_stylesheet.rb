@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require 'strscan'
 
 # Mail styles are named declaration blocks, not a cascade or a stylesheet asset.

@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require 'digest'
 require 'fileutils'
 require 'json'
@@ -5,6 +7,7 @@ require 'tempfile'
 require 'uri'
 
 module Facet
+  # Manages the pinned browser modules in an app’s import map.
   class JavaScriptPins
     PATH = 'config/javascript.json'
     CDN = 'https://cdn.jsdelivr.net/npm/'
@@ -56,7 +59,7 @@ module Facet
       integrity = pins.values.to_h { |pin| [pin.fetch('url'), pin.fetch('integrity')] }
       # Script contents are raw text in HTML. Keep '<' from starting an end tag.
       json = JSON.generate('imports' => imports, 'integrity' => integrity).gsub('<') { '\u003c' }
-      '<script type="importmap">' + json + '</script>'
+      "<script type=\"importmap\">#{json}</script>"
     end
 
     private
@@ -92,7 +95,7 @@ module Facet
         directory = File.dirname(@path)
         FileUtils.mkdir_p(directory)
         Tempfile.create('javascript-', directory) do |file|
-          file.write(JSON.pretty_generate('pins' => pins.sort.to_h) + "\n")
+          file.write("#{JSON.pretty_generate('pins' => pins.sort.to_h)}\n")
           file.close
           File.rename(file.path, @path)
         end

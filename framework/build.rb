@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require 'digest'
 require 'fileutils'
 require 'open3'
@@ -8,11 +10,12 @@ require_relative 'build_routes'
 require_relative 'build_client'
 
 module Facet
+  # Generates and compiles an app’s native server and browser assets.
   class Build
     ROOT = File.expand_path('..', __dir__)
     SPINEL_RELEASE = '2026.11.29'
     SPINEL_COMMIT = '355f03cb3c2b2fa2ce345dce8986419a0e8b815d'
-    VERSION = "spinel #{SPINEL_RELEASE} (#{SPINEL_COMMIT[0, 8]})"
+    VERSION = "spinel #{SPINEL_RELEASE} (#{SPINEL_COMMIT[0, 8]})".freeze
     EXPORTS = %w[mount value request focus update unmount].map { |name| "FacetClient.#{name}" }.join(',')
     ARTIFACTS = %w[views generated assets server.rb server].freeze
 

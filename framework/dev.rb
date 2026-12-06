@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require 'fileutils'
 require 'net/http'
 require 'tmpdir'
@@ -9,6 +11,7 @@ require_relative 'facet/base_path'
 require_relative 'facet/dev_version'
 
 module Facet
+  # Runs the development server and rebuilds when app source changes.
   class Dev
     SERVER_START_TIMEOUT = 3
     SERVER_STOP_TIMEOUT = 1

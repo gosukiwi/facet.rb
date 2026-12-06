@@ -1,8 +1,11 @@
+# frozen_string_literal: true
+
 require_relative 'builtins/link'
 require_relative 'builtins/metadata'
 require_relative 'builtins/javascript_import_map'
 
 class RBX
+  # Registers the markup tags handled directly by the RBX compiler.
   module Builtins
     include Link
     include Metadata
@@ -26,10 +29,11 @@ class RBX
 
       unless @builtin_marker_prefix
         index = 0
-        begin
+        loop do
           @builtin_marker_prefix = "\0facet_rbx_link_#{index}_"
           index += 1
-        end while @source.include?(@builtin_marker_prefix)
+          break unless @source.include?(@builtin_marker_prefix)
+        end
       end
       marker = "#{@builtin_marker_prefix}#{@builtin_links.length}__"
       @builtin_links[marker] = opening_line

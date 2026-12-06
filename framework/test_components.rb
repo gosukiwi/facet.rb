@@ -1,8 +1,11 @@
+# frozen_string_literal: true
+
 require_relative 'build_views'
 require_relative 'facet'
 require_relative 'test_assertions'
 
 module Facet
+  # Builds and runs app component tests against a real browser.
   class TestComponents
     def initialize(app, workspace)
       @app = app

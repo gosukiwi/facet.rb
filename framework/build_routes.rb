@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require 'pathname'
 require_relative 'build_views'
 require_relative 'route_file'
@@ -5,6 +7,7 @@ require_relative 'migrate'
 require_relative 'build_route_paths'
 require_relative 'route_paths'
 
+# Routes from the app’s files become a generated Ruby server entry point.
 class BuildRoutes
   PARAMETER_SEGMENT = Facet::PARAMETER_SEGMENT
 
@@ -24,10 +27,10 @@ class BuildRoutes
       source = File.join(@app, path)
       [File.dirname(path), RouteFile.read(source, module_name(source))]
     end
-    handler_paths = @endpoints.reject { |path| declarations.fetch(File.dirname(path)).methods.empty? }
+    handler_paths = @endpoints.reject { |path| declarations.fetch(File.dirname(path)).handlers.empty? }
     patterns = (@pages + handler_paths).to_h do |path|
       parts = segments(File.dirname(path))
-      ['/' + parts.join('/'), parts.filter_map { |part| part[PARAMETER_SEGMENT, 1] }.uniq]
+      ["/#{parts.join('/')}", parts.filter_map { |part| part[PARAMETER_SEGMENT, 1] }.uniq]
     end
     route_paths = BuildRoutePaths.new(patterns)
     excluded = %w[build test node_modules].map { |name| File.join(@root, name) }
@@ -87,7 +90,7 @@ class BuildRoutes
       directory = File.dirname(path)
       route_file = declarations.fetch(directory)
       settings = settings_for(directory, declarations)
-      route_file.methods.each do |definition|
+      route_file.handlers.each do |definition|
         method = definition.name
         body = [response_return("request.commit_session(#{route_file.name}.#{method}(request))", settings)]
         register(routes, method.to_s.upcase, path, body)
@@ -107,7 +110,7 @@ class BuildRoutes
           request_id = report&.id
     RUBY
     ordered(routes).each do |(method, condition), (path, body)|
-      route = '/' + segments(File.dirname(path)).join('/')
+      route = "/#{segments(File.dirname(path)).join('/')}"
       _, captures = match(File.dirname(path))
       params = method == 'GET' ? "query.merge(#{captures})" : captures
       route_lines << "    if method == #{method.dump} && #{condition}"

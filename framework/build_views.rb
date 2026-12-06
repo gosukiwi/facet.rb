@@ -1,9 +1,12 @@
+# frozen_string_literal: true
+
 require 'fileutils'
 require 'pathname'
 require_relative 'rbx'
 require_relative 'css_modules'
 require_relative 'javascript_pins'
 
+# Compiles RBX views and collects their server and browser assets.
 class BuildViews
   attr_reader :javascript_import_map
 
@@ -50,31 +53,44 @@ class BuildViews
     raise "#{source}: client components are not allowed in mail views" if mail && source.end_with?('.client.rbx')
     return @compiled_views.fetch(source) if @compiled_views.key?(source)
 
+    output = reserve_output(source)
+    client = client_component(source)
+    @client_views[client] = nil if client # Reserve the name while resolving nested imports.
+    compiled = compile_rbx(source, output, client, mail: mail)
+    @client_views[client] = compiled.browser_component if client
+    File.write(output, compiled.server_source)
+    output
+  end
+
+  def reserve_output(source)
     path = source.delete_prefix("#{@root}/")
     raise "#{source}: RBX views must be inside the app directory" if path == source
 
-    output = File.join(@build, 'views', path.delete_suffix('.rbx') + '.rb')
+    output = File.join(@build, 'views', "#{path.delete_suffix('.rbx')}.rb")
     @compiled_views[source] = output
     FileUtils.mkdir_p(File.dirname(output))
-    client = client_component(source)
+    output
+  end
+
+  def compile_rbx(source, output, client, mail:)
     browser_output = "#{output}.browser.rb" if client
-    @client_views[client] = nil if client # Reserve the name while resolving nested imports.
-    resolve_css = lambda do |requested, line|
+    mail_view = @mail_templates.include?(source) ? :template : :dependency if mail
+    compiler = RBX.new(File.read(source), source)
+    compiler.compile(client: client, browser_output: browser_output, resolve_css: resolve_css(source, mail),
+                     javascript_import_map: @javascript_import_map, mail: mail_view,
+                     route_paths: @route_paths) do |requested, line|
+      resolve_view_import(source, output, requested, line, mail: mail)
+    end
+  end
+
+  def resolve_css(source, mail)
+    lambda do |requested, line|
       if mail && !requested.end_with?('.mail.css')
         raise "#{source}:#{line}: CSS module imports are not allowed in mail views"
       end
 
       @styles.import(source, line, requested)
     end
-    mail_view = @mail_templates.include?(source) ? :template : :dependency if mail
-    compiled = RBX.new(File.read(source), source).compile(client: client, browser_output: browser_output,
-                                                          resolve_css: resolve_css, javascript_import_map: @javascript_import_map,
-                                                          mail: mail_view, route_paths: @route_paths) do |requested, line|
-      resolve_view_import(source, output, requested, line, mail: mail)
-    end
-    @client_views[client] = compiled.browser_component if client
-    File.write(output, compiled.server_source)
-    output
   end
 
   def client_component(source)
@@ -93,15 +109,17 @@ class BuildViews
     raise "#{source}:#{line}: cannot find require_relative #{requested.inspect}" unless target
 
     target = File.realpath(target)
-    if target.end_with?('.rbx')
-      raise "#{source}:#{line}: RBX imports must be inside the app directory" unless target.start_with?("#{@root}/")
-      if mail && target.end_with?('.client.rbx')
-        raise "#{source}:#{line}: #{requested.inspect} imports a client component, which is not allowed in mail views"
-      end
+    target = compile_import(target, source, line, requested, mail: mail) if target.end_with?('.rbx')
+    Pathname.new(target).relative_path_from(Pathname.new(File.dirname(output))).to_s
+  end
 
-      target = compile_view(target, mail: mail)
+  def compile_import(target, source, line, requested, mail:)
+    raise "#{source}:#{line}: RBX imports must be inside the app directory" unless target.start_with?("#{@root}/")
+
+    if mail && target.end_with?('.client.rbx')
+      raise "#{source}:#{line}: #{requested.inspect} imports a client component, which is not allowed in mail views"
     end
 
-    Pathname.new(target).relative_path_from(Pathname.new(File.dirname(output))).to_s
+    compile_view(target, mail: mail)
   end
 end

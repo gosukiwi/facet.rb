@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require 'prism'
 require 'ripper'
 require 'strscan'
@@ -104,6 +106,7 @@ class RBX
     [output, roots]
   end
 
+  # Uses Ripper to distinguish RBX opening tags from Ruby operators.
   class MarkupLexer < Ripper
     def initialize(source, &input)
       @lines = Enumerator.new do |lines|
@@ -126,7 +129,7 @@ class RBX
 
     def markup?
       @in_code = false
-      @writer << @probe + "\n"
+      @writer << "#{@probe}\n"
       @in_code
     end
 
@@ -185,13 +188,13 @@ class RBX
         defaults.each do |parameter|
           location = parameter.value.location
           edits << [location.start_offset, 0, "(begin#{start}"]
-          edits << [location.end_offset, 0, finish + 'end)']
+          edits << [location.end_offset, 0, "#{finish}end)"]
         end
       end
 
       if node.equal_loc
         edits << [node.equal_loc.start_offset, node.equal_loc.length, start]
-        edits << [node.location.end_offset, 0, finish + 'end']
+        edits << [node.location.end_offset, 0, "#{finish}end"]
       else
         header = node.rparen_loc || node.parameters&.location || node.name_loc
         edits << [header.end_offset, 0, start]
@@ -297,7 +300,7 @@ class RBX
     initial_value += '_' while keywords.any? { |prop| prop.name.to_s == initial_value }
     parameters = [initial_value, *keywords.map { |prop| edited_source(prop.location, edits) }].join(', ')
     props = keywords.map { |prop| "#{prop.name}: #{prop.name}" }.join(', ')
-    values = ['"value" => ' + initial_value, *keywords.map do |prop|
+    values = ["\"value\" => #{initial_value}", *keywords.map do |prop|
       "#{prop.name.to_s.dump} => #{prop.name}"
     end].join(', ')
     edits << [output.bytesize, 0, <<~RUBY]
@@ -449,7 +452,7 @@ class RBX
       error('on_request_start requires a form with on_response')
     end
 
-    opening = [('<' + name).dump]
+    opening = [("<#{name}").dump]
     attributes.each do |key, value, literal|
       if adapter && key == 'js_adapter'
         key = 'data-ruby-adapter'
@@ -500,7 +503,7 @@ class RBX
           pieces.concat(children(name, preserve_whitespace || name == 'pre'))
         end
       end
-      pieces << ('</' + name + '>').dump
+      pieces << ("</#{name}>").dump
     end
 
     if captures_child_data?
@@ -549,7 +552,8 @@ class RBX
     loop do
       depth = 1
       snippet = @source.byteslice(start, length)
-      Prism.lex('{' + snippet).value.drop(1).each do |token, _state|
+      Prism.lex("{#{snippet}").value.drop(1).each do |entry|
+        token = entry.first
         depth += 1 if %i[BRACE_LEFT LAMBDA_BEGIN].include?(token.type)
         next unless token.type == :BRACE_RIGHT
 
@@ -561,7 +565,7 @@ class RBX
         # Match the source location of Ruby expressions after lowering markup.
         padding = "\n" * (start_line - @markup_line)
         @markup_line = line
-        return '(' + padding + @source.byteslice(start...finish) + ')'
+        return "(#{padding}#{@source.byteslice(start...finish)})"
       end
       break if length == available
 

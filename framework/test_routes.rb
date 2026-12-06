@@ -1,9 +1,12 @@
+# frozen_string_literal: true
+
 require 'json'
 require 'net/http'
 require 'time'
 require_relative 'test_assertions'
 
 module Facet
+  # Loads route tests that issue HTTP requests against a running app.
   class TestRoutes
     def initialize(origin)
       @origin = origin
@@ -22,7 +25,9 @@ module Facet
     end
   end
 
+  # Issues a series of HTTP requests with a shared cookie jar.
   class BrowserSession
+    # Exposes the status, headers, and body returned by an app route.
     class Response
       def initialize(response)
         @response = response
@@ -67,7 +72,7 @@ module Facet
       now = Time.now
       @cookies.delete_if { |_, (_, expires_at)| expires_at && expires_at <= now }
       cookies = @cookies.filter_map do |(name, scope), (value, _)|
-        "#{name}=#{value}" if path == scope || path.start_with?(scope.end_with?('/') ? scope : scope + '/')
+        "#{name}=#{value}" if path == scope || path.start_with?(scope.end_with?('/') ? scope : "#{scope}/")
       end
       request['Cookie'] = cookies.join('; ') unless cookies.empty?
       http = Net::HTTP.new(@origin.host, @origin.port, nil)
