@@ -17,7 +17,7 @@ module HTTP
       @listener_fd = @listener.fileno
       loop do
         prepare_selection
-        break if @pool&.stopping? && @connections.empty?
+        break if stopping? && @connections.empty?
 
         process_ready(IO.select(@readers, @writers, nil, @pool ? 0.05 : 0.25))
       end
@@ -28,6 +28,12 @@ module HTTP
     end
 
     private
+
+    def stopping?
+      return false unless @pool
+
+      @pool.stopping?
+    end
 
     def prepare_selection
       now = clock
@@ -50,7 +56,7 @@ module HTTP
       return false if connection.waiting?
 
       socket = connection.socket
-      return close_socket(socket) if !connection.writing? && @pool&.stopping?
+      return close_socket(socket) if !connection.writing? && stopping?
 
       (connection.writing? ? @writers : @readers) << socket
       false
@@ -69,7 +75,7 @@ module HTTP
     def read_ready(descriptor)
       if @pool && descriptor == @pool.reader.fileno
         @pool.complete
-      elsif !@pool&.stopping?
+      elsif !stopping?
         descriptor == @listener_fd ? accept_connection : ready_connection(descriptor)&.read
       end
     end

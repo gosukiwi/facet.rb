@@ -11,10 +11,10 @@ module HTTP
       @client = nil
     end
 
-    def run
-      until yield
+    def run(&stopping)
+      until stopping.call
         ready = select_channels
-        process_ready(ready) { yield } if ready && !yield
+        process_ready(ready, &stopping) if ready && !stopping.call
       end
     ensure
       @client&.close

@@ -7,7 +7,22 @@ module HTTP
     TIMEOUT = 5.0
     MAX_REQUESTS = 1000
 
-    attr_reader :socket, :deadline, :report
+    attr_reader :socket, :deadline
+
+    # Carries the completed request head while its handler and response are pending.
+    class RequestContext
+      attr_reader :method, :report
+
+      def initialize(head, received_at, request_count)
+        @method = head.method
+        @report = RequestReport.new(@method, received_at, head.error) unless @method.empty?
+        @keep_alive = head.keep_alive? && request_count < MAX_REQUESTS
+      end
+
+      def keep_alive?
+        @keep_alive
+      end
+    end
 
     def initialize(socket, origin, dispatcher, pool, now)
       @socket = socket
@@ -21,6 +36,13 @@ module HTTP
       reset_response
     end
 
+    def stopping?
+      return false unless @pool
+
+      @pool.stopping?
+    end
+    private :stopping?
+
     def writing?
       @output.pending?
     end
@@ -29,13 +51,15 @@ module HTTP
       @waiting
     end
 
+    def report
+      @request&.report
+    end
+
     def read
       bytes = @socket.read_nonblock(8192, exception: false)
-      if bytes.nil?
-        handle_eof
-      elsif bytes.is_a?(String)
-        accept_bytes(bytes)
-      end
+      return handle_eof if bytes.nil?
+
+      accept_bytes(bytes) if bytes.is_a?(String)
     rescue IOError, SystemCallError
       @socket.close
     end
@@ -48,21 +72,20 @@ module HTTP
 
     def finish(response, close: false, error: nil)
       @waiting = false
-      @report&.response_ready
-      queue(response, !close && @keep_alive && response.code >= 200, @method)
-      @report&.complete(response.code, error)
-      @report = nil
+      request_report = report
+      request_report&.response_ready
+      keep_alive = !close && @request&.keep_alive? && response.code >= 200
+      queue(response, keep_alive, @request&.method)
+      request_report&.complete(response.code, error)
+      @request = nil
     end
 
     private
 
     def reset_response
       @output = ResponseStream.new
-      @closing = false
       @waiting = false
-      @method = ''
-      @report = nil
-      @keep_alive = false
+      @request = nil
     end
 
     def clock
@@ -70,12 +93,10 @@ module HTTP
     end
 
     def handle_eof
-      if @input.empty?
-        @socket.close
-      else
-        queue(Response.text('Bad request', 400), false, '')
-        write
-      end
+      return @socket.close if @input.empty?
+
+      queue(Response.text('Bad request', 400), false, '')
+      write
     end
 
     def accept_bytes(bytes)
@@ -87,20 +108,19 @@ module HTTP
     end
 
     def complete_write
-      if @closing || @pool&.stopping?
-        @socket.close
-      else
-        reset_response
-        @deadline = clock + TIMEOUT
-        prepare
-      end
+      return @socket.close if @output.closing || stopping?
+
+      reset_response
+      @deadline = clock + TIMEOUT
+      prepare
     end
 
     def prepare
       head = @input.next_head
       return unless head && @input.ready?(head)
 
-      prepare_report(head)
+      @requests += 1
+      @request = RequestContext.new(head, @received_at, @requests)
       return finish(head.error) if head.error
 
       dispatch(head, @input.take_body(head))
@@ -111,28 +131,18 @@ module HTTP
       finish(HTTP.error_response(head), close: true, error: e)
     end
 
-    def prepare_report(head)
-      @requests += 1
-      @method = head.method
-      @report = RequestReport.new(@method, @received_at, head.error) unless @method.empty?
-      @keep_alive = head.keep_alive? && @requests < MAX_REQUESTS
-    end
-
     def dispatch(head, body)
-      if @pool
-        @waiting = true
-        @pool.schedule(self, head, body)
-      else
-        finish(@dispatcher.dispatch(head, body, @report))
-      end
+      return finish(@dispatcher.dispatch(head, body, report)) unless @pool
+
+      @waiting = true
+      @pool.schedule(self, head, body)
     end
 
     def queue(response, keep_alive, method)
-      @closing = !keep_alive
       @deadline = clock + TIMEOUT
-      head = HTTP.response_head(response, keep_alive, secure_cookies: @secure_cookies, request_id: @report&.id)
+      head = HTTP.response_head(response, keep_alive, secure_cookies: @secure_cookies, request_id: report&.id)
       head << response.body.b if method != 'HEAD' && Response.body_allowed?(response)
-      @output = ResponseStream.new(head)
+      @output = ResponseStream.new(head, closing: !keep_alive)
     end
   end
 
@@ -140,8 +150,11 @@ module HTTP
   class ResponseStream
     WRITE_SIZE = 65_536
 
-    def initialize(bytes = ''.b)
+    attr_reader :closing
+
+    def initialize(bytes = ''.b, closing: false)
       @bytes = bytes
+      @closing = closing
       @sent = 0
     end
 
