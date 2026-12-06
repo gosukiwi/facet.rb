@@ -13,10 +13,10 @@ module Posts
   def self.operations(services)
     database = services.database
     accounts = AccountsRepository.new(database)
-    mode = Infrastructure::Mail.mode
-    mailer = Infrastructure::Mail::LazyMailer.new(mode) unless mode == "off"
-    OpenStruct.new(accounts: AccountOperations.new(accounts, jobs: services.jobs, mailer: mailer),
-                   posts: PostOperations.new(PostsRepository.new(database)))
+    OpenStruct.new(
+      accounts: AccountOperations.new(accounts, jobs: services.jobs, mailer: Infrastructure::Mail.mailer),
+      posts: PostOperations.new(PostsRepository.new(database))
+    )
   end
 end
 

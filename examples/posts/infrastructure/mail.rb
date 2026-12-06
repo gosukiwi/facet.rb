@@ -15,10 +15,16 @@ module Infrastructure
       end
     end
 
-    def self.mode
-      value = ENV.fetch("POSTS_MAIL_MODE", "off")
-      raise ArgumentError, "POSTS_MAIL_MODE must be off, preview, or smtp" unless ["off", "preview", "smtp"].include?(value)
-      value
+    def self.mailer
+      mode = ENV["POSTS_MAIL_MODE"]
+      case mode
+      when nil, "off"
+        nil
+      when "preview", "smtp"
+        LazyMailer.new(mode)
+      else
+        raise ArgumentError, "POSTS_MAIL_MODE must be off, preview, or smtp"
+      end
     end
 
     def self.sender

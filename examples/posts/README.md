@@ -89,7 +89,8 @@ See the [session API and store contract](../../docs/framework.md#sessions).
 
 ### Welcome email
 
-Mail delivery defaults to `off`. In `preview` or `smtp` mode, signing up
+Mail delivery is disabled when `POSTS_MAIL_MODE` is unset or `off`. In
+`preview` or `smtp` mode, signing up
 creates the account and queues a welcome email in the same database
 transaction. Signup can complete while the mail worker is offline. These
 modes require a bare ASCII address that Facet Mail accepts for new accounts.

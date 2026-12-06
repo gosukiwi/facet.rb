@@ -44,10 +44,10 @@ class AccountsTest < Minitest::Test
   end
 
   def test_lazy_mailer_reuses_its_delivery_after_first_send
-    previous = %w[POSTS_MAIL_FROM POSTS_MAIL_PREVIEW_DIR].to_h { |key| [key, ENV[key]] }
+    previous = %w[POSTS_MAIL_MODE POSTS_MAIL_FROM POSTS_MAIL_PREVIEW_DIR].to_h { |key| [key, ENV[key]] }
     Dir.mktmpdir do |directory|
-      ENV.update("POSTS_MAIL_FROM" => "posts@example.org", "POSTS_MAIL_PREVIEW_DIR" => directory)
-      mailer = Infrastructure::Mail::LazyMailer.new("preview")
+      ENV.update("POSTS_MAIL_MODE" => "preview", "POSTS_MAIL_FROM" => "posts@example.org", "POSTS_MAIL_PREVIEW_DIR" => directory)
+      mailer = Infrastructure::Mail.mailer
       mailer.deliver(to: "reader@example.org", subject: "First", text: "Hello")
       ENV.update("POSTS_MAIL_FROM" => nil, "POSTS_MAIL_PREVIEW_DIR" => nil)
       mailer.deliver(to: "reader@example.org", subject: "Second", text: "Hello")
