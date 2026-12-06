@@ -126,8 +126,7 @@ precedence over a route setting, which takes precedence over framework-generated
 fallback headers. A matched page returning `nil` applies its settings to the generated 404; an unmatched path has no route settings. Invalid `SETTINGS` declarations fail the build. See the
 [routing notes](docs/framework.md#build-and-request-flow) for details.
 
-Route modules can also declare middleware that runs before a matching page or
-handler:
+Use a route module to run middleware before a matched page or handler.
 
 ```ruby
 module AccountRoute
@@ -144,10 +143,10 @@ end
 Each name refers to a public `self` method in the declaring module. Select
 `:get`, `:post`, `:put`, `:patch`, `:delete`, or `:all`. Middleware receives
 the same request as the route. Return `nil` to continue or a `Response` to
-stop; other values raise an error. Sessions and route cache settings also apply
+stop. Returning any other value raises an error. Sessions and route cache settings also apply
 to an early response, and an explicit Cache-Control header wins.
 
-Middleware inherits in declaration order. Use `skip_middleware: [:name]` to
+Middleware runs from root to child, in declaration order within each directory. Use `skip_middleware: [:name]` to
 remove an inherited name for a directory and its descendants, and optionally
 redeclare it locally. Duplicate active names and unknown removals fail the build.
 Sibling directories remain independent. Middleware runs only for matched routes,
