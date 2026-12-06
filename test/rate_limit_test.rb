@@ -7,11 +7,14 @@ class RateLimitTest < Minitest::Test
     calls = []
     store = Object.new
     store.define_singleton_method(:consume) { |*args| calls << args; calls.length == 1 ? nil : 12 }
-    request = Request.new('', '', nil, nil, rate_limit_store: store)
-    policy = Facet::RateLimit.new('login', limit: 3, window: 60, key: ->(_) { 'alice' })
-    assert_nil policy.call(request)
-    response = policy.call(request)
-    assert_equal [['login', 'alice', 3, 60]] * 2, calls
+    alice = Request.new('', '', nil, nil, rate_limit_store: store, params: { 'account' => 'alice' })
+    bob = Request.new('', '', nil, nil, rate_limit_store: store, params: { 'account' => 'bob' })
+    policy = Facet::RateLimit.new('login', limit: 3, window: 60, key: ->(request) { request.params.fetch('account') })
+    assert_nil policy.call(alice)
+    response = policy.call(bob)
+    assert_equal [['login', 'alice', 3, 60], ['login', 'bob', 3, 60]], calls
+    assert_equal 'text/plain; charset=utf-8', response.type
+    assert_equal 'Too many requests', response.body
     socket = StringIO.new
     HTTP.write_response(socket, Response.copy(response))
     assert_includes socket.string, "HTTP/1.1 429 Too Many Requests\r\n"
