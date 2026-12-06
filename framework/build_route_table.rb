@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
 require_relative 'route_paths'
+require_relative 'build_route_middleware'
 
 # Builds the ordered route cases and attaches each route's generated response.
 class BuildRouteTable
   PARAMETER_SEGMENT = Facet::PARAMETER_SEGMENT
+  METADATA = '    metadata = content.is_a?(HTML::Fragment) ? content.metadata : nil'
 
   # The request match and generated response for one method and path.
   Route = Data.define(:method, :path, :parts, :condition, :captures, :body) do
@@ -19,33 +21,31 @@ class BuildRouteTable
   end
 
   def build(pages, handlers)
+    @middleware = BuildRouteMiddleware.new(@declarations)
+    @middleware.validate
     pages.each { |path| add_page(path) }
     handlers.each { |path| add_handlers(path) }
     @routes.values
   end
 
-  def self.segments(directory)
-    directory == '.' ? [] : directory.split('/')
-  end
+  def self.segments(directory) = directory == '.' ? [] : directory.split('/')
 
   private
 
   def add_page(path)
     directory = File.dirname(path)
-    body = ['response = request.render do', "  content = #{@views.fetch(path)}.render(request)",
-            '  unless content.nil?', *apply_layouts(directory), '    Response.html(content)', '  end', 'end',
-            'response = request.not_found if response.nil?',
-            response_return('request.commit_session(response)', settings_for(directory))]
+    body = middleware_body(directory, 'GET')
+    body += ['response = request.render do', "  content = #{@views.fetch(path)}.render(request)",
+             '  unless content.nil?', *apply_layouts(directory), '    Response.html(content)', '  end', 'end',
+             'response = request.not_found if response.nil?',
+             response_return('request.commit_session(response)', settings_for(directory))]
     register('GET', path, body)
   end
 
   def apply_layouts(directory)
     layouts = layout_paths(directory)
-    body = []
-    if layouts.any? { |layout| @layout_metadata.fetch(layout) }
-      body << '    metadata = content.is_a?(HTML::Fragment) ? content.metadata : nil'
-    end
-    body + layouts.map { |layout| layout_render(layout) }
+    body = layouts.any? { |layout| @layout_metadata.fetch(layout) } ? [METADATA] : []
+    body.concat(layouts.map { |layout| layout_render(layout) })
   end
 
   def layout_render(layout)
@@ -62,9 +62,22 @@ class BuildRouteTable
     settings = settings_for(directory)
     file.handlers.each do |definition|
       method = definition.name
-      body = [response_return("request.commit_session(#{file.name}.#{method}(request))", settings)]
+      body = middleware_body(directory, method.to_s.upcase)
+      body << response_return("request.commit_session(#{file.name}.#{method}(request))", settings)
       register(method.to_s.upcase, path, body)
     end
+  end
+
+  def middleware_body(directory, method)
+    @middleware.for(directory).filter_map do |name, selector, owner|
+      next unless selector == :all || selector.to_s.upcase == method
+
+      ["middleware_response = #{owner}.#{name}(request)",
+       'unless middleware_response.nil?',
+       '  raise "invalid middleware response" unless middleware_response.is_a?(Response)',
+       "  #{response_return('request.commit_session(middleware_response)', settings_for(directory))}",
+       'end']
+    end.flatten
   end
 
   def settings_for(directory)

@@ -126,6 +126,33 @@ precedence over a route setting, which takes precedence over framework-generated
 fallback headers. A matched page returning `nil` applies its settings to the generated 404; an unmatched path has no route settings. Invalid `SETTINGS` declarations fail the build. See the
 [routing notes](docs/framework.md#build-and-request-flow) for details.
 
+Route modules can also declare middleware that runs before a matching page or
+handler:
+
+```ruby
+module AccountRoute
+  SETTINGS = {middleware: {require_sign_in: :all}}
+
+  def self.require_sign_in(request)
+    return nil if request.session["user_id"]
+
+    Response.redirect("/sign-in").no_store
+  end
+end
+```
+
+Each name refers to a public `self` method in the declaring module. Select
+`:get`, `:post`, `:put`, `:patch`, `:delete`, or `:all`. Middleware receives
+the same request as the route. Return `nil` to continue or a `Response` to
+stop; other values raise an error. Sessions and route cache settings also apply
+to an early response, and an explicit Cache-Control header wins.
+
+Middleware inherits in declaration order. Use `skip_middleware: [:name]` to
+remove an inherited name for a directory and its descendants, and optionally
+redeclare it locally. Duplicate active names and unknown removals fail the build.
+Sibling directories remain independent. Middleware runs only for matched routes,
+after request validation, and does not run for assets or unmatched paths.
+
 Applications can opt into durable sessions by providing a store through
 the application `session:` callable. See the [session API and store contract](docs/framework.md#sessions).
 

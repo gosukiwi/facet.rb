@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
 require 'prism'
+require_relative 'route_settings'
+require_relative 'route_middleware_validation'
 
 # Build-time route handler discovery and SETTINGS validation.
 class RouteFile
-  Info = Data.define(:name, :handlers, :settings)
+  Info = Data.define(:name, :handlers, :settings, :path)
   VERBS = %i[get post put patch delete].freeze
 
   def self.read(path, name) = new(path, name).read
@@ -18,13 +20,14 @@ class RouteFile
   def read
     nodes = parse
     @route = nodes.grep(Prism::ModuleNode).find { |node| node.constant_path.slice == @name }
-    handlers = route_handlers
     settings = read_settings(nodes)
+    validate_middleware(settings) if settings&.key?('middleware')
+    handlers = route_handlers
     if handlers.empty? && settings.nil?
       raise "#{@path}: define self.get, self.post, self.put, self.patch, or self.delete in #{@name}"
     end
 
-    Info.new(name: @name, handlers: handlers, settings: settings)
+    Info.new(name: @name, handlers: handlers, settings: settings, path: @path)
   end
 
   private
@@ -44,6 +47,8 @@ class RouteFile
       definition.receiver.is_a?(Prism::SelfNode) && VERBS.include?(definition.name)
     end
   end
+
+  def validate_middleware(settings) = MiddlewareValidation.new(@path, @route).validate(settings)
 
   def read_settings(nodes)
     nodes.each { |node| visit(node, :outside) }
@@ -124,53 +129,4 @@ class RouteFile
 
     scope != :unrelated && parent.is_a?(Prism::ConstantReadNode) && parent.name.to_s == @name
   end
-
-  # Interprets only the static hash supported by route declarations.
-  class Settings
-    def initialize(path)
-      @path = path
-    end
-
-    def parse(hash)
-      hash = hash.receiver if freeze_call?(hash)
-      invalid_settings unless hash.is_a?(Prism::HashNode) && hash.opening_loc
-
-      hash.elements.each_with_object({}) do |entry, settings|
-        key = settings_key(entry)
-        invalid_settings if settings.key?(key)
-        settings[key] = header_value(entry.value)
-      end
-    end
-
-    private
-
-    def settings_key(entry)
-      invalid_settings unless entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode)
-
-      key = entry.key.unescaped
-      invalid_settings unless key == 'cache_control'
-
-      key
-    end
-
-    def header_value(node)
-      return if node.is_a?(Prism::NilNode)
-
-      invalid_settings unless node.is_a?(Prism::StringNode)
-      text = node.unescaped
-      invalid_settings if !text.valid_encoding? || text.strip.empty? || text.b.match?(/[\x00-\x08\x0a-\x1f\x7f]/)
-
-      text
-    end
-
-    def invalid_settings
-      raise "#{@path}: invalid SETTINGS declaration"
-    end
-
-    def freeze_call?(node)
-      node.is_a?(Prism::CallNode) && node.name == :freeze && node.call_operator_loc&.slice == '.' &&
-        node.arguments.nil? && node.block.nil?
-    end
-  end
-  private_constant :Settings
 end
