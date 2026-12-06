@@ -9,9 +9,11 @@
 !examples/posts/
 examples/posts/Dockerfile
 examples/posts/*.md
+examples/posts/.facet-*/
 examples/posts/bin/
 examples/posts/build/
 examples/posts/test/
+examples/posts/tmp/
 **/.DS_Store
 **/.env
 **/.env.*
