@@ -48,7 +48,7 @@ class SessionStoreTest < Minitest::Test
       guard = Facet::SQLite.open(path)
       writer = Facet::SQLite.open(path)
       store = PostsSessionStore.new(writer)
-      guard.execute('CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, data TEXT NOT NULL, expires_at INTEGER NOT NULL)')
+      create_session_table(guard)
       guard.execute('INSERT INTO sessions VALUES (?, ?, ?)', ['old', '{"author_id":1}', 100])
       guard.execute('BEGIN IMMEDIATE')
 
@@ -83,7 +83,7 @@ class SessionStoreTest < Minitest::Test
       path = File.join(directory, 'sessions.sqlite3')
       writer = SQLite3::Database.new(path)
       claimant = SQLite3::Database.new(path)
-      writer.execute('CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, data TEXT NOT NULL, expires_at INTEGER NOT NULL)')
+      create_session_table(writer)
       old_notice = { 'id' => 'old', 'message' => 'hello' }
       new_notice = { 'id' => 'new', 'message' => 'hello' }
       writer.execute('INSERT INTO sessions VALUES (?, ?, ?)',
@@ -119,7 +119,7 @@ class SessionStoreTest < Minitest::Test
     Dir.mktmpdir do |directory|
       path = File.join(directory, 'sessions.sqlite3')
       guard = SQLite3::Database.new(path)
-      guard.execute('CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, data TEXT NOT NULL, expires_at INTEGER NOT NULL)')
+      create_session_table(guard)
       guard.execute('INSERT INTO sessions VALUES (?, ?, ?)', ['old', '{"author_id":1}', 100])
       writers = Array.new(2) { SQLite3::Database.new(path) }
       waiting = Queue.new
@@ -173,4 +173,11 @@ class SessionStoreTest < Minitest::Test
     assert_equal old, @store.load('old')
     assert_equal target, @store.load('target')
   end
+  private
+
+  def create_session_table(database)
+    database.execute('CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, ' \
+                     'data TEXT NOT NULL, expires_at INTEGER NOT NULL)')
+  end
+
 end
