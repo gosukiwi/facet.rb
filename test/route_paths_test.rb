@@ -1,7 +1,51 @@
 require_relative "support/route_fixture"
+require_relative "../framework/facet"
 
 class RoutePathsTest < Minitest::Test
   include RouteFixture
+
+  def test_helpers_and_link_use_the_runtime_mount
+    page("app/my-app/page.rbx", "MountedPage", "<p>Page</p>")
+    page("app/page.rbx", "HomePage", '<Link to="/my-app" query={{q: "a & b"}}>Go</Link>')
+    build!
+    Facet::BasePath.configure("/my-app")
+    assert_equal "/my-app?q=a+b", Facet.path("/", query: {q: "a b"})
+    assert_equal "/my-app/my-app", Facet.path("/my-app")
+    assert_equal "/my-app/assets/global.css", Facet.asset_path("global.css")
+    assert_equal "/my-app/assets/adapters/markdown_preview.js", Facet.asset_path("adapters/markdown_preview.js")
+    assert_includes dispatch("GET", "/my-app", base_path: "/my-app")[2], '<a href="/my-app/my-app?q=a+%26+b">Go</a>'
+  ensure
+    Facet::BasePath.configure("/")
+  end
+
+  def test_load_time_urls_use_the_configured_mount
+    page("app/items/[id]/page.rbx", "ItemPage", "<p>Item</p>")
+    write("app/route.rb", <<~'RUBY')
+      module RootRoute
+        ITEM = Facet.path("/items/[id]", params: {id: 7})
+        CSS = Facet.asset_path("global.css")
+        def self.get(_request)
+          Response.text("#{ITEM} #{CSS}")
+        end
+      end
+    RUBY
+    build!
+    assert_equal "/my-app/items/7 /my-app/assets/global.css", dispatch("GET", "/my-app", base_path: "/my-app")[2]
+  end
+
+  def test_mounted_root_path_is_an_independent_mutable_string
+    Facet::BasePath.configure("/my-app")
+    path = Facet.path("/")
+    path << "/changed"
+    assert_equal "/my-app/changed", path
+    assert_equal "/my-app", Facet.path("/")
+  ensure
+    Facet::BasePath.configure("/")
+  end
+
+  def test_root_asset_path
+    assert_equal "/assets/global.css", Facet.asset_path("global.css")
+  end
 
   def test_route_paths_encode_segments_and_query
     page("app/posts/[id]/page.rbx", "PostPage", "<p>{request.params[\"id\"]}</p>")
@@ -57,7 +101,7 @@ class RoutePathsTest < Minitest::Test
     page("app/posts/[id]/[part]/page.rbx", "PostPage", "<p>Post</p>")
     write("app/page.rbx", <<~'RBX')
       module HomePage
-        def self.render(_operations, _params)
+        def self.render(_request)
           link(12)
         end
 
@@ -73,7 +117,7 @@ class RoutePathsTest < Minitest::Test
   def test_consecutive_multiline_links_preserve_ruby_source_lines
     write("app/page.rbx", <<~'RBX')
       module HomePage
-        def self.render(_operations, _params)
+        def self.render(_request)
           <main>
             <Link
               title={__LINE__} to="/">
@@ -138,7 +182,7 @@ class RoutePathsTest < Minitest::Test
   def test_authored_dynamic_absolute_link_helper_builds_and_renders
     write("app/page.rbx", <<~'RBX')
       module HomePage
-        def self.render(_operations, _params)
+        def self.render(_request)
           props = {"to" => "/"}
           HTML::Fragment.new(::HTML.link_open({**props}) + "Home</a>")
         end

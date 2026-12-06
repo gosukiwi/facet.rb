@@ -8,7 +8,7 @@ export function insideAdapter(node) {
 }
 
 export function javascriptAdapters(root, componentSelector, signal, dispatch,
-                                   load = (name) => import(`/assets/adapters/${name}.js`)) {
+                                   load = (name) => import(`./adapters/${name}.js`)) {
   const active = new Map();
 
   function owned(container) {

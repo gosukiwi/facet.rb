@@ -14,9 +14,9 @@ module PostsPage
           <h1>Posts</h1>
           <p class="intro">{description}</p>
         </div>
-        <a class="text_link" href="/posts/mine">Your posts <span aria-hidden="true">↗</span></a>
+        <a class="text_link" href={Facet.path("/posts/mine")}>Your posts <span aria-hidden="true">↗</span></a>
       </div>
-      <PostSearch id="posts-search" value={query} />
+      <PostSearch id="posts-search" action={Facet.path("/posts")} value={{"query" => query, "search_url" => Facet.path("/api/search")}} />
       <p class="muted">{empty}</p>
       <ul class="post_list" role="list">{links}</ul>
     </section>

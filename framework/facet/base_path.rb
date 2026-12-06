@@ -19,6 +19,14 @@ module Facet
       @current || +'/'
     end
 
+    def self.prefix(path)
+      base = current
+      return path if base == '/'
+      return base.dup if path == '/'
+
+      "#{base}#{path}"
+    end
+
     def self.strip(path)
       base = current
       return path if base == '/'

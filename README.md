@@ -75,6 +75,15 @@ with form encoding (`+` for spaces):
 Facet.path("/posts/[id]", params: { id: post.id }, query: { tab: "comments" })
 ```
 
+The runtime `FACET_BASE_PATH` is prefixed to generated paths. At `/my-app`,
+`Facet.path("/")` returns `/my-app`, and a query follows that path directly.
+Use `Facet.asset_path("global.css")` for `/assets/global.css` and
+`Facet.asset_path("adapters/markdown_preview.js")` for an app adapter; these
+also include the runtime base path. Supply paths relative to the assets directory.
+Literal URLs in markup, responses, form responses, and browser code are used as
+written. For client components needing URLs, generate them on the server and
+pass them as props or in JSON responses.
+
 In server web RBX, use a paired `Link` for a native anchor to a checked route:
 
 ```ruby
@@ -214,7 +223,7 @@ requested version or range, its exact resolution, the jsDelivr URL, and the
 module's SHA-384 integrity hash.
 
 Place `<JavaScriptImportMap />` in the layout's `<head>` before loading
-`/assets/facet.js` or any other module scripts. In a JavaScript adapter, load
+`Facet.asset_path("facet.js")` or any other module scripts. In a JavaScript adapter, load
 the package by name with `import("markdown-it")`. The browser fetches the module
 when the import runs. Builds and tests read the recorded pins. Only `pin` and
 `update` contact jsDelivr from the CLI.

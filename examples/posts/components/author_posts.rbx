@@ -17,7 +17,7 @@ module AuthorPosts
         <section>
           <h2>New draft</h2>
           <p class="muted">Your post will be saved as a draft until you publish it.</p>
-          <PostForm form_id="draft" errors={errors} value={{"title" => title, "body" => body}} />
+          <PostForm action={Facet.path("/posts")} form_id="draft" errors={errors} value={{"title" => title, "body" => body}} />
         </section>
         <section>
           <h2>Your writing</h2>
@@ -31,7 +31,7 @@ module AuthorPosts
   def self.item(post)
     state = post.published ? "Published" : "Draft"
     <li class={AuthorPostsStyles.item}>
-      <a href={"/posts/#{post.id}"}>{post.title}</a>
+      <a href={Facet.path("/posts/[id]", params: {id: post.id})}>{post.title}</a>
       <span>{state}</span>
     </li>
   end

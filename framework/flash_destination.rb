@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'facet/base_path'
+
 module Facet
   # Resolves a redirect destination to the path the browser will request.
   module FlashDestination
@@ -9,7 +11,7 @@ module Facet
 
       # Browsers remove literal and percent-encoded dot segments before sending the GET.
       segments = path.delete_prefix('/').split('/', -1)
-      "/#{remove_dot_segments(segments).join('/')}"
+      BasePath.strip("/#{remove_dot_segments(segments).join('/')}")
     end
 
     def self.local_path?(path)

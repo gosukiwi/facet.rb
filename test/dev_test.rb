@@ -181,7 +181,7 @@ class DevTest < Minitest::Test
       FileUtils.mkdir_p(File.join(app, "app"))
       File.write(File.join(app, "app/route.rb"), <<~'RUBY')
         module Index
-          def self.get(_operations, _params)
+          def self.get(_request)
             Response.text(ENV.fetch("FACET_FIXTURE_VALUE"))
           end
         end

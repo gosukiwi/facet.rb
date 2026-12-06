@@ -37,6 +37,31 @@ class SessionTest < Minitest::Test
     end
   end
 
+  def test_mounted_redirect_flash_uses_dispatch_path_for_native_and_enhanced_forms
+    Facet::BasePath.configure('/my-app')
+    [false, true].each do |enhanced|
+      config = Facet::SessionConfig.new(Store.new, 60)
+      request = Request.new(enhanced ? 'application/json' : '', '', config, method: 'POST')
+      request.flash[:notice] = 'hello'
+      response = request.commit_session(Facet::FormResponse.redirect(request, '/my-app/posts/../one?q=1'))
+      cookie = response.session_cookie.split(';').first
+      assert_equal 'hello', flash_response(config, cookie, '/one').body
+      assert_equal 'absent', flash_response(config, cookie, '/one').body
+    end
+  ensure
+    Facet::BasePath.configure('/')
+  end
+
+  def test_mounted_flash_rejects_destinations_outside_mount
+    Facet::BasePath.configure('/my-app')
+    config = Facet::SessionConfig.new(Store.new, 60)
+    cookie = queue_flash(config, '/my-app/one', 'original')
+    queue_flash(config, '/my-app/../one', 'replacement', cookie: cookie)
+    assert_equal 'original', flash_response(config, cookie, '/one').body
+  ensure
+    Facet::BasePath.configure('/')
+  end
+
   def test_flash_supports_named_values_and_hash_reads_in_the_render
     config = Facet::SessionConfig.new(Store.new, 60)
     first = Request.new('', '', config, method: 'POST')

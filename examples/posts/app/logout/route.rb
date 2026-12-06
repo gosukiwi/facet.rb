@@ -4,6 +4,6 @@
 module LogoutRoute
   def self.post(request)
     request.session.destroy
-    Response.redirect('/account')
+    Response.redirect(Facet.path('/account'))
   end
 end

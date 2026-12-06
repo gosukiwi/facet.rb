@@ -186,8 +186,13 @@ Set `FACET_ORIGIN` to the public scheme, host, and optional port, for example
 `https://example.com` or `https://example.com:8443`. It is used to validate
 write request origins and determine whether response cookies need `Secure`.
 Facet uses the base path for its session cookie. App-defined cookies keep their
-configured attributes. Use the public deployment paths in app-generated asset
-URLs, links, and redirects.
+configured attributes. `Facet.path` and `Link` prefix checked route paths with
+this runtime setting; the root route becomes `/my-app` without a trailing slash.
+`Facet.asset_path("global.css")` and
+`Facet.asset_path("adapters/markdown_preview.js")` generate mounted asset URLs
+from paths relative to the assets directory. Literal URLs in HTML, responses,
+form responses, and browser code remain as written. Generate URLs on the server
+and pass them as props or JSON when client components need them.
 
 ## Configured database connections
 
@@ -241,7 +246,7 @@ savepoints, and attaching or detaching databases during migration SQL.
 
 ## Stylesheets
 
-Put shared styles in `assets/global.css` and link `/assets/global.css` from the
+Put shared styles in `assets/global.css` and link `Facet.asset_path("global.css")` from the
 layout head. Facet copies the file as written. Changes to CSS files trigger
 the same rebuild and reload in `facet dev` as changes to RBX.
 
@@ -266,7 +271,7 @@ belongs to its importing RBX file. Initial HTML and later browser renders
 use the same identifiers. A class that uses local `composes` expands to a
 space-separated class list.
 
-Link `/assets/modules.css` in the layout head for pages using module styles.
+Link `Facet.asset_path("modules.css")` in the layout head for pages using module styles.
 Facet combines the imported modules into this stylesheet. Use standalone
 stylesheets with local composition. The build rejects `@import`,
 `@namespace`, and cross-file `composes` in CSS Modules. Asset URLs are
@@ -552,7 +557,8 @@ Flash accepts string or symbol keys and JSON-compatible values, including
 for its destination and replaces any pending flash in the session. Use a
 same-origin path starting with a single slash. Facet matches the path the
 browser requests, including its normalization of dot segments. Query strings
-and fragments do not affect the match.
+and fragments do not affect the match. Destinations outside the configured mount
+are not queued.
 
 Read flash during rendering on a GET to the destination. Pages and their
 layouts get this behavior automatically. In a route handler, do any lookups

@@ -3,7 +3,7 @@ module NotFoundView
     <section>
       <h1>Page not found</h1>
       <p>We couldn't find that page.</p>
-      <a href="/posts">Browse posts</a>
+      <a href={Facet.path("/posts")}>Browse posts</a>
     </section>
   end
 end

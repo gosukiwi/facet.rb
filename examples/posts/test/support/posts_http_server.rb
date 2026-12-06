@@ -17,11 +17,11 @@ module PostsHTTPServer
     refute_match(/<meta (?:name="description"|property="og:)/, head)
   end
 
-  def with_running_posts_server(environment: 'production')
+  def with_running_posts_server(environment: 'production', base_path: '/', loopback: false)
     with_database do |database|
       @database = database
       migrate_database
-      start_server(environment: environment)
+      start_server(environment: environment, base_path: base_path, loopback: loopback)
       yield
       stop_server
     ensure
@@ -35,12 +35,13 @@ module PostsHTTPServer
     assert status.success?, output
   end
 
-  def start_server(loopback: false, mail: {}, environment: 'production')
+  def start_server(loopback: false, mail: {}, environment: 'production', base_path: '/')
     @production_server = environment == 'production'
     @port = TCPServer.open('127.0.0.1', 0) { |socket| socket.addr[1] }
     @origin = loopback || !@production_server ? "http://127.0.0.1:#{@port}" : 'https://authors.example'
     env = { 'FACET_ENV' => environment, 'FACET_WORKER' => nil, 'FACET_BIND' => '127.0.0.1', 'FACET_PORT' => @port.to_s,
-            'FACET_ORIGIN' => @origin, 'FACET_DATABASE' => @database, 'POSTS_MAIL_MODE' => nil }.merge(mail)
+            'FACET_ORIGIN' => @origin, 'FACET_BASE_PATH' => base_path, 'FACET_DATABASE' => @database,
+            'POSTS_MAIL_MODE' => nil }.merge(mail)
     args = @production_server ? [] : [@port.to_s]
     @server = IO.popen([env, [SERVER, SERVER], *args], err: %i[child out])
     startup = @production_server ? "Facet.rb at #{@origin} (4 workers)" : "Facet.rb at #{@origin}"

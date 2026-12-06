@@ -47,11 +47,13 @@ class ProductionTest < Minitest::Test
       FileUtils.mkdir_p(File.join(app, "app/items/[id]"))
       File.write(File.join(app, "app/items/[id]/route.rb"), <<~'RUBY')
         module ItemRoute
-          def self.get(_operations, params)
-            Response.text(params.fetch("id") + ":" + params.fetch("query"))
+          ITEM_URL = Facet.path("/items/[id]", params: {id: 7})
+          CSS_URL = Facet.asset_path("global.css")
+          def self.get(request)
+            Response.text(request.params.fetch("id") + ":" + request.params.fetch("query") + ":" + ITEM_URL + ":" + CSS_URL)
           end
-          def self.post(_operations, params, form)
-            Response.text(params.fetch("id") + ":" + form.fetch("payload"))
+          def self.post(request)
+            Response.text(request.params.fetch("id") + ":" + request.form.fetch("payload"))
           end
         end
       RUBY
@@ -70,7 +72,7 @@ class ProductionTest < Minitest::Test
       check = lambda do |port|
         assert_equal [200, "ready"], response(request(port, "/my-app"))
         assert_equal [200, "ready"], response(request(port, "/my-app/"))
-        assert_equal [200, "7:hello world"], response(request(port, "/my-app/items/7?query=hello+world"))
+        assert_equal [200, "7:hello world:/my-app/items/7:/my-app/assets/global.css"], response(request(port, "/my-app/items/7?query=hello+world"))
         assert_equal [200, "body {}"], response(request(port, "/my-app/assets/global.css"))
         assert_equal [404, "<!doctype html>\n<p>App recovery</p>"], response(request(port, "/my-app/missing"))
         assert_equal [404, "Not found"], response(request(port, "/my-application"))

@@ -8,7 +8,7 @@ module PostDetail
     notice_html = render_notice(notice) if notice
     <article class={PostDetailStyles.article}>
       {render_metadata(post) if post.published && error.empty?}
-      <a class="back_link" href="/posts">← Browse posts</a>
+      <a class="back_link" href={Facet.path("/posts")}>← Browse posts</a>
       {notice_html}
       <p class="eyebrow">{label}</p>
       <h1>{post.title}</h1>
