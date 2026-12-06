@@ -17,11 +17,11 @@ module PostsHTTPServer
     refute_match(/<meta (?:name="description"|property="og:)/, head)
   end
 
-  def with_running_posts_server
+  def with_running_posts_server(environment: 'production')
     with_database do |database|
       @database = database
       migrate_database
-      start_server
+      start_server(environment: environment)
       yield
       stop_server
     ensure

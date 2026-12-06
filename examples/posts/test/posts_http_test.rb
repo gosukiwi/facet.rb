@@ -208,45 +208,59 @@ end
 class PostsHTTPMetadataTest < PostsHTTPTest
   def test_published_post_metadata_and_private_response_defaults
     skip 'Build the posts app first' unless File.executable?(SERVER)
-    with_database do |database|
-      @database = database
-      migrate_database
-      start_server(environment: 'test')
+    with_running_posts_server(environment: 'test') do
       owner = authenticate('/signup', 'metadata@example.org', 'correct horse').fetch('Set-Cookie').split(';').first
-      title = 'A <script> & "quoted" title'
-      body = "  First <tag> & \"quote\"\n\t\u00a0\u2003#{'x' * 170}  "
-      detail = post('/posts', { 'title' => title, 'body' => body }, owner).fetch('Location')
-      assert_default_metadata(get('/').body)
-      browse_head = get('/posts').body[%r{<head>(.*?)</head>}m, 1]
-      assert_includes browse_head, '<title>Browse posts | Facet.rb Posts</title>'
-      assert_includes browse_head, '<meta name="description" content="Ideas, stories, and notes from our authors.">'
-      assert_includes browse_head, '<meta property="og:title" content="Browse posts | Facet.rb Posts">'
-      assert_includes browse_head,
-                      '<meta property="og:description" content="Ideas, stories, and notes from our authors.">'
-      assert_default_metadata(get(detail, owner).body)
-      hidden = get(detail)
-      assert_equal '404', hidden.code
-      assert_default_metadata(hidden.body)
-      invalid_draft = post(detail, { 'action' => 'edit', 'title' => '', 'body' => 'Private' }, owner)
-      assert_equal '422', invalid_draft.code
-      assert_default_metadata(invalid_draft.body)
-      assert_equal '303', post(detail, { 'action' => 'publish' }, owner).code
-      html = get(detail).body
-      head = html[%r{<head>(.*?)</head>}m, 1]
-      assert_equal 1, head.scan(/<title>/).length
-      assert_includes head, '<title>A &lt;script&gt; &amp; &quot;quoted&quot; title</title>'
-      description = "First &lt;tag&gt; &amp; &quot;quote&quot; #{'x' * 138}"
-      assert_includes head, %(<meta name="description" content="#{description}">)
-      assert_includes head, %(<meta property="og:title" content="A &lt;script&gt; &amp; &quot;quoted&quot; title">)
-      assert_includes head, %(<meta property="og:description" content="#{description}">)
-      refute_includes head, '<script> &'
-      invalid_published = post(detail, { 'action' => 'edit', 'title' => '', 'body' => 'Submitted private' }, owner)
-      assert_equal '422', invalid_published.code
-      assert_default_metadata(invalid_published.body)
-      stop_server
-    ensure
-      stop_server(verify: false)
+      detail = create_metadata_draft(owner)
+      assert_listing_metadata
+      assert_private_draft_metadata(detail, owner)
+      assert_published_metadata(detail, owner)
     end
+  end
+
+  private
+
+  def create_metadata_draft(owner)
+    title = 'A <script> & "quoted" title'
+    body = "  First <tag> & \"quote\"\n\t\u00a0\u2003#{'x' * 170}  "
+    post('/posts', { 'title' => title, 'body' => body }, owner).fetch('Location')
+  end
+
+  def assert_listing_metadata
+    assert_default_metadata(get('/').body)
+    head = get('/posts').body[%r{<head>(.*?)</head>}m, 1]
+    assert_includes head, '<title>Browse posts | Facet.rb Posts</title>'
+    assert_includes head, '<meta name="description" content="Ideas, stories, and notes from our authors.">'
+    assert_includes head, '<meta property="og:title" content="Browse posts | Facet.rb Posts">'
+    assert_includes head, '<meta property="og:description" content="Ideas, stories, and notes from our authors.">'
+  end
+
+  def assert_private_draft_metadata(detail, owner)
+    assert_default_metadata(get(detail, owner).body)
+    hidden = get(detail)
+    assert_equal '404', hidden.code
+    assert_default_metadata(hidden.body)
+    invalid = post(detail, { 'action' => 'edit', 'title' => '', 'body' => 'Private' }, owner)
+    assert_equal '422', invalid.code
+    assert_default_metadata(invalid.body)
+  end
+
+  def assert_published_metadata(detail, owner)
+    assert_equal '303', post(detail, { 'action' => 'publish' }, owner).code
+    head = get(detail).body[%r{<head>(.*?)</head>}m, 1]
+    assert_published_head(head)
+    invalid = post(detail, { 'action' => 'edit', 'title' => '', 'body' => 'Submitted private' }, owner)
+    assert_equal '422', invalid.code
+    assert_default_metadata(invalid.body)
+  end
+
+  def assert_published_head(head)
+    assert_equal 1, head.scan(/<title>/).length
+    assert_includes head, '<title>A &lt;script&gt; &amp; &quot;quoted&quot; title</title>'
+    description = "First &lt;tag&gt; &amp; &quot;quote&quot; #{'x' * 138}"
+    assert_includes head, %(<meta name="description" content="#{description}">)
+    assert_includes head, %(<meta property="og:title" content="A &lt;script&gt; &amp; &quot;quoted&quot; title">)
+    assert_includes head, %(<meta property="og:description" content="#{description}">)
+    refute_includes head, '<script> &'
   end
 end
 
