@@ -62,10 +62,12 @@ module Facet
     end
 
     def check_hooks(*scope)
-      hooks, status = Open3.capture2(git_environment, 'git', 'config', *scope, '--get', 'core.hooksPath',
+      hooks, status = Open3.capture2(git_environment, 'git', 'config', *scope, '--null', '--get', 'core.hooksPath',
                                      chdir: @directory)
       raise 'Unable to read core.hooksPath.' unless status.success? || status.exitstatus == 1
-      raise "Conflicting core.hooksPath: #{hooks.strip}" if status.success? && hooks.strip != '.githooks'
+
+      hooks = hooks.delete_suffix("\0")
+      raise "Conflicting core.hooksPath: #{hooks.inspect}" if status.success? && hooks != '.githooks'
 
       status.success?
     end

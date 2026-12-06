@@ -77,6 +77,12 @@ class StarterCLITest < Minitest::Test
       refute status.success?
       assert_includes output, 'custom'
       assert_equal 'custom', Open3.capture2('git', 'config', '--local', 'core.hooksPath', chdir: app).first.strip
+      system('git', 'config', '--local', 'core.hooksPath', '.githooks ', chdir: app, exception: true)
+      output, status = Open3.capture2e(CLI, 'start', chdir: app)
+      refute status.success?, output
+      assert_includes output, 'Conflicting core.hooksPath'
+      assert_equal ".githooks \0", Open3.capture2('git', 'config', '--null', '--local', '--get',
+                                                  'core.hooksPath', chdir: app).first
       output, status = Open3.capture2e(CLI, 'start', chdir: parent)
       refute status.success?
       assert_includes output, 'starter app root'

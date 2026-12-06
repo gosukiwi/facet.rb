@@ -13,8 +13,7 @@ Routes and server views live in `app/`, with the shared layout in
 `app/layout.rbx`. Operations hold application behavior, repositories own SQL,
 and `assets/global.css` holds global styles. Migrations are in `migrations/`.
 
-Run `facet test` to test the app, `facet lint` to check Ruby, and
-`facet format` to apply formatting. `facet format --check` reports formatting
+Run `facet lint` to check Ruby and `facet format` to apply formatting. `facet format --check` reports formatting
 without changing files. Run `spin lock` after changing `spin.toml`.
 
 ## Build and deploy
