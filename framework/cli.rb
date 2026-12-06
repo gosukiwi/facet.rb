@@ -14,7 +14,7 @@ module Facet
     USAGE
 
     COMMANDS = {
-      'new' => [:new_app, 0..1], 'start' => [:start, 0..0],
+      'new' => [:starter, 0..1], 'start' => [:starter, 0..0],
       'migrate' => [:migrate, 0..1], 'build' => [:build, 0..0], 'test' => [:test, 0..1], 'dev' => [:dev, 0..1],
       'runtime-path' => [:runtime_path, 0..0], '--help' => [:help, 0..0], '-h' => [:help, 0..0],
       'schema' => [:install_schema, 2..2], 'js' => [:javascript, 2..4],
@@ -27,6 +27,8 @@ module Facet
       handler, arity = COMMANDS.fetch(command) { abort USAGE }
       abort USAGE unless arity.cover?(args.size)
 
+      return starter(command, *args) if handler == :starter
+
       send(handler, *args)
     rescue LoadError => e
       raise unless e.path == 'pg'
@@ -36,14 +38,10 @@ module Facet
       abort e.message
     end
 
-    def self.new_app(name = nil)
+    def self.starter(command, *args)
       require_relative 'starter'
-      Starter.new(Dir.pwd).create(name)
-    end
-
-    def self.start
-      require_relative 'starter'
-      Starter.new(Dir.pwd).start
+      app = Starter.new(Dir.pwd)
+      command == 'new' ? app.create(*args) : app.start
     end
 
     def self.migrate(*args)
@@ -116,19 +114,10 @@ module Facet
     end
 
     def self.quality(paths, layout:, correct:)
-      if File.exist?('.rubocop') && !File.directory?('.rubocop')
-        abort 'Remove .rubocop; configure rules in .rubocop.yml. Facet lint and format use fixed modes.'
-      end
-      abort 'Paths must not start with -; use ./ for such paths' if paths.any? { |path| path.start_with?('-') }
-
-      ENV.delete('RUBOCOP_OPTS')
-      require 'rubocop'
-      options = ['--force-exclusion']
-      options.concat(['--only', 'Layout']) if layout
-      options << '--autocorrect' if correct
-      exit RuboCop::CLI.new.run([*options, '--', *paths])
+      require_relative 'cli_quality'
+      CLIQuality.run(paths, layout: layout, correct: correct)
     end
-    private_class_method :new_app, :start, :migrate, :build, :test, :dev, :runtime_path, :help, :install_schema,
+    private_class_method :starter, :migrate, :build, :test, :dev, :runtime_path, :help, :install_schema,
                          :javascript, :javascript_pins, :lint, :format, :quality
   end
 end

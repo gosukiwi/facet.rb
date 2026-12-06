@@ -1,6 +1,7 @@
 require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
+require 'fileutils'
 
 class StarterCLITest < Minitest::Test
   CLI = File.expand_path('../bin/facet', __dir__)
@@ -63,6 +64,69 @@ class StarterCLITest < Minitest::Test
       output, status = Open3.capture2e(CLI, 'start', chdir: parent)
       refute status.success?
       assert_includes output, 'starter app root'
+    end
+  end
+
+  def test_start_rejects_symlinked_runtime_parent_and_dangling_runtime
+    Dir.mktmpdir do |parent|
+      output, status = Open3.capture2e(CLI, 'new', 'app', stdin_data: "\n", chdir: parent)
+      assert status.success?, output
+      app = File.join(parent, 'app')
+      FileUtils.remove_entry(File.join(app, '.facet'))
+      outside = File.join(parent, 'outside')
+      Dir.mkdir(outside)
+      File.symlink(outside, File.join(app, '.facet'))
+      output, status = Open3.capture2e(CLI, 'start', chdir: app)
+      refute status.success?, output
+      assert_includes output, 'Conflicting runtime path'
+      refute File.exist?(File.join(outside, 'runtime'))
+      File.unlink(File.join(app, '.facet'))
+      Dir.mkdir(File.join(app, '.facet'))
+      File.symlink('missing', File.join(app, '.facet', 'runtime'))
+      output, status = Open3.capture2e(CLI, 'start', chdir: app)
+      refute status.success?, output
+      assert_includes output, 'Conflicting runtime path'
+      assert File.symlink?(File.join(app, '.facet', 'runtime'))
+    end
+  end
+
+  def test_hook_runs_both_checks_and_blocks_either_failure
+    Dir.mktmpdir do |parent|
+      output, status = Open3.capture2e(CLI, 'new', 'app', stdin_data: "\n", chdir: parent)
+      assert status.success?, output
+      app = File.join(parent, 'app')
+      hook = File.join(app, '.githooks', 'pre-push')
+      assert File.executable?(hook)
+      fake = File.join(parent, 'facet')
+      File.write(fake, "#!/bin/sh\nprintf '%s\n' \"$*\" >> \"$HOOK_LOG\"\n[ \"$1\" != \"$FAIL_CHECK\" ]\n")
+      File.chmod(0o755, fake)
+      %w[format lint].each do |failure|
+        log = File.join(parent, 'log')
+        FileUtils.rm_f(log)
+        env = { 'PATH' => "#{parent}:#{ENV.fetch('PATH')}", 'HOOK_LOG' => log, 'FAIL_CHECK' => failure }
+        _, status = Open3.capture2e(env, hook, chdir: app)
+        refute status.success?
+        assert_equal ["format --check", "lint"], File.readlines(log, chomp: true)
+      end
+    end
+  end
+
+  def test_start_activates_a_clone_with_inherited_git_environment
+    Dir.mktmpdir do |parent|
+      output, status = Open3.capture2e(CLI, 'new', 'app', stdin_data: "\n", chdir: parent)
+      assert status.success?, output
+      app = File.join(parent, 'app')
+      FileUtils.rm_rf(File.join(app, '.git'))
+      FileUtils.rm_rf(File.join(app, '.facet'))
+      foreign = File.join(parent, 'foreign')
+      system('git', 'init', '--quiet', foreign, exception: true)
+      env = { 'GIT_DIR' => File.join(foreign, '.git'), 'GIT_WORK_TREE' => foreign }
+      output, status = Open3.capture2e(env, CLI, 'start', chdir: app)
+      assert status.success?, output
+      assert File.directory?(File.join(app, '.git'))
+      assert File.symlink?(File.join(app, '.facet', 'runtime'))
+      assert_equal '.githooks', Open3.capture2('git', 'config', '--local', 'core.hooksPath', chdir: app).first.strip
+      refute Open3.capture2('git', 'config', '--local', '--get', 'core.hooksPath', chdir: foreign).last.success?
     end
   end
 

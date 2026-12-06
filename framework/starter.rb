@@ -12,7 +12,9 @@ module Facet
     RUNTIME = File.realpath(__dir__)
 
     def initialize(directory, input: $stdin, output: $stdout)
-      @directory, @input, @output = directory, input, output
+      @directory = directory
+      @input = input
+      @output = output
     end
 
     def create(name = nil)
@@ -21,47 +23,31 @@ module Facet
 
       database = ask_database
       destination = File.join(@directory, name)
-      begin
-        Dir.mkdir(destination)
-      rescue Errno::EEXIST
-        raise "Destination already exists: #{name}"
-      end
-      begin
-        copy_templates(destination, name, database)
-        self.class.new(destination, input: @input, output: @output).start
-      rescue StandardError
-        FileUtils.remove_entry(destination) if File.directory?(destination) && !File.symlink?(destination)
-        raise
-      end
+      claim(destination, name)
+      generate(destination, name, database)
       @output.puts "Created #{name}"
     end
 
     def start
-      raise 'Run facet start from a starter app root.' unless File.file?(File.join(@directory, '.facet-starter')) &&
-                                                              File.file?(File.join(@directory, 'spin.toml'))
-
-      runtime = File.join(@directory, '.facet', 'runtime')
-      if File.exist?(runtime) || File.symlink?(runtime)
-        raise "Conflicting runtime path: #{runtime}" unless File.symlink?(runtime) && File.realpath(runtime) == RUNTIME
-      end
-      git_dir = File.join(@directory, '.git')
-      unless File.exist?(git_dir) || File.symlink?(git_dir)
-        run_git('init', '--quiet')
-      end
-      root, status = Open3.capture2('git', 'rev-parse', '--show-toplevel', chdir: @directory, err: File::NULL)
-      raise 'App root must be its own Git repository.' unless status.success? && File.realpath(root.strip) == File.realpath(@directory)
-
-      hooks, status = Open3.capture2('git', 'config', '--local', '--get', 'core.hooksPath', chdir: @directory)
-      if status.success? && hooks.strip != '.githooks'
-        raise "Conflicting core.hooksPath: #{hooks.strip}"
-      end
-      run_git('config', '--local', 'core.hooksPath', '.githooks') unless status.success?
-      FileUtils.mkdir_p(File.dirname(runtime))
-      File.symlink(RUNTIME, runtime) unless File.symlink?(runtime)
-      @output.puts 'Facet runtime and Git hooks are ready.'
+      require_relative 'starter_setup'
+      StarterSetup.new(@directory, @output).run
     end
 
     private
+
+    def claim(destination, name)
+      Dir.mkdir(destination)
+    rescue Errno::EEXIST
+      raise "Destination already exists: #{name}"
+    end
+
+    def generate(destination, name, database)
+      copy_templates(destination, name, database)
+      self.class.new(destination, input: @input, output: @output).start
+    rescue StandardError
+      FileUtils.remove_entry(destination) if File.directory?(destination) && !File.symlink?(destination)
+      raise
+    end
 
     def ask_name
       loop do
@@ -97,23 +83,27 @@ module Facet
         Dir.glob('**/*', File::FNM_DOTMATCH, base: source).sort.each do |relative|
           next if %w[. ..].include?(File.basename(relative))
 
-          from = File.join(source, relative)
-          target = File.join(destination, relative.sub(/\.template\z/, ''))
-          if File.directory?(from)
-            FileUtils.mkdir_p(target)
-          elsif relative.end_with?('.template')
-            contents = File.binread(from).gsub('{{APP_NAME}}', name).gsub('{{FACET_VERSION}}', version)
-            File.binwrite(target, contents)
-            File.chmod(File.stat(from).mode & 0o777, target)
-          else
-            FileUtils.cp(from, target, preserve: true)
-          end
+          copy_entry(source, relative, destination, name, version)
         end
       end
     end
 
-    def run_git(*args)
-      raise "Git failed: #{args.join(' ')}" unless system('git', *args, chdir: @directory)
+    def copy_template(from, target, name, version)
+      contents = File.binread(from).gsub('{{APP_NAME}}', name).gsub('{{FACET_VERSION}}', version)
+      File.binwrite(target, contents)
+      File.chmod(File.stat(from).mode & 0o777, target)
+    end
+
+    def copy_entry(source, relative, destination, name, version)
+      from = File.join(source, relative)
+      target = File.join(destination, relative.sub(/\.template\z/, ''))
+      if File.directory?(from)
+        FileUtils.mkdir_p(target)
+      elsif relative.end_with?('.template')
+        copy_template(from, target, name, version)
+      else
+        FileUtils.cp(from, target, preserve: true)
+      end
     end
   end
 end
