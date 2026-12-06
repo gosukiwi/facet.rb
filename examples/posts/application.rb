@@ -2,7 +2,7 @@ require "ostruct"
 require "facet/application"
 require "facet/jobs"
 require_relative "infrastructure/database"
-require_relative "infrastructure/mail_delivery"
+require_relative "infrastructure/mail"
 require_relative "repositories/posts"
 require_relative "operations/posts"
 require_relative "repositories/accounts"
@@ -13,10 +13,10 @@ module Posts
   def self.operations(services)
     database = services.database
     accounts = AccountsRepository.new(database)
-    mode = Infrastructure::MailDelivery.mode
+    mode = Infrastructure::Mail.mode
     if services.role == :worker && mode != "off"
-      delivery = Infrastructure::MailDelivery.build(mode)
-      mailer = Facet::Mail::Mailer.new(from: Infrastructure::MailDelivery.sender, delivery: delivery)
+      delivery = Infrastructure::Mail.build(mode)
+      mailer = Facet::Mail::Mailer.new(from: Infrastructure::Mail.sender, delivery: delivery)
     end
     OpenStruct.new(accounts: AccountOperations.new(accounts, welcome_jobs: mode == "off" ? nil : services.jobs, mailer: mailer),
                    posts: PostOperations.new(PostsRepository.new(database)),

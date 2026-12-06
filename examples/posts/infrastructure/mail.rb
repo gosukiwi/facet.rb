@@ -2,7 +2,7 @@
 require "facet/mail/smtp" if RUBY_ENGINE == "spinel"
 
 module Infrastructure
-  module MailDelivery
+  module Mail
     def self.mode
       value = ENV.fetch("POSTS_MAIL_MODE", "off")
       raise ArgumentError, "POSTS_MAIL_MODE must be off, preview, or smtp" unless ["off", "preview", "smtp"].include?(value)
