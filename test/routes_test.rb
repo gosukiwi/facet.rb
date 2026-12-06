@@ -91,7 +91,8 @@ class RoutesTest < Minitest::Test
   end
 
   def test_rejects_nonliteral_settings_assignment_forms
-    ["self::SETTINGS = {}", "RootRoute::SETTINGS = {}", "SETTINGS += {}",
+    ["::RootRoute::SETTINGS = {}", "::RootRoute::SETTINGS ||= {}", "OTHER, ::RootRoute::SETTINGS = 1, {}",
+     "self::SETTINGS = {}", "RootRoute::SETTINGS = {}", "SETTINGS += {}",
      "SETTINGS ||= {}", "SETTINGS &&= {}", "self::SETTINGS += {}",
      "self::SETTINGS ||= {}", "self::SETTINGS &&= {}",
      "SETTINGS, OTHER = {}, 1", "OTHER, self::SETTINGS = 1, {}",
@@ -112,6 +113,7 @@ class RoutesTest < Minitest::Test
         OTHER = 1
         OTHER += 1
         Other::SETTINGS = {}
+        ::Other::SETTINGS = {}
         def self.get(_operations, _params); Response.text("ok"); end
       end
     RUBY

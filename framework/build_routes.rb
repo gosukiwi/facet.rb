@@ -245,8 +245,10 @@ class BuildRoutes
   end
 
   def settings_path?(node, module_name)
-    node.name == :SETTINGS && (node.parent.is_a?(Prism::SelfNode) ||
-      (node.parent.is_a?(Prism::ConstantReadNode) && node.parent.name.to_s == module_name))
+    parent = node.parent
+    named_module = (parent.is_a?(Prism::ConstantReadNode) ||
+      (parent.is_a?(Prism::ConstantPathNode) && parent.parent.nil?)) && parent.name.to_s == module_name
+    node.name == :SETTINGS && (parent.is_a?(Prism::SelfNode) || named_module)
   end
 
   def parse_settings(path, hash)
