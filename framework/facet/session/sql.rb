@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
 require 'json'
+require_relative '../../session'
 
 # Stores author sessions in the application database.
-class PostsSessionStore
+class Facet::Session::SQLStore
   def initialize(database)
     @db = database
   end

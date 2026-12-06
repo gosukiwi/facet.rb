@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
+require_relative '../rate_limit'
+
 # Stores fixed-window rate limits shared by all application processes.
-class PostsRateLimitStore
+class Facet::RateLimit::SQLStore
   def initialize(database, clock: -> { (Time.now.to_f * 1000).to_i })
     @db = database
     @clock = clock

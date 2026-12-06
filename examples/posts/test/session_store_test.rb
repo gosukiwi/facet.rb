@@ -15,7 +15,7 @@ class SessionStoreTest < Minitest::Test
     @db.execute("INSERT INTO authors (id, email, salt, password_hash) VALUES (1, 'a', 's', 'p')")
     @db.execute("INSERT INTO sessions VALUES ('old', 1, 100)")
     @db.execute_batch(File.read(File.expand_path('../migrations/004_sessions.sql', __dir__)))
-    @store = PostsSessionStore.new(@db)
+    @store = Facet::Session::SQLStore.new(@db)
   end
 
   def test_delete_value_if_active_compares_and_preserves_other_values_and_expiry
@@ -81,7 +81,7 @@ class SessionStoreWritersTest < Minitest::Test
       update = start_facet_update(writer)
       wait_for_blocked_writer(update, guard)
       assert_equal({ 'data' => { 'author_id' => 1, 'extra' => 2 }, 'expires_at' => 100 },
-                   PostsSessionStore.new(guard).load('old'))
+                   Facet::Session::SQLStore.new(guard).load('old'))
     ensure
       stop_thread(update)
     end
@@ -110,7 +110,7 @@ class SessionStoreWritersTest < Minitest::Test
   def start_facet_update(writer)
     Thread.new do
       Thread.current.report_on_exception = false
-      PostsSessionStore.new(writer).update_if_active('old', { 'extra' => [true, 2] }, 50)
+      Facet::Session::SQLStore.new(writer).update_if_active('old', { 'extra' => [true, 2] }, 50)
     end
   end
 
@@ -162,14 +162,14 @@ class SessionStoreClaimRaceTest < Minitest::Test
 
   def test_claim_does_not_delete_a_notice_replaced_after_its_read
     @claim = Thread.new do
-      PostsSessionStore.new(@claimant).delete_value_if_active('session', 'notice', @old_notice, 50)
+      Facet::Session::SQLStore.new(@claimant).delete_value_if_active('session', 'notice', @old_notice, 50)
     end
     Timeout.timeout(10) { @waiting.pop }
     replace_notice
     @resume << true
     refute Timeout.timeout(10) { @claim.value }
     assert_equal({ 'data' => { 'notice' => @new_notice, 'other' => 1 }, 'expires_at' => 100 },
-                 PostsSessionStore.new(@writer).load('session'))
+                 Facet::Session::SQLStore.new(@writer).load('session'))
   end
 
   private
@@ -231,7 +231,7 @@ class SessionStoreOverlapTest < Minitest::Test
     @gates.each { |gate| gate << true }
     Timeout.timeout(10) { @threads.each(&:value) }
     assert_equal({ 'data' => { 'author_id' => 1, 'key0' => 0, 'key1' => 1 }, 'expires_at' => 100 },
-                 PostsSessionStore.new(@guard).load('old'))
+                 Facet::Session::SQLStore.new(@guard).load('old'))
   end
 
   private
@@ -255,7 +255,7 @@ class SessionStoreOverlapTest < Minitest::Test
     @writers.each_with_index do |db, index|
       install_contention_handler(db, index)
       @threads << Thread.new do
-        PostsSessionStore.new(db).update_if_active('old', { "key#{index}" => [true, index] }, 50)
+        Facet::Session::SQLStore.new(db).update_if_active('old', { "key#{index}" => [true, index] }, 50)
       end
     end
   end

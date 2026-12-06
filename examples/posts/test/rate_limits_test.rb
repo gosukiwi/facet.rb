@@ -3,7 +3,7 @@
 require 'minitest/autorun'
 require 'facet/database'
 require_relative 'disposable_database'
-require_relative '../repositories/rate_limits'
+require 'facet/rate_limit/sql'
 
 # Shared database setup for rate limit tests.
 module RateLimitTestHelpers
@@ -44,7 +44,7 @@ module RateLimitTestHelpers
   end
 
   def admit_after_wait(db, waiting_db, clock, url)
-    waiting_store = PostsRateLimitStore.new(waiting_db, clock: -> { clock[0] })
+    waiting_store = Facet::RateLimit::SQLStore.new(waiting_db, clock: -> { clock[0] })
     pid = waiting_db.execute('SELECT pg_backend_pid()').first[0].to_i
     waiting = nil
     db.transaction do
@@ -78,7 +78,7 @@ module RateLimitTestHelpers
       db = open_database(url)
       migrate_rate_limits(db)
       clock = [1_000_000]
-      yield PostsRateLimitStore.new(db, clock: -> { clock[0] }), db, clock, url
+      yield Facet::RateLimit::SQLStore.new(db, clock: -> { clock[0] }), db, clock, url
     ensure
       db&.close
     end
@@ -152,7 +152,7 @@ class RateLimitsTest < Minitest::Test
     with_store do |store, _db, clock, url|
       assert_nil store.consume('login', 'client', 2, 10)
       other_db = open_database(url)
-      other = PostsRateLimitStore.new(other_db, clock: -> { clock[0] })
+      other = Facet::RateLimit::SQLStore.new(other_db, clock: -> { clock[0] })
       assert_equal [nil, 10], competing_results(store, other)
     ensure
       other_db&.close
@@ -165,7 +165,7 @@ class RateLimitsTest < Minitest::Test
     with_store do |store, db, clock, url|
       insert_expired_row(db, clock)
       pruning_db = open_database(url)
-      pruning_store = PostsRateLimitStore.new(pruning_db, clock: -> { clock[0] })
+      pruning_store = Facet::RateLimit::SQLStore.new(pruning_db, clock: -> { clock[0] })
       assert_nil refresh_while_pruning(db, pruning_db, pruning_store, clock, url).value
       assert_equal 10, store.consume('old', 'key', 1, 10)
     ensure
