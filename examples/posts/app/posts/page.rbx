@@ -6,11 +6,13 @@ module PostsPage
     query = request.params.fetch("q", "").to_s
     links = request.operations.posts.search_posts(query).map { |post| PostLink.render(post: post) }
     empty = links.empty? ? "No posts found." : ""
+    description = "Ideas, stories, and notes from our authors."
     <section class="page">
+      <Metadata title="Browse posts | Facet.rb Posts" description={description} />
       <div class="page_heading">
         <div>
           <h1>Posts</h1>
-          <p class="intro">Ideas, stories, and notes from our authors.</p>
+          <p class="intro">{description}</p>
         </div>
         <a class="text_link" href="/posts/mine">Your posts <span aria-hidden="true">↗</span></a>
       </div>

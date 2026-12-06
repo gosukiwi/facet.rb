@@ -37,10 +37,13 @@ class BuildRoutes
     operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     migration = migration_entry(operations_build)
     mailers = view_builder.compile_mailers
+    layout_metadata = {}
     views = @view_paths.to_h do |path|
       source = File.join(@app, path)
-      view_builder.compile(source)
-      [path, module_name(source)]
+      compiled = view_builder.compile(source)
+      name = module_name(source)
+      layout_metadata[path] = accepts_metadata?(compiled, name) if File.basename(path) == "layout.rbx"
+      [path, name]
     end
     %w[not-found.rbx error.rbx].each do |path|
       source = File.join(@app, path)
@@ -60,8 +63,18 @@ class BuildRoutes
       directory = File.dirname(path)
       body = ["content = #{views.fetch(path)}.render(request)",
               'return request.commit_session(request.not_found) if content.nil?']
-      layouts(directory).each do |layout|
-        body << "content = #{views.fetch(layout)}.render(content, request)" if views.key?(layout)
+      page_layouts = layouts(directory).select { |layout| views.key?(layout) }
+      if page_layouts.any? { |layout| layout_metadata.fetch(layout) }
+        body << "metadata = content.is_a?(HTML::Fragment) ? content.metadata : nil"
+      end
+
+      page_layouts.each do |layout|
+        call = "#{views.fetch(layout)}.render(content, request)"
+        if layout_metadata.fetch(layout)
+          body << "content = metadata ? #{views.fetch(layout)}.render(content, request, metadata: metadata) : #{call}"
+        else
+          body << "content = #{call}"
+        end
       end
       body << response_return("request.commit_session(Response.html(content))", settings_for(directory, declarations))
       register(routes, "GET", path, body)
@@ -205,6 +218,16 @@ class BuildRoutes
 
   def module_name(path)
     File.read(path)[/^module ([A-Z]\w*)$/, 1] || raise("expected a named module in #{path}")
+  end
+
+  def accepts_metadata?(path, name)
+    parsed = Prism.parse_file(path)
+    raise "#{path}: #{parsed.errors.first.message}" unless parsed.success?
+
+    owner = parsed.value.statements.body.grep(Prism::ModuleNode).find { |node| node.constant_path.slice == name }
+    definitions = (owner&.body&.body || []).grep(Prism::DefNode)
+    render = definitions.find { |node| node.receiver.is_a?(Prism::SelfNode) && node.name == :render }
+    render&.parameters&.keywords&.any? { |keyword| keyword.is_a?(Prism::OptionalKeywordParameterNode) && keyword.name == :metadata } || false
   end
 
   def settings_for(directory, declarations)

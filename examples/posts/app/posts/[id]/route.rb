@@ -4,9 +4,14 @@ module PostDetailRoute
     post = request.operations.posts.find_post(request.params.fetch("id"), author_id)
     return request.not_found.no_store if post.nil?
 
+    metadata = {}
+    if post.published
+      metadata = {"title" => post.title, "description" => post.body.gsub(/[[:space:]]+/, " ").strip[0, 160]}
+    end
+
     request.session.with_flash_notice(Facet.path("/posts/[id]", params: { id: request.params.fetch("id") })) do |notice|
       page = PostDetail.render(post, post.owned_by?(author_id), "", post.title, post.body, notice)
-      Response.html(RootLayout.render(page, request)).no_store
+      Response.html(RootLayout.render(page, request, metadata: metadata)).no_store
     end
   end
 

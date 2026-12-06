@@ -3,6 +3,55 @@ require_relative "support/route_fixture"
 class RoutesTest < Minitest::Test
   include RouteFixture
 
+  def test_page_metadata_passes_through_nested_layouts_and_plain_pages_use_defaults
+    write("app/layout.rbx", <<~RBX)
+      module RootLayout
+        def self.render(content, _request, metadata: {"title" => "Default"})
+          <main><h1>{metadata.fetch("title")}</h1>{content}</main>
+        end
+      end
+    RBX
+    layout("app/nested/layout.rbx", "MiddleLayout", "article")
+    write("app/nested/route.rb", "module NestedRoute\n  SETTINGS = {cache_control: \"public, max-age=60\"}\nend\n")
+    write("app/nested/deep/layout.rbx", <<~RBX)
+      module InnerLayout
+        def self.render(content, _request, metadata: {"title" => "Inner default"})
+          <section data-description={metadata.fetch("description")}><h2>{metadata.fetch("title")}</h2>{content}</section>
+        end
+      end
+    RBX
+    write("app/nested/deep/page.rbx", <<~RBX)
+      module MetadataPage
+        def self.render(request)
+          <p><Metadata title="Earlier title" />Content<Metadata title={request.params.fetch("title")} description="Nested description" /></p>
+        end
+      end
+    RBX
+    page("app/page.rbx", "HomePage", "<p>Home</p>")
+    write("app/nil/page.rbx", "module NilPage\n  def self.render(_request); nil; end\nend\n")
+    build!
+
+    response = dispatch("GET", "/nested/deep", {"title" => "Custom"})
+    assert_equal "public, max-age=60", response.last
+    assert_equal "<!doctype html>\n<main><h1>Custom</h1><article><section data-description=\"Nested description\"><h2>Custom</h2><p>Content</p></section></article></main>", response[2]
+    assert_equal "<!doctype html>\n<main><h1>Default</h1><p>Home</p></main>", dispatch("GET", "/")[2]
+    assert_equal 404, dispatch("GET", "/nil").first
+    assert_equal 404, dispatch("GET", "/missing").first
+
+    File.unlink(File.join(@root, "app/layout.rbx"))
+    build!
+    assert_equal "<!doctype html>\n<p>Home</p>", dispatch("GET", "/")[2]
+    write("app/page.rbx", <<~RBX)
+      module HomePage
+        def self.render(_request)
+          <p><Metadata title="Unused" />Unwrapped</p>
+        end
+      end
+    RBX
+    build!
+    assert_equal "<!doctype html>\n<p>Unwrapped</p>", dispatch("GET", "/")[2]
+  end
+
   def test_route_settings_inherit_override_clear_and_apply_to_responses
     write("app/route.rb", "module RootRoute\n  SETTINGS = {cache_control: \"public, max-age=60\"}\nend\n")
     page("app/page.rbx", "HomePage", "<p>Home</p>")

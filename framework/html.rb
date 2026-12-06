@@ -6,11 +6,12 @@ module HTML
   ].freeze
 
   class Fragment
-    attr_reader :script_location
+    attr_reader :script_location, :metadata
 
-    def initialize(markup, script_location = nil)
+    def initialize(markup, script_location = nil, metadata = nil)
       @markup = markup
       @script_location = script_location
+      @metadata = metadata
       check_mail!
     end
 
@@ -28,47 +29,54 @@ module HTML
     value
   end
 
-  # RBX child values retain script provenance even when composed before mail rendering.
+  # Capture rendered children and their data in evaluation order.
   class Child
-    attr_reader :markup, :script_location
+    attr_reader :markup, :script_location, :metadata
 
     def initialize(value)
       @markup = +""
-      @script_location = HTML.append_child(@markup, value)
+      @script_location = nil
+      @metadata = nil
+      append(value)
+    end
+
+    private
+
+    def append(value)
+      case value
+      when Fragment
+        @markup << value.markup
+        @script_location ||= value.script_location
+        @metadata = HTML.merge_metadata(@metadata, value.metadata)
+      when Array
+        value.each { |item| append(item) }
+      when nil
+        nil
+      else
+        @markup << HTML.escape(value.to_s)
+      end
     end
   end
 
   def self.fragment(parts, script_location = nil)
     markup = +""
+    metadata = nil
     parts.each do |part|
       if part.is_a?(Child)
         markup << part.markup
         script_location ||= part.script_location
+        metadata = merge_metadata(metadata, part.metadata)
       else
         markup << part
       end
     end
-    Fragment.new(markup, script_location)
+    Fragment.new(markup, script_location, metadata)
   end
 
-  def self.append_child(markup, value)
-    case value
-    when Fragment
-      markup << value.markup
-      value.script_location
-    when Array
-      location = nil
-      value.each do |item|
-        child_location = append_child(markup, item)
-        location ||= child_location
-      end
-      location
-    when nil
-      nil
-    else
-      markup << escape(value.to_s)
-      nil
-    end
+  def self.merge_metadata(current, incoming)
+    return current unless incoming
+
+    current ? current.merge(incoming) : incoming
   end
 
   def self.escape(text)
