@@ -16,6 +16,44 @@ class RoutePathsTest < Minitest::Test
     assert_equal "/posts/a%2Fb%20%2B%20caf%C3%A9?tab=comments&q=ruby+%26+wasm", dispatch("GET", "/links")[2]
   end
 
+  def test_link_renders_native_anchor_with_encoded_path_and_escaped_attributes
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
+    page("app/page.rbx", "HomePage", <<~'RBX'.strip)
+      <Link to="/posts/[id]" params={{id: "a/b + café"}} query={{q: "ruby & wasm"}} class="post" target="_blank" aria-label={"Open & read"}><strong>{"Read <post>"}</strong></Link>
+    RBX
+    build!
+    assert_equal "<!doctype html>\n" + '<a href="/posts/a%2Fb%20%2B%20caf%C3%A9?q=ruby+%26+wasm" class="post" target="_blank" aria-label="Open &amp; read"><strong>Read &lt;post&gt;</strong></a>', dispatch("GET", "/")[2]
+  end
+
+  def test_link_evaluates_attributes_in_source_order_and_omits_empty_query
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
+    page("app/page.rbx", "HomePage", <<~'RBX'.strip)
+      <Link class={identifier = "first"} to="/posts/[id]" params={{id: identifier}} query={{}}>Post</Link>
+    RBX
+    build!
+    assert_includes dispatch("GET", "/")[2], '<a href="/posts/first" class="first">Post</a>'
+  end
+
+  def test_link_rejects_href_overrides
+    ["href", "HREF"].each do |attribute|
+      page("app/page.rbx", "HomePage", "<Link to=\"/\" #{attribute}=\"/elsewhere\">Home</Link>")
+      output, status = build
+      refute status.success?
+      assert_match(/Link owns href/, output)
+    end
+  end
+
+  def test_invalid_link_reports_opening_line_in_imported_view
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
+    write("app/page.rbx", "require_relative \"../shared/links.rbx\"\nmodule HomePage\n  def self.render(a, b)\n    <p>Home</p>\n  end\nend\n")
+    [ ['to="/missing"', 'unknown route'], ['to="/posts/[id]" params={{wrong: 1}}', 'params'] ].each do |props, message|
+      write("shared/links.rbx", "module Links\n  def self.render\n    <div>\n      <Link\n        #{props}>Link</Link>\n    </div>\n  end\nend\n")
+      output, status = build
+      refute status.success?
+      assert_match %r{shared/links.rbx:4:.*#{message}}, output
+    end
+  end
+
   def test_invalid_route_path_reports_original_ruby_location
     write("app/links/route.rb", <<~RUBY)
       module LinksRoute

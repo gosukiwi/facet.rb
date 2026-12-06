@@ -24,9 +24,12 @@ class BuildRoutePaths
     until pending.empty?
       node = pending.pop
       pending.concat(node.compact_child_nodes)
-      next unless node.is_a?(Prism::CallNode) && node.name == :path && constant_receiver?(node.receiver, :Facet)
-
-      check(node, path)
+      next unless node.is_a?(Prism::CallNode)
+      if node.name == :path && constant_receiver?(node.receiver, :Facet)
+        check(node, path)
+      elsif node.name == :link_open && constant_receiver?(node.receiver, :HTML)
+        check_link(node, path)
+      end
     end
   end
 
@@ -59,7 +62,22 @@ class BuildRoutePaths
       end
       keywords[name] = entry.value
     end
-    params = keywords["params"]
+    check_params(keywords["params"], names, fail_at)
+  end
+
+  def check_link(node, path)
+    fail_at = ->(message) { raise "#{path}:#{node.location.start_line}: #{message}" }
+    hash = node.arguments&.arguments&.first
+    entries = hash.is_a?(Prism::HashNode) ? hash.elements : []
+    props = entries.to_h { |entry| [entry.key.unescaped, entry.value] }
+    pattern = props["to"]
+    fail_at.call("Link requires a literal route pattern") unless pattern.is_a?(Prism::StringNode)
+    names = @patterns[pattern.unescaped]
+    fail_at.call("unknown route pattern #{pattern.unescaped.inspect}") unless names
+    check_params(props["params"], names, fail_at)
+  end
+
+  def check_params(params, names, fail_at)
     fail_at.call("Facet.path params must be a literal hash") if params && !params.is_a?(Prism::HashNode)
     keys = (params&.elements || []).map do |entry|
       unless entry.is_a?(Prism::AssocNode) && (entry.key.is_a?(Prism::SymbolNode) || entry.key.is_a?(Prism::StringNode))

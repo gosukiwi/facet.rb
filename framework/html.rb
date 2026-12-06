@@ -93,6 +93,15 @@ module HTML
     " " + name + '="' + escape(value.to_s) + '"'
   end
 
+  def self.link_open(props)
+    path = Facet.path(props["to"], params: props.fetch("params", {}), query: props.fetch("query", {}))
+    result = "<a" + attribute("href", path)
+    props.each do |key, value|
+      result += attribute(key, value) unless key == "to" || key == "params" || key == "query"
+    end
+    result + ">"
+  end
+
   def self.child(value)
     case value
     when Fragment

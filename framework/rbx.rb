@@ -373,6 +373,10 @@ class RBX
     expect(/</)
     name = expect(/[A-Za-z][\w-]*/)
     component = name.match?(/\A[A-Z]/)
+    link = name == "Link"
+    link_line = line if link
+    link_padding = "\n" * (link_line - @markup_line) if link
+    @markup_line = link_line if link
     script = !component && name.casecmp?("script")
     tag_line = line if script && !@client
     error("literal script is not allowed in mail views") if script && @mail == :template
@@ -395,6 +399,15 @@ class RBX
       error("JavaScriptImportMap requires a server view") if @client
       error("JavaScriptImportMap must be self-closing with no props") unless closed && attributes.empty?
       return "HTML::Fragment.new(#{@javascript_import_map.dump})"
+    end
+
+    if link
+      raise "#{@path}:#{link_line}: Link requires a server web view" if @client || @mail
+      raise "#{@path}:#{link_line}: Link must have children and a closing tag" if closed
+      to = attributes.find { |key, _, _| key == "to" }
+      raise "#{@path}:#{link_line}: Link requires to" unless to
+      attributes.each { |key, _, _| raise "#{@path}:#{link_line}: Link owns href" if key.downcase == "href" }
+      component = false
     end
 
     if component
@@ -430,8 +443,16 @@ class RBX
       error("on_request_start requires a form with on_response") unless name == "form" && attributes.any? { |key, _, _| key == "on_response" }
     end
 
-    opening = [("<" + name).dump]
-    attributes.each do |key, value, literal|
+    opening = if link
+      entries = attributes.map do |key, value, literal|
+        value = value[1...-1] if key == "params" && !literal
+        "#{key.dump} => #{value}"
+      end
+      ["HTML.link_open({#{entries.join(', ')}})"]
+    else
+      [("<" + name).dump]
+    end
+    (link ? [] : attributes).each do |key, value, literal|
       if adapter && key == "js_adapter"
         key = "data-ruby-adapter"
       elsif adapter && key == "options"
@@ -472,7 +493,7 @@ class RBX
         "HTML.attribute(#{key.dump}, #{value})"
       end
     end
-    opening << '">"'
+    opening << '">"' unless link
     pieces = opening
     unless VOID.include?(name)
       unless closed
@@ -483,12 +504,12 @@ class RBX
           pieces.concat(children(name, preserve_whitespace || name == "pre"))
         end
       end
-      pieces << ("</" + name + ">").dump
+      pieces << ("</" + (link ? "a" : name) + ">").dump
     end
 
     if captures_child_data?
       diagnostic = "#{@path}:#{tag_line}: literal script is not allowed in mail views" if script
-      "HTML.fragment([#{pieces.join(', ')}], #{diagnostic ? diagnostic.dump : 'nil'})"
+      "#{link_padding}HTML.fragment([#{pieces.join(', ')}], #{diagnostic ? diagnostic.dump : 'nil'})"
     elsif script && !@client
       diagnostic = "#{@path}:#{tag_line}: literal script is not allowed in mail views"
       "HTML::Fragment.new(#{pieces.join(' + ')}, #{diagnostic.dump})"
