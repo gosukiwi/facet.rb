@@ -39,6 +39,49 @@ class ProductionTest < Minitest::Test
     end
   end
 
+  def test_compiled_response_like_objects_serialize_and_reload
+    skip "Set SPINEL_DIR for the compiled response test" unless ENV["SPINEL_DIR"]
+
+    Dir.mktmpdir("facet-response-like") do |app|
+      write_app(app)
+      FileUtils.mkdir_p(File.join(app, "app", "custom"))
+      File.write(File.join(app, "app", "custom", "route.rb"), <<~'RUBY')
+        class CustomResponse
+          attr_reader :code, :type, :body, :location, :set_cookie, :cache_control, :session_cookie
+          def initialize
+            @code = 200
+            @type = "text/html"
+            @body = "<p>Custom</p>"
+            @location = ""
+            @set_cookie = "theme=dark"
+            @cache_control = "no-store"
+            @session_cookie = ""
+          end
+        end
+        module CustomRoute
+          def self.get(_directory, params)
+            response = CustomResponse.new
+            params["reload"] == "1" ? HTTP.with_live_reload(response, "abc") : response
+          end
+        end
+      RUBY
+      Facet::Build.new(app).run
+      with_server(app, File.join(app, "build"), workers: "1", shutdown_timeout: "2") do |_pid, port|
+        ["/custom", "/custom?reload=1"].each do |path|
+          client = request(port, path)
+          status, body, headers = response_with_headers(client)
+          assert_equal 200, status
+          assert_includes body, "<p>Custom</p>"
+          assert_includes body, "/__facet/version" if path.include?("reload")
+          assert_equal "theme=dark", headers.fetch("set-cookie")
+          assert_equal "no-store", headers.fetch("cache-control")
+          refute headers.key?("vary")
+          client.close
+        end
+      end
+    end
+  end
+
   def test_compiled_custom_error_view_in_both_server_modes
     skip "Set SPINEL_DIR for the compiled error view test" unless ENV["SPINEL_DIR"]
 

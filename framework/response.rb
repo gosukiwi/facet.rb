@@ -16,20 +16,28 @@ class Response
     @location = header_value("Location", location)
   end
 
+  def self.vary_accept?(response)
+    response.respond_to?(:vary_accept) && response.vary_accept
+  end
+
+  def self.copy(response, body: response.body, set_cookie: response.set_cookie, session_cookie: response.session_cookie, cache_control: response.cache_control, vary_accept: vary_accept?(response))
+    Response.new(response.code, response.type, body, response.location, set_cookie, cache_control, session_cookie, vary_accept)
+  end
+
   def with_cookie(cookie)
-    Response.new(@code, @type, @body, @location, cookie, @cache_control, @session_cookie, @vary_accept)
+    Response.copy(self, set_cookie: cookie)
   end
 
   def with_session_cookie(cookie)
-    Response.new(@code, @type, @body, @location, @set_cookie, @cache_control, cookie, @vary_accept)
+    Response.copy(self, session_cookie: cookie)
   end
 
   def no_store
-    Response.new(@code, @type, @body, @location, @set_cookie, "no-store", @session_cookie, @vary_accept)
+    Response.copy(self, cache_control: "no-store")
   end
 
   def with_vary_accept
-    Response.new(@code, @type, @body, @location, @set_cookie, @cache_control, @session_cookie, true)
+    Response.copy(self, vary_accept: true)
   end
 
   def self.html(fragment, code = 200)
