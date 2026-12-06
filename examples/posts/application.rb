@@ -14,11 +14,8 @@ module Posts
     database = services.database
     accounts = AccountsRepository.new(database)
     mode = Infrastructure::Mail.mode
-    if services.role == :worker && mode != "off"
-      delivery = Infrastructure::Mail.build(mode)
-      mailer = Facet::Mail::Mailer.new(from: Infrastructure::Mail.sender, delivery: delivery)
-    end
-    OpenStruct.new(accounts: AccountOperations.new(accounts, welcome_jobs: mode == "off" ? nil : services.jobs, mailer: mailer),
+    mailer = Infrastructure::Mail::LazyMailer.new(mode) unless mode == "off"
+    OpenStruct.new(accounts: AccountOperations.new(accounts, jobs: services.jobs, mailer: mailer),
                    posts: PostOperations.new(PostsRepository.new(database)),
                    session_store: PostsSessionStore.new(database))
   end

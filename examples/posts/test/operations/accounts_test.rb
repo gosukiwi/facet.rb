@@ -9,7 +9,7 @@ test "signup enqueues a welcome job with the new author and a unique message id"
   database.execute_batch(File.read(File.expand_path("../../migrations/002_accounts.sql", __dir__)))
   database.execute_batch(File.read(File.expand_path("../../migrations/005_background_jobs.sql", __dir__)))
   queue = Facet::Jobs::Queue.new(database, {"authors.welcome" => Object.new})
-  accounts = AccountOperations.new(AccountsRepository.new(database), welcome_jobs: queue)
+  accounts = AccountOperations.new(AccountsRepository.new(database), jobs: queue, mailer: Facet::Mail::Mailer.new(from: "posts@example.org", delivery: Facet::Mail::MemoryDelivery.new))
 
   first = accounts.signup("one@example.org", "correct horse")
   rows = database.execute("SELECT name, arguments_json FROM facet_jobs")
@@ -35,7 +35,7 @@ test "signup rolls back the author when enqueue fails" do
   database = Infrastructure::Database.open(":memory:")
   database.execute_batch(File.read(File.expand_path("../../migrations/002_accounts.sql", __dir__)))
   queue = Facet::Jobs::Queue.new(database, {"authors.welcome" => Object.new})
-  accounts = AccountOperations.new(AccountsRepository.new(database), welcome_jobs: queue)
+  accounts = AccountOperations.new(AccountsRepository.new(database), jobs: queue, mailer: Facet::Mail::Mailer.new(from: "posts@example.org", delivery: Facet::Mail::MemoryDelivery.new))
   failed = false
   begin
     accounts.signup("one@example.org", "correct horse")
@@ -53,7 +53,7 @@ test "signup rejects addresses that cannot receive welcome mail before writing" 
   database.execute_batch(File.read(File.expand_path("../../migrations/002_accounts.sql", __dir__)))
   database.execute_batch(File.read(File.expand_path("../../migrations/005_background_jobs.sql", __dir__)))
   queue = Facet::Jobs::Queue.new(database, {"authors.welcome" => Object.new})
-  accounts = AccountOperations.new(AccountsRepository.new(database), welcome_jobs: queue)
+  accounts = AccountOperations.new(AccountsRepository.new(database), jobs: queue, mailer: Facet::Mail::Mailer.new(from: "posts@example.org", delivery: Facet::Mail::MemoryDelivery.new))
 
   ["a..b@example.org", "café@example.org"].each do |email|
     assert_equal "Enter a valid email address.", accounts.signup(email, "correct horse").error
@@ -67,12 +67,15 @@ end
 test "signup keeps its address format when welcome mail is disabled" do
   database = Infrastructure::Database.open(":memory:")
   database.execute_batch(File.read(File.expand_path("../../migrations/002_accounts.sql", __dir__)))
-  accounts = AccountOperations.new(AccountsRepository.new(database))
+  database.execute_batch(File.read(File.expand_path("../../migrations/005_background_jobs.sql", __dir__)))
+  queue = Facet::Jobs::Queue.new(database, {"authors.welcome" => Object.new})
+  accounts = AccountOperations.new(AccountsRepository.new(database), jobs: queue)
   emails = ["a..b@example.org", "café@example.org"]
   emails.each do |email|
     assert_equal "", accounts.signup(email, "correct horse").error
   end
   assert_equal emails.map { |email| [email] }, database.execute("SELECT email FROM authors ORDER BY id")
+  assert_equal [], database.execute("SELECT id FROM facet_jobs")
 ensure
   database.close if database
 end

@@ -173,7 +173,7 @@ class BuildRoutes
         if defined?(Facet::Jobs) && Application.jobs_configured?
           database = ->(args) { Application.database(#{operations_build}, args) }
           handlers = -> { Application.jobs }
-          operations = ->(args) { Application.operations(#{operations_build}, args, role: :worker) }
+          operations = ->(args) { Application.operations(#{operations_build}, args) }
           Facet::Jobs.run_command(ARGV, database, handlers, operations, reporting)
           exit
         end

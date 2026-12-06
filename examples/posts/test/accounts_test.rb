@@ -1,5 +1,6 @@
 require "minitest/autorun"
 require "sqlite3"
+require "tmpdir"
 require_relative "../application"
 
 class AccountsTest < Minitest::Test
@@ -33,19 +34,33 @@ class AccountsTest < Minitest::Test
     assert_equal first.author_id, login.author_id
   end
 
-  def test_web_enables_welcome_queue_without_delivery_settings
+  def test_builder_enables_welcome_queue_without_delivery_settings
     previous = %w[POSTS_MAIL_MODE POSTS_MAIL_FROM POSTS_MAIL_PREVIEW_DIR].to_h { |key| [key, ENV[key]] }
     ENV.update("POSTS_MAIL_MODE" => "preview", "POSTS_MAIL_FROM" => nil, "POSTS_MAIL_PREVIEW_DIR" => nil)
-    operations = Posts.operations(Facet::Application::Services.new(@database, Object.new, :web))
+    operations = Posts.operations(Facet::Application::Services.new(@database, Object.new))
     refute_nil operations.accounts
   ensure
     ENV.update(previous)
   end
 
-  def test_disabled_worker_rejects_queued_welcome_mail
+  def test_lazy_mailer_reuses_its_delivery_after_first_send
+    previous = %w[POSTS_MAIL_FROM POSTS_MAIL_PREVIEW_DIR].to_h { |key| [key, ENV[key]] }
+    Dir.mktmpdir do |directory|
+      ENV.update("POSTS_MAIL_FROM" => "posts@example.org", "POSTS_MAIL_PREVIEW_DIR" => directory)
+      mailer = Infrastructure::Mail::LazyMailer.new("preview")
+      mailer.deliver(to: "reader@example.org", subject: "First", text: "Hello")
+      ENV.update("POSTS_MAIL_FROM" => nil, "POSTS_MAIL_PREVIEW_DIR" => nil)
+      mailer.deliver(to: "reader@example.org", subject: "Second", text: "Hello")
+      assert_equal 2, Dir.children(directory).length
+    end
+  ensure
+    ENV.update(previous)
+  end
+
+  def test_disabled_mail_rejects_queued_welcome_mail
     previous = ENV["POSTS_MAIL_MODE"]
     ENV["POSTS_MAIL_MODE"] = "off"
-    operations = Posts.operations(Facet::Application::Services.new(@database, Object.new, :worker))
+    operations = Posts.operations(Facet::Application::Services.new(@database, Object.new))
     error = assert_raises(RuntimeError) { operations.accounts.send_welcome_mail(1, "id") }
     assert_equal "Welcome mail delivery is disabled", error.message
   ensure
@@ -58,9 +73,13 @@ class AccountsTest < Minitest::Test
     previous = config.keys.to_h { |key| [key, ENV[key]] }
     ENV.update(config)
 
-    error = assert_raises(ArgumentError) { Posts.operations(Facet::Application::Services.new(@database, Object.new, :worker)) }
+    operations = Posts.operations(Facet::Application::Services.new(@database, Object.new))
+    author = @accounts.signup("reader@example.org", "correct horse")
+    Object.const_set(:WelcomeMail, Module.new { def self.render; Struct.new(:markup).new("<p>Welcome</p>"); end })
+    error = assert_raises(ArgumentError) { operations.accounts.send_welcome_mail(author.author_id, "<id@example.org>") }
     assert_equal "POSTS_MAIL_FROM must be a bare ASCII email address", error.message
   ensure
+    Object.send(:remove_const, :WelcomeMail) if defined?(WelcomeMail)
     ENV.update(previous)
   end
 end

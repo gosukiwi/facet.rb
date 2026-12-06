@@ -3,6 +3,18 @@ require "facet/mail/smtp" if RUBY_ENGINE == "spinel"
 
 module Infrastructure
   module Mail
+    class LazyMailer
+      def initialize(mode)
+        @mode = mode
+        @mailer = nil
+      end
+
+      def deliver(to:, subject:, text:, html: nil, message_id: nil)
+        @mailer ||= Facet::Mail::Mailer.new(from: Mail.sender, delivery: Mail.build(@mode))
+        @mailer.deliver(to: to, subject: subject, text: text, html: html, message_id: message_id)
+      end
+    end
+
     def self.mode
       value = ENV.fetch("POSTS_MAIL_MODE", "off")
       raise ArgumentError, "POSTS_MAIL_MODE must be off, preview, or smtp" unless ["off", "preview", "smtp"].include?(value)
@@ -18,7 +30,6 @@ module Infrastructure
     end
 
     def self.build(mode)
-      return nil if mode == "off"
       if mode == "preview"
         directory = ENV.fetch("POSTS_MAIL_PREVIEW_DIR")
         raise ArgumentError, "POSTS_MAIL_PREVIEW_DIR must name a directory" if directory.empty?

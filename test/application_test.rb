@@ -8,13 +8,12 @@ class ApplicationTest < Minitest::Test
     assert_match(/database/, error.message)
   end
 
-  def test_operations_receive_connection_queue_and_role
+  def test_operations_receive_connection_and_queue
     connection = Object.new
     app = Facet::Application.new(database: ->(build, args) { [build, args]; connection },
       jobs: {"deliver" => ->(_operations, _args) {}}, operations: ->(services) { services })
-    services = app.operations("build", ["arg"], role: :worker)
+    services = app.operations("build", ["arg"])
     assert_same connection, services.database
     assert_instance_of Facet::Jobs::Queue, services.jobs
-    assert_equal :worker, services.role
   end
 end

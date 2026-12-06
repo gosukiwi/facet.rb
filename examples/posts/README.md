@@ -93,8 +93,8 @@ Mail delivery defaults to `off`. In `preview` or `smtp` mode, signing up
 creates the account and queues a welcome email in the same database
 transaction. Signup can complete while the mail worker is offline. These
 modes require a bare ASCII address that Facet Mail accepts for new accounts.
-Existing authors can still sign in with their registered addresses. The worker
-injects a shared `Facet::Mail::Mailer` into the welcome operation.
+Existing authors can still sign in with their registered addresses. The app
+creates its mailer on the first delivery attempt.
 
 To preview mail locally, create a directory and configure the web process from
 the posts app directory:
@@ -133,7 +133,8 @@ only `POSTS_MAIL_MODE=smtp`.
 
 In production, start the worker with `FACET_ENV=production ./build/server worker`.
 Give the HTTP server and worker the same `FACET_DATABASE` and
-`POSTS_MAIL_MODE` mode. Only the worker needs sender and delivery settings.
+`POSTS_MAIL_MODE` mode. Only the worker needs sender and delivery settings. They are validated when the
+worker first attempts delivery, rather than at startup.
 Inspect completed jobs with `./build/server jobs list` and terminal failures with
 `./build/server jobs list --failed` against that database.
 The worker retries failed deliveries after 10, 20, 40, and 80 seconds. Every

@@ -12,16 +12,17 @@ class AuthenticationResult
 end
 
 class AccountOperations
-  def initialize(repository, welcome_jobs: nil, mailer: nil)
+  def initialize(repository, jobs: nil, mailer: nil)
     @repository = repository
-    @welcome_jobs = welcome_jobs
+    @jobs = jobs
     @mailer = mailer
   end
 
   def signup(email, password)
+    send_welcome = @jobs && @mailer
     email = email.strip.downcase
     unless email.bytesize <= 254 && email.match?(/\A[^\s@]+@[^\s@]+\.[^\s@]+\z/) &&
-        (!@welcome_jobs || Facet::Mail::Message.valid_address?(email))
+        (!send_welcome || Facet::Mail::Message.valid_address?(email))
       return AuthenticationResult.new("", "Enter a valid email address.")
     end
     unless password.length >= 8 && password.bytesize <= 1024
@@ -29,9 +30,9 @@ class AccountOperations
     end
     salt = SecureRandom.hex(16)
     hash = password_hash(password, salt)
-    if @welcome_jobs
+    if send_welcome
       id = @repository.register(email, salt, hash) do |author_id|
-        @welcome_jobs.enqueue("authors.welcome", {
+        @jobs.enqueue("authors.welcome", {
           "author_id" => author_id,
           "message_id" => "<#{SecureRandom.hex(16)}@posts.facet.invalid>"
         })

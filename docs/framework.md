@@ -64,9 +64,10 @@ and render owner directly to the WASM entry generator.
 Declare `Application = Facet::Application.new(...)` in `application.rb`. Supply
 `operations:` as a callable receiving a services object. Its `database` is the
 fresh connection returned by the optional `database:` factory; `jobs` is a queue
-using that same connection when a `jobs:` registry is configured; and `role` is
-`:web` or `:worker`. Use the role to construct worker-only dependencies. The
-optional `session:` and `reporting:` callables configure those features.
+using that same connection when a `jobs:` registry is configured. Use the same
+operations builder for HTTP and workers, and defer optional dependencies until
+they are needed. The optional `session:` and `reporting:` callables configure
+those features.
 
 The database factory receives `(build, args)`. Facet builds operations for each
 HTTP handler slot and for a worker, but migration and job inspection commands

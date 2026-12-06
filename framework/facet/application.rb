@@ -1,12 +1,11 @@
 module Facet
   class Application
     class Services
-      attr_reader :database, :jobs, :role
+      attr_reader :database, :jobs
 
-      def initialize(database, jobs, role)
+      def initialize(database, jobs)
         @database = database
         @jobs = jobs
-        @role = role
       end
     end
 
@@ -30,14 +29,14 @@ module Facet
       !@database.nil? && !@jobs.nil?
     end
 
-    def operations(build, args, role: :web)
+    def operations(build, args)
       connection = @database ? database(build, args) : nil
       queue = nil
       if @jobs
         raise 'Jobs require require "facet/jobs" in the application' unless defined?(Facet::Jobs::Queue)
         queue = Facet::Jobs::Queue.new(connection, @jobs) if defined?(Facet::Jobs::Queue)
       end
-      @operations.call(Services.new(connection, queue, role))
+      @operations.call(Services.new(connection, queue))
     end
 
     def session_config(operations)
