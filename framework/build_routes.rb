@@ -199,12 +199,12 @@ class BuildRoutes
     parsed = Prism.parse_file(path)
     raise "#{path}: #{parsed.errors.first.message}" unless parsed.success?
 
-    route = parsed.value.statements.body.grep(Prism::ModuleNode).find { |node| node.constant_path.slice == name }
-    methods = (route&.body&.body || []).grep(Prism::DefNode).filter_map do |definition|
+    routes = parsed.value.statements.body.grep(Prism::ModuleNode).select { |node| node.constant_path.slice == name }
+    statements = routes.flat_map { |route| route.body&.body || [] }
+    methods = statements.grep(Prism::DefNode).filter_map do |definition|
       definition if definition.receiver.is_a?(Prism::SelfNode) && %i[get post put patch delete].include?(definition.name)
     end
-    statements = route&.body&.body || []
-    invalid = statements.any? { |node| invalid_settings_assignment?(node, name) }
+    invalid = statements.any? { |node| invalid_settings_assignment?(node, name) || nested_settings_assignment?(node, name) }
     raise "#{path}: invalid SETTINGS declaration" if invalid
     declarations = statements.grep(Prism::ConstantWriteNode).select { |node| node.name == :SETTINGS }
     raise "#{path}: duplicate SETTINGS declaration" if declarations.length > 1
@@ -213,6 +213,17 @@ class BuildRoutes
       raise "#{path}: define self.get, self.post, self.put, self.patch, or self.delete in #{name}"
     end
     [name, methods, settings]
+  end
+
+  def nested_settings_assignment?(node, module_name)
+    return false if node.is_a?(Prism::DefNode) || node.is_a?(Prism::ModuleNode) ||
+      node.is_a?(Prism::ClassNode) || node.is_a?(Prism::SingletonClassNode) || node.is_a?(Prism::LambdaNode)
+    return false if node.is_a?(Prism::ConstantWriteNode) && node.name == :SETTINGS
+
+    node.child_nodes.compact.any? do |child|
+      (child.is_a?(Prism::ConstantWriteNode) && child.name == :SETTINGS) ||
+        invalid_settings_assignment?(child, module_name) || nested_settings_assignment?(child, module_name)
+    end
   end
 
   def invalid_settings_assignment?(node, module_name)
@@ -264,7 +275,7 @@ class BuildRoutes
         settings[key] = nil
       elsif value.is_a?(Prism::StringNode)
         string = value.unescaped
-        invalid.call if string.strip.empty? || string.b.match?(/[\x00-\x08\x0a-\x1f\x7f]/)
+        invalid.call if !string.valid_encoding? || string.strip.empty? || string.b.match?(/[\x00-\x08\x0a-\x1f\x7f]/)
         settings[key] = string
       else
         invalid.call

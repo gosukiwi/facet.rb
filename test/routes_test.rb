@@ -104,6 +104,24 @@ class RoutesTest < Minitest::Test
     end
   end
 
+  def test_rejects_settings_writes_in_module_control_flow_and_reopened_module
+    ["SETTINGS = {} if true", "SETTINGS = {}\n  if true\n    SETTINGS = {}\n  end",
+     "if true\n    self::SETTINGS ||= {}\n  end",
+     "end\nmodule RootRoute\n  SETTINGS = {}\n  SETTINGS = {}"].each do |source|
+      write("app/route.rb", "module RootRoute\n  #{source}\n  def self.get(_operations, _params); Response.text('ok'); end\nend\n")
+      output, status = build
+      refute status.success?, source
+      assert_includes output, "app/route.rb", source
+    end
+  end
+
+  def test_invalid_settings_string_encoding_reports_source
+    write("app/route.rb", 'module RootRoute' + "\n" + '  SETTINGS = {cache_control: "\\xFF"}' + "\nend\n")
+    output, status = build
+    refute status.success?
+    assert_includes output, "app/route.rb: invalid SETTINGS declaration"
+  end
+
   def test_unrelated_constant_assignments_are_not_route_settings
     write("app/route.rb", <<~RUBY)
       module RootRoute
@@ -114,6 +132,9 @@ class RoutesTest < Minitest::Test
         OTHER += 1
         Other::SETTINGS = {}
         ::Other::SETTINGS = {}
+        def self.other_method
+          self::SETTINGS ||= {}
+        end
         def self.get(_operations, _params); Response.text("ok"); end
       end
     RUBY
