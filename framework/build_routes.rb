@@ -1,5 +1,6 @@
 require "pathname"
 require_relative "build_views"
+require_relative "route_file"
 require_relative "migrate"
 require_relative "build_route_paths"
 require_relative "route_paths"
@@ -16,34 +17,39 @@ class BuildRoutes
     @view_paths = Dir.glob("**/{layout,page}.rbx", base: @app)
     @endpoints = Dir.glob("**/route.rb", base: @app)
     @pages = @view_paths.select { |path| File.basename(path) == "page.rbx" }
-    patterns = (@pages + @endpoints).to_h do |path|
-      parts = segments(File.dirname(path))
-      ["/" + parts.join("/"), parts.filter_map { |part| part[PARAMETER_SEGMENT, 1] }.uniq]
-    end
-    @route_paths = BuildRoutePaths.new(patterns)
-    @views = BuildViews.new(@root, @build, route_paths: @route_paths)
   end
 
   def run
+    declarations = @endpoints.to_h do |path|
+      source = File.join(@app, path)
+      [File.dirname(path), RouteFile.read(source, module_name(source))]
+    end
+    handler_paths = @endpoints.reject { |path| declarations.fetch(File.dirname(path)).methods.empty? }
+    patterns = (@pages + handler_paths).to_h do |path|
+      parts = segments(File.dirname(path))
+      ["/" + parts.join("/"), parts.filter_map { |part| part[PARAMETER_SEGMENT, 1] }.uniq]
+    end
+    route_paths = BuildRoutePaths.new(patterns)
     excluded = %w[build test node_modules].map { |name| File.join(@root, name) }
     excluded.concat([@build, @runtime].reject { |path| path == @root })
-    @route_paths.validate_ruby_sources(@root, excluded)
+    route_paths.validate_ruby_sources(@root, excluded)
+    view_builder = BuildViews.new(@root, @build, route_paths: route_paths)
     operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     migration = migration_entry(operations_build)
-    mailers = @views.compile_mailers
+    mailers = view_builder.compile_mailers
     views = @view_paths.to_h do |path|
       source = File.join(@app, path)
-      @views.compile(source)
+      view_builder.compile(source)
       [path, module_name(source)]
     end
     %w[not-found.rbx error.rbx].each do |path|
       source = File.join(@app, path)
       next unless File.file?(source)
 
-      @views.compile(source)
+      view_builder.compile(source)
       views[path] = module_name(source)
     end
-    @views.write_stylesheets
+    view_builder.write_stylesheets
     app = Pathname.new(@root).relative_path_from(Pathname.new(@build).realpath).to_s
     imports = mailers + ["#{app}/application"]
     imports.concat(views.keys.map { |path| "./views/app/#{path.delete_suffix('.rbx')}" })
@@ -58,14 +64,17 @@ class BuildRoutes
       layouts(directory).each do |layout|
         body << "content = #{views.fetch(layout)}.render(content)" if views.key?(layout)
       end
-      body << "return Response.html(content)"
+      body << response_return("Response.html(content)", settings_for(directory, declarations))
       register(routes, "GET", path, body)
     end
 
-    @endpoints.each do |path|
-      name, methods = endpoint_methods(File.join(@app, path))
-      _, params = match(File.dirname(path))
-      methods.each do |definition|
+    handler_paths.each do |path|
+      directory = File.dirname(path)
+      route_file = declarations.fetch(directory)
+      name = route_file.name
+      settings = settings_for(directory, declarations)
+      _, params = match(directory)
+      route_file.methods.each do |definition|
         method = definition.name
         args = method == :get ? "operations, form.merge(#{params})" : "operations, #{params}, form"
         usual_arity = method == :get ? 2 : 3
@@ -73,10 +82,10 @@ class BuildRoutes
         body = if parameters && parameters.requireds.length + parameters.optionals.length + parameters.posts.length > usual_arity
           [
             "request = report ? Request.new(accept, cookies, slot.session_config, report.id) : Request.new(accept, cookies, slot.session_config)",
-            "return request.commit_session(#{name}.#{method}(#{args}, request))"
+            response_return("request.commit_session(#{name}.#{method}(#{args}, request))", settings)
           ]
         else
-          ["return #{name}.#{method}(#{args})"]
+          [response_return("#{name}.#{method}(#{args})", settings)]
         end
         register(routes, method.to_s.upcase, path, body)
       end
@@ -156,7 +165,7 @@ class BuildRoutes
       end
     RUBY
     File.write(File.join(@build, "server.rb"), entry)
-    @views.browser_components
+    view_builder.browser_components
   end
 
   private
@@ -203,18 +212,22 @@ class BuildRoutes
     File.read(path)[/^module ([A-Z]\w*)$/, 1] || raise("expected a named module in #{path}")
   end
 
-  def endpoint_methods(path)
-    name = module_name(path)
-    parsed = Prism.parse_file(path)
-    raise "#{path}: #{parsed.errors.first.message}" unless parsed.success?
-
-    route = parsed.value.statements.body.grep(Prism::ModuleNode).find { |node| node.constant_path.slice == name }
-    methods = (route&.body&.body || []).grep(Prism::DefNode).filter_map do |definition|
-      definition if definition.receiver.is_a?(Prism::SelfNode) && %i[get post put patch delete].include?(definition.name)
+  def settings_for(directory, declarations)
+    result = {}
+    parts = segments(directory)
+    (0..parts.length).each do |length|
+      dir = length.zero? ? "." : File.join(*parts.take(length))
+      info = declarations[dir]
+      result.merge!(info.settings) if info && info.settings
     end
-    raise "#{path}: define self.get, self.post, self.put, self.patch, or self.delete in #{name}" if methods.empty?
+    result
+  end
 
-    [name, methods]
+  def response_return(expression, settings)
+    cache = settings["cache_control"]
+    return "return #{expression}" unless cache
+
+    "response = #{expression}; return response.cache_control.empty? ? Response.copy(response, cache_control: #{cache.dump}) : response"
   end
 
   def register(routes, method, path, body)

@@ -59,6 +59,24 @@ class RoutePathsTest < Minitest::Test
     assert_match %r{lib/helper.rb:1:.*params}, output
   end
 
+  def test_route_path_requires_a_page_or_handler_in_a_directory_with_settings
+    write("app/private/route.rb", <<~RUBY)
+      module PrivateRoute
+        SETTINGS = {cache_control: "no-store"}
+      end
+    RUBY
+    write("lib/link.rb", "Facet.path('/private')\n")
+    output, status = build
+    refute status.success?
+    assert_match %r{lib/link.rb:1: unknown route pattern "/private"}, output
+
+    page("app/private/page.rbx", "PrivatePage", "<p>Private</p>")
+    build!
+    status, _, _, _, _, cache_control = dispatch("GET", "/private")
+    assert_equal 200, status
+    assert_equal "no-store", cache_control
+  end
+
   def test_route_path_requires_literal_patterns_and_exact_parameter_names
     write("app/posts/[id]/route.rb", <<~RUBY)
       module PostRoute
