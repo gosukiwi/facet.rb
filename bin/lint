@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-exec bundle exec rubocop --force-exclusion "$@"
+exec bundle exec rubocop --force-exclusion -- "$@"
