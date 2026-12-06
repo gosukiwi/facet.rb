@@ -5,6 +5,7 @@
 | RBX | Ruby source with embedded markup. Facet compiles RBX expressions into Ruby that renders HTML. |
 | Page | A `page.rbx` view that supplies the GET response at its directory's route. |
 | Not-found view | The optional root `app/not-found.rbx` view rendered for app-wide HTML 404 responses. |
+| Error view | The optional standalone root `app/error.rbx` view rendered for unexpected HTML 500 responses. |
 | Layout | A `layout.rbx` view that wraps pages in its route subtree. |
 | Route handler | A GET, POST, PUT, PATCH, or DELETE method in a `route.rb` module. It returns a `Response`. |
 | Dynamic segment | A directory such as `[id]` that captures part of the URL in the route parameters. |

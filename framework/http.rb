@@ -35,6 +35,17 @@ module HTTP
     input.empty? ? nil : Response.text("Bad request", 400)
   end
 
+  def self.error_response(head, routes = Routes)
+    fallback = Response.text("Internal server error", 500)
+    return fallback if head.nil? || Request.new(head.headers.fetch("accept", "")).accepts_json?
+    return fallback unless routes.respond_to?(:error_view)
+
+    content = routes.error_view
+    content ? Response.html(content, 500) : fallback
+  rescue StandardError, ScriptError
+    fallback
+  end
+
   def self.dispatch(head, body, build, operations, dev_version, routes = Routes, report = nil)
     method = head.method
     path, query = head.target.split("?", 2)

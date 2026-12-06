@@ -23,10 +23,12 @@ class BuildRoutes
       @views.compile(source)
       [path, module_name(source)]
     end
-    not_found = File.join(@app, "not-found.rbx")
-    if File.file?(not_found)
-      @views.compile(not_found)
-      views["not-found.rbx"] = module_name(not_found)
+    %w[not-found.rbx error.rbx].each do |path|
+      source = File.join(@app, path)
+      next unless File.file?(source)
+
+      @views.compile(source)
+      views[path] = module_name(source)
     end
     @views.write_stylesheets
     endpoints = Dir.glob("**/route.rb", base: @app)
@@ -95,6 +97,8 @@ class BuildRoutes
     else
       route_lines << '    Response.text("Not found", 404)'
     end
+    route_lines.concat(["  end", "", "  def self.error_view"])
+    route_lines << (views.key?("error.rbx") ? "    #{views.fetch('error.rbx')}.render" : "    nil")
     route_lines.concat(["  end", "end", ""])
 
     executable = @dev_version ? '""' : "HTTP::Production.executable_path($PROGRAM_NAME)"

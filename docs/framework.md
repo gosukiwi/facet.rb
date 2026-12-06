@@ -70,6 +70,16 @@ When the view is configured, both representations include `Vary: Accept` so
 caches distinguish them. Explicit responses and missing assets keep their own
 behavior.
 
+## Error view
+
+An optional root `app/error.rbx` defines a named module with a zero-argument
+`self.render` that returns a complete HTML document. Facet renders it with
+status 500 when a request raises an unexpected exception, without applying any
+layout. Requests accepting JSON, apps without the view, and failures while
+rendering the view receive the plain-text `Internal server error` response.
+The original exception is reported as usual; it is not passed to the view.
+Explicit responses and HTTP protocol errors keep their own behavior.
+
 ## Application declaration
 
 Declare `Application = Facet::Application.new(...)` in `application.rb`. Supply

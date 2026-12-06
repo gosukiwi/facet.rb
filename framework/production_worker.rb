@@ -20,7 +20,7 @@ module HTTP
       @response = response
       @report&.response_ready
     rescue StandardError, ScriptError => error
-      @response = Response.text("Internal server error", 500)
+      @response = HTTP.error_response(@head)
       # Keep the reporter on the handler slot so it can wait without stalling the socket loop.
       @report&.complete(@response.code, error)
     end
