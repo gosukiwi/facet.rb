@@ -96,18 +96,17 @@ class RoutePathsTest < Minitest::Test
     assert_match(/Link requires a literal route pattern/, output)
   end
 
-  def test_malformed_absolute_link_helper_reports_validation_error
-    write("app/page.rbx", <<~RUBY)
+  def test_authored_dynamic_absolute_link_helper_builds_and_renders
+    write("app/page.rbx", <<~'RBX')
       module HomePage
-        def self.render(a, b)
-          ::HTML.link_open({**a})
+        def self.render(_operations, _params)
+          props = {"to" => "/"}
+          HTML::Fragment.new(::HTML.link_open({**props}) + "Home</a>")
         end
       end
-    RUBY
-    output, status = build
-    refute status.success?
-    assert_match(/Link requires a literal route pattern/, output)
-    refute_match(/NoMethodError/, output)
+    RBX
+    build!
+    assert_includes dispatch("GET", "/")[2], '<a href="/">Home</a>'
   end
 
   def test_link_rejects_href_overrides

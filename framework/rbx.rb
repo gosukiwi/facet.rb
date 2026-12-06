@@ -4,10 +4,12 @@ require "strscan"
 require_relative "browser_component"
 require_relative "html"
 require_relative "rbx_styles"
+require_relative "rbx/builtins"
 
 # RBX expressions begin at the start of a Ruby line, optionally after "return".
 # The rest of the file is ordinary Ruby. Tags may span several lines.
 class RBX
+  include Builtins
   VOID = %w[area base br col embed hr img input link meta param source track wbr].freeze
   RAW_TEXT = %w[script style].freeze
 
@@ -28,6 +30,8 @@ class RBX
     @client = client
     @javascript_import_map = javascript_import_map
     @mail = mail
+    @route_paths = route_paths unless client
+    @builtin_links = []
     output, roots = lower_markup
     parsed = Prism.parse(output)
     unless parsed.success?
@@ -35,7 +39,8 @@ class RBX
       raise "#{@path}:#{diagnostic.location.start_line}: #{diagnostic.message}"
     end
 
-    route_paths.validate(parsed.value, @path, rbx: true) if route_paths && !client
+    validate_builtin_links
+    route_paths.validate(parsed.value, @path) if route_paths && !client
     edits = Styles.new(@path, resolve_css).edits(parsed.value)
     edits.concat(import_edits(parsed.value, &resolve_import)) if resolve_import
     edits.concat(mail_render_edits(parsed.value)) if mail == :template
@@ -373,10 +378,8 @@ class RBX
     expect(/</)
     name = expect(/[A-Za-z][\w-]*/)
     component = name.match?(/\A[A-Z]/)
-    link = name == "Link"
-    link_line = line if link
-    link_padding = "\n" * (link_line - @markup_line) if link
-    @markup_line = link_line if link
+    builtin = builtin_handler(name)
+    builtin_context = prepare_builtin(name) if builtin
     script = !component && name.casecmp?("script")
     tag_line = line if script && !@client
     error("literal script is not allowed in mail views") if script && @mail == :template
@@ -394,14 +397,7 @@ class RBX
     end
 
     closed = expect(%r{\s*/?>}).end_with?("/>")
-    if name == "JavaScriptImportMap"
-      error("JavaScriptImportMap is not allowed in mail views") if @mail
-      error("JavaScriptImportMap requires a server view") if @client
-      error("JavaScriptImportMap must be self-closing with no props") unless closed && attributes.empty?
-      return "HTML::Fragment.new(#{@javascript_import_map.dump})"
-    end
-
-    return link_element(attributes, closed, link_line, link_padding, preserve_whitespace) if link
+    return send(builtin, attributes, closed, builtin_context, preserve_whitespace) if builtin
 
     if component
       error("components must be self-closing") unless closed
@@ -409,14 +405,6 @@ class RBX
         error("invalid component prop #{key}") unless key.match?(/\A[a-z_]\w*\z/)
         "#{key}: #{value}"
       end
-      if name == "Metadata"
-        error("Metadata requires a server view") if @client || @mail
-        entries = attributes.map { |key, value| "#{key.dump} => #{value}" }
-        return 'HTML::Fragment.new("")' if entries.empty?
-
-        return "HTML::Fragment.new(\"\", nil, {#{entries.join(', ')}})"
-      end
-
       render = "#{name}.render(#{args.join(', ')})"
       return render unless @mail
 
@@ -501,23 +489,6 @@ class RBX
     else
       "HTML::Fragment.new(#{pieces.join(' + ')})"
     end
-  end
-
-  def link_element(attributes, closed, link_line, link_padding, preserve_whitespace)
-    raise "#{@path}:#{link_line}: Link requires a server web view" if @client || @mail
-    raise "#{@path}:#{link_line}: Link must have children and a closing tag" if closed
-    raise "#{@path}:#{link_line}: Link requires to" unless attributes.any? { |key, _, _| key == "to" }
-    attributes.each { |key, _, _| raise "#{@path}:#{link_line}: Link owns href" if key.downcase == "href" }
-    error("js_adapter requires a client component HTML container") if attributes.any? { |key, _, _| key == "js_adapter" }
-
-    entries = attributes.map do |key, value, _literal|
-      value = "HTML.attribute(#{key.dump}, #{value})" unless %w[to params query].include?(key)
-      "#{key.dump} => #{value}"
-    end
-    pieces = ["::HTML.link_open({#{entries.join(', ')}})"]
-    pieces.concat(children("Link", preserve_whitespace))
-    pieces << "</a>".dump
-    "#{link_padding}HTML.fragment([#{pieces.join(', ')}], nil)"
   end
 
   def children(name, preserve_whitespace)

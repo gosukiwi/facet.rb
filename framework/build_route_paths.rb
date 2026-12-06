@@ -19,7 +19,7 @@ class BuildRoutePaths
     end
   end
 
-  def validate(program, path, rbx: false)
+  def validate(program, path)
     pending = [program]
     until pending.empty?
       node = pending.pop
@@ -27,10 +27,14 @@ class BuildRoutePaths
       next unless node.is_a?(Prism::CallNode)
       if node.name == :path && constant_receiver?(node.receiver, :Facet)
         check(node, path)
-      elsif rbx && node.name == :link_open && node.receiver.is_a?(Prism::ConstantPathNode) && node.receiver.parent.nil? && node.receiver.name == :HTML
-        check_link(node, path)
       end
     end
+  end
+
+  def validate_link(to, params, path, line)
+    fail_at = ->(message) { raise "#{path}:#{line}: #{message}" }
+    names = check_pattern(unwrap_expression(to), "Link", fail_at)
+    check_params(unwrap_expression(params), names, fail_at)
   end
 
   private
@@ -60,17 +64,6 @@ class BuildRoutePaths
       keywords[name] = entry.value
     end
     check_params(keywords["params"], names, fail_at)
-  end
-
-  def check_link(node, path)
-    fail_at = ->(message) { raise "#{path}:#{node.location.start_line}: #{message}" }
-    hash = node.arguments&.arguments&.first
-    entries = hash.is_a?(Prism::HashNode) ? hash.elements : []
-    props = entries.filter_map do |entry|
-      [entry.key.unescaped, entry.value] if entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::StringNode)
-    end.to_h
-    names = check_pattern(unwrap_expression(props["to"]), "Link", fail_at)
-    check_params(unwrap_expression(props["params"]), names, fail_at)
   end
 
   def check_pattern(pattern, caller_name, fail_at)

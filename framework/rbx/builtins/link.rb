@@ -1,0 +1,26 @@
+class RBX
+  module Builtins
+    module Link
+      private
+
+      def builtin_link(attributes, closed, context, preserve_whitespace)
+        link_line, link_padding = context
+        raise "#{@path}:#{link_line}: Link requires a server web view" if @client || @mail
+        raise "#{@path}:#{link_line}: Link must have children and a closing tag" if closed
+        raise "#{@path}:#{link_line}: Link requires to" unless attributes.any? { |key, _, _| key == "to" }
+        attributes.each { |key, _, _| raise "#{@path}:#{link_line}: Link owns href" if key.downcase == "href" }
+        error("js_adapter requires a client component HTML container") if attributes.any? { |key, _, _| key == "js_adapter" }
+        @builtin_links << [attributes, link_line]
+
+        entries = attributes.map do |key, value, _literal|
+          value = "HTML.attribute(#{key.dump}, #{value})" unless %w[to params query].include?(key)
+          "#{key.dump} => #{value}"
+        end
+        pieces = ["::HTML.link_open({#{entries.join(', ')}})"]
+        pieces.concat(children("Link", preserve_whitespace))
+        pieces << "</a>".dump
+        "#{link_padding}HTML.fragment([#{pieces.join(', ')}], nil)"
+      end
+    end
+  end
+end
