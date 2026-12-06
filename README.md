@@ -27,6 +27,20 @@ that use SQLite link it into the executable. See the
 [distribution guide](docs/distribution.md#develop-from-a-checkout) for the
 source-build override.
 
+## Create an app
+
+After installing the CLI and Spinel, create a starter app:
+
+```sh
+facet new my-app
+cd my-app
+```
+
+The name is optional: `facet new` prompts for it. Choose SQLite (the default)
+or PostgreSQL when prompted. Follow the generated `README.md` and
+`DATABASE.md` for setup. After cloning a starter app, run `facet start` from
+its root to link the installed runtime and enable its Git hooks.
+
 ## Work in an app
 
 The app declares the Facet runtime in `spin.toml` and commits its resolved dependencies in `spin.lock`. For a local package dependency, `facet runtime-path` prints the runtime directory supplied by the CLI. Run the following from the app directory:

@@ -1,0 +1,33 @@
+# SQLite setup
+
+From the app root, start the development server:
+
+```sh
+facet dev
+```
+
+The welcome page works before the schema is created. To use notes, stop the
+server, build and apply migrations, then start it again:
+
+```sh
+facet build && facet migrate
+facet dev
+```
+
+SQLite defaults to `development.sqlite3` in the working directory. Set
+`FACET_DATABASE` to use another path. For a container, build the image as
+described in the [README](README.md), then use the same volume for migrations
+and the server:
+
+```sh
+podman volume create {{APP_NAME}}-data
+podman run --rm --platform linux/amd64 -v {{APP_NAME}}-data:/data:U {{APP_NAME}} migrate
+podman run --rm -d --name {{APP_NAME}} --platform linux/amd64 \
+  -v {{APP_NAME}}-data:/data:U -p 127.0.0.1:3000:3000 \
+  -e FACET_ORIGIN=http://127.0.0.1:3000 {{APP_NAME}}
+podman stop --time 25 {{APP_NAME}}
+```
+
+The database persists in the volume. Podman's `:U` adjusts ownership for the
+container user; with Docker, omit `:U`. Stop the server before migrating an
+upgrade, then start it again with the same volume.

@@ -17,6 +17,22 @@ class StarterCLITest < Minitest::Test
       assert_equal '.githooks', Open3.capture2('git', 'config', '--local', 'core.hooksPath', chdir: app).first.strip
     end
   end
+  def test_starter_includes_deployment_and_database_guides
+    %w[SQLite PostgreSQL].each do |database|
+      Dir.mktmpdir do |parent|
+        output, status = Open3.capture2e(CLI, 'new', 'app', stdin_data: "#{database}\n", chdir: parent)
+        assert status.success?, output
+        app = File.join(parent, 'app')
+        %w[Dockerfile .dockerignore README.md DATABASE.md spin.lock].each do |path|
+          assert File.file?(File.join(app, path)), "missing #{path} for #{database}"
+        end
+        assert_includes File.read(File.join(app, 'README.md')), '(DATABASE.md)'
+        assert_includes File.read(File.join(app, 'DATABASE.md')), database
+        assert Open3.capture2('git', 'check-ignore', '-q', '.facet-dist/archive', chdir: app).last.success?
+      end
+    end
+  end
+
   def test_prompts_validate_and_cancel_without_creating_a_directory
     Dir.mktmpdir do |parent|
       output, status = Open3.capture2e(CLI, 'new', stdin_data: "Bad\nvalid-app\nbad\nPostgreSQL\n", chdir: parent)

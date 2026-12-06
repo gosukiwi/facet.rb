@@ -1,0 +1,43 @@
+# {{APP_NAME}}
+
+A Facet app with a notes example. Install the Facet CLI and a native C toolchain,
+plus [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29)
+with its WASI runtime. Put `spin` and `spinel` on your PATH.
+
+After cloning, run `facet start` from the app root to link the installed runtime
+and enable the read-only pre-push formatting and lint checks. The generator
+already does this for a new app. Follow the [database setup](DATABASE.md) to
+run the app and its migrations.
+
+Routes and server views live in `app/`, with the shared layout in
+`app/layout.rbx`. Operations hold application behavior, repositories own SQL,
+and `assets/global.css` holds global styles. Migrations are in `migrations/`.
+
+Run `facet test` to test the app, `facet lint` to check Ruby, and
+`facet format` to apply formatting. `facet format --check` reports formatting
+without changing files. Run `spin lock` after changing `spin.toml`.
+
+## Build and deploy
+
+Run `facet build` to produce `build/server` and `build/assets`. Build on the
+target OS and architecture, and deploy both together. For example, after
+configuring your database and running migrations:
+
+```sh
+FACET_ENV=production FACET_BIND=0.0.0.0 FACET_ORIGIN=http://127.0.0.1:3000 ./build/server
+```
+
+Set `FACET_ORIGIN` to the actual public origin in production. See the
+[database guide](DATABASE.md) for container commands. The Dockerfile builds an
+amd64 Linux image and defaults to the Facet {{FACET_VERSION}} release archive;
+that URL works once that release is published. For a local archive, put
+`facet-{{FACET_VERSION}}-x86_64-linux.tar.gz` and its `.sha256` file (containing
+only the 64-character SHA-256) in `.facet-dist/`, then build with:
+
+```sh
+podman build --platform linux/amd64 -t {{APP_NAME}} \
+  --build-arg FACET_ARCHIVE_URL=file:///source/.facet-dist/facet-{{FACET_VERSION}}-x86_64-linux.tar.gz .
+```
+
+The default release URL also expects the checksum beside the archive. The local
+archive directory is ignored by Git but included in the container build context.
