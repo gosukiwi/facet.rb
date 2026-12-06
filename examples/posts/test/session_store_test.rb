@@ -15,6 +15,16 @@ class SessionStoreTest < Minitest::Test
     @store = PostsSessionStore.new(@db)
   end
 
+  def test_delete_value_if_active_compares_and_preserves_other_values_and_expiry
+    notice = {"id" => "one", "path" => "/posts/1", "message" => "hello"}
+    @store.update_if_active("old", {"notice" => [true, notice]}, 50)
+    refute @store.delete_value_if_active("old", "notice", notice.merge("id" => "other"), 50)
+    refute @store.delete_value_if_active("old", "notice", notice, 100)
+    assert @store.delete_value_if_active("old", "notice", notice, 50)
+    refute @store.delete_value_if_active("old", "notice", notice, 50)
+    assert_equal({"data" => {"author_id" => 1}, "expires_at" => 100}, @store.load("old"))
+  end
+
   def test_migration_preserves_existing_sessions_and_updates_merge_without_revival
     assert_equal({"data" => {"author_id" => 1}, "expires_at" => 100}, @store.load("old"))
     @store.update_if_active("old", {"a" => [true, 1]}, 50)

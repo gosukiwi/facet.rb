@@ -468,7 +468,16 @@ returns a redirect. Reads leave the store unchanged. Expiry is fixed when
 Facet creates the session. A handler's own writes may persist even if the
 subsequent session save fails.
 
-The store implements four methods.
+For a single plain-text notice, call `request.session.set_flash_notice(path, message)`.
+The latest notice replaces any pending one. At the exact destination, wrap the
+successful render in `request.session.with_flash_notice(path) { |notice| ... }`.
+The block receives the message or nil. A successful render claims the notice;
+if another request claimed it first, Facet calls the block again with nil. A
+render that raises leaves the notice pending. Escape the message in the view.
+Other paths and sessions leave it untouched.
+
+The store implements four methods; stores used with flash notices also implement
+the fifth method below.
 
 - `load(digest)` returns nil or a hash with `"data"` (a hash) and
   `"expires_at"` (an integer timestamp).
@@ -479,6 +488,9 @@ The store implements four methods.
   is `[true, value]` to set a key or `[false, nil]` to delete it. Updates must
   merge independent changes and never recreate a revoked or expired record.
 - `delete(digest)` revokes the session.
+- `delete_value_if_active(digest, key, expected, now)` atomically removes the
+  key only if its value equals `expected` and the record is unexpired. Return
+  true when removed and false otherwise. Preserve other keys and expiry.
 
 Digests are SHA-256 hashes of opaque cookie tokens. Stores must be shared by
 all workers and survive restarts. The posts example stores session data as

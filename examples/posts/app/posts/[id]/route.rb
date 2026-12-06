@@ -4,8 +4,10 @@ module PostDetailRoute
     post = operations.posts.find_post(params.fetch("id"), author_id)
     return request.not_found.no_store if post.nil?
 
-    page = PostDetail.render(post, post.owned_by?(author_id), "", post.title, post.body)
-    Response.html(RootLayout.render(page)).no_store
+    request.session.with_flash_notice("/posts/#{params.fetch("id")}") do |notice|
+      page = PostDetail.render(post, post.owned_by?(author_id), "", post.title, post.body, notice)
+      Response.html(RootLayout.render(page)).no_store
+    end
   end
 
   def self.post(operations, params, form, request)
@@ -23,7 +25,7 @@ module PostDetailRoute
     post = operations.posts.find_post(id, author_id)
     return request.not_found.no_store if post.nil?
 
-    page = PostDetail.render(post, true, result.error, title, body)
+    page = PostDetail.render(post, true, result.error, title, body, nil)
     Response.html(RootLayout.render(page), result.status).no_store
   end
 end

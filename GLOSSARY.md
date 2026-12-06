@@ -28,6 +28,7 @@
 | Route test | An app test that makes HTTP requests to the compiled app. |
 | **Session** | Server-side state associated with a client across requests. |
 | **Session store** | The app-supplied backend that persists **Sessions**. |
+| Flash notice | A single session message shown once at its exact destination after a successful render. |
 | Browser session | An HTTP client with its own cookies in a route test. |
 | Migration | An app-owned, numbered SQL file. The compiled release includes its SQLite migrations and commits each version with its SQL. |
 

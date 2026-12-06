@@ -22,10 +22,63 @@ class SessionTest < Minitest::Test
       return unless record && record['expires_at'] > now
       changes.each { |key, change| change[0] ? record['data'][key] = change[1] : record['data'].delete(key) }
     end
+    def delete_value_if_active(digest, key, expected, now)
+      record = @records[digest]
+      return false unless record && record['expires_at'] > now && record['data'][key] == expected
+      record['data'].delete(key)
+      true
+    end
     def delete(digest)
       @writes += 1
       @records.delete(digest)
     end
+  end
+
+  def test_flash_is_claimed_once_after_successful_render
+    store = Store.new
+    config = Facet::SessionConfig.new(store, 60)
+    first = Request.new('', '', config)
+    first.session.set_flash_notice('/posts/1', 'Draft created.')
+    cookie = first.commit_session(Response.text('')).session_cookie.split(';').first
+    left = Request.new('', cookie, config).session
+    right = Request.new('', cookie, config).session
+    assert_nil left.with_flash_notice('/other') { |notice| notice }
+    assert_raises(RuntimeError) { left.with_flash_notice('/posts/1') { raise 'render failed' } }
+    assert_equal 'Draft created.', right.with_flash_notice('/posts/1') { |notice| notice }
+    assert_nil left.with_flash_notice('/posts/1') { |notice| notice }
+  end
+
+  def test_flash_replacement_and_same_request_consumption
+    store = Store.new
+    config = Facet::SessionConfig.new(store, 60)
+    first = Request.new('', '', config)
+    first.session.set_flash_notice('/one', 'same')
+    cookie = first.commit_session(Response.text('')).session_cookie.split(';').first
+    stale = Request.new('', cookie, config).session
+    assert_nil stale.with_flash_notice('/other') { |notice| notice }
+    current = Request.new('', cookie, config)
+    current.session.set_flash_notice('/one', 'same')
+    current.commit_session(Response.text(''))
+    assert_nil stale.with_flash_notice('/one') { |notice| notice }
+    assert_equal 'same', Request.new('', cookie, config).session.with_flash_notice('/one') { |notice| notice }
+
+    current = Request.new('', cookie, config)
+    current.session.set_flash_notice('/two', 'local')
+    assert_equal 'local', current.session.with_flash_notice('/two') { |notice| notice }
+    current.commit_session(Response.text(''))
+    assert_nil Request.new('', cookie, config).session.with_flash_notice('/two') { |notice| notice }
+  end
+
+  def test_flash_does_not_claim_an_expired_session
+    store = Store.new
+    config = Facet::SessionConfig.new(store, 60)
+    request = Request.new('', '', config)
+    request.session.set_flash_notice('/one', 'hello')
+    cookie = request.commit_session(Response.text('')).session_cookie.split(';').first
+    loaded = Request.new('', cookie, config).session
+    loaded.with_flash_notice('/other') { |notice| notice }
+    store.records.values.first['expires_at'] = Time.now.to_i - 1
+    assert_nil loaded.with_flash_notice('/one') { |notice| notice }
   end
 
   def test_lifetime_must_be_positive_integer_seconds

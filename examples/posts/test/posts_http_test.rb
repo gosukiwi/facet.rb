@@ -91,8 +91,12 @@ class PostsHTTPTest < Minitest::Test
       api_detail = "/api#{detail}"
       assert_includes get("/posts/mine", owner).body, attributes.fetch("title")
       refute_includes get("/posts/mine", other).body, attributes.fetch("title")
-      assert_includes get(detail, owner).body, attributes.fetch("body")
-      assert_equal "no-store", get(detail, owner).fetch("Cache-Control")
+      first_detail = get(detail, owner)
+      assert_includes first_detail.body, attributes.fetch("body")
+      assert_includes first_detail.body, "Draft created."
+      reloaded_detail = get(detail, owner)
+      refute_includes reloaded_detail.body, "Draft created."
+      assert_equal "no-store", reloaded_detail.fetch("Cache-Control")
       assert_equal "200", get(api_detail, owner).code
       ["", other].each do |visitor|
         missing = get("/posts/999999999999999999", visitor)

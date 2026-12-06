@@ -19,17 +19,35 @@ class PostsSessionStore
   end
 
   def update_if_active(digest, changes, now)
-    loop do
-      row = @db.execute("SELECT data, expires_at FROM sessions WHERE token_hash = $1 AND expires_at > $2", [digest, now]).first
-      return unless row
-      data = JSON.parse(row[0])
+    change_if_active(digest, now) do |data|
       changes.each { |key, (present, value)| present ? data[key] = value : data.delete(key) }
-      updated = @db.execute("UPDATE sessions SET data = $1 WHERE token_hash = $2 AND data = $3 AND expires_at = $4 AND expires_at > $5 RETURNING token_hash", [JSON.generate(data), digest, row[0], row[1], now]).first
-      return if updated
+      true
+    end
+    nil
+  end
+
+  def delete_value_if_active(digest, key, expected, now)
+    change_if_active(digest, now) do |data|
+      next false unless data.key?(key) && data[key] == expected
+      data.delete(key)
+      true
     end
   end
 
   def delete(digest)
     @db.execute("DELETE FROM sessions WHERE token_hash = $1", [digest])
+  end
+
+  private
+
+  def change_if_active(digest, now)
+    loop do
+      row = @db.execute("SELECT data, expires_at FROM sessions WHERE token_hash = $1 AND expires_at > $2", [digest, now]).first
+      return false unless row
+      data = JSON.parse(row[0])
+      return false unless yield(data)
+      updated = @db.execute("UPDATE sessions SET data = $1 WHERE token_hash = $2 AND data = $3 AND expires_at = $4 AND expires_at > $5 RETURNING token_hash", [JSON.generate(data), digest, row[0], row[1], now]).first
+      return true if updated
+    end
   end
 end
