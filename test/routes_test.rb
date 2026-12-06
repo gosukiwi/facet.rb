@@ -57,7 +57,7 @@ class RoutesTest < Minitest::Test
     page("app/page.rbx", "HomePage", "<p>Home</p>")
     write("app/child/route.rb", <<~RUBY)
       module ChildRoute
-        SETTINGS = {cache_control: "private"}
+        SETTINGS = {cache_control: "private"}.freeze
         def self.post(_request)
           Response.redirect("/")
         end
@@ -91,7 +91,7 @@ class RoutesTest < Minitest::Test
   end
 
   def test_invalid_route_settings_fail_build_with_source
-    ["some_method", "{unknown: \"x\"}", "{cache_control: 1}", "{cache_control: \" \"}",
+    ["some_method", "some_method.freeze", "{}.freeze(1)", "{}.freeze {}", "{}.freeze.freeze", "{unknown: \"x\"}", "{cache_control: 1}", "{cache_control: \" \"}",
      "{cache_control: \"bad\\nheader\"}", "{cache_control: \"a\", cache_control: \"b\"}",
      "{cache_control: \"a\"}\n  SETTINGS = {}", "{cache_control: \"#{1}\".upcase}"].each do |value|
       write("app/route.rb", "module RootRoute\n  SETTINGS = #{value}\nend\n")

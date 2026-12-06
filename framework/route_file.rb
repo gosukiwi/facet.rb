@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 require 'prism'
 
 # Build-time route handler discovery and SETTINGS validation.
@@ -104,6 +106,7 @@ class RouteFile
 
   def parse_settings(path, hash)
     invalid = -> { raise "#{path}: invalid SETTINGS declaration" }
+    hash = hash.receiver if freeze_call?(hash)
     invalid.call unless hash.is_a?(Prism::HashNode) && hash.opening_loc
     settings = {}
     hash.elements.each do |entry|
@@ -123,4 +126,9 @@ class RouteFile
     end
     settings
   end
+  def freeze_call?(node)
+    node.is_a?(Prism::CallNode) && node.name == :freeze && node.call_operator_loc&.slice == '.' &&
+      node.arguments.nil? && node.block.nil?
+  end
+
 end

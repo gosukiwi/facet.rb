@@ -22,9 +22,17 @@ class QualityCLITest < Minitest::Test
       output, status = run_facet(app, "lint", "example.rb", env: { "RUBOCOP_OPTS" => "--autocorrect-all" })
       refute status.success?, output
       assert_equal source, File.read(file)
+      output, status = run_facet(app, "format", "--check", "example.rb",
+                                 env: { "RUBOCOP_OPTS" => "--autocorrect-all" })
+      assert_equal 1, status.exitstatus, output
+      assert_includes output, "Layout/TrailingWhitespace"
+      refute_includes output, "Lint/DuplicateHashKey"
+      assert_equal source, File.read(file)
       output, status = run_facet(app, "format", "example.rb")
       assert status.success?, output
       assert_equal "{ a: 1, a: 2 }\n", File.read(file)
+      output, status = run_facet(app, "format", "--check", "example.rb")
+      assert status.success?, output
       output, status = run_facet(app, "lint", "example.rb")
       refute status.success?, output
       assert_includes output, "Lint/DuplicateHashKey"

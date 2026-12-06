@@ -1,8 +1,11 @@
+# frozen_string_literal: true
+
 module Facet
+  # Dispatches commands issued through the Facet executable.
   module CLI
     USAGE = <<~USAGE
       Usage: facet migrate [database] | facet build | facet dev [port] | facet test [path] | facet runtime-path
-             facet lint [paths...] | facet format [paths...]
+             facet lint [paths...] | facet format [--check] [paths...]
              facet jobs install | facet cache install
              facet js pin PACKAGE VERSION --path PATH
              facet js update PACKAGE
@@ -15,16 +18,8 @@ module Facet
         require_relative 'migrate'
         Migrate.run(Dir.pwd, args)
       in [command, *paths] if %w[lint format].include?(command)
-        if File.exist?('.rubocop') && !File.directory?('.rubocop')
-          abort 'Remove .rubocop; configure rules in .rubocop.yml. Facet lint and format use fixed modes.'
-        end
-        abort 'Paths must not start with -; use ./ for such paths' if paths.any? { |path| path.start_with?('-') }
-
-        ENV.delete('RUBOCOP_OPTS')
-        require 'rubocop'
-        options = ['--force-exclusion']
-        options.concat(['--only', 'Layout', '--autocorrect']) if command == 'format'
-        exit RuboCop::CLI.new.run([*options, '--', *paths])
+        check = command == 'format' && paths.first == '--check'
+        quality(paths.drop(check ? 1 : 0), layout: command == 'format', correct: command == 'format' && !check)
       in ['build']
         require_relative 'build'
         Build.new(Dir.pwd).run
@@ -68,6 +63,21 @@ module Facet
     rescue StandardError => e
       abort e.message
     end
+    def self.quality(paths, layout:, correct:)
+      if File.exist?('.rubocop') && !File.directory?('.rubocop')
+        abort 'Remove .rubocop; configure rules in .rubocop.yml. Facet lint and format use fixed modes.'
+      end
+      abort 'Paths must not start with -; use ./ for such paths' if paths.any? { |path| path.start_with?('-') }
+
+      ENV.delete('RUBOCOP_OPTS')
+      require 'rubocop'
+      options = ['--force-exclusion']
+      options.concat(['--only', 'Layout']) if layout
+      options << '--autocorrect' if correct
+      exit RuboCop::CLI.new.run([*options, '--', *paths])
+    end
+    private_class_method :quality
+
   end
 end
 
