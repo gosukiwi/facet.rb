@@ -72,7 +72,7 @@ module Facet
       return yield(nil) if @changes.key?(FLASH_NOTICE_KEY) || @regenerated || @destroyed
       return yield(nil) unless notice.is_a?(Hash) && notice["path"] == path
 
-      result = yield(notice["message"])
+      result = yield(notice["message"].dup)
       if @config.store.delete_value_if_active(@digest, FLASH_NOTICE_KEY, notice, Time.now.to_i)
         @data.delete(FLASH_NOTICE_KEY) if @data[FLASH_NOTICE_KEY] == notice
         result

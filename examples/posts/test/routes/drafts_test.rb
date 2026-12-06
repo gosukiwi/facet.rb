@@ -11,7 +11,6 @@ test "a draft is visible to its author" do
   other.post("/login", form: {"email" => "author@example.org", "password" => "correct horse"})
   prior = author.post("/posts", form: {"title" => "Earlier", "body" => "Earlier body"}, accept: :json)
   prior_location = prior.json.fetch("location")
-  author.get(prior_location)
   draft = author.post("/posts", form: {"title" => "Private draft", "body" => "Draft body"}, accept: :json)
   assert_equal 200, draft.status
   location = draft.json.fetch("location")
@@ -31,7 +30,6 @@ test "a draft is visible to its author" do
   assert_equal 200, detail.status
   assert_includes detail.body, "Draft body"
   assert_equal 404, guest.get(location).status
-
 end
 
 test "enhanced draft validation returns every field error" do

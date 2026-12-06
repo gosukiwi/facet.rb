@@ -9,7 +9,8 @@ class SessionTest < Minitest::Test
       @writes = 0
     end
     def load(digest)
-      @records[digest]
+      record = @records[digest]
+      record && Marshal.load(Marshal.dump(record))
     end
     def replace(old_digest, new_digest, data, expires_at)
       @writes += 1
@@ -46,6 +47,17 @@ class SessionTest < Minitest::Test
     assert_raises(RuntimeError) { left.with_flash_notice('/posts/1') { raise 'render failed' } }
     assert_equal 'Draft created.', right.with_flash_notice('/posts/1') { |notice| notice }
     assert_nil left.with_flash_notice('/posts/1') { |notice| notice }
+  end
+
+  def test_mutating_rendered_notice_does_not_change_the_claim_snapshot
+    store = Store.new
+    config = Facet::SessionConfig.new(store, 60)
+    first = Request.new('', '', config)
+    first.session.set_flash_notice('/one', ' hello ')
+    cookie = first.commit_session(Response.text('')).session_cookie.split(';').first
+    session = Request.new('', cookie, config).session
+    assert_equal 'hello', session.with_flash_notice('/one') { |notice| notice&.strip! }
+    assert_nil Request.new('', cookie, config).session.with_flash_notice('/one') { |notice| notice }
   end
 
   def test_flash_replacement_and_same_request_consumption
