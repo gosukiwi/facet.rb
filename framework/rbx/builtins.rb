@@ -9,9 +9,9 @@ class RBX
     include JavaScriptImportMap
 
     REGISTRY = {
-      "Link" => :builtin_link,
-      "Metadata" => :builtin_metadata,
-      "JavaScriptImportMap" => :builtin_javascript_import_map
+      "Link" => [:builtin_link, :prepare_link],
+      "Metadata" => [:builtin_metadata, nil],
+      "JavaScriptImportMap" => [:builtin_javascript_import_map, nil]
     }.freeze
     private_constant :REGISTRY
 
@@ -27,7 +27,7 @@ class RBX
       unless @builtin_marker_prefix
         index = 0
         begin
-          @builtin_marker_prefix = "__facet_rbx_link_#{index}_"
+          @builtin_marker_prefix = "\0facet_rbx_link_#{index}_"
           index += 1
         end while @source.include?(@builtin_marker_prefix)
       end

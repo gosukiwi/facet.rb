@@ -380,7 +380,7 @@ class RBX
     name = expect(/[A-Za-z][\w-]*/)
     component = name.match?(/\A[A-Z]/)
     builtin = builtin_handler(name)
-    builtin_context = [line, "\n" * (line - @markup_line)] if builtin
+    builtin_context = send(builtin.last) if builtin && builtin.last
     script = !component && name.casecmp?("script")
     tag_line = line if script && !@client
     error("literal script is not allowed in mail views") if script && @mail == :template
@@ -398,7 +398,7 @@ class RBX
     end
 
     closed = expect(%r{\s*/?>}).end_with?("/>")
-    return send(builtin, attributes, closed, builtin_context, preserve_whitespace) if builtin
+    return send(builtin.first, attributes, closed, builtin_context, preserve_whitespace) if builtin
 
     if component
       error("components must be self-closing") unless closed

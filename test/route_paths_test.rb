@@ -70,6 +70,28 @@ class RoutePathsTest < Minitest::Test
     assert_includes dispatch("GET", "/")[2], '<a href="/posts/6/4">Post</a>'
   end
 
+  def test_consecutive_multiline_links_preserve_ruby_source_lines
+    write("app/page.rbx", <<~'RBX')
+      module HomePage
+        def self.render(_operations, _params)
+          <main>
+            <Link
+              title={__LINE__} to="/">
+              <span>{__LINE__}</span>
+            </Link>
+            <Link
+              title={__LINE__} to="/">
+              {__LINE__}
+            </Link>
+            <p>{__LINE__}</p>
+          </main>
+        end
+      end
+    RBX
+    build!
+    assert_includes dispatch("GET", "/")[2], '<main><a href="/" title="5"><span>6</span></a><a href="/" title="9">10</a><p>12</p></main>'
+  end
+
   def test_link_requires_literal_params_hash
     page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
     page("app/page.rbx", "HomePage", '<Link to="/posts/[id]" params={values}>Post</Link>')

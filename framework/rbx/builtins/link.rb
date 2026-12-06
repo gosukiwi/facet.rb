@@ -3,6 +3,13 @@ class RBX
     module Link
       private
 
+      def prepare_link
+        opening_line = line
+        padding = "\n" * (opening_line - @markup_line)
+        @markup_line = opening_line
+        [opening_line, padding]
+      end
+
       def builtin_link(attributes, closed, context, preserve_whitespace)
         link_line, link_padding = context
         raise "#{@path}:#{link_line}: Link requires a server web view" if @client || @mail
@@ -10,7 +17,6 @@ class RBX
         raise "#{@path}:#{link_line}: Link requires to" unless attributes.any? { |key, _, _| key == "to" }
         attributes.each { |key, _, _| raise "#{@path}:#{link_line}: Link owns href" if key.downcase == "href" }
         error("js_adapter requires a client component HTML container") if attributes.any? { |key, _, _| key == "js_adapter" }
-        @markup_line = link_line
         marker = builtin_link_marker(link_line)
 
         entries = attributes.map do |key, value, _literal|
