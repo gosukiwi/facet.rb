@@ -17,7 +17,9 @@ class PostsHTTPTest < Minitest::Test
   include PostsHTTPServer
   include PostsHTTPMail
   include PostsHTTPBrowser
+end
 
+class PostsHTTPAccountsTest < PostsHTTPTest
   def test_production_requires_an_explicit_bind_address
     skip 'Build the posts app first' unless File.executable?(SERVER)
     TCPServer.open('127.0.0.1', 0) do |reserved|
@@ -73,7 +75,9 @@ class PostsHTTPTest < Minitest::Test
       stop_server(verify: false)
     end
   end
+end
 
+class PostsHTTPDraftTest < PostsHTTPTest
   def test_native_draft_workflow_and_public_read_boundaries
     skip 'Build the posts app first' unless File.executable?(SERVER)
     with_database do |database|
@@ -178,7 +182,9 @@ class PostsHTTPTest < Minitest::Test
       stop_server(verify: false)
     end
   end
+end
 
+class PostsHTTPMetadataTest < PostsHTTPTest
   def test_published_post_metadata_and_private_response_defaults
     skip 'Build the posts app first' unless File.executable?(SERVER)
     with_database do |database|
@@ -221,7 +227,9 @@ class PostsHTTPTest < Minitest::Test
       stop_server(verify: false)
     end
   end
+end
 
+class PostsHTTPCommandTest < PostsHTTPTest
   def test_sql_commands_report_missing_database
     skip 'Build the posts app first' unless File.executable?(SERVER)
     env = { 'FACET_DATABASE' => nil, 'FACET_ENV_FILE' => nil }
@@ -249,7 +257,9 @@ class PostsHTTPTest < Minitest::Test
       assert_equal [], JSON.parse(output)
     end
   end
+end
 
+class PostsHTTPWelcomeTest < PostsHTTPTest
   def test_signup_queues_one_welcome_preview_for_the_author_in_the_selected_database
     skip 'Build the posts app first' unless File.executable?(SERVER)
     with_database do |configured_database|
@@ -329,7 +339,9 @@ class PostsHTTPTest < Minitest::Test
       stop_server(verify: false)
     end
   end
+end
 
+class PostsHTTPBrowserValidationTest < PostsHTTPTest
   def test_browser_validation_preserves_values_and_focuses_invalid_field
     skip 'Set FACET_BROWSER to run browser checks' unless ENV['FACET_BROWSER']
     skip 'Build the posts app first' unless File.executable?(SERVER)
@@ -411,7 +423,9 @@ class PostsHTTPTest < Minitest::Test
       stop_server(verify: false)
     end
   end
+end
 
+class PostsHTTPBrowserNavigationTest < PostsHTTPTest
   def test_browser_enhanced_draft_submission_navigates_to_created_post
     skip 'Set FACET_BROWSER to run browser checks' unless ENV['FACET_BROWSER']
     skip 'Build the posts app first' unless File.executable?(SERVER)
