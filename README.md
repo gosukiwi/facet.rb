@@ -123,12 +123,14 @@ migration and its version record commit together. After repairing a failed
 migration, rebuild and run the command again.
 
 Apps with SQLite migrations supply a `database:` callable taking `build, args` to
-open a configured Spinel SQLite connection. Serving and migration use this factory. The posts example accepts a database path argument or
-`FACET_DATABASE` and defaults to `build/app.sqlite3` for local development.
+open a configured Spinel SQLite connection. Serving and migration use this
+factory. The posts example requires `FACET_DATABASE` for both; see its
+[local setup](examples/posts/README.md#run-locally).
 
 For PostgreSQL, run `facet migrate` from the source app directory with a
-`postgresql://` or `postgres://` database URL. A same-named file under
-`migrations/postgresql/` supplies PostgreSQL-specific SQL.
+`postgresql://` or `postgres://` URL in `FACET_DATABASE` or as an explicit
+command argument. Use `FACET_DATABASE` consistently with the posts app. A
+same-named file under `migrations/postgresql/` supplies PostgreSQL-specific SQL.
 
 Open connections with `Facet::Postgres.open(url)` (require `facet/postgres`) or
 `Facet::SQLite.open(path)` (require `facet/sqlite`). Repositories can share
