@@ -16,16 +16,13 @@ class BuildTest < Minitest::Test
         greetings = { path = "../greetings" }
       TOML
       write(root, "facet runtime/spin.toml", "[package]\nname = \"facet\"\n")
-      write(root, "facet runtime/facet/application.rb", File.read(File.expand_path("../framework/facet/application.rb", __dir__)))
-      write(root, "facet runtime/facet/environment.rb", File.read(File.expand_path("../framework/facet/environment.rb", __dir__)))
+      %w[facet/application.rb facet/environment.rb request.rb form_data.rb session.rb http_request.rb].each do |source|
+        write(root, "facet runtime/#{source}", File.read(File.expand_path("../framework/#{source}", __dir__)))
+      end
       write(root, "facet runtime/facet.rb", <<~RUBY)
         require_relative "facet/application"
-
-        module Request
-          def self.path_segments(_path)
-            []
-          end
-        end
+        require_relative "request"
+        require_relative "http_request"
 
         module Response
           def self.text(message)
