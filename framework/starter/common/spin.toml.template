@@ -1,0 +1,5 @@
+[package]
+name = "{{APP_NAME}}"
+
+[dependencies]
+facet = { path = ".facet/runtime" }
