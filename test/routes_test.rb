@@ -50,8 +50,9 @@ class RoutesTest < Minitest::Test
       end
     RBX
     layout("app/layout.rbx", "RootLayout", "main")
-    write("app/page.rbx", <<~RBX)
-      module HomePage
+    layout("app/nested/layout.rbx", "NestedLayout", "article")
+    write("app/nested/page.rbx", <<~RBX)
+      module NestedPage
         def self.render(_operations, _params)
           nil
         end
@@ -69,7 +70,7 @@ class RoutesTest < Minitest::Test
     assert_equal [404, "text/html; charset=utf-8", "<!doctype html>\n<main><p>Recovery</p></main>"], opted.take(3)
     assert_equal "no-store", opted.last
     assert_equal [404, "text/plain; charset=utf-8", "Not found"], dispatch("GET", "/opt", accept: "application/json").take(3)
-    ["/missing", "/"].each do |path|
+    ["/missing", "/nested"].each do |path|
       assert_equal [404, "text/html; charset=utf-8", "<!doctype html>\n<main><p>Recovery</p></main>"], dispatch("GET", path).take(3)
       assert_equal [404, "text/plain; charset=utf-8", "Not found"], dispatch("GET", path, accept: "application/json").take(3)
     end
@@ -98,6 +99,8 @@ class RoutesTest < Minitest::Test
       end
     RUBY
     build!
+    explicit_json = dispatch("GET", "/explicit", accept: "application/json")
+    assert_equal [404, "application/json", JSON.generate({"error" => "Not found"})], explicit_json.take(3)
     ["/missing", "/opt"].each do |path|
       ["text/html", "application/json"].each do |accept|
         headers = dispatch("GET", path, accept: accept, serialize: true)

@@ -99,6 +99,7 @@ class PostsHTTPTest < Minitest::Test
         hidden = get(detail, visitor)
         assert_equal "404", hidden.code
         assert_equal missing.body, hidden.body
+        assert_includes missing.body, "Page not found"
         assert_equal "no-store", hidden.fetch("Cache-Control")
         assert_equal "no-store", missing.fetch("Cache-Control")
         assert_equal "404", get(api_detail, visitor).code
@@ -107,6 +108,7 @@ class PostsHTTPTest < Minitest::Test
           missing_post = post("/posts/999999999999999999", {"action" => action}, visitor)
           assert_equal "404", hidden_post.code
           assert_equal missing_post.body, hidden_post.body
+          assert_includes missing_post.body, "Page not found"
           assert_equal "no-store", hidden_post.fetch("Cache-Control")
           assert_equal "no-store", missing_post.fetch("Cache-Control")
           assert_equal "404", post(api_detail, {"action" => action}, visitor).code
