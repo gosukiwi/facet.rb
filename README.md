@@ -119,6 +119,25 @@ A nonempty body uses the same form rules. All write requests require the
 configured Origin. The request also exposes cookies, content negotiation, and
 sessions.
 
+Dynamic segments can be constrained using literal regular expressions in route settings:
+
+```ruby
+module PostRoute
+  SETTINGS = {constraints: {id: /[1-9][0-9]{0,17}/}}
+end
+```
+
+Each expression must match the entire decoded segment. Captured parameters remain
+strings. Constraints apply to pages and handlers in the directory and its descendants;
+each parameter name inherits independently. Set a name to `nil` to clear its rule,
+or set `constraints: nil` to clear all rules. A failed constraint tries the next
+route and returns the usual 404 if none match. Keys must be unique parameter-name
+symbols, and values must be literal regular expressions or `nil`. Constraints do not
+support whole-expression recursion (`\g<0>` or `\g'0'`) or the `/e`, `/s`, and
+`/n` encoding modifiers; request segments use UTF-8. These recursion tokens are
+reserved even inside character classes or extended-mode comments. Named recursion
+is supported.
+
 Declare route-wide policies in a named route module with a literal `SETTINGS`
 hash, even when that module has no handlers:
 

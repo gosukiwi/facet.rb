@@ -32,8 +32,8 @@ class BuildRoutes
     mailers = builder.compile_mailers
     views, metadata = compile_views(builder)
     builder.write_stylesheets
-    routes = BuildRouteTable.new(views, metadata, declarations).build(@pages, handlers)
-    write_entry(views, mailers, routes)
+    table = BuildRouteTable.new(views, metadata, declarations)
+    write_entry(views, mailers, table, handlers)
     builder.browser_components
   end
 
@@ -91,8 +91,9 @@ class BuildRoutes
     imports.concat(@endpoints.map { |path| "#{app}/app/#{path.delete_suffix('.rb')}" })
   end
 
-  def write_entry(views, mailers, routes)
-    dispatch = BuildRouteDispatch.new(routes, views).source
+  def write_entry(views, mailers, table, handlers)
+    routes = table.build(@pages, handlers)
+    dispatch = BuildRouteDispatch.new(routes, views, table.constraints).source
     source = BuildServerEntry.new(@root, @runtime, @dev_version).source(imports(views, mailers), dispatch)
     File.write(File.join(@build, 'server.rb'), source)
   end
