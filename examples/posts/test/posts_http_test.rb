@@ -299,10 +299,34 @@ class PostsHTTPTest < Minitest::Test
       JS
       assert_equal [["true", "Use at most 120 characters for the title."], ["true", "Enter a body."]], errors
 
-      driver.fill_in(driver.elements('[name="title"]').first, "Browser draft title")
-      driver.fill_in(driver.elements('[name="body"]').first, "Browser draft body")
-      assert browser_wait(driver, %q{document.querySelector('[aria-label="Body character count"]').textContent.startsWith("18 ")}), "Form did not mount"
-      driver.evaluate(%q{document.querySelector('form[action="/posts"] button[type="submit"]').click()})
+      stop_server
+    ensure
+      driver&.close
+      stop_server(verify: false)
+    end
+  end
+
+  def test_browser_enhanced_draft_submission_navigates_to_created_post
+    skip "Set FACET_BROWSER to run browser checks" unless ENV["FACET_BROWSER"]
+    skip "Build the posts app first" unless File.executable?(SERVER)
+    with_database do |database|
+      @database = database
+      migrate_database
+      start_server(loopback: true)
+      driver = Facet::TestWebDriver.new(File.dirname(database)).start
+      driver.navigate("#{@origin}/signup")
+      driver.fill_in(driver.elements('[name="email"]').first, "browser-success@example.org")
+      driver.fill_in(driver.elements('[name="password"]').first, "correct horse")
+      driver.evaluate('document.querySelector("form button").click()')
+      assert browser_wait(driver, 'location.pathname === "/account"'), "Signup did not complete"
+
+      title = "Browser draft title"
+      body = "Browser draft body"
+      driver.navigate("#{@origin}/posts/mine")
+      driver.fill_in(driver.elements('[name="title"]').first, title)
+      driver.fill_in(driver.elements('[name="body"]').first, body)
+      assert browser_wait(driver, %q{document.querySelector('[aria-label="Body character count"]').textContent.startsWith(arguments[0] + " ")}, body.length), "Form did not mount"
+      driver.evaluate(%q{setTimeout(() => document.querySelector('form[action="/posts"] button[type="submit"]').click(), 0)})
       path = nil
       Timeout.timeout(10) do
         loop do
@@ -312,10 +336,10 @@ class PostsHTTPTest < Minitest::Test
         end
       end
       assert_match %r{\A/posts/[1-9][0-9]*\z}, path
-      assert_equal ["Browser draft title", "Browser draft body"], driver.evaluate(<<~JS)
-        return [document.querySelector('h1').textContent, document.querySelector('h1').parentElement.textContent.includes('Browser draft body') ? 'Browser draft body' : null];
-      JS
-      stop_server
+      assert_equal title, driver.evaluate("return document.querySelector('article h1').textContent")
+      assert_includes driver.evaluate("return document.querySelector('article').textContent"), body
+      requests = stop_server
+      assert requests.any? { |event| event["method"] == "POST" && event["route"] == "/posts" && event["status"] == 200 }, "Expected an enhanced POST /posts response"
     ensure
       driver&.close
       stop_server(verify: false)
@@ -449,6 +473,7 @@ class PostsHTTPTest < Minitest::Test
     refute_empty requests
     assert requests.all? { |event| event["status"].is_a?(Integer) && (100..599).cover?(event["status"]) }
     refute_match(/log-secret|example\.org|correct(?: |\+)horse|password=|session=|postgres(?:ql)?:\/\//i, logs)
+    requests
   ensure
     server&.close
   end
