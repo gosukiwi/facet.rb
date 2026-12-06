@@ -15,7 +15,7 @@ class PostsHTTPTest < Minitest::Test
 
   APP = File.expand_path('..', __dir__)
   SERVER = File.join(APP, 'build/server')
-  MAIL_FROM = 'posts@example.org'
+  MAIL_FROM = 'posts@example.org'.freeze
 
   def test_production_requires_an_explicit_bind_address
     skip 'Build the posts app first' unless File.executable?(SERVER)
