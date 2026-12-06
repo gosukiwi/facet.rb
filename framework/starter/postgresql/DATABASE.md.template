@@ -16,7 +16,7 @@ facet dev
 
 Stop the development server with Ctrl-C. Keep credentials out of Git. For a
 production database, use a trusted TLS connection and provide `FACET_DATABASE`
-to the app. PostgreSQL defaults to TLS `verify-full`; configure `sslrootcert`
+to the app. PostgreSQL defaults to TLS `verify-full`. Configure `sslrootcert`
 when needed.
 
 To run the app image, first build it as described in the [README](README.md).
@@ -25,7 +25,7 @@ starting the image. The container reaches the example database on their shared
 network using its container name:
 
 ```sh
-podman run --rm -d --name {{APP_NAME}} --network {{APP_NAME}}-net \
+podman run --rm -d --name {{APP_NAME}} --platform linux/amd64 --network {{APP_NAME}}-net \
   -p 127.0.0.1:3000:3000 -e FACET_ORIGIN=http://127.0.0.1:3000 \
   -e 'FACET_DATABASE=postgresql://postgres:localtest@{{APP_NAME}}-pg:5432/facet_app?sslmode=disable' {{APP_NAME}}
 podman stop --time 25 {{APP_NAME}}

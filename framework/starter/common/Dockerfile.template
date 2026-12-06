@@ -13,7 +13,7 @@ RUN set -eu; \
     curl -fsSL "${FACET_ARCHIVE_URL}.sha256" -o /tmp/facet.sha256; \
     expected=$(cat /tmp/facet.sha256); \
     actual=$(sha256sum /tmp/facet.tar.gz | cut -d ' ' -f 1); \
-    [ "${#expected}" -eq 64 ] && [ "$expected" = "$actual" ]; \
+    if [ "$expected" != "$actual" ]; then echo "Facet archive checksum mismatch" >&2; exit 1; fi; \
     mkdir -p /opt/facet; tar -xzf /tmp/facet.tar.gz --strip-components=1 -C /opt/facet; \
     curl -fsSL --retry 3 https://github.com/matz/spinel/releases/download/2026.11.29/spinel-2026.11.29.tar.xz -o /tmp/spinel.tar.xz; \
     printf '%s  %s\n' f596b6ffeac0dc0bca79830288774e0faa8102af7b8bb9723055ecb3c0647f8f /tmp/spinel.tar.xz | sha256sum --check; \

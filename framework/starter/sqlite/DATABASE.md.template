@@ -29,5 +29,5 @@ podman stop --time 25 {{APP_NAME}}
 ```
 
 The database persists in the volume. Podman's `:U` adjusts ownership for the
-container user; with Docker, omit `:U`. Stop the server before migrating an
+container user. With Docker, omit `:U`. Stop the server before migrating an
 upgrade, then start it again with the same volume.

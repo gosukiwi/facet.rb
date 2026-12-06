@@ -29,8 +29,8 @@ FACET_ENV=production FACET_BIND=0.0.0.0 FACET_ORIGIN=http://127.0.0.1:3000 ./bui
 
 Set `FACET_ORIGIN` to the actual public origin in production. See the
 [database guide](DATABASE.md) for container commands. The Dockerfile builds an
-amd64 Linux image and defaults to the Facet {{FACET_VERSION}} release archive;
-that URL works once that release is published. For a local archive, put
+amd64 Linux image and defaults to the Facet {{FACET_VERSION}} release archive.
+That URL works once that release is published. For a local archive, put
 `facet-{{FACET_VERSION}}-x86_64-linux.tar.gz` and its `.sha256` file (containing
 only the 64-character SHA-256) in `.facet-dist/`, then build with:
 
