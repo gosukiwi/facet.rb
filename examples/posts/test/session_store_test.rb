@@ -173,11 +173,11 @@ class SessionStoreTest < Minitest::Test
     assert_equal old, @store.load('old')
     assert_equal target, @store.load('target')
   end
+
   private
 
   def create_session_table(database)
     database.execute('CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, ' \
                      'data TEXT NOT NULL, expires_at INTEGER NOT NULL)')
   end
-
 end

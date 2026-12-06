@@ -4,7 +4,7 @@ require_relative '../models/post.shared'
 
 # Persists and retrieves posts.
 class PostsRepository
-  COLUMNS = 'id, title, body, author_id, published'.freeze
+  COLUMNS = 'id, title, body, author_id, published'
 
   def initialize(database)
     @db = database
