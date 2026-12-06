@@ -31,10 +31,11 @@ module HTML
 
   # RBX child values retain script provenance even when composed before mail rendering.
   class Child
-    attr_reader :value
+    attr_reader :markup, :script_location
 
     def initialize(value)
-      @value = value
+      @markup = +""
+      @script_location = HTML.append_child(@markup, value)
     end
   end
 
@@ -42,8 +43,8 @@ module HTML
     markup = +""
     parts.each do |part|
       if part.is_a?(Child)
-        location = append_child(markup, part.value)
-        script_location ||= location
+        markup << part.markup
+        script_location ||= part.script_location
       else
         markup << part
       end

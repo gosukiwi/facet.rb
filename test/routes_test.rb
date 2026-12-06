@@ -184,6 +184,12 @@ class RoutesTest < Minitest::Test
           BOOT
         end
       end
+      module SharedOrder
+        def self.render
+          parts = ["first"]
+          <div>{parts}{(parts << "second"; nil)}</div>
+        end
+      end
     RBX
     write("mailers/welcome.rbx", <<~RBX)
       require_relative "../shared/script.rbx"
@@ -202,13 +208,13 @@ class RoutesTest < Minitest::Test
       require_relative "../shared/script.rbx"
       module HomePage
         def self.render(_operations, _params)
-          <div><Script /><SharedScript /></div>
+          <div><Script /><SharedScript /><SharedOrder /></div>
         end
       end
     RBX
     build!
     _, _, html = dispatch("GET", "/")
-    assert_equal "<!doctype html>\n<div><p>Component</p><script>boot()</script></div>", html
+    assert_equal "<!doctype html>\n<div><p>Component</p><script>boot()</script><div>first</div></div>", html
     program = 'require "facet"; load ARGV.first; begin; WelcomeMail.render; rescue => e; puts e.message; end; puts SharedScript.render.markup'
     output, status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK, "-e", program, File.join(@root, "build/views/mailers/welcome.rb"))
     assert status.success?, output
