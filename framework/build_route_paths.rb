@@ -19,13 +19,17 @@ class BuildRoutePaths
     end
   end
 
-  def validate(program, path)
+  def validate(program, path, links: {})
     pending = [program]
     until pending.empty?
       node = pending.pop
       pending.concat(node.compact_child_nodes)
       next unless node.is_a?(Prism::CallNode)
-      if node.name == :path && constant_receiver?(node.receiver, :Facet)
+      if (link = links[node.location.start_offset])
+        hash = node.arguments.arguments.first
+        props = hash.elements.to_h { |entry| [entry.key.unescaped, entry.value] }
+        validate_link(props["to"], props["params"], path, link)
+      elsif node.name == :path && constant_receiver?(node.receiver, :Facet)
         check(node, path)
       end
     end

@@ -31,7 +31,8 @@ class RBX
     @javascript_import_map = javascript_import_map
     @mail = mail
     @route_paths = route_paths unless client
-    @builtin_links = []
+    @builtin_links = {}
+    @builtin_link_locations = {}
     output, roots = lower_markup
     parsed = Prism.parse(output)
     unless parsed.success?
@@ -39,8 +40,7 @@ class RBX
       raise "#{@path}:#{diagnostic.location.start_line}: #{diagnostic.message}"
     end
 
-    validate_builtin_links
-    route_paths.validate(parsed.value, @path) if route_paths && !client
+    @route_paths.validate(parsed.value, @path, links: @builtin_link_locations) if @route_paths
     edits = Styles.new(@path, resolve_css).edits(parsed.value)
     edits.concat(import_edits(parsed.value, &resolve_import)) if resolve_import
     edits.concat(mail_render_edits(parsed.value)) if mail == :template
@@ -84,6 +84,7 @@ class RBX
           output << prefix
           roots[output.bytesize] = @input.check(/<[A-Za-z][\w-]*/)
           markup = element
+          markup = strip_builtin_markers(markup, output.bytesize) if @route_paths
           output << markup
           output << "\n" * (line - start_line - markup.count("\n"))
           tail = @input.scan(/[ \t]*(?:#[^\n]*)?(?:\n|\z)/)
@@ -379,7 +380,7 @@ class RBX
     name = expect(/[A-Za-z][\w-]*/)
     component = name.match?(/\A[A-Z]/)
     builtin = builtin_handler(name)
-    builtin_context = prepare_builtin(name) if builtin
+    builtin_context = [line, "\n" * (line - @markup_line)] if builtin
     script = !component && name.casecmp?("script")
     tag_line = line if script && !@client
     error("literal script is not allowed in mail views") if script && @mail == :template

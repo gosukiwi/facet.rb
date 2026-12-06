@@ -10,13 +10,16 @@ class RBX
         raise "#{@path}:#{link_line}: Link requires to" unless attributes.any? { |key, _, _| key == "to" }
         attributes.each { |key, _, _| raise "#{@path}:#{link_line}: Link owns href" if key.downcase == "href" }
         error("js_adapter requires a client component HTML container") if attributes.any? { |key, _, _| key == "js_adapter" }
-        @builtin_links << [attributes, link_line]
+        @markup_line = link_line
+        marker = builtin_link_marker(link_line)
 
         entries = attributes.map do |key, value, _literal|
           value = "HTML.attribute(#{key.dump}, #{value})" unless %w[to params query].include?(key)
           "#{key.dump} => #{value}"
         end
-        pieces = ["::HTML.link_open({#{entries.join(', ')}})"]
+        opening = "::HTML.link_open({#{entries.join(', ')}})"
+        opening = "#{marker}#{opening}" if marker
+        pieces = [opening]
         pieces.concat(children("Link", preserve_whitespace))
         pieces << "</a>".dump
         "#{link_padding}HTML.fragment([#{pieces.join(', ')}], nil)"

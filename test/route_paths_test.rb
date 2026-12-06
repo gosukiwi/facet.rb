@@ -53,6 +53,23 @@ class RoutePathsTest < Minitest::Test
     assert_includes dispatch("GET", "/")[2], '<a href="/posts/42" class="post">Post</a>'
   end
 
+  def test_link_params_use_render_method_scope
+    page("app/posts/[id]/[part]/page.rbx", "PostPage", "<p>Post</p>")
+    write("app/page.rbx", <<~'RBX')
+      module HomePage
+        def self.render(_operations, _params)
+          link(12)
+        end
+
+        def self.link(rate)
+          <Link to="/posts/[id]/[part]" params={{id: rate /2, part: rate /3}}>Post</Link>
+        end
+      end
+    RBX
+    build!
+    assert_includes dispatch("GET", "/")[2], '<a href="/posts/6/4">Post</a>'
+  end
+
   def test_link_requires_literal_params_hash
     page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
     page("app/page.rbx", "HomePage", '<Link to="/posts/[id]" params={values}>Post</Link>')

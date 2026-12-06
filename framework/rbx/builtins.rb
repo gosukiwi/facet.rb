@@ -21,23 +21,32 @@ class RBX
       REGISTRY[name]
     end
 
-    def prepare_builtin(name)
-      return unless name == "Link"
-
-      opening_line = line
-      padding = "\n" * (opening_line - @markup_line)
-      @markup_line = opening_line
-      [opening_line, padding]
-    end
-
-    def validate_builtin_links
+    def builtin_link_marker(opening_line)
       return unless @route_paths
 
-      @builtin_links.each do |attributes, opening_line|
-        values = attributes.to_h { |key, value, _| [key, value] }
-        parse_value = ->(value) { value && Prism.parse(value).value.statements.body.first }
-        @route_paths.validate_link(parse_value.call(values["to"]), parse_value.call(values["params"]), @path, opening_line)
+      unless @builtin_marker_prefix
+        index = 0
+        begin
+          @builtin_marker_prefix = "__facet_rbx_link_#{index}_"
+          index += 1
+        end while @source.include?(@builtin_marker_prefix)
       end
+      marker = "#{@builtin_marker_prefix}#{@builtin_links.length}__"
+      @builtin_links[marker] = opening_line
+      marker
+    end
+
+    def strip_builtin_markers(markup, root_offset)
+      return markup unless @builtin_marker_prefix && markup.include?(@builtin_marker_prefix)
+
+      removed = 0
+      pattern = /#{Regexp.escape(@builtin_marker_prefix)}[0-9]+__/n
+      stripped = markup.b.gsub(pattern) do |marker|
+        @builtin_link_locations[root_offset + Regexp.last_match.begin(0) - removed] = @builtin_links.fetch(marker)
+        removed += marker.bytesize
+        ""
+      end
+      stripped.force_encoding(markup.encoding)
     end
   end
 end
