@@ -5,7 +5,11 @@ module PostsHTTPBrowser
   private
 
   def browser_wait(driver, condition, *args)
-    driver.evaluate(<<~JS, *args, async: true)
+    driver.evaluate(browser_wait_script(condition), *args, async: true)
+  end
+
+  def browser_wait_script(condition)
+    <<~JS
       const args = arguments;
       const done = args[args.length - 1];
       const deadline = Date.now() + 5000;

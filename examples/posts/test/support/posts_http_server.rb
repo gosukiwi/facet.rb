@@ -40,22 +40,28 @@ module PostsHTTPServer
     return unless server
 
     @server = nil
-    begin
-      Process.kill('TERM', server.pid)
-    rescue Errno::ESRCH
-      # A failed startup can exit before cleanup signals the server.
-    end
+    terminate_server(server)
     logs = server.read
     return unless verify && @production_server
 
+    verify_server_logs(logs)
+  ensure
+    server&.close
+  end
+
+  def terminate_server(server)
+    Process.kill('TERM', server.pid)
+  rescue Errno::ESRCH
+    # A failed startup can exit before cleanup signals the server.
+  end
+
+  def verify_server_logs(logs)
     refute_empty logs
     requests = logs.lines.map { |line| JSON.parse(line) }.select { |event| event['event'] == 'request' }
     refute_empty requests
     assert(requests.all? { |event| event['status'].is_a?(Integer) && (100..599).cover?(event['status']) })
     refute_match(%r{log-secret|example\.org|correct(?: |\+)horse|password=|session=|postgres(?:ql)?://}i, logs)
     requests
-  ensure
-    server&.close
   end
 
   def get(path, cookie = '', accept: '')
