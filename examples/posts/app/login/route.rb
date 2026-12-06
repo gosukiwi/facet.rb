@@ -1,4 +1,4 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 # Authenticates authors and starts sessions.
 module LoginRoute
