@@ -512,7 +512,8 @@ over HTTP.
 
 ## Rate limits
 
-Require `facet/rate_limit` and configure `rate_limit_store:` on the application.
+Run `facet schema install rate-limits`, then build and migrate the app. Require
+`facet/rate_limit/sql` and configure `rate_limit_store:` on the application.
 Facet calls the factory once per HTTP handler slot with the same services object
 used for that slot's operations. Background workers build operations without
 building a rate limit store.
@@ -520,7 +521,7 @@ building a rate limit store.
 ```ruby
 Application = Facet::Application.new(
   operations: ->(services) { AppOperations.new(services.database) },
-  rate_limit_store: ->(services) { RateLimitStore.new(services.database) }
+  rate_limit_store: ->(services) { Facet::RateLimit::SQLStore.new(services.database) }
 )
 
 # In a route module with SETTINGS = { middleware: { throttle: :post } }
@@ -541,7 +542,8 @@ for a denied request. A denial returns plain HTTP 429 with `Retry-After` and
 
 ## Sessions
 
-An application opts into sessions with a `session:` callable returning a
+Run `facet schema install sessions`, then build and migrate the app. Require
+`facet/session/sql`. An application opts into sessions with a `session:` callable returning a
 `Facet::SessionConfig` with a durable store and a positive integer lifetime in
 seconds. Facet calls it once for each handler slot, passing the same services
 object used to build that slot’s operations. Workers build only operations.
@@ -550,7 +552,7 @@ object used to build that slot’s operations. Workers build only operations.
 Application = Facet::Application.new(
   database: ->(_build, _args) { AppDatabase.open },
   operations: ->(services) { AppOperations.new(services.database) },
-  session: ->(services) { Facet::SessionConfig.new(SessionStore.new(services.database), 14 * 24 * 60 * 60) }
+  session: ->(services) { Facet::SessionConfig.new(Facet::Session::SQLStore.new(services.database), 14 * 24 * 60 * 60) }
 )
 ```
 

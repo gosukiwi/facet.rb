@@ -11,7 +11,7 @@ resolved Facet package. The command chooses the next migration version and is
 safe to run again.
 
 ```sh
-facet jobs install
+facet schema install jobs
 ```
 
 Build and migrate before starting the server or worker. For SQLite, run

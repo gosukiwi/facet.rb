@@ -172,7 +172,7 @@ export POSTS_MAIL_PREVIEW_DIR="$PWD/tmp/welcome-mail"
 
 Create an account. Open the resulting `.eml` file in a mail client to view the
 plain-text and HTML versions. The posts migrations already include the jobs table for SQLite and
-PostgreSQL. Other Facet apps can add that table with `facet jobs install`.
+PostgreSQL. Other Facet apps can add that table with `facet schema install jobs`.
 
 For relay delivery, set `POSTS_MAIL_MODE=smtp`, keep `POSTS_MAIL_FROM`,
 and provide the SMTP settings in the worker environment. The web process needs

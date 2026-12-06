@@ -6,12 +6,16 @@ require_relative 'build'
 require_relative 'migrate'
 
 module Facet
-  # Adds the framework’s cache or job schema to an app’s migrations.
+  # Adds a framework schema to an app’s migrations.
   class SchemaInstall
     SCHEMAS = {
-      jobs: { name: 'background_jobs', label: 'Background jobs', path: 'jobs',
+      sessions: { name: 'sessions', label: 'Sessions', path: 'session', command: 'sessions',
+                  next: 'Next: facet build, facet migrate' },
+      rate_limits: { name: 'rate_limits', label: 'Rate limits', path: 'rate_limit', command: 'rate-limits',
+                     next: 'Next: facet build, facet migrate' },
+      jobs: { name: 'background_jobs', label: 'Background jobs', path: 'jobs', command: 'jobs',
               next: 'Next: facet build, facet migrate, ./build/server worker' },
-      cache: { name: 'facet_cache', label: 'Cache', path: 'cache', next: 'Next: facet build, facet migrate' }
+      cache: { name: 'facet_cache', label: 'Cache', path: 'cache', command: 'cache', next: 'Next: facet build, facet migrate' }
     }.freeze
 
     def initialize(app, schema)
@@ -66,7 +70,7 @@ module Facet
       return if bases.size <= 1 && overrides.size <= 1 && matching_override?(bases.first, overrides.first)
 
       raise "Conflicting #{@schema[:label].downcase} migrations; reconcile migrations and " \
-            "migrations/postgresql before running facet #{@schema[:path]} install"
+            "migrations/postgresql before running facet schema install #{@schema[:command]}"
     end
 
     def matching_override?(base, override)

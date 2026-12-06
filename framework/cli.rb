@@ -6,7 +6,7 @@ module Facet
     USAGE = <<~USAGE
       Usage: facet migrate [database] | facet build | facet dev [port] | facet test [path] | facet runtime-path
              facet lint [paths...] | facet format [--check] [paths...]
-             facet jobs install | facet cache install
+             facet schema install NAME (sessions | rate-limits | jobs | cache)
              facet js pin PACKAGE VERSION --path PATH
              facet js update PACKAGE
              facet js unpin PACKAGE
@@ -15,7 +15,7 @@ module Facet
     COMMANDS = {
       'migrate' => [:migrate, 0..1], 'build' => [:build, 0..0], 'test' => [:test, 0..1], 'dev' => [:dev, 0..1],
       'runtime-path' => [:runtime_path, 0..0], '--help' => [:help, 0..0], '-h' => [:help, 0..0],
-      'jobs' => [:install_jobs, 1..1], 'cache' => [:install_cache, 1..1], 'js' => [:javascript, 2..4],
+      'schema' => [:install_schema, 2..2], 'js' => [:javascript, 2..4],
       'lint' => [:lint, 0..], 'format' => [:format, 0..]
     }.freeze
     private_constant :COMMANDS
@@ -64,17 +64,11 @@ module Facet
       puts USAGE
     end
 
-    def self.install_jobs(action)
-      install(action, :jobs)
-    end
-
-    def self.install_cache(action)
-      install(action, :cache)
-    end
-
-    def self.install(action, schema)
+    def self.install_schema(action, name)
       abort USAGE unless action == 'install'
 
+      schemas = { 'sessions' => :sessions, 'rate-limits' => :rate_limits, 'jobs' => :jobs, 'cache' => :cache }
+      schema = schemas.fetch(name) { abort "Unknown schema #{name.inspect}; choose sessions, rate-limits, jobs, or cache" }
       require_relative 'schema_install'
       SchemaInstall.new(Dir.pwd, schema).run
     end
@@ -120,7 +114,7 @@ module Facet
       options << '--autocorrect' if correct
       exit RuboCop::CLI.new.run([*options, '--', *paths])
     end
-    private_class_method :migrate, :build, :test, :dev, :runtime_path, :help, :install_jobs, :install_cache, :install,
+    private_class_method :migrate, :build, :test, :dev, :runtime_path, :help, :install_schema,
                          :javascript, :javascript_pins, :lint, :format, :quality
   end
 end

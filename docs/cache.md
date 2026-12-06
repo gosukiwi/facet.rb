@@ -55,7 +55,7 @@ SQLite or PostgreSQL database. Install its SQLite migration and PostgreSQL
 override from the app directory:
 
 ```sh
-facet cache install
+facet schema install cache
 ```
 
 The command chooses the next migration version and generates
