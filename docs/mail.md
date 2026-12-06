@@ -93,7 +93,7 @@ and at-rules such as `@media` are rejected with a source location. Facet inserts
 the string into the `style` attribute with normal RBX escaping and does not
 emit a stylesheet asset. The same import also works in a shared server component
 rendered by both web pages and mail. Literal `<style>` elements remain available.
-These files do not apply a CSS cascade or automatically inline styles.
+Apply each export explicitly to a `style` attribute.
 
 In `operations/send_welcome.rb`:
 

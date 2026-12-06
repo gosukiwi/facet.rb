@@ -371,10 +371,10 @@ class RBX
   def element(preserve_whitespace = false)
     expect(/</)
     name = expect(/[A-Za-z][\w-]*/)
-    script = name.downcase == "script"
+    script = name == "script"
     tag_line = line if @mail && script
     error("literal script is not allowed in mail views") if script && @mail == :template
-    component = name.match?(/\A[A-Z]/) && !script
+    component = name.match?(/\A[A-Z]/)
     tag_line = line if @mail && component
     attributes = []
     until @input.check(%r{\s*/?>})
@@ -406,7 +406,7 @@ class RBX
       return render unless @mail
 
       diagnostic = "#{@path}:#{tag_line}: client component <#{name}> is not allowed in mail views"
-      return "(if #{name}.respond_to?(:facet_client_component?) && ::Fiber[:facet_mail_render] then raise #{diagnostic.dump} else #{render} end)"
+      return "(if #{name}.respond_to?(:facet_client_component?) && ::Fiber[:facet_mail_render] then raise #{diagnostic.dump} else HTML.mail_child(#{render}) end)"
     end
 
     adapter = attributes.find { |key, _, _| key == "js_adapter" }
@@ -467,7 +467,7 @@ class RBX
     pieces = opening
     unless VOID.include?(name)
       unless closed
-        if RAW_TEXT.include?(name.downcase)
+        if RAW_TEXT.include?(name)
           expect(%r{(.*?)</#{Regexp.escape(name)}\s*>}m)
           pieces << @input[1].dump
         else
@@ -477,21 +477,23 @@ class RBX
       pieces << ("</" + name + ">").dump
     end
 
-    fragment = "HTML::Fragment.new(#{pieces.join(' + ')})"
-    if script && @mail == :dependency
-      diagnostic = "#{@path}:#{tag_line}: literal script is not allowed in mail views"
-      return "(if ::Fiber[:facet_mail_render] then raise #{diagnostic.dump} else #{fragment} end)"
+    if @mail == :dependency
+      diagnostic = "#{@path}:#{tag_line}: literal script is not allowed in mail views" if script
+      "HTML.fragment([#{pieces.join(', ')}], #{diagnostic ? diagnostic.dump : 'nil'})"
+    else
+      "HTML::Fragment.new(#{pieces.join(' + ')})"
     end
-    fragment
   end
 
   def children(name, preserve_whitespace)
     pieces = []
     until @input.scan(%r{</#{Regexp.escape(name)}\s*>})
       if @input.check(/<[A-Za-z]/)
-        pieces << "HTML.child(#{element(preserve_whitespace)})"
+        child = element(preserve_whitespace)
+        pieces << (@mail == :dependency ? "HTML::Child.new(#{child})" : "HTML.child(#{child})")
       elsif @input.check(/\{/)
-        pieces << "HTML.child(#{expression})"
+        child = expression
+        pieces << (@mail == :dependency ? "HTML::Child.new(#{child})" : "HTML.child(#{child})")
       elsif (literal = @input.scan(/[^<{]+/))
         text = preserve_whitespace ? literal : literal.gsub(/\s+/, " ")
         if preserve_whitespace || !text.strip.empty? || !literal.include?("\n")
