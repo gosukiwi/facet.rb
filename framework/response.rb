@@ -1,11 +1,12 @@
 require "json"
 
 class Response
-  attr_reader :code, :type, :body, :location, :set_cookie, :cache_control, :session_cookie
+  attr_reader :code, :type, :body, :location, :set_cookie, :cache_control, :session_cookie, :vary_accept
 
   EMPTY_HEADER = "".freeze
 
-  def initialize(code, type, body, location = "", set_cookie = "", cache_control = "", session_cookie = "")
+  def initialize(code, type, body, location = "", set_cookie = "", cache_control = "", session_cookie = "", vary_accept = false)
+    @vary_accept = vary_accept
     @code = code
     @type = header_value("Content-Type", type)
     @body = body
@@ -16,15 +17,19 @@ class Response
   end
 
   def with_cookie(cookie)
-    Response.new(@code, @type, @body, @location, cookie, @cache_control, @session_cookie)
+    Response.new(@code, @type, @body, @location, cookie, @cache_control, @session_cookie, @vary_accept)
   end
 
   def with_session_cookie(cookie)
-    Response.new(@code, @type, @body, @location, @set_cookie, @cache_control, cookie)
+    Response.new(@code, @type, @body, @location, @set_cookie, @cache_control, cookie, @vary_accept)
   end
 
   def no_store
-    Response.new(@code, @type, @body, @location, @set_cookie, "no-store", @session_cookie)
+    Response.new(@code, @type, @body, @location, @set_cookie, "no-store", @session_cookie, @vary_accept)
+  end
+
+  def with_vary_accept
+    Response.new(@code, @type, @body, @location, @set_cookie, @cache_control, @session_cookie, true)
   end
 
   def self.html(fragment, code = 200)

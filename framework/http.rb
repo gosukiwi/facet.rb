@@ -101,7 +101,7 @@ module HTTP
 
     script = "<script>setInterval(async()=>{try{const r=await fetch('/__facet/version',{cache:'no-store'});if(r.ok && await r.text()!=='#{version}') location.reload()}catch{}},500)</script>"
     # The HTML parser handles trailing scripts in the document body.
-    Response.new(response.code, response.type, response.body + script, response.location, response.set_cookie, response.cache_control, response.session_cookie)
+    Response.new(response.code, response.type, response.body + script, response.location, response.set_cookie, response.cache_control, response.session_cookie, response.vary_accept)
   end
 
   def self.asset(build, name)
@@ -150,6 +150,7 @@ module HTTP
     append_cookie(head, response.set_cookie, secure_cookies)
     append_cookie(head, response.session_cookie, secure_cookies)
     head << "Cache-Control: ".b << response.cache_control.b << "\r\n" unless response.cache_control.empty?
+    head << "Vary: Accept\r\n" if response.vary_accept
     head << "\r\n"
   end
 

@@ -88,10 +88,10 @@ class BuildRoutes
     end
     route_lines.concat(['    not_found(accept)', "  end", "", "  def self.not_found(accept)"])
     if views.key?("not-found.rbx")
-      route_lines << '    return Response.text("Not found", 404) if Request.new(accept).accepts_json?'
+      route_lines << '    return Response.text("Not found", 404).with_vary_accept if Request.new(accept).accepts_json?'
       route_lines << "    content = #{views.fetch('not-found.rbx')}.render"
       route_lines << "    content = #{views.fetch('layout.rbx')}.render(content)" if views.key?("layout.rbx")
-      route_lines << "    Response.html(content, 404)"
+      route_lines << "    Response.html(content, 404).with_vary_accept"
     else
       route_lines << '    Response.text("Not found", 404)'
     end

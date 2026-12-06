@@ -66,7 +66,9 @@ An optional root `app/not-found.rbx` defines a named module with a zero-argument
 404 for unmatched routes and pages that return nil. A handler can return
 `request.not_found` and chain response methods such as `.no_store`. Requests
 accepting JSON and apps without the view receive the plain-text `Not found` 404.
-Explicit responses and missing assets keep their own behavior.
+When the view is configured, both representations include `Vary: Accept` so
+caches distinguish them. Explicit responses and missing assets keep their own
+behavior.
 
 ## Application declaration
 

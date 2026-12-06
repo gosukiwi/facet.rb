@@ -15,6 +15,12 @@ class RoutesTest < Minitest::Test
       def self.run(_build, _port, operations, _dev_version = nil)
         method, path, form, accept = JSON.parse(ENV.fetch("ROUTE_REQUEST"))
         response = Routes.dispatch(method, path, form, operations, accept)
+        if ENV["SERIALIZE_RESPONSE"]
+          response = response.with_cookie("theme=dark").with_session_cookie("session=abc").no_store
+          response = HTTP.with_live_reload(response, "dev")
+          puts JSON.generate(HTTP.response_head(response, false))
+          return
+        end
         puts JSON.generate([response.code, response.type, response.body, response.location, response.session_cookie, response.cache_control])
       end
     end
@@ -67,6 +73,44 @@ class RoutesTest < Minitest::Test
       assert_equal [404, "text/html; charset=utf-8", "<!doctype html>\n<main><p>Recovery</p></main>"], dispatch("GET", path).take(3)
       assert_equal [404, "text/plain; charset=utf-8", "Not found"], dispatch("GET", path, accept: "application/json").take(3)
     end
+  end
+
+  def test_negotiated_not_found_serializes_vary_for_both_representations
+    write("app/not-found.rbx", <<~RBX)
+      module MissingView
+        def self.render
+          <p>Recovery</p>
+        end
+      end
+    RBX
+    write("app/opt/route.rb", <<~RUBY)
+      module OptRoute
+        def self.get(_operations, _params, request)
+          request.not_found.no_store
+        end
+      end
+    RUBY
+    write("app/explicit/route.rb", <<~RUBY)
+      module ExplicitRoute
+        def self.get(_operations, _params)
+          Response.json({"error" => "Not found"}, 404)
+        end
+      end
+    RUBY
+    build!
+    ["/missing", "/opt"].each do |path|
+      ["text/html", "application/json"].each do |accept|
+        headers = dispatch("GET", path, accept: accept, serialize: true)
+        assert_includes headers, "Vary: Accept\r\n"
+        assert_includes headers, "Cache-Control: no-store\r\n"
+        assert_includes headers, "Set-Cookie: theme=dark\r\n"
+        assert_includes headers, "Set-Cookie: session=abc\r\n"
+      end
+    end
+    refute_includes dispatch("GET", "/explicit", serialize: true), "Vary:"
+    File.unlink(File.join(@root, "app/not-found.rbx"))
+    build!
+    refute_includes dispatch("GET", "/missing", serialize: true), "Vary:"
   end
 
   def test_layout_embeds_the_recorded_import_map_before_the_module_script
@@ -637,8 +681,9 @@ class RoutesTest < Minitest::Test
     assert status.success?, output
   end
 
-  def dispatch(method, path, form = {}, root: @root, accept: "")
+  def dispatch(method, path, form = {}, root: @root, accept: "", serialize: false)
     env = {"ROUTE_REQUEST" => JSON.generate([method, path, form, accept])}
+    env["SERIALIZE_RESPONSE"] = "1" if serialize
     output, status = Open3.capture2e(env, RbConfig.ruby, "-I", FRAMEWORK, "-e", DISPATCH, File.join(root, "build", "server.rb"))
     assert status.success?, output
     JSON.parse(output)
