@@ -22,7 +22,7 @@ module Facet
     def self.prefix(path)
       base = current
       return path if base == '/'
-      return base if path == '/'
+      return base.dup if path == '/'
 
       "#{base}#{path}"
     end

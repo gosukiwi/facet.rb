@@ -178,7 +178,7 @@ requested version or range, its exact resolution, the jsDelivr URL, and the
 module's SHA-384 integrity hash.
 
 Place `<JavaScriptImportMap />` in the layout's `<head>` before loading
-`/assets/facet.js` or any other module scripts. In a JavaScript adapter, load
+`Facet.asset_path("facet.js")` or any other module scripts. In a JavaScript adapter, load
 the package by name with `import("markdown-it")`. The browser fetches the module
 when the import runs. Builds and tests read the recorded pins. Only `pin` and
 `update` contact jsDelivr from the CLI.

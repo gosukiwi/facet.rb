@@ -20,6 +20,34 @@ class RoutePathsTest < Minitest::Test
     ENV.delete("FACET_BASE_PATH")
   end
 
+  def test_load_time_urls_use_the_configured_mount
+    page("app/items/[id]/page.rbx", "ItemPage", "<p>Item</p>")
+    write("app/route.rb", <<~'RUBY')
+      module RootRoute
+        ITEM = Facet.path("/items/[id]", params: {id: 7})
+        CSS = Facet.asset_path("global.css")
+        def self.get(_request)
+          Response.text("#{ITEM} #{CSS}")
+        end
+      end
+    RUBY
+    build!
+    ENV["FACET_BASE_PATH"] = "/my-app"
+    assert_equal "/my-app/items/7 /my-app/assets/global.css", dispatch("GET", "/my-app")[2]
+  ensure
+    ENV.delete("FACET_BASE_PATH")
+  end
+
+  def test_mounted_root_path_is_an_independent_mutable_string
+    Facet::BasePath.configure("/my-app")
+    path = Facet.path("/")
+    path << "/changed"
+    assert_equal "/my-app/changed", path
+    assert_equal "/my-app", Facet.path("/")
+  ensure
+    Facet::BasePath.configure("/")
+  end
+
   def test_posts_search_results_include_mounted_public_paths
     page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
     write("app/api/search/route.rb", File.read(File.expand_path("../examples/posts/app/api/search/route.rb", __dir__)))

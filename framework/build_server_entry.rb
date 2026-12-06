@@ -6,6 +6,7 @@ class BuildServerEntry
     require "facet"
     require "facet/environment"
     Facet::Environment.load_file
+    Facet::BasePath.configure unless ["migrate", "worker", "jobs"].include?(ARGV.first)
 
     module Facet
       EXECUTABLE = %<executable>s
@@ -16,7 +17,6 @@ class BuildServerEntry
 
   STARTUP = <<~'RUBY'
 
-    Facet::BasePath.configure
     if ENV["FACET_ENV"] == "production"
       %<release_required>s
       if ENV["FACET_WORKER"] == "1"
