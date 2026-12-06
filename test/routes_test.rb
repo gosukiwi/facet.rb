@@ -133,6 +133,46 @@ class RoutesTest < Minitest::Test
     assert_equal 404, dispatch("GET", "/ab").first
   end
 
+  def test_constraint_custom_delimiter_backtracking_and_named_recursion
+    write("app/choices/route.rb", <<~'RUBY')
+      module ChoicesRoute
+        SETTINGS = {constraints: {id: %r?a|ab?io}}
+      end
+    RUBY
+    page("app/choices/[id]/fixed/page.rbx", "ChoicePage", "<p>choice</p>")
+    page("app/choices/[other]/[name]/page.rbx", "FallbackPage", "<p>fallback</p>")
+    write("app/nested/route.rb", <<~'RUBY')
+      module NestedRoute
+        SETTINGS = {constraints: {id: /(?<x>a\g<x>?)/u}}
+      end
+    RUBY
+    page("app/nested/[id]/page.rbx", "NestedPage", "<p>nested</p>")
+    build!
+    assert_equal "<!doctype html>\n<p>choice</p>", dispatch("GET", "/choices/AB/fixed")[2]
+    assert_equal "<!doctype html>\n<p>fallback</p>", dispatch("GET", "/choices/ac/fixed")[2]
+    assert_equal 200, dispatch("GET", "/nested/aaa").first
+  end
+
+  def test_constraint_rejects_legacy_encoding_and_full_pattern_recursion
+    ['/a/e', '/a/s', '/a/n', '/a\\g<0>?/', "/a\\g'0'?/"].each do |pattern|
+      write("app/route.rb", "module RootRoute\n  SETTINGS = {constraints: {id: #{pattern}}}\nend\n")
+      output, status = build
+      refute status.success?, pattern
+      assert_includes output, "app/route.rb", pattern
+      assert_match(/constraint.*(encoding|recursion)/i, output, pattern)
+    end
+  end
+
+  def test_constraint_allows_escaped_recursion_text
+    write("app/route.rb", <<~'RUBY')
+      module RootRoute
+        SETTINGS = {constraints: {id: /\\g<0>/}}
+      end
+    RUBY
+    page("app/[id]/page.rbx", "ItemPage", "<p>matched</p>")
+    build!
+  end
+
   def test_invalid_constraint_declarations_report_source
     ['{constraints: []}', '{constraints: {id: "x"}}', '{constraints: {id: /a/, id: /b/}}',
      '{constraints: {"id" => /a/}}', '{constraints: {:"bad-name" => /a/}}',
@@ -1156,8 +1196,10 @@ class RoutesTest < Minitest::Test
 
   def test_rejects_competing_dynamic_routes_for_the_same_verb
     page("app/items/[id]/page.rbx", "ItemPage", "<p>Page</p>")
+    write("app/items/[id]/route.rb", "module IdRoute\n  SETTINGS = {constraints: {id: /[0-9]+/}}\nend\n")
     write("app/items/[slug]/route.rb", <<~RUBY)
       module ItemRoute
+        SETTINGS = {constraints: {slug: /[a-z]+/}}
         def self.get(_request)
           Response.text("competing endpoint")
         end

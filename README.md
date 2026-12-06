@@ -123,7 +123,11 @@ strings. Constraints apply to pages and handlers in the directory and its descen
 each parameter name inherits independently. Set a name to `nil` to clear its rule,
 or set `constraints: nil` to clear all rules. A failed constraint tries the next
 route and returns the usual 404 if none match. Keys must be unique parameter-name
-symbols, and values must be literal regular expressions or `nil`.
+symbols, and values must be literal regular expressions or `nil`. Constraints do not
+support whole-expression recursion (`\g<0>` or `\g'0'`) or the `/e`, `/s`, and
+`/n` encoding modifiers; request segments use UTF-8. These recursion tokens are
+reserved even inside character classes or extended-mode comments. Named recursion
+is supported.
 
 Declare route-wide policies in a named route module with a literal `SETTINGS`
 hash, even when that module has no handlers:

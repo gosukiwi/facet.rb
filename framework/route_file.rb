@@ -182,21 +182,32 @@ class RouteFile
       return if value.is_a?(Prism::NilNode)
 
       invalid_settings unless value.is_a?(Prism::RegularExpressionNode)
-      begin
-        Regexp.new(value.unescaped, value.options)
-      rescue RegexpError, ArgumentError
-        invalid_settings
+      suffix = value.closing[1..]
+      raise "#{@path}: constraint encoding modifiers /e, /s, and /n are unsupported" if suffix.match?(/[esn]/)
+      if value.unescaped.match?(/(?:\A|[^\\])(?:\\\\)*\\g(?:<0>|'0')/)
+        raise "#{@path}: constraint full-pattern recursion is unsupported"
       end
-      wrapped_pattern(value)
+
+      compile_constraint(value, suffix)
     end
 
-    def wrapped_pattern(value)
-      pattern = "#{value.opening}\\A(?:#{value.content})\\z#{value.closing}"
-      return pattern if Prism.parse(pattern).success?
+    def compile_constraint(value, suffix)
+      original = Regexp.new(value.unescaped, value.options)
+      source = anchored_source(original)
+      escaped = source.gsub(%r{\\.|/}m) { |part| part == '/' ? '\\/' : part }
+      "/#{escaped}/#{suffix}"
+    rescue RegexpError, ArgumentError
+      invalid_settings
+    end
 
-      pattern = "#{value.opening}\\A(?:#{value.content}\n)\\z#{value.closing}"
-      invalid_settings unless Prism.parse(pattern).success?
-      pattern
+    def anchored_source(original)
+      source = "\\A(?:#{original.source})\\z"
+      Regexp.new(source, original.options)
+      source
+    rescue RegexpError
+      source = "\\A(?:#{original.source}\n)\\z"
+      Regexp.new(source, original.options)
+      source
     end
 
     def header_value(node)
