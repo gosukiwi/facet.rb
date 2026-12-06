@@ -4,6 +4,7 @@ require 'minitest/autorun'
 require 'sqlite3'
 require 'facet/sqlite'
 require 'tmpdir'
+require 'fileutils'
 require 'timeout'
 require_relative '../application'
 
@@ -186,40 +187,61 @@ end
 class SessionStoreClaimRaceTest < Minitest::Test
   include ConcurrentSessionSchema
 
+  def setup
+    @directory = Dir.mktmpdir
+    path = File.join(@directory, 'sessions.sqlite3')
+    @writer = SQLite3::Database.new(path)
+    @claimant = SQLite3::Database.new(path)
+    create_session_table(@writer)
+    @old_notice = { 'id' => 'old', 'message' => 'hello' }
+    @new_notice = { 'id' => 'new', 'message' => 'hello' }
+    prepare_blocked_claim
+  end
+
+  def teardown
+    @writer&.execute('ROLLBACK') if @writer&.transaction_active?
+    stop_claim
+    @claimant&.close
+    @writer&.close
+    FileUtils.remove_entry(@directory) if @directory
+  end
+
   def test_claim_does_not_delete_a_notice_replaced_after_its_read
-    Dir.mktmpdir do |directory|
-      path = File.join(directory, 'sessions.sqlite3')
-      writer = SQLite3::Database.new(path)
-      claimant = SQLite3::Database.new(path)
-      create_session_table(writer)
-      old_notice = { 'id' => 'old', 'message' => 'hello' }
-      new_notice = { 'id' => 'new', 'message' => 'hello' }
-      writer.execute('INSERT INTO sessions VALUES (?, ?, ?)',
-                     ['session', JSON.generate({ 'notice' => old_notice, 'other' => 1 }), 100])
-      writer.execute('BEGIN IMMEDIATE')
-      waiting = Queue.new
-      resume = Queue.new
-      claimant.busy_handler do |_count|
-        waiting << true
-        resume.pop
-        true
-      end
-      claim = Thread.new { PostsSessionStore.new(claimant).delete_value_if_active('session', 'notice', old_notice, 50) }
-      Timeout.timeout(10) { waiting.pop }
-      writer.execute('UPDATE sessions SET data = ? WHERE token_hash = ?',
-                     [JSON.generate({ 'notice' => new_notice, 'other' => 1 }), 'session'])
-      writer.execute('COMMIT')
-      resume << true
-      refute Timeout.timeout(10) { claim.value }
-      assert_equal({ 'data' => { 'notice' => new_notice, 'other' => 1 }, 'expires_at' => 100 },
-                   PostsSessionStore.new(writer).load('session'))
-    ensure
-      writer&.execute('ROLLBACK') if writer&.transaction_active?
-      resume << true if resume
-      claim&.kill if claim&.alive?
-      claim&.join
-      claimant&.close
-      writer&.close
+    @claim = Thread.new do
+      PostsSessionStore.new(@claimant).delete_value_if_active('session', 'notice', @old_notice, 50)
     end
+    Timeout.timeout(10) { @waiting.pop }
+    replace_notice
+    @resume << true
+    refute Timeout.timeout(10) { @claim.value }
+    assert_equal({ 'data' => { 'notice' => @new_notice, 'other' => 1 }, 'expires_at' => 100 },
+                 PostsSessionStore.new(@writer).load('session'))
+  end
+
+  private
+
+  def stop_claim
+    @resume << true if @resume
+    @claim&.kill if @claim&.alive?
+    @claim&.join
+  end
+
+  def prepare_blocked_claim
+    @writer.execute('INSERT INTO sessions VALUES (?, ?, ?)',
+                    ['session', JSON.generate({ 'notice' => @old_notice, 'other' => 1 }), 100])
+    @writer.execute('BEGIN IMMEDIATE')
+    @waiting = Queue.new
+    @resume = Queue.new
+    @claimant.busy_handler do |_count|
+      @waiting << true
+      @resume.pop
+      true
+    end
+  end
+
+  def replace_notice
+    @writer.execute('UPDATE sessions SET data = ? WHERE token_hash = ?',
+                    [JSON.generate({ 'notice' => @new_notice, 'other' => 1 }), 'session'])
+    @writer.execute('COMMIT')
   end
 end
