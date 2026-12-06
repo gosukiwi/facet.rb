@@ -80,35 +80,32 @@ class BuildRouteTable
 
   def register(method, path, body, settings)
     parts = self.class.segments(File.dirname(path))
-    condition, captures = match(parts)
-    checks = constraint_checks(parts, settings['constraints'] || {})
-    key = [method, condition]
+    shape, condition, captures = match(parts, settings['constraints'] || {})
+    key = [method, shape]
     raise "Duplicate #{method} route in #{@routes.fetch(key).path} and #{path}" if @routes.key?(key)
 
-    @routes[key] = Route.new(method, path, parts, ([condition] + checks).join(' && '), captures, body)
+    @routes[key] = Route.new(method, path, parts, condition, captures, body)
   end
 
-  def constraint_checks(parts, constraints)
-    parts.each_with_index.filter_map do |part, index|
-      rule = constraints[part[PARAMETER_SEGMENT, 1]]
-      "#{rule}.match?(parts[#{index}])" if rule
-    end
+  def match(parts, constraints)
+    return [[], 'path == "/"', '{}'] if parts.empty?
+
+    shape, conditions, captures, checks = parts.each_with_index.map do |part, index|
+      match_segment(part, index, constraints)
+    end.transpose
+    conditions.unshift("parts.length == #{parts.length}")
+    conditions.concat(checks.compact)
+    [shape, conditions.join(' && '), "{#{captures.compact.join(', ')}}"]
   end
 
-  def match(parts)
-    return ['path == "/"', '{}'] if parts.empty?
-
-    cases = parts.each_with_index.map { |part, index| match_segment(part, index) }
-    conditions = ["parts.length == #{parts.length}", *cases.map(&:first)]
-    [conditions.join(' && '), "{#{cases.filter_map(&:last).join(', ')}}"]
-  end
-
-  def match_segment(segment, index)
+  def match_segment(segment, index, constraints)
     parameter = segment[PARAMETER_SEGMENT, 1]
     field = "parts[#{index}]"
-    return ["#{field} == #{segment.dump}", nil] unless parameter
+    return [segment, "#{field} == #{segment.dump}", nil, nil] unless parameter
 
-    ["!#{field}.empty?", "#{parameter.dump} => #{field}"]
+    rule = constraints[parameter]
+    check = "#{rule}.match?(#{field})" if rule
+    [:dynamic, "!#{field}.empty?", "#{parameter.dump} => #{field}", check]
   end
 
   def layout_paths(directory)
