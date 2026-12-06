@@ -79,8 +79,12 @@ class PostsHTTPTest < Minitest::Test
       owner = authenticate("/signup", "owner@example.org", "correct horse").fetch("Set-Cookie").split(";").first
       other = authenticate("/signup", "other@example.org", "correct horse").fetch("Set-Cookie").split(";").first
       assert_equal "404", get("/posts/999999999999999999").code
-      assert_equal "/login", get("/posts/mine")["Location"]
-      assert_includes get("/posts/mine", owner).body, 'action="/posts"'
+      guest_drafts = get("/posts/mine")
+      assert_equal "/login", guest_drafts["Location"]
+      assert_equal "no-store", guest_drafts.fetch("Cache-Control")
+      owner_drafts = get("/posts/mine", owner)
+      assert_includes owner_drafts.body, 'action="/posts"'
+      assert_equal "no-store", owner_drafts.fetch("Cache-Control")
       attributes = {"title" => "Private unique Éclair", "body" => "Owner draft"}
       assert_equal "401", post("/posts", attributes, "").code
       assert_equal "401", post("/api/posts", attributes, "").code

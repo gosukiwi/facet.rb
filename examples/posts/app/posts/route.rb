@@ -5,7 +5,7 @@ module PostsFormRoute
     body = form.fetch("body", "")
     result = operations.posts.create_draft(author_id, title, body)
     if result.status == 201
-      location = "/posts/#{result.id}"
+      location = Facet.path("/posts/[id]", params: { id: result.id })
       request.session.set_flash_notice(location, "Draft created.")
       return Facet::FormResponse.redirect(request, location).no_store
     end
