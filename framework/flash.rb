@@ -85,7 +85,7 @@ module Facet
 
       presentation = @presentations[Response.flash_render_id(response)]
       @presentations.clear
-      return response unless presentation && Response.successful?(response)
+      return response unless presentation && Response.successful_with_body?(response)
 
       incoming, view = presentation
       return response if @session.claim_flash(incoming)

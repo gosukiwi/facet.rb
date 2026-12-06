@@ -30,8 +30,16 @@ class Response
     response.respond_to?(:flash_render_id) ? response.flash_render_id : ""
   end
 
-  def self.successful?(response)
-    response.code >= 200 && response.code < 300
+  def self.body_allowed?(response)
+    response.code >= 200 && response.code != 204 && response.code != 304
+  end
+
+  def self.body_present?(response)
+    body_allowed?(response) && !response.body.empty?
+  end
+
+  def self.successful_with_body?(response)
+    response.code < 300 && body_present?(response)
   end
 
   def self.copy(response, body: response.body, set_cookie: response.set_cookie, session_cookie: response.session_cookie, cache_control: response.cache_control, vary_accept: vary_accept?(response), navigation_location: navigation_location(response), flash_render_id: flash_render_id(response))

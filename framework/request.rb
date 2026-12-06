@@ -65,8 +65,8 @@ class Request
     begin
       presentation.begin_render
       response = yield
-      return response unless response && presentation.accessed?
-      return presentation.stage(response, view) if Response.successful?(response)
+      return response unless response && presentation.accessed? && Response.body_present?(response)
+      return presentation.stage(response, view) if Response.successful_with_body?(response)
 
       presentation.suppress
       yield
@@ -76,11 +76,9 @@ class Request
   end
 
   def commit_session(response)
-    if @flash
-      response = finalize_render(response)
-      @flash.commit(response)
-    end
-    @session ? @session.commit(response) : response
+    @flash.commit(response) if @flash
+    response = @session.commit(response) if @session
+    @flash ? finalize_render(response) : response
   end
 
   def not_found

@@ -137,7 +137,7 @@ module HTTP
   end
 
   def self.response_has_body?(response)
-    response.code >= 200 && response.code != 204 && response.code != 304
+    Response.body_allowed?(response)
   end
 
   def self.write_response(socket, response)

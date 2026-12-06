@@ -179,6 +179,47 @@ class SessionTest < Minitest::Test
     assert_equal 'absent', flash_response(config, cookie, '/one').body
   end
 
+  def test_failed_session_commit_leaves_the_rendered_flash_pending
+    store = Class.new(Store) do
+      def update_if_active(_digest, _changes, _now)
+        raise 'session write failed'
+      end
+    end.new
+    config = Facet::SessionConfig.new(store, 60)
+    cookie = queue_flash(config, '/one', 'hello')
+    request = Request.new('', cookie, config, method: 'GET', path: '/one')
+    request.session['preference'] = 'new'
+    response = request.render { Response.text(request.flash.fetch(:notice, 'absent')) }
+    assert_equal 'hello', response.body
+    assert_raises(RuntimeError) { request.commit_session(response) }
+
+    assert_equal 'hello', flash_response(config, cookie, '/one').body
+  end
+
+  def test_responses_without_a_body_leave_flash_pending
+    config = Facet::SessionConfig.new(Store.new, 60)
+    cookie = queue_flash(config, '/one', 'hello')
+    request = Request.new('', cookie, config, method: 'GET', path: '/one')
+    attempts = 0
+    response = request.render do
+      attempts += 1
+      Response.text(request.flash.fetch(:notice, 'absent'), 204)
+    end
+    assert_equal [204, 1], [request.commit_session(response).code, attempts]
+
+    request = Request.new('', cookie, config, method: 'GET', path: '/one')
+    response = request.render do
+      request.flash[:notice]
+      Response.text('')
+    end
+    assert_equal '', request.commit_session(response).body
+
+    request = Request.new('', cookie, config, method: 'GET', path: '/one')
+    response = request.render { Response.text(request.flash.fetch(:notice, 'absent')) }
+    assert_equal '', request.commit_session(Response.copy(response, body: '')).body
+    assert_equal 'hello', flash_response(config, cookie, '/one').body
+  end
+
   def test_failed_renders_and_renders_without_matching_keys_leave_flash_pending
     config = Facet::SessionConfig.new(Store.new, 60)
     cookie = queue_flash(config, '/one', 'hello')

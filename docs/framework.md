@@ -544,14 +544,15 @@ missing. Reads outside rendering return missing values. Assignments queue
 values for the next request, so the request that assigns them cannot read
 them back.
 
-A successful render that reads a pending key claims the whole flash when
-its response is returned from the handler. The same values are available
-throughout that render. Discarding the rendered response leaves flash pending.
-Keep render blocks that read flash limited to rendering. Facet may call the
-block a second time
-without flash if another request claimed it first or if the first render
-returns an error response. An exception leaves flash pending. Other paths
+The same flash values are available throughout a render. Facet claims the
+whole flash after saving the session if the render read a pending key and
+the handler returns its successful response with a body. Discarded responses,
+responses without a body, and exceptions leave flash pending. Other paths
 and sessions leave it pending as well.
+
+Keep render blocks that read flash limited to rendering. Facet may call the
+block a second time without flash if another request claimed it first or if
+the first render returns an error response with a body.
 
 The store implements four methods. Stores used with flash also implement
 the fifth method below.
