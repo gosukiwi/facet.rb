@@ -106,8 +106,7 @@ class RoutesTest < Minitest::Test
 
   def test_rejects_settings_writes_in_module_control_flow_and_reopened_module
     ["SETTINGS = {} if true", "SETTINGS = {}\n  if true\n    SETTINGS = {}\n  end",
-     "if true\n    self::SETTINGS ||= {}\n  end",
-     "end\nmodule RootRoute\n  SETTINGS = {}\n  SETTINGS = {}"].each do |source|
+     "if true\n    self::SETTINGS ||= {}\n  end"].each do |source|
       write("app/route.rb", "module RootRoute\n  #{source}\n  def self.get(_operations, _params); Response.text('ok'); end\nend\n")
       output, status = build
       refute status.success?, source
@@ -120,6 +119,31 @@ class RoutesTest < Minitest::Test
     output, status = build
     refute status.success?
     assert_includes output, "app/route.rb: invalid SETTINGS declaration"
+  end
+
+  def test_reopened_route_module_does_not_register_handler_twice
+    write("app/route.rb", <<~RUBY)
+      module RootRoute
+        def self.get(_operations, _params); Response.text("first"); end
+      end
+      module RootRoute
+        def self.get(_operations, _params); Response.text("second"); end
+      end
+    RUBY
+    build!
+    assert_equal "second", dispatch("GET", "/")[2]
+  end
+
+  def test_rejects_settings_writes_outside_first_route_module
+    ["::RootRoute::SETTINGS = {cache_control: 'no-store'}",
+     "module RootRoute\n  SETTINGS = {cache_control: 'no-store'}\nend",
+     "module ::RootRoute\n  SETTINGS = {cache_control: 'no-store'}\nend",
+     "begin\n  module RootRoute\n    SETTINGS = {cache_control: 'no-store'}\n  end\nend"].each do |later|
+      write("app/route.rb", "module RootRoute\n  SETTINGS = {cache_control: 'public'}\n  def self.get(_operations, _params); Response.text('ok'); end\nend\n#{later}\n")
+      output, status = build
+      refute status.success?, later
+      assert_includes output, "app/route.rb", later
+    end
   end
 
   def test_unrelated_constant_assignments_are_not_route_settings

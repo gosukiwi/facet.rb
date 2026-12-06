@@ -199,12 +199,13 @@ class BuildRoutes
     parsed = Prism.parse_file(path)
     raise "#{path}: #{parsed.errors.first.message}" unless parsed.success?
 
-    routes = parsed.value.statements.body.grep(Prism::ModuleNode).select { |node| node.constant_path.slice == name }
-    statements = routes.flat_map { |route| route.body&.body || [] }
+    route = parsed.value.statements.body.grep(Prism::ModuleNode).find { |node| node.constant_path.slice == name }
+    statements = route&.body&.body || []
     methods = statements.grep(Prism::DefNode).filter_map do |definition|
       definition if definition.receiver.is_a?(Prism::SelfNode) && %i[get post put patch delete].include?(definition.name)
     end
     invalid = statements.any? { |node| invalid_settings_assignment?(node, name) || nested_settings_assignment?(node, name) }
+    invalid ||= parsed.value.statements.body.any? { |node| external_settings_assignment?(node, route, name) }
     raise "#{path}: invalid SETTINGS declaration" if invalid
     declarations = statements.grep(Prism::ConstantWriteNode).select { |node| node.name == :SETTINGS }
     raise "#{path}: duplicate SETTINGS declaration" if declarations.length > 1
@@ -213,6 +214,43 @@ class BuildRoutes
       raise "#{path}: define self.get, self.post, self.put, self.patch, or self.delete in #{name}"
     end
     [name, methods, settings]
+  end
+
+  def external_settings_assignment?(node, route, module_name)
+    return false if node.equal?(route)
+    case node
+    when Prism::ModuleNode
+      path = node.constant_path
+      recognized = path.slice == module_name ||
+        (path.is_a?(Prism::ConstantPathNode) && path.parent.nil? && path.name.to_s == module_name)
+      return false unless recognized
+
+      return (node.body&.body || []).any? do |statement|
+        (statement.is_a?(Prism::ConstantWriteNode) && statement.name == :SETTINGS) ||
+          invalid_settings_assignment?(statement, module_name) || nested_settings_assignment?(statement, module_name)
+      end
+    when Prism::DefNode, Prism::ClassNode, Prism::SingletonClassNode, Prism::LambdaNode
+      return false
+    when Prism::ConstantPathWriteNode, Prism::ConstantPathOperatorWriteNode,
+         Prism::ConstantPathOrWriteNode, Prism::ConstantPathAndWriteNode
+      return qualified_settings_target?(node.target, module_name)
+    when Prism::MultiWriteNode
+      return node.child_nodes.compact.any? { |child| qualified_settings_target?(child, module_name) }
+    end
+    node.child_nodes.compact.any? { |child| external_settings_assignment?(child, route, module_name) }
+  end
+
+  def qualified_settings_target?(node, module_name)
+    case node
+    when Prism::ConstantPathNode, Prism::ConstantPathTargetNode
+      !node.parent.is_a?(Prism::SelfNode) && settings_path?(node, module_name)
+    when Prism::MultiTargetNode
+      node.child_nodes.compact.any? { |child| qualified_settings_target?(child, module_name) }
+    when Prism::SplatNode
+      node.expression && qualified_settings_target?(node.expression, module_name)
+    else
+      false
+    end
   end
 
   def nested_settings_assignment?(node, module_name)
