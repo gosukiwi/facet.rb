@@ -190,8 +190,10 @@ class StarterCLITest < Minitest::Test
       runtime = File.join(parent, 'runtime')
       FileUtils.cp_r(File.expand_path('../framework', __dir__), runtime)
       pin = File.join(runtime, 'build_toolchain.rb')
-      source = File.read(pin).sub("SPINEL_RELEASE = '2026.11.29'", "SPINEL_RELEASE = '2099.01.01'")
-      source = source.sub('f596b6ffeac0dc0bca79830288774e0faa8102af7b8bb9723055ecb3c0647f8f', 'a' * 64)
+      source = File.read(pin).sub(/SPINEL_RELEASE = '[^']+'/,
+                                  "SPINEL_RELEASE = '2099.01.01'")
+      source = source.sub(/SPINEL_SOURCE_SHA256 = '[^']+'/,
+                          "SPINEL_SOURCE_SHA256 = '#{'a' * 64}'")
       File.write(pin, source)
       output, status = Open3.capture2e(RbConfig.ruby, File.join(runtime, 'cli.rb'), 'new', 'pinned',
                                        stdin_data: "\n", chdir: parent)
