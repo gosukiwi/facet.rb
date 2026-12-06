@@ -124,17 +124,8 @@ class PostsHTTPDraftTest < PostsHTTPTest
     assert_equal '401', html.code
     assert_equal 'Sign in to change a post.', html.body
     assert_equal 'no-store', html.fetch('Cache-Control')
-    assert_guest_json_change(guest_json_post(fields))
+    assert_guest_json_change(post(@detail, fields, '', accept: 'application/json'))
     assert_guest_json_change(post(@api_detail, fields, ''))
-  end
-
-  def guest_json_post(fields)
-    request = Net::HTTP::Post.new(URI(@origin + @detail))
-    request['Host'] = @origin.split('://', 2).last
-    request['Origin'] = @origin
-    request['Accept'] = 'application/json'
-    request.set_form_data(fields)
-    Net::HTTP.start('127.0.0.1', @port) { |http| http.request(request) }
   end
 
   def assert_guest_json_change(response)

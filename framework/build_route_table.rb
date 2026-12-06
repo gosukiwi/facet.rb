@@ -34,12 +34,10 @@ class BuildRouteTable
 
   def add_page(path)
     directory = File.dirname(path)
-    body = middleware_body(directory, 'GET')
-    body += ['response = request.render do', "  content = #{@views.fetch(path)}.render(request)",
-             '  unless content.nil?', *apply_layouts(directory), '    Response.html(content)', '  end', 'end',
-             'response = request.not_found if response.nil?',
-             response_return('request.commit_session(response)', settings_for(directory))]
-    register('GET', path, body)
+    body = ['response = request.render do', "  content = #{@views.fetch(path)}.render(request)",
+            '  unless content.nil?', *apply_layouts(directory), '    Response.html(content)', '  end', 'end',
+            'response = request.not_found if response.nil?']
+    register('GET', path, route_body(directory, 'GET', body, 'response'))
   end
 
   def apply_layouts(directory)
@@ -59,38 +57,42 @@ class BuildRouteTable
   def add_handlers(path)
     directory = File.dirname(path)
     file = @declarations.fetch(directory)
-    settings = settings_for(directory)
     file.handlers.each do |definition|
       method = definition.name
-      body = middleware_body(directory, method.to_s.upcase)
-      body << response_return("request.commit_session(#{file.name}.#{method}(request))", settings)
+      body = route_body(directory, method.to_s.upcase, [], "#{file.name}.#{method}(request)")
       register(method.to_s.upcase, path, body)
     end
   end
 
-  def middleware_body(directory, method)
-    @middleware.for(directory).filter_map do |name, selector, owner|
+  def route_body(directory, method, body, expression)
+    cache = cache_control_for(directory)
+    middleware_body(directory, method, cache) + body + [response_return(expression, cache)]
+  end
+
+  def middleware_body(directory, method, cache)
+    @middleware.for(directory).filter_map do |name, (selector, owner)|
       next unless selector == :all || selector.to_s.upcase == method
 
       ["middleware_response = #{owner}.#{name}(request)",
        'unless middleware_response.nil?',
        '  raise "invalid middleware response" unless middleware_response.is_a?(Response)',
-       "  #{response_return('request.commit_session(middleware_response)', settings_for(directory))}",
+       "  #{response_return('middleware_response', cache)}",
        'end']
     end.flatten
   end
 
-  def settings_for(directory)
+  def cache_control_for(directory)
     parts = self.class.segments(directory)
-    (0..parts.length).each_with_object({}) do |length, result|
+    parts.length.downto(0) do |length|
       dir = length.zero? ? '.' : File.join(*parts.take(length))
       settings = @declarations[dir]&.settings
-      result.merge!(settings) if settings
+      return settings['cache_control'] if settings&.key?('cache_control')
     end
+    nil
   end
 
-  def response_return(expression, settings)
-    cache = settings['cache_control']
+  def response_return(expression, cache)
+    expression = "request.commit_session(#{expression})"
     return "return #{expression}" unless cache
 
     "response = #{expression}; return response.cache_control.empty? ? " \
