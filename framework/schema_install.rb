@@ -15,7 +15,8 @@ module Facet
                      next: 'Next: facet build, facet migrate' },
       jobs: { name: 'background_jobs', label: 'Background jobs', path: 'jobs', command: 'jobs',
               next: 'Next: facet build, facet migrate, ./build/server worker' },
-      cache: { name: 'facet_cache', label: 'Cache', path: 'cache', command: 'cache', next: 'Next: facet build, facet migrate' }
+      cache: { name: 'facet_cache', label: 'Cache', path: 'cache', command: 'cache',
+               next: 'Next: facet build, facet migrate' }
     }.freeze
 
     def initialize(app, schema)

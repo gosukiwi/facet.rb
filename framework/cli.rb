@@ -68,7 +68,9 @@ module Facet
       abort USAGE unless action == 'install'
 
       schemas = { 'sessions' => :sessions, 'rate-limits' => :rate_limits, 'jobs' => :jobs, 'cache' => :cache }
-      schema = schemas.fetch(name) { abort "Unknown schema #{name.inspect}; choose sessions, rate-limits, jobs, or cache" }
+      schema = schemas.fetch(name) do
+        abort "Unknown schema #{name.inspect}; choose sessions, rate-limits, jobs, or cache"
+      end
       require_relative 'schema_install'
       SchemaInstall.new(Dir.pwd, schema).run
     end
