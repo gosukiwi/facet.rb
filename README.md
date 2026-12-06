@@ -272,13 +272,14 @@ From a framework checkout with Node.js 20+ and CRuby 3.4+, run
 use the native Lightning CSS compiler installed by npm on Apple Silicon macOS
 and x86-64 Linux.
 Run `bundle exec bin/facet lint framework` from the checkout to check framework
-Ruby, and `bundle exec bin/facet format framework` to safely correct layout offenses. For the posts
-app, run `bundle exec ../../bin/facet lint` or `bundle exec ../../bin/facet format`
-from `examples/posts/`. Both commands accept paths and use the current directory's
-RuboCop configuration with stock rules. Generated build and vendor directories
-are excluded. The existing code has offenses; `lint` reports them without
-changing files. `format` writes safe layout corrections by default and takes no
-`--write` flag.
+Ruby, and `bundle exec bin/facet format framework` to correct layout. For the
+posts app, run `bundle exec ../../bin/facet lint` or
+`bundle exec ../../bin/facet format` from `examples/posts/`. The commands accept
+paths and use the current project's RuboCop configuration. Both configurations
+use stock rules and exclude generated build and vendor directories.
+
+`facet lint` reports offenses without changing files. `facet format` writes safe
+layout corrections. Add `--check` to report layout offenses without editing.
 
 The packaged Facet CLI includes RuboCop and its dependencies. From a standalone
 posts app, run `facet lint` or `facet format` without installing Ruby or Bundler.
