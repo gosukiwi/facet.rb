@@ -20,11 +20,11 @@ module Facet
         end
         abort "Paths must not start with -; use ./ for such paths" if paths.any? { |path| path.start_with?("-") }
 
-        require "rbconfig"
+        ENV.delete("RUBOCOP_OPTS")
+        require "rubocop"
         options = ["--force-exclusion"]
         options.concat(["--only", "Layout", "--autocorrect"]) if command == "format"
-        exec({ "RUBOCOP_OPTS" => nil }, RbConfig.ruby, "-rrubygems", "-e",
-             'load Gem.bin_path("rubocop", "rubocop")', "--", *options, "--", *paths)
+        exit RuboCop::CLI.new.run([*options, "--", *paths])
       in ["build"]
         require_relative "build"
         Build.new(Dir.pwd).run
