@@ -132,6 +132,12 @@ delivery = Facet::Mail::SMTPDelivery.new(
 SendWelcome.new(delivery).call("reader@example.org", "Ada")
 ```
 
+Alternatively, `Facet::Mail::SMTPDelivery.from_env` reads `SMTP_HOST`,
+`SMTP_PORT`, `SMTP_MODE`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_CA_FILE`.
+Pass `prefix: "POSTS_SMTP_"` to use that prefix instead. Port is parsed as an
+integer and mode as a symbol; the same constructor validation applies. Other
+options use their constructor defaults.
+
 The adapter accepts these options in addition to the required `host:`.
 
 | Option | Behavior |

@@ -13,7 +13,7 @@ database = File.expand_path(ARGV.first)
 begin
   File.open(database, File::CREAT | File::EXCL | File::WRONLY, 0o600) {}
   system("facet", "migrate", database, chdir: app, exception: true)
-  operations = Application.operations_for_database(Application.database(app, [database]))
+  operations = Application.operations(app, [database])
 
   email = "demo@example.test"
   password = SecureRandom.hex(16)

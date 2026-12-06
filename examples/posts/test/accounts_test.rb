@@ -33,13 +33,32 @@ class AccountsTest < Minitest::Test
     assert_equal first.author_id, login.author_id
   end
 
+  def test_web_enables_welcome_queue_without_delivery_settings
+    previous = %w[POSTS_WELCOME_MAIL POSTS_WELCOME_FROM POSTS_WELCOME_PREVIEW_DIR].to_h { |key| [key, ENV[key]] }
+    ENV.update("POSTS_WELCOME_MAIL" => "preview", "POSTS_WELCOME_FROM" => nil, "POSTS_WELCOME_PREVIEW_DIR" => nil)
+    operations = Posts.operations(Facet::Application::Services.new(@database, Object.new, :web))
+    refute_nil operations.accounts
+  ensure
+    ENV.update(previous)
+  end
+
+  def test_disabled_worker_rejects_queued_welcome_mail
+    previous = ENV["POSTS_WELCOME_MAIL"]
+    ENV["POSTS_WELCOME_MAIL"] = "off"
+    operations = Posts.operations(Facet::Application::Services.new(@database, Object.new, :worker))
+    error = assert_raises(RuntimeError) { WelcomeMailJob.call(operations, {"author_id" => 1, "message_id" => "id"}) }
+    assert_equal "Welcome mail delivery is disabled", error.message
+  ensure
+    ENV["POSTS_WELCOME_MAIL"] = previous
+  end
+
   def test_enabled_welcome_mail_requires_a_bare_sender_address
     config = {"POSTS_WELCOME_MAIL" => "preview", "POSTS_WELCOME_PREVIEW_DIR" => __dir__,
               "POSTS_WELCOME_FROM" => "Posts <posts@example.org>"}
     previous = config.keys.to_h { |key| [key, ENV[key]] }
     ENV.update(config)
 
-    error = assert_raises(ArgumentError) { Application.operations_for_database(@database) }
+    error = assert_raises(ArgumentError) { Posts.operations(Facet::Application::Services.new(@database, Object.new, :worker)) }
     assert_equal "POSTS_WELCOME_FROM must be a bare ASCII email address", error.message
   ensure
     ENV.update(previous)

@@ -142,6 +142,21 @@ class PostsHTTPTest < Minitest::Test
     end
   end
 
+  def test_migrations_and_job_inspection_do_not_boot_mail
+    skip "Build the posts app first" unless File.executable?(SERVER)
+    with_database do |database|
+      env = {"FACET_ENV" => "test", "FACET_DATABASE" => database,
+             "POSTS_WELCOME_MAIL" => "preview", "POSTS_WELCOME_FROM" => nil,
+             "POSTS_WELCOME_PREVIEW_DIR" => nil}
+      migrate = ENV["FACET_TEST_PG_URL"] ? "facet" : SERVER
+      output, status = Open3.capture2e(env, migrate, "migrate", database, chdir: APP)
+      assert status.success?, output
+      output, status = Open3.capture2e(env, SERVER, "jobs", "list", chdir: APP)
+      assert status.success?, output
+      assert_equal [], JSON.parse(output)
+    end
+  end
+
   def test_signup_queues_one_welcome_preview_for_the_author_in_the_selected_database
     skip "Build the posts app first" unless File.executable?(SERVER)
     with_database do |configured_database|
@@ -158,7 +173,7 @@ class PostsHTTPTest < Minitest::Test
         Dir.mktmpdir("posts-welcome-preview") do |previews|
           mail = {"POSTS_WELCOME_MAIL" => "preview", "POSTS_WELCOME_FROM" => MAIL_FROM,
                   "POSTS_WELCOME_PREVIEW_DIR" => previews}
-          start_server(mail: mail)
+          start_server(mail: {"POSTS_WELCOME_MAIL" => "preview", "POSTS_WELCOME_FROM" => nil, "POSTS_WELCOME_PREVIEW_DIR" => nil})
           assert_includes authenticate("/signup", "invalid..address@example.org", "correct horse").body, "valid email"
           assert_equal "303", authenticate("/signup", "selected@example.org", "correct horse").code
           assert_includes authenticate("/signup", "SELECTED@example.org", "correct horse").body, "already"
