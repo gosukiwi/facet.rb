@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'route_paths'
+require_relative 'route_settings'
 
 # Builds the ordered route cases and attaches each route's generated response.
 class BuildRouteTable
@@ -15,6 +16,7 @@ class BuildRouteTable
     @views = views
     @layout_metadata = layout_metadata
     @declarations = declarations
+    @settings = RouteSettings.new(declarations)
     @routes = {}
   end
 
@@ -32,11 +34,12 @@ class BuildRouteTable
 
   def add_page(path)
     directory = File.dirname(path)
+    settings = @settings.for(directory)
     body = ['response = request.render do', "  content = #{@views.fetch(path)}.render(request)",
             '  unless content.nil?', *apply_layouts(directory), '    Response.html(content)', '  end', 'end',
             'response = request.not_found if response.nil?',
-            response_return('request.commit_session(response)', settings_for(directory))]
-    register('GET', path, body)
+            response_return('request.commit_session(response)', settings)]
+    register('GET', path, body, settings)
   end
 
   def apply_layouts(directory)
@@ -59,28 +62,11 @@ class BuildRouteTable
   def add_handlers(path)
     directory = File.dirname(path)
     file = @declarations.fetch(directory)
-    settings = settings_for(directory)
+    settings = @settings.for(directory)
     file.handlers.each do |definition|
       method = definition.name
       body = [response_return("request.commit_session(#{file.name}.#{method}(request))", settings)]
-      register(method.to_s.upcase, path, body)
-    end
-  end
-
-  def settings_for(directory)
-    parts = self.class.segments(directory)
-    (0..parts.length).each_with_object({}) do |length, result|
-      dir = length.zero? ? '.' : File.join(*parts.take(length))
-      settings = @declarations[dir]&.settings
-      next unless settings
-
-      settings.each do |key, value|
-        if key == 'constraints' && value
-          result[key] = (result[key] || {}).merge(value)
-        else
-          result[key] = value
-        end
-      end
+      register(method.to_s.upcase, path, body, settings)
     end
   end
 
@@ -92,18 +78,21 @@ class BuildRouteTable
       "Response.copy(response, cache_control: #{cache.dump}) : response"
   end
 
-  def register(method, path, body)
+  def register(method, path, body, settings)
     parts = self.class.segments(File.dirname(path))
     condition, captures = match(parts)
-    constraints = settings_for(File.dirname(path))['constraints'] || {}
-    checks = parts.each_with_index.filter_map do |part, index|
-      rule = constraints[part[PARAMETER_SEGMENT, 1]]
-      "#{rule}.match?(parts[#{index}])" if rule
-    end
+    checks = constraint_checks(parts, settings['constraints'] || {})
     key = [method, condition]
     raise "Duplicate #{method} route in #{@routes.fetch(key).path} and #{path}" if @routes.key?(key)
 
     @routes[key] = Route.new(method, path, parts, ([condition] + checks).join(' && '), captures, body)
+  end
+
+  def constraint_checks(parts, constraints)
+    parts.each_with_index.filter_map do |part, index|
+      rule = constraints[part[PARAMETER_SEGMENT, 1]]
+      "#{rule}.match?(parts[#{index}])" if rule
+    end
   end
 
   def match(parts)

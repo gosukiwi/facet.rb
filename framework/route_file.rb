@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'prism'
+require_relative 'route_paths'
 
 # Build-time route handler discovery and SETTINGS validation.
 class RouteFile
@@ -132,8 +133,7 @@ class RouteFile
     end
 
     def parse(hash)
-      hash = hash.receiver if freeze_call?(hash)
-      invalid_settings unless hash.is_a?(Prism::HashNode) && hash.opening_loc
+      hash = literal_hash(hash, allow_freeze: true)
 
       hash.elements.each_with_object({}) do |entry, settings|
         key = settings_key(entry)
@@ -156,29 +156,47 @@ class RouteFile
     def constraints_value(node)
       return if node.is_a?(Prism::NilNode)
 
-      invalid_settings unless node.is_a?(Prism::HashNode) && node.opening_loc
-      node.elements.each_with_object({}) do |entry, constraints|
-        invalid_settings unless entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode)
-        key = entry.key.unescaped
-        invalid_settings unless key.match?(/\A[a-z_]\w*\z/) && !constraints.key?(key)
-        value = entry.value
-        invalid_settings unless value.is_a?(Prism::NilNode) || value.is_a?(Prism::RegularExpressionNode)
-        if value.is_a?(Prism::NilNode)
-          constraints[key] = nil
-        else
-          begin
-            Regexp.new(value.unescaped, value.options)
-          rescue RegexpError, ArgumentError
-            invalid_settings
-          end
-          pattern = "#{value.opening}\\A(?:#{value.content})\\z#{value.closing}"
-          unless Prism.parse(pattern).success?
-            pattern = "#{value.opening}\\A(?:#{value.content}\n)\\z#{value.closing}"
-            invalid_settings unless Prism.parse(pattern).success?
-          end
-          constraints[key] = pattern
-        end
+      literal_hash(node).elements.each_with_object({}) do |entry, constraints|
+        key = constraint_key(entry)
+        invalid_settings if constraints.key?(key)
+        constraints[key] = constraint_pattern(entry.value)
       end
+    end
+
+    def literal_hash(node, allow_freeze: false)
+      node = node.receiver if allow_freeze && freeze_call?(node)
+      invalid_settings unless node.is_a?(Prism::HashNode) && node.opening_loc
+
+      node
+    end
+
+    def constraint_key(entry)
+      invalid_settings unless entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode)
+
+      key = entry.key.unescaped
+      invalid_settings unless Facet::PARAMETER_SEGMENT.match?("[#{key}]")
+      key
+    end
+
+    def constraint_pattern(value)
+      return if value.is_a?(Prism::NilNode)
+
+      invalid_settings unless value.is_a?(Prism::RegularExpressionNode)
+      begin
+        Regexp.new(value.unescaped, value.options)
+      rescue RegexpError, ArgumentError
+        invalid_settings
+      end
+      wrapped_pattern(value)
+    end
+
+    def wrapped_pattern(value)
+      pattern = "#{value.opening}\\A(?:#{value.content})\\z#{value.closing}"
+      return pattern if Prism.parse(pattern).success?
+
+      pattern = "#{value.opening}\\A(?:#{value.content}\n)\\z#{value.closing}"
+      invalid_settings unless Prism.parse(pattern).success?
+      pattern
     end
 
     def header_value(node)
