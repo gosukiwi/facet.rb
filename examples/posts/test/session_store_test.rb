@@ -32,6 +32,11 @@ class SessionStoreTest < Minitest::Test
     @store.update_if_active('old', { 'a' => [true, 1] }, 50)
     @store.update_if_active('old', { 'b' => [true, 2] }, 50)
     assert_equal({ 'author_id' => 1, 'a' => 1, 'b' => 2 }, @store.load('old')['data'])
+  end
+
+  def test_updates_do_not_revive_deleted_or_expired_sessions
+    @store.update_if_active('old', { 'a' => [true, 1] }, 50)
+    @store.update_if_active('old', { 'b' => [true, 2] }, 50)
     @store.delete('old')
     @store.update_if_active('old', { 'a' => [true, 3] }, 50)
     assert_nil @store.load('old')
@@ -41,6 +46,33 @@ class SessionStoreTest < Minitest::Test
     @store.update_if_active('new', { 'a' => [true, 4] }, 100)
     assert_equal 1, @store.load('new')['data']['a']
   end
+
+  def test_replace_rolls_back_when_new_digest_already_exists
+    @db.execute('INSERT INTO sessions (token_hash, data, expires_at) VALUES (?, ?, ?)',
+                ['target', '{"existing":true}', 9_999_999_999])
+    old = @store.load('old')
+    target = @store.load('target')
+
+    assert_raises(SQLite3::ConstraintException) do
+      @store.replace('old', 'target', { 'replacement' => true }, 9_999_999_999)
+    end
+    assert_equal old, @store.load('old')
+    assert_equal target, @store.load('target')
+  end
+end
+
+# Creates the schema shared by the concurrent session-store scenarios.
+module ConcurrentSessionSchema
+  private
+
+  def create_session_table(database)
+    database.execute('CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, ' \
+                     'data TEXT NOT NULL, expires_at INTEGER NOT NULL)')
+  end
+end
+
+class SessionStoreWritersTest < Minitest::Test
+  include ConcurrentSessionSchema
 
   def test_normally_opened_sqlite_connection_waits_for_a_competing_writer
     Dir.mktmpdir do |directory|
@@ -75,43 +107,6 @@ class SessionStoreTest < Minitest::Test
       end
       writer&.close
       guard&.close
-    end
-  end
-
-  def test_claim_does_not_delete_a_notice_replaced_after_its_read
-    Dir.mktmpdir do |directory|
-      path = File.join(directory, 'sessions.sqlite3')
-      writer = SQLite3::Database.new(path)
-      claimant = SQLite3::Database.new(path)
-      create_session_table(writer)
-      old_notice = { 'id' => 'old', 'message' => 'hello' }
-      new_notice = { 'id' => 'new', 'message' => 'hello' }
-      writer.execute('INSERT INTO sessions VALUES (?, ?, ?)',
-                     ['session', JSON.generate({ 'notice' => old_notice, 'other' => 1 }), 100])
-      writer.execute('BEGIN IMMEDIATE')
-      waiting = Queue.new
-      resume = Queue.new
-      claimant.busy_handler do |_count|
-        waiting << true
-        resume.pop
-        true
-      end
-      claim = Thread.new { PostsSessionStore.new(claimant).delete_value_if_active('session', 'notice', old_notice, 50) }
-      Timeout.timeout(10) { waiting.pop }
-      writer.execute('UPDATE sessions SET data = ? WHERE token_hash = ?',
-                     [JSON.generate({ 'notice' => new_notice, 'other' => 1 }), 'session'])
-      writer.execute('COMMIT')
-      resume << true
-      refute Timeout.timeout(10) { claim.value }
-      assert_equal({ 'data' => { 'notice' => new_notice, 'other' => 1 }, 'expires_at' => 100 },
-                   PostsSessionStore.new(writer).load('session'))
-    ensure
-      writer&.execute('ROLLBACK') if writer&.transaction_active?
-      resume << true if resume
-      claim&.kill if claim&.alive?
-      claim&.join
-      claimant&.close
-      writer&.close
     end
   end
 
@@ -160,24 +155,45 @@ class SessionStoreTest < Minitest::Test
       end
     end
   end
+end
 
-  def test_replace_rolls_back_when_new_digest_already_exists
-    @db.execute('INSERT INTO sessions (token_hash, data, expires_at) VALUES (?, ?, ?)',
-                ['target', '{"existing":true}', 9_999_999_999])
-    old = @store.load('old')
-    target = @store.load('target')
+class SessionStoreClaimRaceTest < Minitest::Test
+  include ConcurrentSessionSchema
 
-    assert_raises(SQLite3::ConstraintException) do
-      @store.replace('old', 'target', { 'replacement' => true }, 9_999_999_999)
+  def test_claim_does_not_delete_a_notice_replaced_after_its_read
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, 'sessions.sqlite3')
+      writer = SQLite3::Database.new(path)
+      claimant = SQLite3::Database.new(path)
+      create_session_table(writer)
+      old_notice = { 'id' => 'old', 'message' => 'hello' }
+      new_notice = { 'id' => 'new', 'message' => 'hello' }
+      writer.execute('INSERT INTO sessions VALUES (?, ?, ?)',
+                     ['session', JSON.generate({ 'notice' => old_notice, 'other' => 1 }), 100])
+      writer.execute('BEGIN IMMEDIATE')
+      waiting = Queue.new
+      resume = Queue.new
+      claimant.busy_handler do |_count|
+        waiting << true
+        resume.pop
+        true
+      end
+      claim = Thread.new { PostsSessionStore.new(claimant).delete_value_if_active('session', 'notice', old_notice, 50) }
+      Timeout.timeout(10) { waiting.pop }
+      writer.execute('UPDATE sessions SET data = ? WHERE token_hash = ?',
+                     [JSON.generate({ 'notice' => new_notice, 'other' => 1 }), 'session'])
+      writer.execute('COMMIT')
+      resume << true
+      refute Timeout.timeout(10) { claim.value }
+      assert_equal({ 'data' => { 'notice' => new_notice, 'other' => 1 }, 'expires_at' => 100 },
+                   PostsSessionStore.new(writer).load('session'))
+    ensure
+      writer&.execute('ROLLBACK') if writer&.transaction_active?
+      resume << true if resume
+      claim&.kill if claim&.alive?
+      claim&.join
+      claimant&.close
+      writer&.close
     end
-    assert_equal old, @store.load('old')
-    assert_equal target, @store.load('target')
-  end
-
-  private
-
-  def create_session_table(database)
-    database.execute('CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, ' \
-                     'data TEXT NOT NULL, expires_at INTEGER NOT NULL)')
   end
 end
