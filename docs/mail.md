@@ -147,7 +147,8 @@ SendWelcome.new(delivery).call("reader@example.org", "Ada")
 
 Alternatively, `Facet::Mail::SMTPDelivery.from_env` reads `SMTP_HOST`,
 `SMTP_PORT`, `SMTP_MODE`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_CA_FILE`.
-Pass `prefix: "POSTS_SMTP_"` to use that prefix instead. Port is parsed as an
+Pass `prefix: "POSTS_SMTP_"` to use that prefix instead, or `env: settings` to
+read from another hash-like source instead of `ENV`. Port is parsed as an
 integer and mode as a symbol; the same constructor validation applies. Other
 options use their constructor defaults.
 

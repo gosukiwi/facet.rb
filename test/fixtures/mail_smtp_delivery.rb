@@ -64,7 +64,12 @@ if mode != "plain"
 end
 
 begin
-  delivery = if ENV["SMTP_TEST_FROM_ENV"]
+  delivery = if ENV["SMTP_TEST_FROM_ENV"] == "hash"
+    settings = {"CUSTOM_HOST" => ENV["SMTP_TEST_HOST"], "CUSTOM_PORT" => ENV["SMTP_TEST_PORT"],
+                "CUSTOM_MODE" => ENV["SMTP_TEST_MODE"], "CUSTOM_CA_FILE" => ENV["SMTP_TEST_CA"],
+                "CUSTOM_USERNAME" => "fixture-user", "CUSTOM_PASSWORD" => "fixture-password"}
+    Facet::Mail::SMTPDelivery.from_env(prefix: "CUSTOM_", env: settings)
+  elsif ENV["SMTP_TEST_FROM_ENV"]
     Facet::Mail::SMTPDelivery.from_env
   else
     Facet::Mail::SMTPDelivery.new(**options)

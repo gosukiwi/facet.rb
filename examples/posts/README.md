@@ -89,6 +89,11 @@ See the [session API and store contract](../../docs/framework.md#sessions).
 
 ### Welcome email
 
+The app reads its database and mail settings through `Posts::Environment` in
+`config/environment.rb`. It reads values when needed, so database-only commands
+do not require mail configuration. By default it uses the process environment;
+Ruby callers can supply another hash-like source.
+
 Mail delivery is disabled when `POSTS_MAIL_MODE` is unset or `off`. In
 `preview` or `smtp` mode, signing up
 creates the account and queues a welcome email in the same database

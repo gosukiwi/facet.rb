@@ -5,7 +5,7 @@ if ARGV.first == "--open-sqlite"
   puts "ready"
   STDOUT.flush
   begin
-    database = Infrastructure::Database.open(ARGV.fetch(1))
+    database = Infrastructure::Database.open(ARGV[1].to_s)
     assert_equal "wal", database.get_first_value("PRAGMA journal_mode")
     database.close
     exit 0
