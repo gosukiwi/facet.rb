@@ -887,7 +887,7 @@ class ProductionTest < Minitest::Test
     File.write(File.join(app, "app", "binary_headers", "route.rb"), <<~'FIXTURE')
       module BinaryHeadersRoute
         def self.get(_request)
-          Response.new(200, "text/plain; description=\"café\"", "ok", "", "", "test=\"\xFF\"".b)
+          Response.new(200, "text/plain; description=\"café\"", "ok", "", cache_control: "test=\"\xFF\"".b)
         end
       end
     FIXTURE

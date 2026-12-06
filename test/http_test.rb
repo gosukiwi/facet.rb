@@ -110,12 +110,17 @@ class HTTPTest < Minitest::Test
       .with_session_cookie('session=abc; Path=/')
       .no_store
     response = HTTP.with_live_reload(response, 'abc')
-    connection = HTTP::Connection.new(nil, '.', 'https://example.test', nil, '', nil, 0)
+    server, client = Socket.pair(:UNIX, :STREAM, 0)
+    connection = HTTP::Connection.new(server, 'https://example.test', nil, nil, 0)
     connection.finish(response)
-    output = connection.instance_variable_get(:@output)
+    connection.write
+    output = client.read
     assert_includes output, "Set-Cookie: theme=dark; Path=/; Secure\r\n"
     assert_includes output, "Set-Cookie: session=abc; Path=/; Secure\r\n"
     assert_includes output, "Cache-Control: no-store\r\n"
+  ensure
+    server&.close unless server&.closed?
+    client&.close
   end
 
   def test_response_like_objects_serialize_and_support_live_reload
@@ -447,7 +452,7 @@ class HTTPTest < Minitest::Test
     supervisor.define_singleton_method(:schedule) do |connection, head, body|
       HTTP::ProductionJob.new(connection, head, body, 0).reject
     end
-    connection = HTTP::Connection.new(server, ".", ORIGIN, "fixture", "", supervisor, 0)
+    connection = HTTP::Connection.new(server, ORIGIN, HTTP::Dispatcher.new(".", "fixture"), supervisor, 0)
     client.write("GET / HTTP/1.1\r\nHost: #{HOST}\r\n\r\n")
     connection.read
 
@@ -472,12 +477,12 @@ class HTTPTest < Minitest::Test
         end
         pool.define_singleton_method(:stopping?) { false }
       end
-      connection = HTTP::Connection.new(server, ".", ORIGIN, "fixture", "", pool, 0)
+      connection = HTTP::Connection.new(server, ORIGIN, HTTP::Dispatcher.new(".", "fixture"), pool, 0)
       now = 10.0
       response_head = HTTP.method(:response_head)
-      serialize = lambda do |*args|
+      serialize = lambda do |*args, **kwargs|
         now += 2
-        response_head.call(*args)
+        response_head.call(*args, **kwargs)
       end
 
       output, = capture_io do
@@ -507,7 +512,7 @@ class HTTPTest < Minitest::Test
 
   def test_new_request_gets_one_completion_window_after_idle
     server, client = Socket.pair(:UNIX, :STREAM, 0)
-    connection = HTTP::Connection.new(server, ".", ORIGIN, "fixture", "", nil, 0)
+    connection = HTTP::Connection.new(server, ORIGIN, HTTP::Dispatcher.new(".", "fixture"), nil, 0)
     with_clock(10.0) do
       client.write("GET /first HTTP/1.1\r\nHost: #{HOST}\r\n\r\n")
       connection.read
@@ -531,7 +536,7 @@ class HTTPTest < Minitest::Test
 
   def test_pipelined_partial_request_keeps_its_existing_deadline
     server, client = Socket.pair(:UNIX, :STREAM, 0)
-    connection = HTTP::Connection.new(server, ".", ORIGIN, "fixture", "", nil, 0)
+    connection = HTTP::Connection.new(server, ORIGIN, HTTP::Dispatcher.new(".", "fixture"), nil, 0)
     with_clock(10.0) do
       client.write("GET /first HTTP/1.1\r\nHost: #{HOST}\r\n\r\nGET /next")
       connection.read
@@ -551,9 +556,10 @@ class HTTPTest < Minitest::Test
     server, client = Socket.pair(:UNIX, :STREAM, 0)
     listener = Object.new
     listener.define_singleton_method(:accept_nonblock) { |exception:| server }
-    connections = {}
+    http_server = HTTP::Server.new(listener, ORIGIN, HTTP::Dispatcher.new(".", "fixture"))
     with_clock(20.0) do
-      HTTP.accept_connection(listener, connections, ".", ORIGIN, "fixture", "")
+      http_server.send(:accept_connection)
+      connections = http_server.instance_variable_get(:@connections)
       assert_equal 25.0, connections.fetch(server.fileno).deadline
     end
   ensure

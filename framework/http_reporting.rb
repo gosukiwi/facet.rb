@@ -1,7 +1,10 @@
+# frozen_string_literal: false
+
 require 'securerandom'
 require_relative 'facet/reporting'
 
 module HTTP
+  # Collects request metadata for diagnostics.
   class RequestReport
     attr_reader :id
     attr_writer :route, :query_pairs
@@ -14,7 +17,7 @@ module HTTP
       @config = Facet::Reporting.config
       @query_pairs = []
       @query = {}
-      @duration_ms = nil
+      @response_ready = nil
       @completed = false
     end
 
@@ -25,7 +28,7 @@ module HTTP
     end
 
     def response_ready
-      @duration_ms ||= (Process.clock_gettime(Process::CLOCK_MONOTONIC) - @received_at) * 1000
+      @response_ready ||= (Process.clock_gettime(Process::CLOCK_MONOTONIC) - @received_at) * 1000
     end
 
     def complete(status, error)

@@ -1,23 +1,25 @@
+# frozen_string_literal: false
+
 require 'json'
 
+# Carries an HTTP status, body, and validated response headers.
 class Response
   attr_reader :code, :type, :body, :location, :set_cookie, :cache_control, :session_cookie, :vary_accept,
               :navigation_location, :flash_render_id
 
   EMPTY_HEADER = ''.freeze
 
-  def initialize(code, type, body, location = '', set_cookie = '', cache_control = '', session_cookie = '',
-                 vary_accept = false, navigation_location = '', flash_render_id = '')
-    @vary_accept = vary_accept
-    @navigation_location = navigation_location.dup.freeze
-    @flash_render_id = flash_render_id
+  def initialize(code, type, body, location = '', attributes = {})
     @code = code
     @type = header_value('Content-Type', type)
     @body = body
-    @set_cookie = header_value('Set-Cookie', set_cookie)
-    @session_cookie = header_value('Set-Cookie', session_cookie)
-    @cache_control = header_value('Cache-Control', cache_control)
     @location = header_value('Location', location)
+    @set_cookie = header_value('Set-Cookie', attributes.fetch(:set_cookie, ''))
+    @session_cookie = header_value('Set-Cookie', attributes.fetch(:session_cookie, ''))
+    @cache_control = header_value('Cache-Control', attributes.fetch(:cache_control, ''))
+    @vary_accept = attributes.fetch(:vary_accept, false)
+    @navigation_location = attributes.fetch(:navigation_location, '').dup.freeze
+    @flash_render_id = attributes.fetch(:flash_render_id, '')
   end
 
   def self.vary_accept?(response)
@@ -44,11 +46,22 @@ class Response
     response.code < 300 && body_present?(response)
   end
 
-  def self.copy(response, body: response.body, set_cookie: response.set_cookie,
-                session_cookie: response.session_cookie, cache_control: response.cache_control, vary_accept: vary_accept?(response), navigation_location: navigation_location(response), flash_render_id: flash_render_id(response))
-    Response.new(response.code, response.type, body, response.location, set_cookie, cache_control, session_cookie,
-                 vary_accept, navigation_location, flash_render_id)
+  def self.copy(response, changes = {})
+    body = changes.fetch(:body, response.body)
+    Response.new(response.code, response.type, body, response.location, copy_attributes(response, changes))
   end
+
+  def self.copy_attributes(response, changes)
+    {
+      set_cookie: changes.fetch(:set_cookie, response.set_cookie),
+      session_cookie: changes.fetch(:session_cookie, response.session_cookie),
+      cache_control: changes.fetch(:cache_control, response.cache_control),
+      vary_accept: changes.fetch(:vary_accept) { vary_accept?(response) },
+      navigation_location: changes.fetch(:navigation_location) { navigation_location(response) },
+      flash_render_id: changes.fetch(:flash_render_id) { flash_render_id(response) }
+    }
+  end
+  private_class_method :copy_attributes
 
   def with_cookie(cookie)
     Response.copy(self, set_cookie: cookie)
@@ -67,7 +80,7 @@ class Response
   end
 
   def self.html(fragment, code = 200)
-    Response.new(code, 'text/html; charset=utf-8', "<!doctype html>\n" + fragment.markup)
+    Response.new(code, 'text/html; charset=utf-8', "<!doctype html>\n#{fragment.markup}")
   end
 
   def self.text(text, code = 200)
