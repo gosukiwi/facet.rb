@@ -25,7 +25,7 @@ module Posts
 end
 
 Application = Facet::Application.new(
-  database: ->(build, args) { Infrastructure::Database.for_application(build, args) },
+  database: ->(_build, _args) { Infrastructure::Database.open },
   jobs: {"authors.welcome" => ->(operations, args) { operations.accounts.send_welcome_mail(args.fetch("author_id"), args.fetch("message_id")) }},
   operations: ->(services) { Posts.operations(services) },
   session: ->(operations) { Facet::SessionConfig.new(operations.session_store, 14 * 24 * 60 * 60) }
