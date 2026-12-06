@@ -6,7 +6,7 @@ This publishing app demonstrates Facet.rb as a consumer. Guests can read and sea
 
 Install the [Facet CLI and pinned Spinel toolchain](../../README.md#install-the-cli). When using the framework source checkout, follow the [checkout setup](../../docs/distribution.md#develop-from-a-checkout) and put its `bin/` on your path.
 
-Run commands in this README from the posts app directory. In the repository, that is `examples/posts/`, whose manifest already points to the local framework. If you copy the app elsewhere, omit `build/`, change the `facet` dependency path in `spin.toml` to the output of `facet runtime-path`, and run `spin lock`.
+Unless stated otherwise, run commands in this README from the posts app directory. In the repository, that is `examples/posts/`, whose manifest already points to the local framework. If you copy the app elsewhere, omit `build/`, change the `facet` dependency path in `spin.toml` to the output of `facet runtime-path`, and run `spin lock`.
 
 ```sh
 facet build
@@ -17,6 +17,42 @@ facet dev
 Open [Posts](http://127.0.0.1:3000/posts). Use `facet dev 4000` to choose another port. To serve the compiled release, run `./build/server`.
 
 Start with a fresh database. Older prototype posts have no author IDs. To keep a local database outside `build/`, set `FACET_DATABASE` before running the migration command and starting the app.
+
+## Run in a container
+
+From the repository root, build the Linux amd64 image from source. It contains
+the compiled server, assets, and a compatible runtime. A native amd64 builder
+is recommended for this deployment target; Apple Silicon requires amd64
+emulation, and a cold source build can take substantially longer.
+
+```sh
+podman build --platform linux/amd64 -f examples/posts/Dockerfile -t facet-posts .
+podman volume create facet-posts-data
+podman run --rm --platform linux/amd64 -v facet-posts-data:/data:U facet-posts migrate
+podman run --rm -d --name facet-posts --platform linux/amd64 \
+  -v facet-posts-data:/data:U -p 127.0.0.1:3000:3000 \
+  -e FACET_ORIGIN=http://127.0.0.1:3000 facet-posts
+```
+
+Open [Posts](http://127.0.0.1:3000/posts) or check
+[health](http://127.0.0.1:3000/health). The named volume persists the SQLite
+database; `:U` adjusts its ownership to match the container's UID and GID.
+Stop the server with `podman stop --time 25 facet-posts`, which sends SIGTERM
+and allows time for a graceful shutdown. Recreate it with the same `podman run`
+command and volume to retain posts and sessions. For an upgrade, stop the server
+and any separate worker before running migrations, then start the new release.
+
+To run the app's optional job worker as a separate process, use the same image,
+volume, and applicable app settings as the server:
+
+```sh
+podman run --rm -d --name facet-posts-worker --platform linux/amd64 \
+  -v facet-posts-data:/data:U facet-posts worker
+```
+
+Pass any required settings with `-e` to both processes. Stop the worker with
+`podman stop --time 25 facet-posts-worker`. See the [jobs guide](../../docs/jobs.md)
+and [release settings](#run-the-release-locally) for configuration and lifecycle details.
 
 ## App structure
 
