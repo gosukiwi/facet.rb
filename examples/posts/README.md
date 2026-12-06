@@ -237,7 +237,9 @@ the browser driver.
 
 From the app directory, run `facet lint` to check Ruby or `facet format` to
 safely correct layout. Both commands accept paths and use the app's RuboCop
-configuration.
+configuration with stock rules. The example has existing offenses; `lint` reports
+them without changing files. `format` writes safe layout corrections by default
+and takes no `--write` flag.
 
 When developing from a framework checkout, run `bundle install` at the checkout
 root. From the app directory, use `bundle exec ../../bin/facet lint` and

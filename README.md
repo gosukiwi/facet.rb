@@ -275,7 +275,10 @@ Run `bundle exec bin/facet lint` from the checkout to check framework Ruby, and
 `bundle exec bin/facet format` to safely correct layout offenses. For the posts
 app, run `bundle exec ../../bin/facet lint` or `bundle exec ../../bin/facet format`
 from `examples/posts/`. Both commands accept paths and use the current directory's
-RuboCop configuration. Generated build and vendor directories are excluded.
+RuboCop configuration with stock rules. Generated build and vendor directories
+are excluded. The existing code has offenses; `lint` reports them without
+changing files. `format` writes safe layout corrections by default and takes no
+`--write` flag.
 
 The packaged Facet CLI includes RuboCop and its dependencies. From a standalone
 posts app, run `facet lint` or `facet format` without installing Ruby or Bundler.
