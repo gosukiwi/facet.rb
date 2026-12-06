@@ -31,7 +31,7 @@ test 'signup enqueues a welcome job with the new author and a unique message id'
   assert_equal second.author_id, second_arguments['author_id']
   assert_equal true, arguments['message_id'] != second_arguments['message_id']
 ensure
-  database.close if database
+  database&.close
 end
 
 test 'signup rolls back the author when enqueue fails' do
@@ -49,7 +49,7 @@ test 'signup rolls back the author when enqueue fails' do
   assert_equal true, failed
   assert_equal [], database.execute('SELECT id FROM authors')
 ensure
-  database.close if database
+  database&.close
 end
 
 test 'signup rejects addresses that cannot receive welcome mail before writing' do
@@ -66,7 +66,7 @@ test 'signup rejects addresses that cannot receive welcome mail before writing' 
   assert_equal [], database.execute('SELECT id FROM authors')
   assert_equal [], database.execute('SELECT id FROM facet_jobs')
 ensure
-  database.close if database
+  database&.close
 end
 
 test 'signup keeps its address format when welcome mail is disabled' do
@@ -82,5 +82,5 @@ test 'signup keeps its address format when welcome mail is disabled' do
   assert_equal emails.map { |email| [email] }, database.execute('SELECT email FROM authors ORDER BY id')
   assert_equal [], database.execute('SELECT id FROM facet_jobs')
 ensure
-  database.close if database
+  database&.close
 end

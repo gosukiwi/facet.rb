@@ -45,7 +45,7 @@ class AccountOperations
          else
            @repository.register(email, salt, hash)
          end
-    return AuthenticationResult.new('', 'That email address already has an account.') if id == 0
+    return AuthenticationResult.new('', 'That email address already has an account.') if id.zero?
 
     AuthenticationResult.new(id, '')
   end

@@ -28,7 +28,7 @@ test "welcome mail uses the current author email and the job's message id" do
   assert_includes mail.html, '<h1 style="color: #1e293b; font-family: sans-serif;">Welcome to Posts!</h1>'
   assert_includes mail.html, '<p style="color: #475569; font-family: sans-serif;">Your author account is ready.</p>'
 ensure
-  database.close if database
+  database&.close
 end
 
 test 'welcome mail for a missing author fails without delivering mail' do
@@ -47,5 +47,5 @@ test 'welcome mail for a missing author fails without delivering mail' do
   assert_equal 'No author for welcome mail', error
   assert_equal [], delivery.messages
 ensure
-  database.close if database
+  database&.close
 end

@@ -15,7 +15,7 @@ class PostsEnvironmentTest < Minitest::Test
       assert File.exist?(variables.fetch('FACET_DATABASE'))
       assert_equal [[1]], database.execute('PRAGMA synchronous') if SQLite3.libversion >= 3_051_003
     ensure
-      database.close if database
+      database&.close
     end
   end
 end

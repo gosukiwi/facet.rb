@@ -6,7 +6,7 @@ module AuthorPostsRoute
 
   def self.get(request)
     author_id = request.session.fetch('author_id', 0)
-    return Response.redirect('/login') if author_id == 0
+    return Response.redirect('/login') if author_id.zero?
 
     posts = request.operations.posts.author_posts(author_id)
     Response.html(RootLayout.render(AuthorPosts.render(posts, {}, '', ''), request))

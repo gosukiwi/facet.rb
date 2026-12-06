@@ -37,7 +37,7 @@ test 'configures SQLite connections using the runtime engine version' do
       assert_equal 1000, database.get_first_value('PRAGMA wal_autocheckpoint')
     end
   ensure
-    database.close if database
+    database&.close
   end
 end
 
@@ -66,7 +66,7 @@ test 'keeps in-memory SQLite databases in memory journal mode' do
   database = open_posts_database(':memory:')
   assert_equal 'memory', database.get_first_value('PRAGMA journal_mode')
 ensure
-  database.close if database
+  database&.close
 end
 
 def with_previous_sqlite_writer
@@ -95,8 +95,8 @@ def with_previous_sqlite_writer
       end
     end
     signal.close if signal && !signal.closed?
-    ready.close if ready
-    existing.close if existing
+    ready&.close
+    existing&.close
   end
 end
 
