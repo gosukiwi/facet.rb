@@ -1,0 +1,21 @@
+module RootLayout
+  def self.render(content, _request)
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>{{APP_NAME}}</title>
+        <link rel="stylesheet" href={Facet.asset_path("global.css")} />
+      </head>
+      <body>
+        <header class="header">
+          <nav class="nav" aria-label="Main navigation">
+            <a class="brand" href={Facet.path("/")}>{{APP_NAME}}</a>
+            <a href={Facet.path("/notes")}>Notes</a>
+          </nav>
+        </header>
+        <main class="main">{content}</main>
+      </body>
+    </html>
+  end
+end
