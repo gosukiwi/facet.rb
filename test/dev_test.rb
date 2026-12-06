@@ -29,7 +29,7 @@ class DevTest < Minitest::Test
       moved = File.join(root, "moved")
       Dir.mkdir(app)
       source = File.join(File.realpath(app), "application.rb")
-      File.write(source, "module Application; end")
+      File.write(source, "Application = Facet::Application.new(operations: ->(_) {})")
       dev = Facet::Dev.new(app, 3000)
       initial = dev.snapshot
 
@@ -146,7 +146,7 @@ class DevTest < Minitest::Test
 
   def test_rebuilds_global_css_for_an_app_without_browser_components
     Dir.mktmpdir do |app|
-      File.write(File.join(app, "application.rb"), "module Application; def self.operations(*); end; end")
+      File.write(File.join(app, "application.rb"), "Application = Facet::Application.new(operations: ->(_) {})")
       File.write(File.join(app, "spin.toml"), "[package]\nname = \"fixture\"\n")
       File.write(File.join(app, "startup.rb"), "")
       FileUtils.mkdir_p(File.join(app, "assets"))
@@ -177,13 +177,11 @@ class DevTest < Minitest::Test
       app = File.join(root, "app")
       FileUtils.mkdir_p(File.join(app, "app"))
       File.write(File.join(app, "application.rb"), <<~RUBY)
-        module Application
-          def self.operations(build, _args)
-            records = File.join(build, "records.txt")
-            File.write(records, "empty") unless File.exist?(records)
-            records
-          end
-        end
+        Application = Facet::Application.new(database: ->(build, _args) { build }, operations: ->(services) {
+          records = File.join(services.database, "records.txt")
+          File.write(records, "empty") unless File.exist?(records)
+          records
+        })
       RUBY
       File.write(File.join(app, "app", "route.rb"), <<~RUBY)
         module Index

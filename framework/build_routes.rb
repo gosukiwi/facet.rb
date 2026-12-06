@@ -77,7 +77,7 @@ class BuildRoutes
 
         def self.handler_slot(build, args)
           operations = Application.operations(build, args)
-          config = Application.session_config(operations) if Application.respond_to?(:session_config)
+          config = Application.session_config(operations)
           HandlerSlot.new(operations, config)
         end
 
@@ -114,7 +114,7 @@ class BuildRoutes
     entry += migration
     entry += <<~RUBY
 
-      reporting = -> { Application.public_send(:reporting) if Application.respond_to?(:reporting) }
+      reporting = -> { Application.reporting }
 
     RUBY
     entry += jobs_entry(operations_build)
@@ -158,13 +158,9 @@ class BuildRoutes
       require "facet/sqlite_migrations"
 
       if ARGV.first == "migrate"
-        if Application.respond_to?(:database)
-          Facet::SQLiteMigrations.run(Application.public_send(:database, #{operations_build}, ARGV.drop(1)), [
+        Facet::SQLiteMigrations.run(Application.database(#{operations_build}, ARGV.drop(1)), [
       #{entries.join("\n")}
-          ])
-        else
-          raise "SQLite migrations require Application.database(build, args). For PostgreSQL, run facet migrate with a PostgreSQL URL."
-        end
+        ])
         exit
       end
 
@@ -174,16 +170,14 @@ class BuildRoutes
   def jobs_entry(operations_build)
     <<~RUBY
       if ARGV.first == "worker" || ARGV.first == "jobs"
-        if defined?(Facet::Jobs) && Application.respond_to?(:jobs)
-          if Application.respond_to?(:database)
-            database = ->(args) { Application.public_send(:database, #{operations_build}, args) }
-            handlers = -> { Application.public_send(:jobs) }
-            operations = ->(args) { Application.operations(#{operations_build}, args) }
-            Facet::Jobs.run_command(ARGV, database, handlers, operations, reporting)
-            exit
-          end
+        if defined?(Facet::Jobs) && Application.jobs_configured?
+          database = ->(args) { Application.database(#{operations_build}, args) }
+          handlers = -> { Application.jobs }
+          operations = ->(args) { Application.operations(#{operations_build}, args, role: :worker) }
+          Facet::Jobs.run_command(ARGV, database, handlers, operations, reporting)
+          exit
         end
-        abort 'Job commands require Application.jobs and Application.database(build, args), plus require "facet/jobs" in the application.'
+        abort 'Job commands require an application jobs registry and database factory, plus require "facet/jobs" in the application.'
       end
 
     RUBY

@@ -266,12 +266,10 @@ class ProductionTest < Minitest::Test
   end
 
   def write_reporting_routes(app)
-    File.open(File.join(app, "application.rb"), "a") do |file|
-      file.write(<<~'RUBY')
+    application = File.join(app, "application.rb")
+    reporting = <<~'RUBY'
         require "facet/reporting"
-
-        module Application
-          def self.reporting
+        REPORTING = -> {
             if ENV["FACET_ENV"] == "production" && ENV["FACET_WORKER"] != "1"
               File.write(File.join(ENV.fetch("FIXTURE_DIRECTORY"), "supervisor-reporting"), "")
             end
@@ -287,10 +285,10 @@ class ProductionTest < Minitest::Test
               raise "private-reporter-failure"
             end
             Facet::Reporting::Config.new(reporter: reporter, query: {"/items/[id]" => ["tag"]})
-          end
-        end
+        }
       RUBY
-    end
+    source = File.read(application).sub("operations: ->", "reporting: REPORTING, operations: ->")
+    File.write(application, reporting + source)
     FileUtils.mkdir_p(File.join(app, "app/items/[id]"))
     File.write(File.join(app, "app/items/[id]/route.rb"), <<~'RUBY')
       module ItemRoute
@@ -653,11 +651,7 @@ class ProductionTest < Minitest::Test
     File.write(File.join(app, "application.rb"), <<~'RUBY')
       require "facet/sqlite"
 
-      module Application
-        def self.operations(_build, _args)
-          Facet::SQLite.open(File.join(ENV.fetch("FIXTURE_DIRECTORY"), "app.sqlite3"), busy_timeout: 2_000)
-        end
-      end
+      Application = Facet::Application.new(operations: ->(_services) { Facet::SQLite.open(File.join(ENV.fetch("FIXTURE_DIRECTORY"), "app.sqlite3"), busy_timeout: 2_000) })
     RUBY
     FileUtils.mkdir_p(File.join(app, "app/health"))
     File.write(File.join(app, "app/health/route.rb"), <<~RUBY)
@@ -688,11 +682,7 @@ class ProductionTest < Minitest::Test
       facet = { path = #{framework.dump} }
     TOML
     File.write(File.join(app, "application.rb"), <<~RUBY)
-      module Application
-        def self.operations(_build, _args)
-          ENV.fetch("FIXTURE_DIRECTORY")
-        end
-      end
+      Application = Facet::Application.new(operations: ->(_services) { ENV.fetch("FIXTURE_DIRECTORY") })
     RUBY
     FileUtils.mkdir_p(File.join(app, "app", "binary_headers"))
     File.write(File.join(app, "app", "binary_headers", "route.rb"), <<~'FIXTURE')

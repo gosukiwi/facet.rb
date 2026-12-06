@@ -33,13 +33,8 @@ handler slots:
 ```ruby
 require "facet/cache"
 
-module Application
-  CACHE = Facet::Cache::MemoryStore.new
-
-  def self.operations(build, args)
-    Operations.new(cache: CACHE)
-  end
-end
+CACHE = Facet::Cache::MemoryStore.new
+Application = Facet::Application.new(operations: ->(_services) { Operations.new(cache: CACHE) })
 ```
 
 By default, the store holds up to 1,000 entries, 16 MiB of key plus encoded
@@ -80,13 +75,13 @@ Inject a store using the app's connection. For example, with SQLite:
 require "facet/cache/sql"
 require "facet/sqlite"
 
-module Application
-  def self.operations(build, args)
-    database = Facet::SQLite.open(ENV.fetch("FACET_DATABASE"))
-    cache = Facet::Cache::SQLStore.new(database, dialect: :sqlite)
+Application = Facet::Application.new(
+  database: ->(_build, _args) { Facet::SQLite.open(ENV.fetch("FACET_DATABASE")) },
+  operations: ->(services) {
+    cache = Facet::Cache::SQLStore.new(services.database, dialect: :sqlite)
     Operations.new(cache: cache)
-  end
-end
+  }
+)
 ```
 
 For PostgreSQL, require `facet/postgres` and construct the store with

@@ -68,11 +68,7 @@ class AppTest < Minitest::Test
 
     with_app do |app|
       write(app, "application.rb", <<~RUBY)
-        module Application
-          def self.operations(_build, _args)
-            "fixture"
-          end
-        end
+        Application = Facet::Application.new(operations: ->(_services) { "fixture" })
       RUBY
       write(app, "client/tally.client.rbx", <<~RBX)
         module EmailScope
@@ -210,7 +206,7 @@ class AppTest < Minitest::Test
     skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
     with_app do |app|
       write(app, "application.rb", <<~RUBY)
-        module Application
+        module Fixture
           class Store
             attr_reader :writes
             def initialize; @records = {}; @writes = 0; end
@@ -228,13 +224,9 @@ class AppTest < Minitest::Test
             end
             def delete(key); @writes += 1; @records.delete(key); end
           end
-          def self.operations(_build, _args); Store.new; end
         end
-        module Application
-          class << self
-            def session_config(operations); Facet::SessionConfig.new(operations, 300); end
-          end
-        end
+        Application = Facet::Application.new(operations: ->(_services) { Fixture::Store.new },
+          session: ->(operations) { Facet::SessionConfig.new(operations, 300) })
       RUBY
       write(app, "app/route.rb", <<~RUBY)
         module Index
@@ -286,17 +278,11 @@ class AppTest < Minitest::Test
       write(app, "application.rb", <<~RUBY)
         require "sqlite3"
 
-        module Application
-          def self.database(_build, _args)
-            db = SQLite3::Database.new(ENV.fetch("FACET_DATABASE"))
-            db.execute("PRAGMA user_version = 77")
-            db
-          end
-
-          def self.operations(build, args)
-            database(build, args)
-          end
-        end
+        Application = Facet::Application.new(database: ->(_build, _args) {
+          db = SQLite3::Database.new(ENV.fetch("FACET_DATABASE"))
+          db.execute("PRAGMA user_version = 77")
+          db
+        }, operations: ->(services) { services.database })
       RUBY
       write(app, "migrations/001_create_messages.sql", <<~SQL)
         CREATE TABLE messages (body TEXT);

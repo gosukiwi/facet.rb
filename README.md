@@ -73,7 +73,7 @@ configured Origin. An optional final `Request` argument exposes cookies, content
 negotiation, and sessions. Handlers can return HTML, text, JSON, or a redirect.
 
 Applications can opt into durable sessions by providing a store through
-`Application.session_config`. See the [session API and store contract](docs/framework.md#sessions).
+the application `session:` callable. See the [session API and store contract](docs/framework.md#sessions).
 
 Applications can also opt into an [in-memory or shared SQL cache](docs/cache.md)
 for values used by their operations.
@@ -122,9 +122,8 @@ with the app's database configuration before starting the server. Each
 migration and its version record commit together. After repairing a failed
 migration, rebuild and run the command again.
 
-Apps with SQLite migrations define `Application.database(build, args)` to
-open a configured Spinel SQLite connection. Serving and migration can share
-this method. The posts example accepts a database path argument or
+Apps with SQLite migrations supply a `database:` callable taking `build, args` to
+open a configured Spinel SQLite connection. Serving and migration use this factory. The posts example accepts a database path argument or
 `FACET_DATABASE` and defaults to `build/app.sqlite3` for local development.
 
 For PostgreSQL, run `facet migrate` from the source app directory with a

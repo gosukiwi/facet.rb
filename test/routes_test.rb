@@ -27,11 +27,7 @@ class RoutesTest < Minitest::Test
     @root = Dir.mktmpdir("facet-routes")
     FileUtils.mkdir_p(File.join(@root, "build"))
     write("application.rb", <<~RUBY)
-      module Application
-        def self.operations(_build, _args)
-          "repository"
-        end
-      end
+      Application = Facet::Application.new(operations: ->(_services) { "repository" })
     RUBY
   end
 
@@ -489,41 +485,8 @@ class RoutesTest < Minitest::Test
 
   def test_opted_in_handler_commits_session_before_redirect
     assert_session_hook(<<~RUBY)
-      module Application
-        def self.operations(_build, _args); Store.new; end
-        def self.session_config(operations); Facet::SessionConfig.new(operations, 300); end
-      end
-    RUBY
-  end
-
-  def test_session_hook_in_a_reopened_module
-    assert_session_hook(<<~RUBY)
-      module Application
-        def self.operations(_build, _args); Store.new; end
-      end
-      module Application
-        def self.session_config(operations); Facet::SessionConfig.new(operations, 300); end
-      end
-    RUBY
-  end
-
-  def test_session_hook_in_a_class
-    assert_session_hook(<<~RUBY)
-      class Application
-        def self.operations(_build, _args); Store.new; end
-        def self.session_config(operations); Facet::SessionConfig.new(operations, 300); end
-      end
-    RUBY
-  end
-
-  def test_session_hook_in_a_singleton_class
-    assert_session_hook(<<~RUBY)
-      module Application
-        def self.operations(_build, _args); Store.new; end
-        class << self
-          def session_config(operations); Facet::SessionConfig.new(operations, 300); end
-        end
-      end
+      Application = Facet::Application.new(operations: ->(_services) { Store.new },
+        session: ->(operations) { Facet::SessionConfig.new(operations, 300) })
     RUBY
   end
 
@@ -541,12 +504,10 @@ class RoutesTest < Minitest::Test
 
   def test_development_exposes_generated_assets_with_a_stable_application_build_directory
     write("application.rb", <<~RUBY)
-      module Application
-        def self.operations(build, _args)
-          asset = File.read(File.join(Facet::BUILD_DIR, "assets/sample.txt"))
-          {"build" => build, "asset" => asset}
-        end
-      end
+      Application = Facet::Application.new(database: ->(build, _args) { build }, operations: ->(services) {
+        asset = File.read(File.join(Facet::BUILD_DIR, "assets/sample.txt"))
+        {"build" => services.database, "asset" => asset}
+      })
     RUBY
     write("app/route.rb", <<~RUBY)
       module Index

@@ -5,20 +5,19 @@ is `info`. Supported levels, in order, are `debug`, `info`, `warn`, and `error`.
 Capture stdout from the HTTP server and background workers with your deployment's
 log collector. Start with 14 days of retention and adjust it to your needs.
 
-Define `Application.reporting` in `application.rb` to return a
+Pass a `reporting:` callable in `application.rb` to return a
 `Facet::Reporting::Config` for both processes. Return `nil` to use the defaults.
 This example uses an app-owned `ErrorTracker`.
 
 ```ruby
-module Application
-  def self.reporting
-    Facet::Reporting::Config.new(
+Application = Facet::Application.new(
+  operations: ->(services) { AppOperations.new(services.database) },
+  reporting: -> { Facet::Reporting::Config.new(
       level: :info,
       query: {"/posts" => ["page"], "/posts/[id]" => ["tab"]},
       reporter: ->(exception, context) { ErrorTracker.capture(exception, context) }
-    )
-  end
-end
+    ) }
+)
 ```
 
 ## HTTP requests

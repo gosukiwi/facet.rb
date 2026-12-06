@@ -59,11 +59,7 @@ class BuildTest < Minitest::Test
       write(app, "application.rb", <<~RUBY)
         require "greetings"
 
-        module Application
-          def self.operations(_build, _args)
-            GREETINGS
-          end
-        end
+        Application = Facet::Application.new(operations: ->(_services) { GREETINGS })
       RUBY
       write(app, "app/route.rb", <<~RUBY)
         require "facet"
@@ -171,11 +167,7 @@ class BuildTest < Minitest::Test
       TOML
       FileUtils.mkdir_p([File.join(app, "app"), File.join(app, "client")])
       File.write(File.join(app, "application.rb"), <<~RUBY)
-        module Application
-          def self.operations(_build, _args)
-            "fixture"
-          end
-        end
+        Application = Facet::Application.new(operations: ->(_services) { "fixture" })
       RUBY
       page = File.join(app, "app/page.rbx")
       File.write(page, <<~RBX)

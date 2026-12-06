@@ -399,18 +399,14 @@ class JobsRuntimeTest < Minitest::Test
     require_relative "../framework/build_routes"
     FileUtils.mkdir_p(File.join(@directory, "build"))
     File.write(File.join(@directory, "application.rb"), <<~APP)
-      module Application
-        def self.operations(_build, _arguments)
-          raise "HTTP must not start"
-        end
-      end
+      Application = Facet::Application.new(operations: ->(_services) { raise "HTTP must not start" })
     APP
     BuildRoutes.new(@directory).run
     command = [RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), File.join(@directory, "build", "server.rb")]
     [["worker"], ["jobs", "list"], ["jobs", "prune"]].each do |arguments|
       output, exit_status = Open3.capture2e(*command, *arguments)
       refute exit_status.success?
-      assert_includes output, "Job commands require Application.jobs and Application.database(build, args)"
+      assert_includes output, "Job commands require an application jobs registry and database factory"
     end
   end
 
@@ -418,19 +414,9 @@ class JobsRuntimeTest < Minitest::Test
     require_relative "../framework/build_routes"
     FileUtils.mkdir_p(File.join(@directory, "build"))
     File.write(File.join(@directory, "application.rb"), <<~APP)
-      module Application
-        def self.jobs
-          {}
-        end
-
-        def self.database(_build, _arguments)
-          raise "Database must not open"
-        end
-
-        def self.operations(_build, _arguments)
-          raise "HTTP must not start"
-        end
-      end
+      Application = Facet::Application.new(jobs: {},
+        database: ->(_build, _arguments) { raise "Database must not open" },
+        operations: ->(_services) { raise "HTTP must not start" })
     APP
     BuildRoutes.new(@directory).run
     command = [RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), File.join(@directory, "build", "server.rb")]
@@ -446,25 +432,15 @@ class JobsRuntimeTest < Minitest::Test
       require "facet/jobs"
       require "sqlite3"
 
-      module Application
-        def self.reporting
-          raise "private-reporting-startup"
-        end
-
-        def self.jobs
-          raise "An admin command must not read the registry"
-        end
-
-        def self.database(_build, arguments)
+      Application = Facet::Application.new(
+        reporting: -> { raise "private-reporting-startup" },
+        jobs: {},
+        database: ->(_build, arguments) {
           raise "Admin arguments reached the database hook incorrectly" unless arguments == [#{@database.filename.dump}]
-
           SQLite3::Database.new(arguments.first)
-        end
-
-        def self.operations(_build, _arguments)
-          raise "An admin command must not initialize operations"
-        end
-      end
+        },
+        operations: ->(_services) { raise "An admin command must not initialize operations" }
+      )
     APP
     BuildRoutes.new(@directory).run
     command = [RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), File.join(@directory, "build", "server.rb"), "jobs"]
