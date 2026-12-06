@@ -1,9 +1,12 @@
+# frozen_string_literal: false
+
 require 'json'
 require_relative 'jobs/commands'
 require_relative 'jobs/store'
 
 module Facet
   module Jobs
+    # Validates and enqueues registered application jobs.
     class Queue
       def initialize(database, handlers)
         @store = Store.new(database)
@@ -27,16 +30,21 @@ module Facet
         return false if depth > 100
 
         case value
-        when Hash
-          value.all? { |key, child| key.is_a?(String) && json_value?(child, depth + 1) }
-        when Array
-          value.all? { |child| json_value?(child, depth + 1) }
-        when Float
-          value.finite?
-        when String, Integer, TrueClass, FalseClass, NilClass
-          true
-        else
-          false
+        when Hash then json_object?(value, depth)
+        when Array then value.all? { |child| json_value?(child, depth + 1) }
+        when Float then value.finite?
+        else json_scalar?(value)
+        end
+      end
+
+      def json_object?(value, depth)
+        value.all? { |key, child| key.is_a?(String) && json_value?(child, depth + 1) }
+      end
+
+      def json_scalar?(value)
+        case value
+        when String, Integer, TrueClass, FalseClass, NilClass then true
+        else false
         end
       end
     end

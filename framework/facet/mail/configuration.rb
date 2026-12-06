@@ -1,10 +1,14 @@
+# frozen_string_literal: false
+
 require_relative '../environment'
 require_relative '../mail'
 # Spinel needs SMTP definitions and aliases during startup.
 require 'facet/mail/smtp' if RUBY_ENGINE == 'spinel'
 
 module Facet
+  # Builds mail delivery adapters from application settings.
   module Mail
+    # Initializes the mailer when the application first sends a message.
     class ConfiguredMailer
       def initialize(mode, environment, prefix, smtp_prefix)
         @mode = mode

@@ -1,3 +1,6 @@
+# frozen_string_literal: false
+
+# Exposes native browser event data to a Ruby component handler.
 class FacetEvent
   attr_reader :type, :value, :checked, :key, :detail
 

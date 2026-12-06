@@ -1,4 +1,7 @@
+# frozen_string_literal: false
+
 module Facet
+  # Validates the public mount prefix and removes it for route matching.
   module BasePath
     def self.parse(value)
       valid = value == '/' || (value.match?(%r{\A/[A-Za-z0-9_~.-]+(?:/[A-Za-z0-9_~.-]+)*\z}) &&
@@ -20,7 +23,7 @@ module Facet
       base = current
       return path if base == '/'
       return '/' if path == base
-      return path[base.length..-1] if path.start_with?(base + '/')
+      return path[base.length..] if path.start_with?("#{base}/")
 
       nil
     end

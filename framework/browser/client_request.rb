@@ -1,5 +1,8 @@
+# frozen_string_literal: false
+
 require 'json'
 
+# Queues and cancels browser requests owned by a mounted component.
 class FacetClientRequest
   def initialize
     @commands = []
@@ -24,7 +27,7 @@ class FacetClientRequest
   def take_command
     commands = @commands
     @commands = []
-    commands.empty? ? '' : '[' + commands.join(',') + ']'
+    commands.empty? ? '' : "[#{commands.join(',')}]"
   end
 
   private

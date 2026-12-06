@@ -1,4 +1,7 @@
+# frozen_string_literal: false
+
 module Facet
+  # Returns a response appropriate for native and enhanced form submissions.
   module FormResponse
     def self.redirect(request, location)
       response = request.accepts_json? ? Response.json({ 'location' => location }) : Response.redirect(location)

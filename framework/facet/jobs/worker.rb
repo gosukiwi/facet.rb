@@ -1,21 +1,25 @@
+# frozen_string_literal: false
+
 require 'json'
 require_relative 'store'
+require_relative 'lease_renewal'
+require_relative 'attempt_report'
 require_relative '../reporting'
 
 module Facet
   module Jobs
+    # Claims and runs jobs while maintaining ownership of the active lease.
     class Worker
       BUSY_RETRY_SECONDS = 0.05
       IDLE_SLEEP_SLICE_SECONDS = 0.05
-      OUTCOME_LEVELS = { 'succeeded' => :debug, 'retry' => :warn, 'failed' => :error }.freeze
 
-      def initialize(store, handlers, operations, poll_seconds:, lease_seconds:, renew_seconds:)
+      def initialize(store, handlers, operations, timing)
         @store = store
         @handlers = handlers
         @operations = operations
-        @poll_seconds = poll_seconds
-        @lease_ms = (lease_seconds * 1_000).ceil
-        @renew_seconds = renew_seconds
+        @poll_seconds = timing.fetch(:poll_seconds)
+        @lease_ms = (timing.fetch(:lease_seconds) * 1_000).ceil
+        @renew_seconds = timing.fetch(:renew_seconds)
         @stopping = false
       end
 
@@ -35,105 +39,65 @@ module Facet
         claim = claim_next
         return false unless claim
 
-        deadline = claim.lease_expires_at
-        return true if @store.expired?(deadline)
+        run_claim(claim) unless @store.expired?(claim.lease_expires_at)
+        true
+      end
 
-        started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      private
+
+      def run_claim(claim)
+        report = AttemptReport.new(claim.id, claim.name, claim.attempt)
+        report.start
         handler = @handlers[claim.name]
-        unless handler
-          reject(claim, deadline, started_at, 'unknown_handler', 'Job handler is not registered')
-          return true
-        end
+        return reject(claim, report, 'unknown_handler', 'Job handler is not registered') unless handler
 
-        payload = claim.arguments_json
-        arguments = begin
-          JSON.parse(payload) if payload.is_a?(String)
-        rescue JSON::ParserError
-          nil
-        end
+        arguments = claim.arguments
         unless arguments.is_a?(Hash)
-          reject(claim, deadline, started_at, 'invalid_arguments', 'Job arguments are not a JSON object')
-          return true
+          return reject(claim, report, 'invalid_arguments', 'Job arguments are not a JSON object')
         end
 
-        mutex = Mutex.new
-        wake = ConditionVariable.new
-        finished = false
-        return true if @store.expired?(deadline)
+        execute(claim, report, handler, arguments)
+      end
 
-        renewal = Thread.new do
-          Thread.current.report_on_exception = false
-          renewed_until = claim.lease_expires_at
-          interval = @renew_seconds
-          loop do
-            done = mutex.synchronize do
-              wake.wait(mutex, interval) unless finished
-              finished
-            end
-            break if done
+      def execute(claim, report, handler, arguments)
+        return if @store.expired?(claim.lease_expires_at)
 
-            begin
-              renewed_until = @store.renew(claim, lease_ms: @lease_ms)
-              break unless renewed_until
-
-              interval = @renew_seconds
-            rescue StandardError => e
-              raise unless sqlite_busy?(e)
-              break if @store.expired?(renewed_until)
-
-              interval = [@renew_seconds, BUSY_RETRY_SECONDS].min
-            end
-          end
-          renewed_until
-        end
-        failure = nil
+        renewal = LeaseRenewal.new(@store, claim, @lease_ms, @renew_seconds)
         begin
-          return true if @store.expired?(deadline)
+          return if @store.expired?(claim.lease_expires_at)
 
-          begin
-            handler.call(@operations, arguments)
-          rescue StandardError, ScriptError => e
-            failure = e
-          end
+          failure = call_handler(handler, arguments)
         ensure
-          mutex.synchronize do
-            finished = true
-            wake.signal
-          end
-          deadline = renewal.value
+          deadline = renewal.finish
         end
+        acknowledge_result(claim, report, deadline, failure)
+      end
 
+      def call_handler(handler, arguments)
+        handler.call(@operations, arguments)
+        nil
+      rescue StandardError, ScriptError => e
+        e
+      end
+
+      def acknowledge_result(claim, report, deadline, failure)
         if failure
           summary = "Handler raised #{Reporting.exception_class(failure)}"
           outcome = acknowledge(deadline) { @store.fail(claim, summary) }
         elsif acknowledge(deadline) { @store.succeed(claim) }
           outcome = 'succeeded'
         end
-        report_attempt(claim.id, claim.name, claim.attempt, outcome, started_at: started_at, error: failure) if outcome
-        true
+        report.emit(outcome, error: failure) if outcome
       end
 
-      private
-
-      def reject(claim, deadline, started_at, reason, summary)
-        outcome = acknowledge(deadline) { @store.fail(claim, summary, terminal: true) }
-        report_attempt(claim.id, claim.name, claim.attempt, outcome, started_at: started_at, reason: reason) if outcome
-      end
-
-      def report_attempt(id, name, attempt, outcome, started_at: nil, error: nil, reason: nil)
-        duration = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at) * 1000 if started_at
-        fields = { 'job_id' => id, 'job_name' => name, 'attempt' => attempt,
-                   'outcome' => outcome, 'duration_ms' => duration }
-        fields['exception_class'] = Reporting.exception_class(error) if error
-        fields['failure_reason'] = reason if reason
-        reporting = Reporting.config
-        reporting.emit(OUTCOME_LEVELS.fetch(outcome), 'job', fields)
-        reporting.report(error, fields.merge('event' => 'job')) if outcome == 'failed'
+      def reject(claim, report, reason, summary)
+        outcome = acknowledge(claim.lease_expires_at) { @store.fail(claim, summary, terminal: true) }
+        report.emit(outcome, reason: reason) if outcome
       end
 
       def claim_next
         on_recovery = lambda { |id, name, attempt, outcome|
-          report_attempt(id, name, attempt, outcome, reason: 'lease_expired')
+          AttemptReport.new(id, name, attempt).emit(outcome, reason: 'lease_expired')
         }
         @store.claim(lease_ms: @lease_ms, stopping: -> { @stopping }, on_recovery: on_recovery)
       rescue StandardError => e
@@ -156,7 +120,7 @@ module Facet
       end
 
       def sqlite_busy?(error)
-        error.class.to_s == 'SQLite3::BusyException'
+        error.instance_of?(::SQLite3::BusyException)
       end
 
       def wait_for_poll

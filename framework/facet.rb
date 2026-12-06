@@ -1,3 +1,5 @@
+# frozen_string_literal: false
+
 require_relative 'route_paths'
 require_relative 'html'
 require_relative 'html_mail'

@@ -1,7 +1,10 @@
+# frozen_string_literal: false
+
 require 'pg'
 require_relative 'postgres_config'
 
 module Facet
+  # Adapts the installed PostgreSQL client to the framework database interface.
   module PostgresDriver
     # Explicit options take precedence over environment defaults in libpq.
     DEFAULTS = PG::Connection.conninfo_parse('').each_with_object({}) do |option, defaults|

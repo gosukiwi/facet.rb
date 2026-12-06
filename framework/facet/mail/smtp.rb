@@ -1,9 +1,13 @@
+# frozen_string_literal: false
+
 require 'net/smtp'
 require 'openssl'
 require_relative '../mail'
+require_relative 'smtp_settings'
 
 module Facet
   module Mail
+    # Preserves the delivery stage and server status of a mail failure.
     class DeliveryError < StandardError
       attr_reader :kind, :smtp_status
 
@@ -16,10 +20,8 @@ module Facet
       end
     end
 
+    # Delivers messages through an SMTP server.
     class SMTPDelivery
-      PORTS = { starttls: 587, implicit_tls: 465, plain: 25 }.freeze
-      private_constant :PORTS
-
       def self.from_env(prefix: 'SMTP_', env: ENV)
         port = env["#{prefix}PORT"]
         new(host: env.fetch("#{prefix}HOST"), port: port && Integer(port, 10),
@@ -28,98 +30,69 @@ module Facet
             ca_file: env["#{prefix}CA_FILE"])
       end
 
-      def initialize(host:, port: nil, mode: :starttls, username: nil, password: nil,
-                     auth: :plain, ca_file: nil, open_timeout: 10, read_timeout: 30)
-        unless host.is_a?(String) && host.match?(/\A[a-zA-Z0-9.:-]+\z/)
-          raise ArgumentError, 'SMTP requires a hostname or IP address'
-        end
-
-        @port = port || PORTS[mode]
-        unless PORTS.key?(mode) && @port.is_a?(Integer) && @port.between?(1, 65_535)
-          raise ArgumentError, 'Invalid SMTP mode or port'
-        end
-        unless %i[plain login].include?(auth) &&
-               ((username.nil? && password.nil?) || (credential?(username) && credential?(password)))
-          raise ArgumentError, 'SMTP requires both credentials and a supported authentication mechanism'
-        end
-        unless timeout?(open_timeout) && timeout?(read_timeout)
-          raise ArgumentError, 'SMTP timeouts must be finite positive numbers'
-        end
-        if mode == :plain && (!['127.0.0.1', '::1'].include?(host) || username || ca_file)
-          raise ArgumentError, 'Plain SMTP requires a literal loopback address without credentials or a CA file'
-        end
-
-        @host = host.dup.freeze
-        @mode = mode
-        @username = username.dup.freeze if username
-        @password = password.dup.freeze if password
-        @auth = auth
-        @ca_file = File.expand_path(ca_file) if ca_file
-        @open_timeout = open_timeout
-        @read_timeout = read_timeout
-        check_plain_environment
+      def initialize(host:, port: nil, mode: :starttls, **options)
+        @settings = SMTPSettings.new(host, port, mode, options)
+        @settings.check_plain_environment
       end
 
       def deliver(message)
-        check_plain_environment
+        @settings.check_plain_environment
         eml = message.to_eml
         from = message.from
         to = message.to
 
-        smtp = Client.new(@host, @port, @mode, @mode == :plain ? nil : tls_context)
-        smtp.open_timeout = @open_timeout
-        smtp.read_timeout = @read_timeout
-        begin
-          smtp.start(user: @username, password: @password, authtype: @username && @auth) do |session|
-            status = reply_status(session.send_message(eml, from, to))
-            raise DeliveryError.new(:uncertain, status), cause: nil unless status == 250
-          end
-        rescue Net::SMTPError, OpenSSL::SSL::SSLError, SocketError, SystemCallError, IOError, Timeout::Error => e
-          raise delivery_error(e, smtp.data_started), cause: nil
-        end
+        send_message(open_client, eml, from, to)
         message
       end
 
       private
 
-      def check_plain_environment
-        return unless @mode == :plain && ![nil, 'development', 'test'].include?(ENV['FACET_ENV'])
-
-        raise ArgumentError, 'Plain SMTP is available only in development and test'
+      def open_client
+        smtp = Client.new(@settings.host, @settings.port, @settings.mode, tls_context)
+        smtp.open_timeout = @settings.open_timeout
+        smtp.read_timeout = @settings.read_timeout
+        smtp
       end
 
-      def credential?(value)
-        value.is_a?(String) && !value.empty? && !value.include?("\0")
-      end
-
-      def timeout?(value)
-        (value.is_a?(Integer) || value.is_a?(Float)) && value.to_f.finite? && value > 0
+      def send_message(smtp, eml, from, to)
+        username = @settings.username
+        smtp.start(user: username, password: @settings.password, authtype: username && @settings.auth) do |session|
+          status = reply_status(session.send_message(eml, from, to))
+          raise DeliveryError.new(:uncertain, status), cause: nil unless status == 250
+        end
+      rescue Net::SMTPError, OpenSSL::SSL::SSLError, SocketError, SystemCallError, IOError, Timeout::Error => e
+        raise delivery_error(e, smtp.data_started), cause: nil
       end
 
       def tls_context
+        return nil if @settings.mode == :plain
+
         context = OpenSSL::SSL::SSLContext.new
         context.set_params(verify_mode: OpenSSL::SSL::VERIFY_PEER, verify_hostname: true)
-        if @ca_file
-          bundle = File.binread(@ca_file)
-          start = bundle.index(/^-----BEGIN CERTIFICATE-----[ \t]*\r?$/)
-          if !start || bundle.match?(/^-----BEGIN (?!CERTIFICATE-----[ \t]*\r?$)/)
-            raise OpenSSL::X509::CertificateError, 'Expected a PEM certificate bundle'
-          end
-
-          store = OpenSSL::X509::Store.new
-          OpenSSL::X509::Certificate.load(bundle.byteslice(start, bundle.bytesize - start)).each do |cert|
-            store.add_cert(cert)
-          end
-          context.cert_store = store
-        end
+        ca_file = @settings.ca_file
+        context.cert_store = certificate_store(ca_file) if ca_file
         context
       rescue SystemCallError, IOError, OpenSSL::OpenSSLError
         raise DeliveryError.new(:permanent), cause: nil
       end
 
+      def certificate_store(ca_file)
+        bundle = File.binread(ca_file)
+        start = bundle.index(/^-----BEGIN CERTIFICATE-----[ \t]*\r?$/)
+        if !start || bundle.match?(/^-----BEGIN (?!CERTIFICATE-----[ \t]*\r?$)/)
+          raise OpenSSL::X509::CertificateError, 'Expected a PEM certificate bundle'
+        end
+
+        store = OpenSSL::X509::Store.new
+        OpenSSL::X509::Certificate.load(bundle.byteslice(start, bundle.bytesize - start)).each do |cert|
+          store.add_cert(cert)
+        end
+        store
+      end
+
       def reply_status(response)
         status = response&.status
-        return unless status && status.match?(/\A[2-5][0-9]{2}\z/)
+        return unless status&.match?(/\A[2-5][0-9]{2}\z/)
         return unless response.string.match?(/\A(?:#{status}-[^\r\n]*\n)*#{status}(?: [^\r\n]*)?\n\z/)
 
         status.to_i
@@ -127,23 +100,26 @@ module Facet
 
       def delivery_error(error, data_started)
         code = reply_status(error.response) if error.is_a?(Net::SMTPError)
-        kind = if code && code.between?(400, 499)
-                 :temporary
-               elsif code && code.between?(500, 599)
-                 :permanent
-               elsif data_started
-                 :uncertain
-               elsif error.is_a?(OpenSSL::SSL::SSLError) && error.message.end_with?('unexpected eof while reading')
-                 # OpenSSL wraps a peer closing without close_notify in SSLError.
-                 :temporary
-               elsif error.is_a?(Net::SMTPError) || error.is_a?(OpenSSL::SSL::SSLError)
-                 :permanent
-               else
-                 :temporary
-               end
-        DeliveryError.new(kind, code)
+        DeliveryError.new(failure_kind(error, code, data_started), code)
       end
 
+      def failure_kind(error, code, data_started)
+        return :temporary if code&.between?(400, 499)
+        return :permanent if code&.between?(500, 599)
+        return :uncertain if data_started
+        return :permanent if permanent_connection_error?(error)
+
+        :temporary
+      end
+
+      def permanent_connection_error?(error)
+        return true if error.is_a?(Net::SMTPError)
+
+        # OpenSSL wraps a peer closing without close_notify in SSLError.
+        error.is_a?(OpenSSL::SSL::SSLError) && !error.message.end_with?('unexpected eof while reading')
+      end
+
+      # Exposes the SMTP delivery stages needed to report actionable failures.
       class Client < Net::SMTP
         attr_reader :data_started
 
@@ -199,7 +175,7 @@ module Facet
 
             def sysclose
               return super unless closed?
-              return if @handle < 0
+              return if @handle.negative?
 
               # Net::SMTP can close the raw socket first if TLS session startup
               # fails. Release the native handle without writing to that fd.

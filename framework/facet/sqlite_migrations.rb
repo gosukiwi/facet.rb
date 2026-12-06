@@ -1,4 +1,7 @@
+# frozen_string_literal: false
+
 module Facet
+  # Applies embedded migrations and records their versions in SQLite.
   module SQLiteMigrations
     def self.run(db, migrations)
       raise 'SQLite migrations require a database connection' unless db
@@ -10,7 +13,7 @@ module Facet
         raise "#{name}: #{e.message}"
       end
     ensure
-      db.close if db
+      db&.close
     end
 
     def self.apply(db, version, sql)

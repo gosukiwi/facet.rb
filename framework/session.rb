@@ -1,8 +1,11 @@
+# frozen_string_literal: true
+
 require 'digest'
 require 'securerandom'
 require_relative 'facet/base_path'
 
 module Facet
+  # Holds the durable session store and session lifetime.
   class SessionConfig
     attr_reader :store, :lifetime_seconds
 
@@ -16,21 +19,48 @@ module Facet
     end
   end
 
-  class Session
-    COOKIE_NAME = 'session'
+  # Keeps pending flash in session data and claims it through the durable store.
+  module SessionFlash
     FLASH_KEY = '__facet_flash'
     private_constant :FLASH_KEY
+
+    def queue_flash(path, values)
+      load_data
+      return if @state == :destroyed
+
+      self[FLASH_KEY] = { 'id' => SecureRandom.hex(16), 'path' => path, 'values' => values }
+    end
+
+    def pending_flash(path)
+      load_data
+      return nil unless @state == :existing
+
+      pending = @data[FLASH_KEY]
+      pending if pending.is_a?(Hash) && pending['path'] == path
+    end
+
+    def claim_flash(expected)
+      claimed = @config.store.delete_value_if_active(@digest, FLASH_KEY, expected, Time.now.to_i)
+      @data.delete(FLASH_KEY) if @data[FLASH_KEY] == expected
+      claimed
+    end
+  end
+
+  # Tracks session changes and commits them after a request finishes.
+  class Session
+    include SessionFlash
+
+    COOKIE_NAME = 'session'
     NO_DEFAULT = Object.new.freeze
     private_constant :NO_DEFAULT
 
     def initialize(config, token)
       @config = config
       @token = token
-      @loaded = false
       @data = {}
       @changes = {}
-      @regenerated = false
-      @destroyed = false
+      @state = :existing
+      @loaded = false
     end
 
     def [](key)
@@ -50,8 +80,7 @@ module Facet
     def []=(key, value)
       check_key(key)
       load_data
-      @regenerated = true if @destroyed
-      @destroyed = false
+      @state = :regenerated if @state == :destroyed
       @data[key] = value
       @changes[key] = [true, value]
     end
@@ -65,63 +94,44 @@ module Facet
       @data.delete(key)
     end
 
-    def queue_flash(path, values)
-      load_data
-      return if @destroyed
-
-      self[FLASH_KEY] = { 'id' => SecureRandom.hex(16), 'path' => path, 'values' => values }
-    end
-
-    def pending_flash(path)
-      load_data
-      return nil if @regenerated || @destroyed
-
-      pending = @data[FLASH_KEY]
-      pending if pending.is_a?(Hash) && pending['path'] == path
-    end
-
-    def claim_flash(expected)
-      claimed = @config.store.delete_value_if_active(@digest, FLASH_KEY, expected, Time.now.to_i)
-      @data.delete(FLASH_KEY) if @data[FLASH_KEY] == expected
-      claimed
-    end
-
     def regenerate
-      load_data
-      @data = {}
-      @changes = {}
-      @regenerated = true
-      @destroyed = false
+      reset(:regenerated)
     end
 
     def destroy
-      load_data
-      @data = {}
-      @changes = {}
-      @destroyed = true
-      @regenerated = false
+      reset(:destroyed)
     end
 
     def commit(response)
       return response unless @loaded
+      return revoke(response) if @state == :destroyed
+      return response if @changes.empty? && @state != :regenerated
+      return replace(response) if @digest.nil? || @state == :regenerated
 
-      if @destroyed
-        @config.store.delete(@digest) if @digest
-        return response.with_session_cookie(cookie('', 0))
-      end
-      return response if @changes.empty? && !@regenerated
-
-      if @digest && !@regenerated
-        @config.store.update_if_active(@digest, @changes, Time.now.to_i)
-        return response
-      end
-      token = SecureRandom.hex(32)
-      expires_at = Time.now.to_i + @config.lifetime_seconds
-      @config.store.replace(@digest, Digest::SHA256.hexdigest(token), @data, expires_at)
-      response.with_session_cookie(cookie(token, @config.lifetime_seconds))
+      @config.store.update_if_active(@digest, @changes, Time.now.to_i)
+      response
     end
 
     private
+
+    def reset(state)
+      load_data
+      @data = {}
+      @changes = {}
+      @state = state
+    end
+
+    def revoke(response)
+      @config.store.delete(@digest) if @digest
+      response.with_session_cookie(cookie('', 0))
+    end
+
+    def replace(response)
+      token = SecureRandom.hex(32)
+      lifetime = @config.lifetime_seconds
+      @config.store.replace(@digest, Digest::SHA256.hexdigest(token), @data, Time.now.to_i + lifetime)
+      response.with_session_cookie(cookie(token, lifetime))
+    end
 
     def cookie(token, max_age)
       "#{COOKIE_NAME}=#{token}; Path=#{Facet::BasePath.current}; HttpOnly; SameSite=Lax; Max-Age=#{max_age}"

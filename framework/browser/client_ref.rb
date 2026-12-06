@@ -1,3 +1,6 @@
+# frozen_string_literal: false
+
+# Tracks the focus requested during a browser component update.
 class FacetClientFocus
   def initialize
     @command = ''
@@ -14,6 +17,7 @@ class FacetClientFocus
   end
 end
 
+# Identifies a named element in a mounted browser component.
 class FacetClientRef
   def initialize(focus, name)
     @focus = focus
