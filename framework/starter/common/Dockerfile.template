@@ -20,7 +20,7 @@ RUN set -eu; \
     mkdir -p "$SPINEL_DIR"; tar -xJf /tmp/spinel.tar.xz --strip-components=1 -C "$SPINEL_DIR"; \
     make -C "$SPINEL_DIR" -j2; make -C "$SPINEL_DIR" -j2 wasm-rt; \
     mkdir -p .facet; ln -s "$(facet runtime-path)" .facet/runtime; \
-    facet build
+    LANG=C.UTF-8 facet build
 FROM ubuntu
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3t64 \
     && rm -rf /var/lib/apt/lists/* && install -d -o 10001 -g 10001 /data
