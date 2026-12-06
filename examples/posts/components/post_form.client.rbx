@@ -59,21 +59,23 @@ class PostForm
     <div class="draft_preview" role="region" aria-label="Markdown preview" js_adapter="markdown_preview" options={{"source" => @body}} on_copied={:preview_copied}></div>
   end
 
-  def render(errors: {})
+  def render(form_id:, errors: {})
     preview_label = @show_preview ? "Hide Markdown preview" : "Show Markdown preview"
+    title_error_id = "#{form_id}-title-errors"
+    body_error_id = "#{form_id}-body-errors"
     field_errors = @errors || errors
     title_errors = field_errors.fetch("title", [])
     body_errors = field_errors.fetch("body", [])
     <form class="stack" method="post" action="/posts" on_request_start={:saving} on_response={:submitted}>
       <p class="error" role="alert">{@submission_error}</p>
       <p class={PostFormStyles.field}>
-        <label>Title <input name="title" value={@title} required="required" aria-invalid={!title_errors.empty?} aria-describedby="draft-title-errors" ref={:title} on_input={:change_title} /></label>
-        <span id="draft-title-errors" class="error">{title_errors.join(" ")}</span>
+        <label>Title <input name="title" value={@title} required="required" aria-invalid={!title_errors.empty?} aria-describedby={title_error_id} ref={:title} on_input={:change_title} /></label>
+        <span id={title_error_id} class="error">{title_errors.join(" ")}</span>
         <output aria-live="polite" aria-label="Title character count">{count_label(@title)}</output>
       </p>
       <p class={PostFormStyles.field}>
-        <label>Body <textarea name="body" required="required" aria-invalid={!body_errors.empty?} aria-describedby="draft-body-errors" ref={:body} on_input={:change_body}>{"\n" + @body}</textarea></label>
-        <span id="draft-body-errors" class="error">{body_errors.join(" ")}</span>
+        <label>Body <textarea name="body" required="required" aria-invalid={!body_errors.empty?} aria-describedby={body_error_id} ref={:body} on_input={:change_body}>{"\n" + @body}</textarea></label>
+        <span id={body_error_id} class="error">{body_errors.join(" ")}</span>
         <output aria-live="polite" aria-label="Body character count">{count_label(@body)}</output>
       </p>
       <button class="button_secondary" type="button" aria-expanded={@show_preview} on_click={:toggle_preview}>{preview_label}</button>

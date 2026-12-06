@@ -9,12 +9,13 @@ test "a draft is visible to its author" do
 
   draft = author.post("/posts", form: {"title" => "Private draft", "body" => "Draft body"}, accept: :json)
   assert_equal 200, draft.status
-  id = draft.json.fetch("location").split("/").last
+  location = draft.json.fetch("location")
+  assert_equal true, location.match?(/\A\/posts\/[1-9][0-9]*\z/)
 
-  detail = author.get("/posts/#{id}")
+  detail = author.get(location)
   assert_equal 200, detail.status
   assert_includes detail.body, "Draft body"
-  assert_equal 404, guest.get("/posts/#{id}").status
+  assert_equal 404, guest.get(location).status
 end
 
 test "enhanced draft validation returns every field error" do
@@ -23,6 +24,9 @@ test "enhanced draft validation returns every field error" do
   response = author.post("/posts", form: {"title" => "x" * 121, "body" => " "}, accept: :json)
   assert_equal 422, response.status
   assert_equal({"title" => ["Use at most 120 characters for the title."], "body" => ["Enter a body."]}, response.json.fetch("errors"))
+  body_too_long = author.post("/posts", form: {"title" => "Title", "body" => "x" * 4001}, accept: :json)
+  assert_equal 422, body_too_long.status
+  assert_equal({"body" => ["Use at most 4,000 characters for the body."]}, body_too_long.json.fetch("errors"))
 end
 
 test "native draft validation retains submitted values" do

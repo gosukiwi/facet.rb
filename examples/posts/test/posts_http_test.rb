@@ -298,6 +298,23 @@ class PostsHTTPTest < Minitest::Test
         });
       JS
       assert_equal [["true", "Use at most 120 characters for the title."], ["true", "Enter a body."]], errors
+
+      driver.fill_in(driver.elements('[name="title"]').first, "Browser draft title")
+      driver.fill_in(driver.elements('[name="body"]').first, "Browser draft body")
+      assert browser_wait(driver, %q{document.querySelector('[aria-label="Body character count"]').textContent.startsWith("18 ")}), "Form did not mount"
+      driver.evaluate(%q{document.querySelector('form[action="/posts"] button[type="submit"]').click()})
+      path = nil
+      Timeout.timeout(10) do
+        loop do
+          path = driver.evaluate("return location.pathname")
+          break if path.match?(/\A\/posts\/[1-9][0-9]*\z/)
+          sleep 0.05
+        end
+      end
+      assert_match %r{\A/posts/[1-9][0-9]*\z}, path
+      assert_equal ["Browser draft title", "Browser draft body"], driver.evaluate(<<~JS)
+        return [document.querySelector('h1').textContent, document.querySelector('h1').parentElement.textContent.includes('Browser draft body') ? 'Browser draft body' : null];
+      JS
       stop_server
     ensure
       driver&.close

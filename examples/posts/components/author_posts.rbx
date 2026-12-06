@@ -17,7 +17,7 @@ module AuthorPosts
         <section>
           <h2>New draft</h2>
           <p class="muted">Your post will be saved as a draft until you publish it.</p>
-          <PostForm errors={errors} value={{"title" => title, "body" => body}} />
+          <PostForm form_id="draft" errors={errors} value={{"title" => title, "body" => body}} />
         </section>
         <section>
           <h2>Your writing</h2>
