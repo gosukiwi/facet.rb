@@ -194,10 +194,17 @@ class RouteFile
     def compile_constraint(value, suffix)
       original = Regexp.new(value.unescaped, value.options)
       source = anchored_source(original)
+      return hash_delimited_pattern(value, original, source) if value.opening == '%r#'
+
       escaped = source.gsub(%r{\\.|/}m) { |part| part == '/' ? '\\/' : part }
       "/#{escaped}/#{suffix}"
     rescue RegexpError, ArgumentError
       invalid_settings
+    end
+
+    def hash_delimited_pattern(value, original, source)
+      newline = source == "\\A(?:#{original.source})\\z" ? '' : "\n"
+      "#{value.opening}\\A(?:#{value.content}#{newline})\\z#{value.closing}"
     end
 
     def anchored_source(original)

@@ -153,6 +153,34 @@ class RoutesTest < Minitest::Test
     assert_equal 200, dispatch("GET", "/nested/aaa").first
   end
 
+  def test_constraint_hash_delimiter_preserves_escaped_interpolation
+    write("app/route.rb", <<~'RUBY')
+      module RootRoute
+        SETTINGS = {constraints: {id: %r#\#{1}#}}
+      end
+    RUBY
+    page("app/[id]/page.rbx", "ItemPage", "<p>matched</p>")
+    write("app/extended/route.rb", <<~'RUBY')
+      module ExtendedRoute
+        SETTINGS = {constraints: {id: %r#\#{1}#x}}
+      end
+    RUBY
+    page("app/extended/[id]/page.rbx", "ExtendedPage", "<p>extended</p>")
+    write("app/comment/route.rb", <<~'RUBY')
+      module CommentRoute
+        SETTINGS = {constraints: {id: %r#a\# trailing#x}}
+      end
+    RUBY
+    page("app/comment/[id]/page.rbx", "CommentPage", "<p>comment</p>")
+    build!
+    assert_equal 200, dispatch("GET", "/%23").first
+    assert_equal 404, dispatch("GET", "/1").first
+    assert_equal 404, dispatch("GET", "/extended/%23").first
+    assert_equal 404, dispatch("GET", "/extended/1").first
+    assert_equal 200, dispatch("GET", "/comment/a").first
+    assert_equal 404, dispatch("GET", "/comment/ab").first
+  end
+
   def test_constraint_rejects_legacy_encoding_and_full_pattern_recursion
     ['/a/e', '/a/s', '/a/n', '/a\\g<0>?/', "/a\\g'0'?/"].each do |pattern|
       write("app/route.rb", "module RootRoute\n  SETTINGS = {constraints: {id: #{pattern}}}\nend\n")
