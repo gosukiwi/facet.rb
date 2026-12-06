@@ -68,11 +68,19 @@ class RoutesTest < Minitest::Test
     RBX
     page("app/page.rbx", "HomePage", "<p>Home</p>")
     write("app/nil/page.rbx", "module NilPage\n  def self.render(_operations, _params); nil; end\nend\n")
+    write("app/rendered-nil/page.rbx", <<~RBX)
+      module RenderedNilPage
+        def self.render(_operations, _params)
+          Facet::RenderedPage.new(nil, {"title" => "Unused"})
+        end
+      end
+    RBX
     build!
 
     assert_equal "<!doctype html>\n<main><h1>Custom</h1><article><section><h2>Custom</h2><p>Content</p></section></article></main>", dispatch("GET", "/nested/deep", {"title" => "Custom"})[2]
     assert_equal "<!doctype html>\n<main><h1>Default</h1><p>Home</p></main>", dispatch("GET", "/")[2]
     assert_equal 404, dispatch("GET", "/nil").first
+    assert_equal 404, dispatch("GET", "/rendered-nil").first
     assert_equal 404, dispatch("GET", "/missing").first
 
     File.unlink(File.join(@root, "app/layout.rbx"))

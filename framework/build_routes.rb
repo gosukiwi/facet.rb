@@ -46,9 +46,9 @@ class BuildRoutes
       directory = File.dirname(path)
       _, params = match(directory)
       body = ["content = #{views.fetch(path)}.render(operations, form.merge(#{params}))",
+              "page = content",
+              "content = page.content if page.is_a?(Facet::RenderedPage)",
               'return not_found(accept) if content.nil?']
-      body << "page = content"
-      body << "content = page.content if page.is_a?(Facet::RenderedPage)"
       layouts(directory).each do |layout|
         next unless views.key?(layout)
 

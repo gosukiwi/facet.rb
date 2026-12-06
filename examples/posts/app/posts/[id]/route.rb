@@ -7,7 +7,7 @@ module PostDetailRoute
     page = PostDetail.render(post, post.owned_by?(author_id), "", post.title, post.body)
     metadata = {}
     if post.published
-      metadata = {"title" => post.title, "description" => post.body.gsub(/\s+/, " ").strip[0, 160]}
+      metadata = {"title" => post.title, "description" => post.body.gsub(/[[:space:]]+/, " ").strip[0, 160]}
     end
     Response.html(RootLayout.render(page, metadata: metadata)).no_store
   end

@@ -162,7 +162,7 @@ class PostsHTTPTest < Minitest::Test
       start_server(environment: "test")
       owner = authenticate("/signup", "metadata@example.org", "correct horse").fetch("Set-Cookie").split(";").first
       title = %q{A <script> & "quoted" title}
-      body = "  First <tag> & \"quote\"\n\t" + ("x" * 170) + "  "
+      body = "  First <tag> & \"quote\"\n\t\u00a0\u2003" + ("x" * 170) + "  "
       detail = post("/posts", {"title" => title, "body" => body}, owner).fetch("Location")
       assert_default_metadata(get("/").body)
       browse_head = get("/posts").body[/<head>(.*?)<\/head>/m, 1]

@@ -63,8 +63,9 @@ and render owner directly to the WASM entry generator.
 
 A page can return `Facet::RenderedPage.new(content, metadata)` to provide an
 app-owned, string-keyed hash to layouts. Layouts opt in with an optional
-`metadata:` keyword; nested layouts receive the same hash. Plain page content
-uses each layout's keyword default. Layouts choose how to render metadata.
+`metadata:` keyword. To receive it, a layout module defines `self.render` directly
+with a `metadata:` keyword; nested layouts receive the same hash. Other layouts
+use their keyword defaults. Layouts choose how to render metadata.
 
 ```ruby
 # In page.rbx, after rendering content:
