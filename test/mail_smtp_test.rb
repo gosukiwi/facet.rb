@@ -34,6 +34,17 @@ class MailSMTPTest < Minitest::Test
     end
   end
 
+  def test_default_environment_settings_deliver_over_tls
+    Dir.mktmpdir("facet-mail-env") do |directory|
+      key = OpenSSL::PKey::EC.generate("prime256v1")
+      ca = certificate("Facet SMTP test CA", key, 1)
+      ca_file = File.join(directory, "ca.pem")
+      File.write(ca_file, ca.to_pem)
+      run_session([RbConfig.ruby, "-I", FRAMEWORK, FIXTURE], "implicit_tls",
+                  server_context(ca, key, "IP:127.0.0.1"), ca_file, :success, :delivered, from_env: true)
+    end
+  end
+
   private
 
   def check_delivery(command, auth_rejections: 0)
@@ -105,7 +116,7 @@ class MailSMTPTest < Minitest::Test
   end
 
   def run_session(command, mode, context, ca_file, behavior, outcome, reply = nil,
-      system_ca: nil, auth_rejections: 0)
+      system_ca: nil, auth_rejections: 0, from_env: false)
     transcript = []
     received = nil
     server = TCPServer.new("127.0.0.1", 0)
@@ -122,7 +133,11 @@ class MailSMTPTest < Minitest::Test
       "SMTP_TEST_HOST" => "127.0.0.1", "SMTP_TEST_PORT" => server.addr[1].to_s,
       "SSL_CERT_FILE" => system_ca, "SSL_CERT_DIR" => nil,
       "SMTP_TEST_LOGIN" => (behavior == :login ? "1" : nil),
-      "SMTP_TEST_REJECTIONS" => auth_rejections.to_s
+      "SMTP_TEST_REJECTIONS" => auth_rejections.to_s,
+      "SMTP_TEST_FROM_ENV" => (from_env ? "1" : nil),
+      "SMTP_HOST" => "127.0.0.1", "SMTP_PORT" => server.addr[1].to_s,
+      "SMTP_MODE" => mode, "SMTP_CA_FILE" => ca_file,
+      "SMTP_USERNAME" => "fixture-user", "SMTP_PASSWORD" => "fixture-password"
     }
     output, errors, status = capture_client(env, command, timeout: auth_rejections.positive? ? 45 : 10)
     server.close
