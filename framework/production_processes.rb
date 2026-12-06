@@ -1,4 +1,4 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 module HTTP
   # Owns worker processes and their private Unix sockets.

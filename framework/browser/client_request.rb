@@ -1,4 +1,4 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 require 'json'
 
@@ -27,7 +27,7 @@ class FacetClientRequest
   def take_command
     commands = @commands
     @commands = []
-    commands.empty? ? '' : "[#{commands.join(',')}]"
+    commands.empty? ? +'' : "[#{commands.join(',')}]"
   end
 
   private

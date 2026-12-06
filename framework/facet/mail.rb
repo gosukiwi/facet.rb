@@ -1,4 +1,4 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 require 'securerandom'
 require_relative 'mail/subject_encoding'
@@ -10,7 +10,7 @@ module Facet
       attr_reader :from, :to, :subject, :text, :html, :message_id
 
       DOT_ATOM = %r{\A[A-Za-z0-9!\#$%&'*+\-/=?^_`{|}~]+(?:\.[A-Za-z0-9!\#$%&'*+\-/=?^_`{|}~]+)*\z}
-      DOMAIN_LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'.freeze
+      DOMAIN_LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
       DOMAIN_NAME = /\A#{DOMAIN_LABEL}(?:\.#{DOMAIN_LABEL})*\z/
 
       def self.valid_address?(value)

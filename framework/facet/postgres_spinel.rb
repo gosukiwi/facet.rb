@@ -1,4 +1,4 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 require 'pg'
 require 'socket'
@@ -75,7 +75,7 @@ module Facet
     end
 
     def read_some(max)
-      @socket.sysread(max) || ''
+      @socket.sysread(max) || +''
     end
 
     def close

@@ -1,10 +1,10 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 module HTTP
   # Transfers accepted socket descriptors to worker processes.
   module SocketHandoff
     FD = 3
-    READY = 'R'.freeze
+    READY = 'R'
 
     if RUBY_ENGINE == 'spinel'
       # A one-byte message transfers ownership of one accepted socket. The

@@ -1,4 +1,4 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 module HTTP
   # Hands each accepted socket to an available worker in rotation.

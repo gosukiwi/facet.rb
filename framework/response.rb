@@ -1,4 +1,4 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 require 'json'
 
@@ -7,7 +7,7 @@ class Response
   attr_reader :code, :type, :body, :location, :set_cookie, :cache_control, :session_cookie, :vary_accept,
               :navigation_location, :flash_render_id
 
-  EMPTY_HEADER = ''.freeze
+  EMPTY_HEADER = ''
 
   def initialize(code, type, body, location = '', attributes = {})
     @code = code
@@ -92,7 +92,7 @@ class Response
   end
 
   def self.redirect(location)
-    Response.new(303, 'text/plain; charset=utf-8', '', location)
+    Response.new(303, 'text/plain; charset=utf-8', +'', location)
   end
 
   private

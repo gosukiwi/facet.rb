@@ -1,4 +1,4 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 module Facet
   # Applies embedded migrations and records their versions in SQLite.

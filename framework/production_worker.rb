@@ -1,4 +1,4 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 module HTTP
   # Tracks a single request while the worker queues and runs it.

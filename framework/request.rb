@@ -1,4 +1,4 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 require 'uri'
 require_relative 'form_data'
@@ -40,12 +40,12 @@ class Request
   end
 
   def cookie(name)
-    value = ''
+    value = +''
     found = false
     @cookies.split(';').each do |entry|
       key, candidate = entry.strip.split('=', 2)
       next unless key == name
-      return '' if found
+      return +'' if found
 
       found = true
       value = candidate.to_s

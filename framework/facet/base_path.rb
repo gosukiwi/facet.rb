@@ -1,4 +1,4 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 module Facet
   # Validates the public mount prefix and removes it for route matching.
@@ -16,13 +16,13 @@ module Facet
     end
 
     def self.current
-      @current || '/'
+      @current || +'/'
     end
 
     def self.strip(path)
       base = current
       return path if base == '/'
-      return '/' if path == base
+      return +'/' if path == base
       return path[base.length..] if path.start_with?("#{base}/")
 
       nil

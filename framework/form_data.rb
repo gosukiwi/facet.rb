@@ -1,4 +1,4 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 module Facet
   # Hash access keeps the last value. get_all reads the submitted pairs in order.

@@ -1,9 +1,9 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 # Tracks the focus requested during a browser component update.
 class FacetClientFocus
   def initialize
-    @command = ''
+    @command = +''
   end
 
   def queue(name)
@@ -12,7 +12,7 @@ class FacetClientFocus
 
   def take_command
     command = @command
-    @command = ''
+    @command = +''
     command
   end
 end

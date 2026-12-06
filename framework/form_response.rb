@@ -1,4 +1,4 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 module Facet
   # Returns a response appropriate for native and enhanced form submissions.

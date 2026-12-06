@@ -1,4 +1,4 @@
-# frozen_string_literal: false
+# frozen_string_literal: true
 
 module Facet
   # Builds the app dependencies used by each native command and handler.
