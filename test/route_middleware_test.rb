@@ -142,4 +142,27 @@ class RouteMiddlewareTest < Minitest::Test
     RUBY
     build!
   end
+  def test_literal_visibility_lists_and_reexports
+    ['[:check]', '%i[check]', '*[:check]'].each do |names|
+      source = "module RootRoute\n SETTINGS = {middleware: {check: :all}}\n def self.check(request); nil; end\n private_class_method #{names}\n"
+      write('app/route.rb', source + "end\n")
+      output, status = build
+      refute status.success?, names
+      assert_includes output, 'missing public middleware method'
+      write('app/route.rb', source + " public_class_method #{names}\nend\n")
+      build!
+    end
+  end
+
+  def test_singleton_class_visibility_changes
+    %w[private protected].each do |visibility|
+      source = "module RootRoute\n SETTINGS = {middleware: {check: :all}}\n def self.check(request); nil; end\n class << self\n #{visibility} :check\n"
+      write('app/route.rb', source + " end\nend\n")
+      output, status = build
+      refute status.success?, visibility
+      assert_includes output, 'missing public middleware method'
+      write('app/route.rb', source + " public :check\n end\nend\n")
+      build!
+    end
+  end
 end
