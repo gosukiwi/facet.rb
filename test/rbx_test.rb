@@ -83,6 +83,19 @@ class RBXTest < Minitest::Test
     assert compile(source).end_with?("__END__\n<invalid markup in data\n")
   end
 
+  def test_import_map_does_not_collide_with_link_markers
+    require_relative "../framework/build_route_paths"
+    source = <<~'RBX'
+      def self.view
+        <div><JavaScriptImportMap /><Link to="/">Home</Link></div>
+      end
+    RBX
+    import_map = '<script type="importmap">{"imports":{"a":"/__facet_rbx_link_0_0__", "b":"/__facet_rbx_link_0_5__"}}</script>'
+    routes = BuildRoutePaths.new("/" => [])
+    compiled = RBX.new(source, "fixture.rbx").compile(route_paths: routes, javascript_import_map: import_map).server_source
+    assert_includes compiled, import_map.dump
+  end
+
   def test_probe_does_not_collide_with_source_or_heredoc_delimiters
     marker = "facetmarkupprobe0z"
     source = <<~RBX

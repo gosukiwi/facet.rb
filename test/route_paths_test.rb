@@ -16,6 +16,158 @@ class RoutePathsTest < Minitest::Test
     assert_equal "/posts/a%2Fb%20%2B%20caf%C3%A9?tab=comments&q=ruby+%26+wasm", dispatch("GET", "/links")[2]
   end
 
+  def test_link_renders_native_anchor_with_encoded_path_and_escaped_attributes
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
+    page("app/page.rbx", "HomePage", <<~'RBX'.strip)
+      <Link to="/posts/[id]" params={{id: "a/b + café"}} query={{q: "ruby & wasm"}} class="post" target="_blank" aria-label={"Open & read"}><strong>{"Read <post>"}</strong></Link>
+    RBX
+    build!
+    assert_equal "<!doctype html>\n" + '<a href="/posts/a%2Fb%20%2B%20caf%C3%A9?q=ruby+%26+wasm" class="post" target="_blank" aria-label="Open &amp; read"><strong>Read &lt;post&gt;</strong></a>', dispatch("GET", "/")[2]
+  end
+
+  def test_link_evaluates_attributes_in_source_order_and_omits_empty_query
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
+    page("app/page.rbx", "HomePage", <<~'RBX'.strip)
+      <Link class={identifier = "first"} to="/posts/[id]" params={{id: identifier}} query={{}}>Post</Link>
+    RBX
+    build!
+    assert_includes dispatch("GET", "/")[2], '<a href="/posts/first" class="first">Post</a>'
+  end
+
+  def test_link_formats_attributes_before_later_expressions_mutate_values
+    page("app/page.rbx", "HomePage", <<~'RBX'.strip)
+      <Link to="/" title={title = +"Before"} data-change={title.replace("After")}>Home</Link>
+    RBX
+    build!
+    assert_includes dispatch("GET", "/")[2], '<a href="/" title="Before" data-change="After">Home</a>'
+  end
+
+  def test_link_accepts_multiline_params_with_following_attribute
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
+    page("app/page.rbx", "HomePage", <<~'RBX'.strip)
+      <Link to="/posts/[id]" params={
+        {id: "42"} # route segment
+      } class="post">Post</Link>
+    RBX
+    build!
+    assert_includes dispatch("GET", "/")[2], '<a href="/posts/42" class="post">Post</a>'
+  end
+
+  def test_link_params_use_render_method_scope
+    page("app/posts/[id]/[part]/page.rbx", "PostPage", "<p>Post</p>")
+    write("app/page.rbx", <<~'RBX')
+      module HomePage
+        def self.render(_operations, _params)
+          link(12)
+        end
+
+        def self.link(rate)
+          <Link to="/posts/[id]/[part]" params={{id: rate /2, part: rate /3}}>Post</Link>
+        end
+      end
+    RBX
+    build!
+    assert_includes dispatch("GET", "/")[2], '<a href="/posts/6/4">Post</a>'
+  end
+
+  def test_consecutive_multiline_links_preserve_ruby_source_lines
+    write("app/page.rbx", <<~'RBX')
+      module HomePage
+        def self.render(_operations, _params)
+          <main>
+            <Link
+              title={__LINE__} to="/">
+              <span>{__LINE__}</span>
+            </Link>
+            <Link
+              title={__LINE__} to="/">
+              {__LINE__}
+            </Link>
+            <p>{__LINE__}</p>
+          </main>
+        end
+      end
+    RBX
+    build!
+    assert_includes dispatch("GET", "/")[2], '<main><a href="/" title="5"><span>6</span></a><a href="/" title="9">10</a><p>12</p></main>'
+  end
+
+  def test_link_requires_literal_params_hash
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
+    page("app/page.rbx", "HomePage", '<Link to="/posts/[id]" params={values}>Post</Link>')
+    output, status = build
+    refute status.success?
+    assert_match(/params must be a literal hash/, output)
+  end
+
+  def test_link_accepts_a_ruby_literal_route_pattern
+    page("app/page.rbx", "HomePage", '<Link to={"/"}>Home</Link>')
+    build!
+    assert_includes dispatch("GET", "/")[2], '<a href="/">Home</a>'
+  end
+
+  def test_unrelated_html_link_open_calls_are_not_route_links
+    page("app/page.rbx", "HomePage", '<p>Home</p>')
+    write("lib/custom.rb", <<~RUBY)
+      module AppViews
+        module HTML
+          def self.link_open(attrs); attrs.fetch(:markup); end
+        end
+        MARKUP = HTML.link_open({markup: "<a>"})
+      end
+    RUBY
+    write("shared/custom.rbx", <<~RBX)
+      module OtherViews
+        module HTML
+          def self.link_open(attrs); attrs.fetch(:markup); end
+        end
+        MARKUP = HTML.link_open({markup: "<a>"})
+      end
+    RBX
+    write("app/page.rbx", "require_relative \"../shared/custom.rbx\"\nmodule HomePage\n  def self.render(a, b)\n    <p>Home</p>\n  end\nend\n")
+    build!
+  end
+
+  def test_link_rejects_computed_patterns
+    page("app/page.rbx", "HomePage", '<Link to={path}>Home</Link>')
+    output, status = build
+    refute status.success?
+    assert_match(/Link requires a literal route pattern/, output)
+  end
+
+  def test_authored_dynamic_absolute_link_helper_builds_and_renders
+    write("app/page.rbx", <<~'RBX')
+      module HomePage
+        def self.render(_operations, _params)
+          props = {"to" => "/"}
+          HTML::Fragment.new(::HTML.link_open({**props}) + "Home</a>")
+        end
+      end
+    RBX
+    build!
+    assert_includes dispatch("GET", "/")[2], '<a href="/">Home</a>'
+  end
+
+  def test_link_rejects_href_overrides
+    ["href", "HREF"].each do |attribute|
+      page("app/page.rbx", "HomePage", "<Link to=\"/\" #{attribute}=\"/elsewhere\">Home</Link>")
+      output, status = build
+      refute status.success?
+      assert_match(/Link owns href/, output)
+    end
+  end
+
+  def test_invalid_link_reports_opening_line_in_imported_view
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
+    write("app/page.rbx", "require_relative \"../shared/links.rbx\"\nmodule HomePage\n  def self.render(a, b)\n    <p>Home</p>\n  end\nend\n")
+    [ ['to="/missing"', 'unknown route'], ['to="/posts/[id]" params={{wrong: 1}}', 'params'] ].each do |props, message|
+      write("shared/links.rbx", "module Links\n  def self.render\n    <div>\n      <Link\n        #{props}>Link</Link>\n    </div>\n  end\nend\n")
+      output, status = build
+      refute status.success?
+      assert_match %r{shared/links.rbx:4:.*#{message}}, output
+    end
+  end
+
   def test_invalid_route_path_reports_original_ruby_location
     write("app/links/route.rb", <<~RUBY)
       module LinksRoute
