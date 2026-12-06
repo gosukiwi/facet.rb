@@ -19,7 +19,8 @@ class RouteFile
 
     nodes = parsed.value.statements.body
     @route = nodes.grep(Prism::ModuleNode).find { |node| node.constant_path.slice == @name }
-    statements = @route&.body&.body || []
+    body = @route&.body
+    statements = body.is_a?(Prism::StatementsNode) ? body.body : []
     methods = statements.grep(Prism::DefNode).filter_map do |definition|
       definition if definition.receiver.is_a?(Prism::SelfNode) && %i[get post put patch delete].include?(definition.name)
     end

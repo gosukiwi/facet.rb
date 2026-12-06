@@ -168,6 +168,19 @@ class RoutesTest < Minitest::Test
     end
   end
 
+  def test_route_settings_in_implicit_rescue_reports_source
+    write("app/route.rb", <<~RUBY)
+      module RootRoute
+        SETTINGS = {cache_control: "no-store"}
+      rescue StandardError
+        nil
+      end
+    RUBY
+    output, status = build
+    refute status.success?
+    assert_includes output, "app/route.rb: invalid SETTINGS declaration"
+  end
+
   def test_unrelated_module_with_rescue_builds
     write("app/route.rb", <<~RUBY)
       module RootRoute
