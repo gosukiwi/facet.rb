@@ -1,4 +1,5 @@
 require "facet/mail/smtp"
+require "facet/mail/configuration"
 
 def reject_configuration(**options)
   Facet::Mail::SMTPDelivery.new(**options)
@@ -64,25 +65,36 @@ if mode != "plain"
 end
 
 begin
-  delivery = if ENV["SMTP_TEST_FROM_ENV"] == "hash"
-    settings = {"CUSTOM_HOST" => ENV["SMTP_TEST_HOST"], "CUSTOM_PORT" => ENV["SMTP_TEST_PORT"],
-                "CUSTOM_MODE" => ENV["SMTP_TEST_MODE"], "CUSTOM_CA_FILE" => ENV["SMTP_TEST_CA"],
-                "CUSTOM_USERNAME" => "fixture-user", "CUSTOM_PASSWORD" => "fixture-password"}
-    Facet::Mail::SMTPDelivery.from_env(prefix: "CUSTOM_", env: settings)
-  elsif ENV["SMTP_TEST_FROM_ENV"]
-    Facet::Mail::SMTPDelivery.from_env
+  if ENV["SMTP_TEST_FROM_ENV"] == "factory"
+    settings = {"APP_MAIL_MODE" => "smtp", "APP_MAIL_FROM" => "sender@example.test",
+                "RELAY_HOST" => ENV["SMTP_TEST_HOST"], "RELAY_PORT" => ENV["SMTP_TEST_PORT"],
+                "RELAY_MODE" => ENV["SMTP_TEST_MODE"], "RELAY_CA_FILE" => ENV["SMTP_TEST_CA"],
+                "RELAY_USERNAME" => "fixture-user", "RELAY_PASSWORD" => "fixture-password"}
+    mailer = Facet::Mail.from_env(environment: Facet::Environment.new(settings),
+                                 prefix: "APP_MAIL_", smtp_prefix: "RELAY_")
+    message = mailer.deliver(to: message.to, subject: message.subject, text: message.text,
+                             html: message.html, message_id: message.message_id)
   else
-    Facet::Mail::SMTPDelivery.new(**options)
-  end
-  ENV["SMTP_TEST_REJECTIONS"].to_i.times do
-    begin
-      delivery.deliver(message)
-      raise "expected authentication rejection"
-    rescue Facet::Mail::DeliveryError => error
-      raise "unexpected authentication outcome: #{error.kind}/#{error.smtp_status}" unless error.kind == :permanent && error.smtp_status == 535
+    delivery = if ENV["SMTP_TEST_FROM_ENV"] == "hash"
+      settings = {"CUSTOM_HOST" => ENV["SMTP_TEST_HOST"], "CUSTOM_PORT" => ENV["SMTP_TEST_PORT"],
+                  "CUSTOM_MODE" => ENV["SMTP_TEST_MODE"], "CUSTOM_CA_FILE" => ENV["SMTP_TEST_CA"],
+                  "CUSTOM_USERNAME" => "fixture-user", "CUSTOM_PASSWORD" => "fixture-password"}
+      Facet::Mail::SMTPDelivery.from_env(prefix: "CUSTOM_", env: settings)
+    elsif ENV["SMTP_TEST_FROM_ENV"]
+      Facet::Mail::SMTPDelivery.from_env
+    else
+      Facet::Mail::SMTPDelivery.new(**options)
     end
+    ENV["SMTP_TEST_REJECTIONS"].to_i.times do
+      begin
+        delivery.deliver(message)
+        raise "expected authentication rejection"
+      rescue Facet::Mail::DeliveryError => error
+        raise "unexpected authentication outcome: #{error.kind}/#{error.smtp_status}" unless error.kind == :permanent && error.smtp_status == 535
+      end
+    end
+    raise "expected message" unless delivery.deliver(message).equal?(message)
   end
-  raise "expected message" unless delivery.deliver(message).equal?(message)
   STDOUT.write(message.to_eml)
 rescue Facet::Mail::DeliveryError => error
   raise "delivery error exposed its cause" unless error.cause.nil?

@@ -15,7 +15,7 @@ database = File.expand_path(ARGV.first)
 begin
   File.open(database, File::CREAT | File::EXCL | File::WRONLY, 0o600) {}
   ENV["FACET_DATABASE"] = database
-  system("facet", "migrate", chdir: app, exception: true)
+  system({"FACET_ENV_FILE" => nil}, "facet", "migrate", chdir: app, exception: true)
   operations = Application.operations(app, [])
 
   email = "demo@example.test"

@@ -41,8 +41,8 @@ class DemoTest < Minitest::Test
       original = File.binread(sentinel)
       settings = File.join(directory, "posts.env")
       File.write(settings, "FACET_DATABASE=#{sentinel}\nPOSTS_MAIL_MODE=off\n")
-      production = {"FACET_ENV" => "production", "FACET_DATABASE" => nil, "FACET_ENV_FILE" => settings}
-      output, error, status = Open3.capture3(production, RbConfig.ruby, SEED, path)
+      production = {"FACET_ENV" => "production", "FACET_DATABASE" => nil, "FACET_ENV_FILE" => "posts.env"}
+      output, error, status = Open3.capture3(production, RbConfig.ruby, SEED, path, chdir: directory)
       assert_equal original, File.binread(sentinel)
       assert status.success?, error
       email, password = output.lines.map { |line| line.split(": ", 2).last.strip }

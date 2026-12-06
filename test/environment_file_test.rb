@@ -39,7 +39,7 @@ class EnvironmentFileTest < Minitest::Test
           puts ENV["FACET_SAMPLE_A"].inspect
         end
       RUBY
-      ["BROKEN=secret value", "BROKEN=secret\0value", "BROKEN=secret\xFF".b].each do |invalid|
+      ["BROKEN=secret value", "BROKEN=secret\0value", "BROKEN=secret\xFF".b, "BROKEN=secret\vvalue", "BROKEN=secret\rvalue"].each do |invalid|
         File.binwrite(File.join(directory, ".env"), "FACET_SAMPLE_A=valid\n#{invalid}\n")
         output, status = Open3.capture2e(env, RbConfig.ruby, "-I", FRAMEWORK, "-e", script, chdir: directory)
         assert status.success?, output

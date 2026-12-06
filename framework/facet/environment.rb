@@ -27,7 +27,7 @@ module Facet
           next if line.strip.empty? || line.lstrip.start_with?("#")
 
           raise ArgumentError if line.include?("\0")
-          match = /\A[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(?:'([^']*)'|"([^"]*)"|([^ \t#'"]*))(?:[ \t]+#.*|[ \t]*)\z/.match(line)
+          match = /\A[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(?:'([^']*)'|"([^"]*)"|([^\s#'"]*))(?:[ \t]+#.*|[ \t]*)\z/.match(line)
           raise ArgumentError unless match
           entries[match[1]] = match[2] || match[3] || match[4]
         rescue ArgumentError, EncodingError

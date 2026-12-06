@@ -59,6 +59,7 @@ class MailSMTPTest < Minitest::Test
       end
       run_session(command, "implicit_tls", trusted, ca_file, :success, :delivered, from_env: true)
       run_session(command, "implicit_tls", trusted, ca_file, :success, :delivered, from_env: :hash)
+      run_session(command, "implicit_tls", trusted, ca_file, :success, :delivered, from_env: :factory)
       run_session(command, nil, trusted, nil, :login, :delivered, system_ca: ca_file)
       run_session(command, nil, trusted, ca_file, :missing_starttls, :permanent)
       run_session(command, "implicit_tls", trusted, ca_file, :stall_tls, :temporary)
@@ -125,8 +126,8 @@ class MailSMTPTest < Minitest::Test
       "SSL_CERT_FILE" => system_ca, "SSL_CERT_DIR" => nil,
       "SMTP_TEST_LOGIN" => (behavior == :login ? "1" : nil),
       "SMTP_TEST_REJECTIONS" => auth_rejections.to_s,
-      "SMTP_TEST_FROM_ENV" => (from_env == :hash ? "hash" : (from_env ? "1" : nil)),
-      "SMTP_HOST" => (from_env == :hash ? "invalid" : "127.0.0.1"), "SMTP_PORT" => server.addr[1].to_s,
+      "SMTP_TEST_FROM_ENV" => (from_env == :factory ? "factory" : (from_env == :hash ? "hash" : (from_env ? "1" : nil))),
+      "SMTP_HOST" => (from_env == :hash || from_env == :factory ? "invalid" : "127.0.0.1"), "SMTP_PORT" => server.addr[1].to_s,
       "SMTP_MODE" => mode, "SMTP_CA_FILE" => ca_file,
       "SMTP_USERNAME" => "fixture-user", "SMTP_PASSWORD" => "fixture-password"
     }
