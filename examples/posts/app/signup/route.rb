@@ -1,3 +1,6 @@
+# frozen_string_literal: false
+
+# Registers authors and starts sessions.
 module SignupRoute
   def self.post(request)
     email = request.form.fetch('email', '')

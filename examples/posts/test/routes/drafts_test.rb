@@ -1,3 +1,5 @@
+# frozen_string_literal: false
+
 require 'nokolexbor'
 
 test 'a draft is visible to its author' do

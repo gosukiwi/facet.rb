@@ -1,3 +1,6 @@
+# frozen_string_literal: false
+
+# Handles API requests for an individual post.
 module PostAPIRoute
   def self.get(request)
     author_id = request.session.fetch('author_id', 0)

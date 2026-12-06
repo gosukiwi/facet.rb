@@ -1,3 +1,6 @@
+# frozen_string_literal: false
+
+# Persists and retrieves author accounts.
 class AccountsRepository
   def initialize(database)
     @db = database

@@ -1,3 +1,5 @@
+# frozen_string_literal: false
+
 require 'minitest/autorun'
 require 'tmpdir'
 require_relative '../application'

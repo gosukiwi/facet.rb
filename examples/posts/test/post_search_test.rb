@@ -1,3 +1,5 @@
+# frozen_string_literal: false
+
 require 'minitest/autorun'
 require 'sqlite3'
 require_relative '../operations/posts'

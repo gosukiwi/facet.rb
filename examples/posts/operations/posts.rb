@@ -1,3 +1,6 @@
+# frozen_string_literal: false
+
+# Describes the result of a post operation.
 class PostResult
   attr_reader :id, :status, :error, :errors
 
@@ -9,6 +12,7 @@ class PostResult
   end
 end
 
+# Creates and changes posts for an author.
 class PostOperations
   def initialize(posts)
     @posts = posts

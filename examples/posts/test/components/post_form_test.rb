@@ -1,3 +1,5 @@
+# frozen_string_literal: false
+
 require 'nokolexbor'
 require_component 'components/post_form.client.rbx'
 

@@ -1,3 +1,6 @@
+# frozen_string_literal: false
+
+# Handles changes to an individual post.
 module PostDetailRoute
   SETTINGS = { cache_control: 'no-store' }
 

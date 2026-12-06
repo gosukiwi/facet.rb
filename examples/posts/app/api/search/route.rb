@@ -1,3 +1,6 @@
+# frozen_string_literal: false
+
+# Returns search results for posts.
 module PostSearchRoute
   def self.get(request)
     query = request.params.fetch('q', '').to_s

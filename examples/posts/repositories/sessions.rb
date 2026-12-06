@@ -1,5 +1,8 @@
+# frozen_string_literal: false
+
 require 'json'
 
+# Stores author sessions in the application database.
 class PostsSessionStore
   def initialize(database)
     @db = database

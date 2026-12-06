@@ -1,3 +1,5 @@
+# frozen_string_literal: false
+
 require 'facet/sqlite'
 require_relative '../../repositories/accounts'
 require_relative '../../operations/accounts'

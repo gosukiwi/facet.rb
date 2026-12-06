@@ -1,3 +1,6 @@
+# frozen_string_literal: false
+
+# Creates posts from submitted forms.
 module PostsFormRoute
   def self.post(request)
     author_id = request.session.fetch('author_id', 0)

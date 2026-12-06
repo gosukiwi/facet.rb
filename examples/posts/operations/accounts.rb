@@ -1,7 +1,10 @@
+# frozen_string_literal: false
+
 require 'openssl'
 require 'securerandom'
 require 'facet/mail'
 
+# Describes the result of an authentication attempt.
 class AuthenticationResult
   attr_reader :author_id, :error
 
@@ -11,6 +14,7 @@ class AuthenticationResult
   end
 end
 
+# Registers and authenticates authors.
 class AccountOperations
   def initialize(repository, jobs: nil, mailer: nil)
     @repository = repository

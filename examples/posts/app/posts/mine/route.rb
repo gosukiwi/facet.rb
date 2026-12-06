@@ -1,3 +1,6 @@
+# frozen_string_literal: false
+
+# Shows posts belonging to the signed-in author.
 module AuthorPostsRoute
   SETTINGS = { cache_control: 'no-store' }
 

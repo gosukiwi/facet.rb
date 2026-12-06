@@ -1,3 +1,5 @@
+# frozen_string_literal: false
+
 require 'ostruct'
 require 'facet/application'
 require 'facet/jobs'

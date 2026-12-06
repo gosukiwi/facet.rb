@@ -1,4 +1,6 @@
 #!/usr/bin/env ruby
+# frozen_string_literal: false
+
 require 'open3'
 
 abort 'Usage: bin/seed-demo NEW_DATABASE' unless ARGV.length == 1

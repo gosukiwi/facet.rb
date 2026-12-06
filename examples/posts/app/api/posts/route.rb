@@ -1,3 +1,6 @@
+# frozen_string_literal: false
+
+# Handles API requests to list and create posts.
 module PostsRoute
   def self.get(request)
     posts = request.operations.posts.list_posts.map do |post|

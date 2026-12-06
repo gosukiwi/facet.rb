@@ -1,3 +1,6 @@
+# frozen_string_literal: false
+
+# Authenticates authors and starts sessions.
 module LoginRoute
   def self.post(request)
     email = request.form.fetch('email', '')
