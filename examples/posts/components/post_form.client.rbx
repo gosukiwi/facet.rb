@@ -60,14 +60,14 @@ class PostForm
     <div class="draft_preview" role="region" aria-label="Markdown preview" js_adapter="markdown_preview" options={{"source" => @body}} on_copied={:preview_copied}></div>
   end
 
-  def render(form_id:, errors: {})
+  def render(form_id:, action:, errors: {})
     preview_label = @show_preview ? "Hide Markdown preview" : "Show Markdown preview"
     title_error_id = "#{form_id}-title-errors"
     body_error_id = "#{form_id}-body-errors"
     field_errors = @errors || errors
     title_errors = field_errors.fetch("title", [])
     body_errors = field_errors.fetch("body", [])
-    <form class="stack" method="post" action="/posts" on_request_start={:saving} on_response={:submitted}>
+    <form class="stack" method="post" action={action} on_request_start={:saving} on_response={:submitted}>
       <p class="error" role="alert">{@submission_error}</p>
       <p class={PostFormStyles.field}>
         <label>Title <input name="title" value={@title} required="required" aria-invalid={!title_errors.empty?} aria-describedby={title_error_id} ref={:title} on_input={:change_title} /></label>

@@ -15,19 +15,19 @@ module RootLayout
         {description_tag}
         {og_title}
         {og_description}
-        <link rel="stylesheet" href="/assets/global.css" />
-        <link rel="stylesheet" href="/assets/modules.css" />
+        <link rel="stylesheet" href={Facet.asset_path("global.css")} />
+        <link rel="stylesheet" href={Facet.asset_path("modules.css")} />
         <JavaScriptImportMap />
-        <script type="module" src="/assets/facet.js"></script>
+        <script type="module" src={Facet.asset_path("facet.js")}></script>
       </head>
       <body>
         <header class="site_header">
           <nav class="nav" aria-label="Main navigation">
-            <a class="brand" href="/">Facet<span> / </span>Posts</a>
+            <a class="brand" href={Facet.path("/")}>Facet<span> / </span>Posts</a>
             <div class="nav_links">
-              <a href="/posts">Browse posts</a>
-              <a href="/posts/mine">Your posts</a>
-              <a href="/account">Author account</a>
+              <a href={Facet.path("/posts")}>Browse posts</a>
+              <a href={Facet.path("/posts/mine")}>Your posts</a>
+              <a href={Facet.path("/account")}>Author account</a>
             </div>
           </nav>
         </header>

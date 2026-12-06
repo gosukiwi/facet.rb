@@ -19,7 +19,7 @@ async function loadComponent(name) {
     ConsoleStdout.lineBuffered((line) => console.error(line)),
   ]);
   const { instance } = await WebAssembly.instantiateStreaming(
-    fetch(`/assets/client/${encodeURIComponent(name)}.wasm`),
+    fetch(new URL(`./client/${encodeURIComponent(name)}.wasm`, import.meta.url)),
     { wasi_snapshot_preview1: wasi.wasiImport },
   );
 

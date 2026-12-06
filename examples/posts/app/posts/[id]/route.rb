@@ -11,7 +11,7 @@ module PostDetailRoute
     action = form.fetch('action', '')
     result = change_post(request, id, author_id, action)
     case result.status
-    when 200 then Response.redirect(action == 'delete' ? '/posts/mine' : "/posts/#{result.id}")
+    when 200 then Response.redirect(action == 'delete' ? Facet.path('/posts/mine') : Facet.path('/posts/[id]', params: {id: result.id}))
     when 404 then request.not_found.no_store
     else invalid_change(request, id, author_id, result)
     end

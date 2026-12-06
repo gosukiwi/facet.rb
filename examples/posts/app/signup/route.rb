@@ -11,11 +11,11 @@ module SignupRoute
     session = request.session
     session.regenerate
     session['author_id'] = result.author_id
-    Response.redirect('/account')
+    Response.redirect(Facet.path('/account'))
   end
 
   def self.invalid_signup(request, email, error)
-    form = AccountForm.render('/signup', 'Create account', 'new-password', email, error)
+    form = AccountForm.render(Facet.path('/signup'), 'Create account', 'new-password', email, error)
     Response.html(RootLayout.render(form, request), 422)
   end
   private_class_method :invalid_signup

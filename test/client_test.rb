@@ -370,13 +370,13 @@ class ClientTest < Minitest::Test
       compiled = RBX.new(File.read(path), path).compile(client: "publish_post", browser_output: File.join(directory, "publish.rb"))
       namespace = Module.new
       namespace.module_eval(compiled.server_source, path, 1)
-      initial = namespace.const_get(:PublishPost).render(value: 42).markup
-      assert_includes initial, 'method="post" action="/posts/42"'
+      initial = namespace.const_get(:PublishPost).render(value: {"path" => "/my-app/posts/42", "publish_url" => "/my-app/api/posts/42"}).markup
+      assert_includes initial, 'method="post" action="/my-app/posts/42"'
       assert_includes initial, 'name="action" value="publish" type="submit"'
       refute_includes initial, 'data-ruby-on-click'
 
       result = run_client(compiled.browser_component, <<~RUBY)
-        handle = FacetClient.mount('{"value":42}')
+        handle = FacetClient.mount('{"value":{"path":"/my-app/posts/42","publish_url":"/my-app/api/posts/42"}}')
         mounted = FacetClient.value(handle)
         click = '{"type":"click","handler":"publish","value":"","checked":false,"key":""}'
         pending = JSON.parse(FacetClient.update(handle, click)).fetch("markup")
@@ -396,12 +396,12 @@ class ClientTest < Minitest::Test
       assert_includes mounted, 'type="button"'
       assert_includes mounted, 'data-ruby-on-click="publish"'
       assert_includes pending, 'disabled'
-      assert_equal [{"type" => "post", "url" => "/api/posts/42", "handler" => "published", "fields" => {"action" => "publish"}}], requests
+      assert_equal [{"type" => "post", "url" => "/my-app/api/posts/42", "handler" => "published", "fields" => {"action" => "publish"}}], requests
       assert_equal "", duplicate
       assert_includes failure.fetch("markup"), "Could not publish"
       refute_includes failure.fetch("markup"), 'disabled'
       assert_includes rejected.fetch("markup"), "Cannot publish"
-      assert_equal "/posts/42", success.fetch("location")
+      assert_equal "/my-app/posts/42", success.fetch("location")
     end
   end
 
