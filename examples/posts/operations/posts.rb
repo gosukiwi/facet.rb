@@ -1,12 +1,13 @@
 class PostResult
-  attr_reader :id, :status, :error, :field, :field_error
+  attr_reader :id, :status, :error, :field, :field_error, :errors
 
-  def initialize(id, status, error = "", field = "", field_error = "")
+  def initialize(id, status, error = "", field = "", field_error = "", errors = {})
     @id = id
     @status = status
     @error = error
     @field = field
     @field_error = field_error
+    @errors = errors
   end
 end
 
@@ -40,8 +41,8 @@ class PostOperations
 
     title = title.strip
     body = body.strip
-    field, error, field_error = validation_error(title, body)
-    return PostResult.new(0, 422, error, field, field_error) unless error.empty?
+    field, error, field_error, errors = validation_error(title, body)
+    return PostResult.new(0, 422, error, field, field_error, errors) unless error.empty?
 
     PostResult.new(@posts.insert(author_id, title, body), 201)
   end
@@ -56,8 +57,8 @@ class PostOperations
     when "edit"
       title = title.strip
       body = body.strip
-      field, error, field_error = validation_error(title, body)
-      return PostResult.new(post.id, 422, error, field, field_error) unless error.empty?
+      field, error, field_error, errors = validation_error(title, body)
+      return PostResult.new(post.id, 422, error, field, field_error, errors) unless error.empty?
 
       @posts.update(post.id, author_id, title, body)
     when "delete"
@@ -73,15 +74,18 @@ class PostOperations
   private
 
   def validation_error(title, body)
+    errors = {}
+    errors["title"] = ["Enter a title."] if title.empty?
+    errors["title"] = ["Use at most 120 characters for the title."] if title.length > 120
+    errors["body"] = ["Enter a body."] if body.empty?
+    errors["body"] = ["Use at most 4,000 characters for the body."] if body.length > 4_000
+    return ["", "", "", errors] if errors.empty?
+
     missing = "Enter a title and body."
     too_long = "Use at most 120 characters for the title and 4,000 for the body."
-    return ["title", missing, missing] if title.empty?
-    if title.length > 120
-      return ["title", body.empty? ? missing : too_long, too_long]
-    end
-    return ["body", missing, missing] if body.empty?
-    return ["body", too_long, too_long] if body.length > 4_000
-
-    ["", "", ""]
+    aggregate = title.empty? || body.empty? ? missing : too_long
+    field = errors.key?("title") ? "title" : "body"
+    field_error = (field == "title" ? title.empty? : body.empty?) ? missing : too_long
+    [field, aggregate, field_error, errors]
   end
 end

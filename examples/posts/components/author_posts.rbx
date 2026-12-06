@@ -2,7 +2,7 @@ require_relative "post_form.client.rbx"
 import_css "./author_posts.module.css", as: AuthorPostsStyles
 
 module AuthorPosts
-  def self.render(posts, error, title, body)
+  def self.render(posts, errors, title, body)
     items = posts.map { |post| AuthorPosts.item(post) }
     empty = items.empty? ? "No posts yet. Start a draft to begin." : ""
     <section class="page">
@@ -17,7 +17,7 @@ module AuthorPosts
         <section>
           <h2>New draft</h2>
           <p class="muted">Your post will be saved as a draft until you publish it.</p>
-          <PostForm error={error} value={{"title" => title, "body" => body}} />
+          <PostForm errors={errors} value={{"title" => title, "body" => body}} />
         </section>
         <section>
           <h2>Your writing</h2>

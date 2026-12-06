@@ -5,6 +5,7 @@ class PostForm
     @title = value.fetch("title", "").gsub("\r", "").gsub("\n", "")
     @body = value.fetch("body", "").gsub("\r\n", "\n").gsub("\r", "\n")
     @submission_error = nil
+    @errors = nil
     @pending = false
     @show_preview = false
     @copied = false
@@ -30,13 +31,16 @@ class PostForm
 
   def submitted(response)
     @pending = false
-    if response.status == 201
-      response.navigate("/posts/#{response.body.fetch('id')}")
+    if response.status == 200
+      response.navigate(response.body.fetch("location"))
     elsif response.status == 422
-      @submission_error = response.body.fetch("error").to_s
-      field = response.body.fetch("field").to_s
-      ref(:title).focus if field == "title"
-      ref(:body).focus if field == "body"
+      @submission_error = nil
+      @errors = response.body.fetch("errors")
+      if @errors.key?("title")
+        ref(:title).focus
+      elsif @errors.key?("body")
+        ref(:body).focus
+      end
     else
       @submission_error = "Could not submit the post."
     end
@@ -55,17 +59,21 @@ class PostForm
     <div class="draft_preview" role="region" aria-label="Markdown preview" js_adapter="markdown_preview" options={{"source" => @body}} on_copied={:preview_copied}></div>
   end
 
-  def render(error: "")
+  def render(errors: {})
     preview_label = @show_preview ? "Hide Markdown preview" : "Show Markdown preview"
-    message = @submission_error || error
+    field_errors = @errors || errors
+    title_errors = field_errors.fetch("title", [])
+    body_errors = field_errors.fetch("body", [])
     <form class="stack" method="post" action="/posts" on_request_start={:saving} on_response={:submitted}>
-      <p class="error" role="alert">{message}</p>
+      <p class="error" role="alert">{@submission_error}</p>
       <p class={PostFormStyles.field}>
-        <label>Title <input name="title" value={@title} required="required" ref={:title} on_input={:change_title} /></label>
+        <label>Title <input name="title" value={@title} required="required" aria-invalid={!title_errors.empty?} aria-describedby="draft-title-errors" ref={:title} on_input={:change_title} /></label>
+        <span id="draft-title-errors" class="error">{title_errors.join(" ")}</span>
         <output aria-live="polite" aria-label="Title character count">{count_label(@title)}</output>
       </p>
       <p class={PostFormStyles.field}>
-        <label>Body <textarea name="body" required="required" ref={:body} on_input={:change_body}>{"\n" + @body}</textarea></label>
+        <label>Body <textarea name="body" required="required" aria-invalid={!body_errors.empty?} aria-describedby="draft-body-errors" ref={:body} on_input={:change_body}>{"\n" + @body}</textarea></label>
+        <span id="draft-body-errors" class="error">{body_errors.join(" ")}</span>
         <output aria-live="polite" aria-label="Body character count">{count_label(@body)}</output>
       </p>
       <button class="button_secondary" type="button" aria-expanded={@show_preview} on_click={:toggle_preview}>{preview_label}</button>

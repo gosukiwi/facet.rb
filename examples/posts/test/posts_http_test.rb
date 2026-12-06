@@ -269,7 +269,7 @@ class PostsHTTPTest < Minitest::Test
         assert browser_wait(driver, %q{document.querySelector('[aria-label="Body character count"]').textContent.startsWith(arguments[0] + " ")}, body.length), "Form did not mount"
         driver.evaluate(%q{document.querySelector('[name="title"]').focus()}) if field == "body"
         driver.evaluate(%q{document.querySelector('form[action="/posts"] button').click()})
-        assert browser_wait(driver, %q{document.querySelector('form[action="/posts"] [role="alert"]').textContent.includes("Enter a title and body.")}), "Validation error did not appear"
+        assert browser_wait(driver, %q{document.querySelector("#draft-" + arguments[0] + "-errors").textContent.includes("Enter a " + arguments[0] + ".")}, field), "Validation error did not appear"
         assert_equal [title, body, field], driver.evaluate(<<~JS)
           return [document.querySelector('[name="title"]').value,
                   document.querySelector('[name="body"]').value,
