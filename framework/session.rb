@@ -1,5 +1,6 @@
 require 'digest'
 require 'securerandom'
+require_relative 'facet/base_path'
 
 module Facet
   class SessionConfig
@@ -80,7 +81,7 @@ module Facet
       return response unless @loaded
       if @destroyed
         @config.store.delete(@digest) if @digest
-        return response.with_session_cookie("#{COOKIE_NAME}=; Path=#{cookie_path}; HttpOnly; SameSite=Lax; Max-Age=0")
+        return response.with_session_cookie(cookie("", 0))
       end
       return response if @changes.empty? && !@regenerated
       if @digest && !@regenerated
@@ -90,13 +91,13 @@ module Facet
       token = SecureRandom.hex(32)
       expires_at = Time.now.to_i + @config.lifetime_seconds
       @config.store.replace(@digest, Digest::SHA256.hexdigest(token), @data, expires_at)
-      response.with_session_cookie("#{COOKIE_NAME}=#{token}; Path=#{cookie_path}; HttpOnly; SameSite=Lax; Max-Age=#{@config.lifetime_seconds}")
+      response.with_session_cookie(cookie(token, @config.lifetime_seconds))
     end
 
     private
 
-    def cookie_path
-      Facet::BasePath.current
+    def cookie(token, max_age)
+      "#{COOKIE_NAME}=#{token}; Path=#{Facet::BasePath.current}; HttpOnly; SameSite=Lax; Max-Age=#{max_age}"
     end
 
     def check_key(key)

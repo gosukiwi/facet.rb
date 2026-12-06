@@ -44,6 +44,8 @@ class HTTPTest < Minitest::Test
       assert_includes error.message, "FACET_BASE_PATH"
     end
     assert_equal "/a-b/_~.123", Facet::BasePath.configure("/a-b/_~.123")
+    assert_equal "/other", Facet::BasePath.parse("/other")
+    assert_equal "/a-b/_~.123", Facet::BasePath.current
   ensure
     Facet::BasePath.configure("/")
   end

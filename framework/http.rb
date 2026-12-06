@@ -1,6 +1,7 @@
 require "socket"
 require "uri"
 require_relative "facet/base_path"
+require_relative "facet/dev_version"
 require_relative "request"
 require_relative "form_data"
 require_relative "http_request"
@@ -57,7 +58,7 @@ module HTTP
     end
     accept = head.headers.fetch("accept", "")
     cookie = head.headers.fetch("cookie", "")
-    if !dev_version.empty? && method == "GET" && path == "/__facet/version"
+    if !dev_version.empty? && method == "GET" && path == Facet::DevVersion::PATH
       report.route = "asset" if report
       return Response.text(dev_version)
     end
@@ -116,8 +117,8 @@ module HTTP
   def self.with_live_reload(response, version)
     return response unless response.type.start_with?("text/html")
 
-    prefix = Facet::BasePath.current == "/" ? "" : Facet::BasePath.current
-    script = "<script>setInterval(async()=>{try{const r=await fetch('#{prefix}/__facet/version',{cache:'no-store'});if(r.ok && await r.text()!=='#{version}') location.reload()}catch{}},500)</script>"
+    version_path = Facet::DevVersion.path(Facet::BasePath.current)
+    script = "<script>setInterval(async()=>{try{const r=await fetch('#{version_path}',{cache:'no-store'});if(r.ok && await r.text()!=='#{version}') location.reload()}catch{}},500)</script>"
     # The HTML parser handles trailing scripts in the document body.
     Response.copy(response, body: response.body + script)
   end

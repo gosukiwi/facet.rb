@@ -6,6 +6,7 @@ require "timeout"
 require_relative "javascript_pins"
 require_relative "facet/environment"
 require_relative "facet/base_path"
+require_relative "facet/dev_version"
 
 module Facet
   class Dev
@@ -99,7 +100,7 @@ module Facet
       begin
         environment = ENV.to_h
         Environment.load_file(environment)
-        base_path = BasePath.configure(environment.fetch("FACET_BASE_PATH", "/"))
+        base_path = BasePath.parse(environment.fetch("FACET_BASE_PATH", "/"))
       rescue ArgumentError, EncodingError, SystemCallError => error
         FileUtils.rm_rf(candidate)
         warn "#{error.message}. Build failed. Watching for changes."
@@ -144,7 +145,7 @@ module Facet
 
     def server_ready?(version, base_path)
       http = Net::HTTP.new("127.0.0.1", @port, nil)
-      response = Timeout.timeout(0.15) { http.get("#{base_path == "/" ? "" : base_path}/__facet/version") }
+      response = Timeout.timeout(0.15) { http.get(DevVersion.path(base_path)) }
       response.code == "200" && response.body == version
     rescue SystemCallError, IOError, Net::HTTPBadResponse, Net::ProtocolError, Timeout::Error
       false

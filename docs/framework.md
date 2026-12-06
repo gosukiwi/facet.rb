@@ -136,8 +136,9 @@ mount prefix for route lookup.
 Set `FACET_ORIGIN` to the public scheme, host, and optional port, for example
 `https://example.com` or `https://example.com:8443`. It is used to validate
 write request origins and determine whether response cookies need `Secure`.
-The base path scopes the Facet session cookie only. It does not rewrite asset
-URLs, links, redirects, or other app cookies.
+Facet uses the base path for its session cookie. App-defined cookies keep their
+configured attributes. Use the public deployment paths in app-generated asset
+URLs, links, and redirects.
 
 ## Configured database connections
 
