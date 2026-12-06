@@ -42,6 +42,7 @@ class PostForm
         ref(:body).focus
       end
     else
+      @errors = {}
       @submission_error = "Could not submit the post."
     end
   end

@@ -40,7 +40,7 @@ class PostOperations
     title = title.strip
     body = body.strip
     error, errors = validation_error(title, body)
-    return PostResult.new(0, 422, error, errors) unless error.empty?
+    return PostResult.new(0, 422, error, errors) unless errors.empty?
 
     PostResult.new(@posts.insert(author_id, title, body), 201)
   end
@@ -56,7 +56,7 @@ class PostOperations
       title = title.strip
       body = body.strip
       error, errors = validation_error(title, body)
-      return PostResult.new(post.id, 422, error, errors) unless error.empty?
+      return PostResult.new(post.id, 422, error, errors) unless errors.empty?
 
       @posts.update(post.id, author_id, title, body)
     when "delete"
@@ -72,16 +72,18 @@ class PostOperations
   private
 
   def validation_error(title, body)
+    title_blank = title.empty?
+    body_blank = body.empty?
     errors = {}
-    errors["title"] = ["Enter a title."] if title.empty?
+    errors["title"] = ["Enter a title."] if title_blank
     errors["title"] = ["Use at most 120 characters for the title."] if title.length > 120
-    errors["body"] = ["Enter a body."] if body.empty?
+    errors["body"] = ["Enter a body."] if body_blank
     errors["body"] = ["Use at most 4,000 characters for the body."] if body.length > 4_000
     return ["", errors] if errors.empty?
 
     missing = "Enter a title and body."
     too_long = "Use at most 120 characters for the title and 4,000 for the body."
-    aggregate = title.empty? || body.empty? ? missing : too_long
+    aggregate = title_blank || body_blank ? missing : too_long
     [aggregate, errors]
   end
 end

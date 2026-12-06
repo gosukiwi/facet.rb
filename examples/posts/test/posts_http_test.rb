@@ -299,6 +299,24 @@ class PostsHTTPTest < Minitest::Test
       JS
       assert_equal [["true", "Use at most 120 characters for the title."], ["true", "Enter a body."]], errors
 
+      logout_status = driver.evaluate(<<~JS, async: true)
+        const done = arguments[arguments.length - 1];
+        fetch('/logout', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: ''})
+          .then(response => done(response.status));
+      JS
+      assert_equal 200, logout_status
+      driver.fill_in(driver.elements('[name="title"]').first, "Valid title")
+      valid_body = "Valid body"
+      driver.fill_in(driver.elements('[name="body"]').first, valid_body)
+      assert browser_wait(driver, %q{document.querySelector('[aria-label="Body character count"]').textContent.startsWith(arguments[0] + " ")}, valid_body.length), "Form did not update"
+      driver.evaluate(%q{document.querySelector('form[action="/posts"] button[type="submit"]').click()})
+      assert browser_wait(driver, %q{document.querySelector('form[action="/posts"] [role="alert"]').textContent.includes("Could not submit the post.")}), "Submission failure did not appear"
+      assert_equal [["false", ""], ["false", ""]], driver.evaluate(<<~JS)
+        return ["title", "body"].map(name => {
+          const field = document.querySelector(`[name="${name}"]`);
+          return [field.getAttribute("aria-invalid"), document.getElementById(field.getAttribute("aria-describedby")).textContent];
+        });
+      JS
       stop_server
     ensure
       driver&.close
