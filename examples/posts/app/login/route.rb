@@ -5,7 +5,7 @@ require 'facet/rate_limit'
 
 # Authenticates authors and starts sessions.
 module LoginRoute
-  SETTINGS = { middleware: { limit_login: :post } }
+  SETTINGS = { middleware: { limit_login: :post } }.freeze
   LOGIN_LIMIT = Facet::RateLimit.new('posts.login', limit: 5, window: 60, key: lambda { |request|
     Digest::SHA256.hexdigest(AccountOperations.normalize_email(request.form.fetch('email', '')))
   })
