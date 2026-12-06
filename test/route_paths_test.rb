@@ -34,6 +34,33 @@ class RoutePathsTest < Minitest::Test
     assert_includes dispatch("GET", "/")[2], '<a href="/posts/first" class="first">Post</a>'
   end
 
+  def test_link_formats_attributes_before_later_expressions_mutate_values
+    page("app/page.rbx", "HomePage", <<~'RBX'.strip)
+      <Link to="/" title={title = +"Before"} data-change={title.replace("After")}>Home</Link>
+    RBX
+    build!
+    assert_includes dispatch("GET", "/")[2], '<a href="/" title="Before" data-change="After">Home</a>'
+  end
+
+  def test_link_accepts_multiline_params_with_following_attribute
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
+    page("app/page.rbx", "HomePage", <<~'RBX'.strip)
+      <Link to="/posts/[id]" params={
+        {id: "42"} # route segment
+      } class="post">Post</Link>
+    RBX
+    build!
+    assert_includes dispatch("GET", "/")[2], '<a href="/posts/42" class="post">Post</a>'
+  end
+
+  def test_link_requires_literal_params_hash
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
+    page("app/page.rbx", "HomePage", '<Link to="/posts/[id]" params={values}>Post</Link>')
+    output, status = build
+    refute status.success?
+    assert_match(/params must be a literal hash/, output)
+  end
+
   def test_link_rejects_href_overrides
     ["href", "HREF"].each do |attribute|
       page("app/page.rbx", "HomePage", "<Link to=\"/\" #{attribute}=\"/elsewhere\">Home</Link>")

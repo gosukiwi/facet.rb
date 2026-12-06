@@ -444,8 +444,8 @@ class RBX
     end
 
     opening = if link
-      entries = attributes.map do |key, value, literal|
-        value = value[1...-1] if key == "params" && !literal
+      entries = attributes.map do |key, value, _literal|
+        value = "HTML.attribute(#{key.dump}, #{value})" unless %w[to params query].include?(key)
         "#{key.dump} => #{value}"
       end
       ["HTML.link_open({#{entries.join(', ')}})"]

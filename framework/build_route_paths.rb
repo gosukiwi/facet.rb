@@ -74,7 +74,11 @@ class BuildRoutePaths
     fail_at.call("Link requires a literal route pattern") unless pattern.is_a?(Prism::StringNode)
     names = @patterns[pattern.unescaped]
     fail_at.call("unknown route pattern #{pattern.unescaped.inspect}") unless names
-    check_params(props["params"], names, fail_at)
+    params = props["params"]
+    if params.is_a?(Prism::ParenthesesNode) && params.body.is_a?(Prism::StatementsNode) && params.body.body.size == 1
+      params = params.body.body.first
+    end
+    check_params(params, names, fail_at)
   end
 
   def check_params(params, names, fail_at)
