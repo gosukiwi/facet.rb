@@ -77,6 +77,9 @@ Facet.path("/posts/[id]", params: { id: post.id }, query: { tab: "comments" })
 
 This API works in server views and route handlers. Invalid or dynamic patterns,
 nonliteral `params:` hashes, and mismatched parameter names are build errors.
+Facet checks compiled server RBX and non-hidden Ruby files under the app root,
+including `vendor/`. It skips the root `test/`, `node_modules/`, and generated
+build directories. Ruby files reached through symbolic links are not scanned.
 
 Facet passes the app's operations object and route parameters to handlers. POST,
 PUT, PATCH, and DELETE handlers also receive URL-encoded form data separately

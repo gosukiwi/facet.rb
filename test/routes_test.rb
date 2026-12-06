@@ -167,53 +167,31 @@ class RoutesTest < Minitest::Test
     assert_match %r{lib/duplicate.rb:1:.*params}, output
   end
 
-  def test_route_path_validates_imported_ruby_from_excluded_directories
+  def test_route_path_validates_app_ruby_with_computed_import
     write("app/links/route.rb", <<~RUBY)
-      require_relative "../../vendor/links"
+      require File.expand_path('../../vendor/links', __dir__)
       module LinksRoute
-        def self.get(_operations, _params)
-          Response.text("ok")
+        def self.get(a, b)
+          Response.text('ok')
         end
       end
     RUBY
-    write("vendor/links.rb", "require_relative 'nested'\n")
-    write("vendor/nested.rb", "require_relative 'links'\nFacet.path('/missing')\n")
-    output, status = build
-    refute status.success?
-    assert_match %r{vendor/nested.rb:2:.*unknown route}, output
-    write("vendor/nested.rb", "require_relative 'links'\n")
-    write("app/page.rbx", "require_relative '../vendor/links'\nmodule Home\n  def self.render(*args)\n    <p>Home</p>\n  end\nend\n")
-    write("app/links/route.rb", "module LinksRoute\n  def self.get(a, b)\n    Response.text('ok')\n  end\nend\n")
     write("vendor/links.rb", "Facet.path('/missing')\n")
     output, status = build
     refute status.success?
     assert_match %r{vendor/links.rb:1:.*unknown route}, output
-    write("app/page.rbx", "module Home\n  def self.render(*args)\n    <p>Home</p>\n  end\nend\n")
-    write("app/links/route.rb", "require 'vendor/links'\nmodule LinksRoute\n  def self.get(a, b)\n    Response.text('ok')\n  end\nend\n")
+    write("app/links/route.rb", "module LinksRoute\n  def self.get(a, b)\n    Response.text('ok')\n  end\nend\n")
     output, status = build
     refute status.success?
     assert_match %r{vendor/links.rb:1:.*unknown route}, output
-    write("app/links/route.rb", "module LinksRoute\n  def self.get(a, b)\n    Response.text('ok')\n  end\nend\n")
-    build!
   end
 
-  def test_route_path_validates_kernel_imports_and_autoloads
-    write("vendor/links.rb", "Facet.path('/missing')\n")
-    imports = [
-      "autoload :Links, 'vendor/links'",
-      "Kernel.require_relative '../../vendor/links'",
-      "::Kernel.require_relative '../../vendor/links'",
-      "Kernel.require 'vendor/links'",
-      "::Kernel.require 'vendor/links'",
-      "self.autoload :Links, 'vendor/links'",
-      "SomeModule.autoload :Links, 'vendor/links'"
-    ]
-    imports.each do |import|
-      write("app/links/route.rb", "#{import}\nmodule LinksRoute\n  def self.get(a, b)\n    Response.text('ok')\n  end\nend\n")
-      output, status = build
-      refute status.success?, import
-      assert_match %r{vendor/links.rb:1:.*unknown route}, output
-    end
+  def test_route_path_validation_excludes_root_tests_and_generated_files
+    write("test/fixture.rb", "Facet.path('/missing')\n")
+    write("node_modules/package/source.rb", "Facet.path('/missing')\n")
+    write("build/generated.rb", "Facet.path('/missing')\n")
+    page("app/page.rbx", "HomePage", "<p>Home</p>")
+    build!
   end
 
   def test_route_path_runtime_edges

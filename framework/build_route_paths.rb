@@ -2,22 +2,8 @@ require "prism"
 
 # Validates source calls while route patterns and source locations are available.
 class BuildRoutePaths
-  def initialize(patterns, root: nil, generated: [])
+  def initialize(patterns)
     @patterns = patterns
-    @root = root
-    @generated = generated
-    @scanned = {}
-  end
-
-  def scan(path)
-    path = File.realpath(path)
-    return if @scanned[path]
-    return unless path.start_with?("#{@root}/")
-    return if @generated.any? { |directory| path.start_with?("#{directory}/") }
-
-    @scanned[path] = true
-    parsed = Prism.parse_file(path)
-    validate(parsed.value, path) if parsed.success?
   end
 
   def validate(program, path)
@@ -25,50 +11,13 @@ class BuildRoutePaths
     until pending.empty?
       node = pending.pop
       pending.concat(node.compact_child_nodes)
-      next unless node.is_a?(Prism::CallNode)
-      if node.name == :path && constant_receiver?(node.receiver, :Facet)
-        check(node, path)
-      elsif @root && import_call?(node)
-        scan_import(node, path)
-      end
+      next unless node.is_a?(Prism::CallNode) && node.name == :path && constant_receiver?(node.receiver, :Facet)
+
+      check(node, path)
     end
   end
 
   private
-
-  def import_call?(node)
-    return false if node.block
-    if node.name == :autoload
-      node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode) ||
-        node.receiver.is_a?(Prism::ConstantReadNode) || node.receiver.is_a?(Prism::ConstantPathNode)
-    else
-      [:require, :require_relative].include?(node.name) &&
-        (node.receiver.nil? || (node.call_operator == "." && constant_receiver?(node.receiver, :Kernel)))
-    end
-  end
-
-  def scan_import(node, path)
-    args = node.arguments&.arguments || []
-    if node.name == :autoload
-      return unless args.size == 2 && args.first.is_a?(Prism::SymbolNode)
-      literal = args[1]
-    else
-      return unless args.size == 1
-      literal = args.first
-    end
-    return unless literal.is_a?(Prism::StringNode)
-
-    requested = literal.unescaped
-    bases = node.name == :require_relative ? [File.dirname(path)] : [@root, File.join(@root, "lib")]
-    bases.each do |base|
-      candidate = File.expand_path(requested, base)
-      candidate += ".rb" unless candidate.end_with?(".rb")
-      next unless File.file?(candidate)
-
-      scan(candidate)
-      break
-    end
-  end
 
   def constant_receiver?(receiver, name)
     (receiver.is_a?(Prism::ConstantReadNode) && receiver.name == name) ||

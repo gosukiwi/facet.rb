@@ -1,4 +1,5 @@
 require "pathname"
+require "find"
 require_relative "build_views"
 require_relative "migrate"
 require_relative "build_route_paths"
@@ -17,17 +18,21 @@ class BuildRoutes
       parts = segments(File.dirname(path))
       ["/" + parts.join("/"), parts.filter_map { |part| part[PARAMETER_SEGMENT, 1] }.uniq]
     end
-    @route_paths = BuildRoutePaths.new(patterns, root: @root, generated: [File.join(@root, "build"), @build, @runtime].reject { |path| path == @root })
+    @route_paths = BuildRoutePaths.new(patterns)
     @views = BuildViews.new(@root, @build, route_paths: @route_paths)
   end
 
   def run
-    excluded = %w[build vendor test node_modules].map { |name| File.join(@root, name) }
+    excluded = %w[build test node_modules].map { |name| File.join(@root, name) }
     excluded.concat([@build, @runtime].reject { |path| path == @root })
-    Dir.glob("**/*.rb", base: @root).each do |relative|
-      source = File.join(@root, relative)
-      next if excluded.any? { |directory| source.start_with?("#{directory}/") }
-      @route_paths.scan(source)
+    Find.find(@root) do |source|
+      if source != @root && (File.basename(source).start_with?(".") || excluded.include?(source))
+        Find.prune
+      end
+      next unless File.file?(source) && !File.symlink?(source) && source.end_with?(".rb")
+
+      parsed = Prism.parse_file(source)
+      @route_paths.validate(parsed.value, source) if parsed.success?
     end
     operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     migration = migration_entry(operations_build)
