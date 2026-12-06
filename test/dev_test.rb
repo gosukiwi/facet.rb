@@ -197,13 +197,22 @@ class DevTest < Minitest::Test
           assert_match(/Rebuilt in/, next_build_result(log))
           refute_empty get(port, "/my-app/__facet/version")
           assert_equal "first", get(port, "/my-app")
+          File.write(File.join(app, ".env"), "invalid line\n")
+          File.write(File.join(app, "startup.rb"), "# invalid config rebuild\n")
+          assert_match(/Invalid environment file .*Build failed/, next_build_result(log))
+          assert dev.alive?, "watcher must survive invalid configuration"
+          assert_equal "first", get(port, "/my-app")
           File.write(File.join(app, ".env"), "FACET_BASE_PATH=/new-app\nFACET_FIXTURE_VALUE=second\n")
           File.write(File.join(app, "startup.rb"), "# trigger rebuild\n")
           assert_match(/Rebuilt in/, next_build_result(log))
           refute_empty get(port, "/new-app/__facet/version")
           assert_equal "second", get(port, "/new-app")
         ensure
-          Process.kill("TERM", dev.pid) if dev.alive?
+          begin
+            Process.kill("TERM", dev.pid) if dev.alive?
+          rescue Errno::ESRCH
+            nil
+          end
         end
       end
     end
