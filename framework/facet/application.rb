@@ -15,22 +15,24 @@ module Facet
 
     # Keeps the operations and session configuration for one handler slot.
     class HandlerSlot
-      attr_reader :operations, :session_config
+      attr_reader :operations, :session_config, :rate_limit_store
 
-      def initialize(operations, session_config)
+      def initialize(operations, session_config, rate_limit_store = nil)
         @operations = operations
         @session_config = session_config
+        @rate_limit_store = rate_limit_store
       end
     end
 
     attr_reader :jobs
 
-    def initialize(operations:, database: nil, jobs: nil, session: nil, reporting: nil)
+    def initialize(operations:, database: nil, jobs: nil, session: nil, reporting: nil, rate_limit_store: nil)
       raise ArgumentError, 'Jobs require an application database factory' if jobs && !database
 
       @database = database
       @jobs = jobs
       @session = session
+      @rate_limit_store = rate_limit_store
       @reporting = reporting
       @operations = operations
     end
@@ -56,7 +58,7 @@ module Facet
       shared = services(build, args)
       operations = @operations.call(shared)
       config = @session&.call(shared)
-      HandlerSlot.new(operations, config)
+      HandlerSlot.new(operations, config, @rate_limit_store&.call(shared))
     end
 
     def reporting

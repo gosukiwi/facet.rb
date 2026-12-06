@@ -28,6 +28,7 @@ class Request
     @session_config = session_config
     @id = id
     @operations = details[:operations]
+    @rate_limit_store = details[:rate_limit_store]
     @params = details.fetch(:params, {})
     @form = details[:form]
     @flash_path = details[:path] if details[:method] == 'GET'
@@ -51,6 +52,12 @@ class Request
       value = candidate.to_s
     end
     value
+  end
+
+  def rate_limit_store
+    raise 'rate limit store is not configured; set rate_limit_store: on Facet::Application' unless @rate_limit_store
+
+    @rate_limit_store
   end
 
   def session

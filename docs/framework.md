@@ -510,6 +510,35 @@ every POST, PUT, PATCH, and DELETE, including sign-in and sign-out. In productio
 origin adds Secure to response cookies even when the proxy reaches the app
 over HTTP.
 
+## Rate limits
+
+Require `facet/rate_limit` and configure `rate_limit_store:` on the application.
+Facet calls the factory once per HTTP handler slot with the same services object
+used for that slot's operations. Background workers build operations without
+building a rate limit store.
+
+```ruby
+Application = Facet::Application.new(
+  operations: ->(services) { AppOperations.new(services.database) },
+  rate_limit_store: ->(services) { RateLimitStore.new(services.database) }
+)
+
+# In a route module with SETTINGS = { middleware: { throttle: :post } }
+LOGIN_LIMIT = Facet::RateLimit.new('login', limit: 10, window: 60,
+                                   key: ->(request) { request.params.fetch('account') })
+def self.throttle(request)
+  LOGIN_LIMIT.call(request)
+end
+```
+
+Each policy has a stable nonempty string name, a positive integer count and
+window in seconds, and a callable that derives the app's key from the request.
+The store implements `consume(name, key, limit, window)` and must atomically
+check and consume a permit across all connections and workers. Return nil for
+an allowed request, or the positive integer seconds remaining, rounded up,
+for a denied request. A denial returns plain HTTP 429 with `Retry-After` and
+`Cache-Control: no-store`. Store errors follow normal request error handling.
+
 ## Sessions
 
 An application opts into sessions with a `session:` callable returning a
