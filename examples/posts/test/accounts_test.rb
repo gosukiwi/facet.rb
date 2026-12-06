@@ -49,7 +49,7 @@ class AccountsTest < Minitest::Test
     previous = %w[POSTS_MAIL_MODE POSTS_MAIL_FROM POSTS_MAIL_PREVIEW_DIR].to_h { |key| [key, ENV[key]] }
     Dir.mktmpdir do |directory|
       ENV.update("POSTS_MAIL_MODE" => "preview", "POSTS_MAIL_FROM" => "posts@example.org", "POSTS_MAIL_PREVIEW_DIR" => directory)
-      mailer = Infrastructure::Mail.mailer
+      mailer = Facet::Mail.from_env(prefix: "POSTS_MAIL_", smtp_prefix: "POSTS_SMTP_")
       mailer.deliver(to: "reader@example.org", subject: "First", text: "Hello")
       ENV.update("POSTS_MAIL_FROM" => nil, "POSTS_MAIL_PREVIEW_DIR" => nil)
       mailer.deliver(to: "reader@example.org", subject: "Second", text: "Hello")
@@ -76,7 +76,7 @@ class AccountsTest < Minitest::Test
     previous = config.keys.to_h { |key| [key, ENV[key]] }
     ENV.update(config)
 
-    accounts = AccountOperations.new(AccountsRepository.new(@database), mailer: Infrastructure::Mail.mailer)
+    accounts = AccountOperations.new(AccountsRepository.new(@database), mailer: Facet::Mail.from_env(prefix: "POSTS_MAIL_", smtp_prefix: "POSTS_SMTP_"))
     author = accounts.signup("reader@example.org", "correct horse")
     Object.const_set(:WelcomeMail, Module.new { def self.render; Struct.new(:markup).new("<p>Welcome</p>"); end })
     error = assert_raises(ArgumentError) { accounts.send_welcome_mail(author.author_id, "<id@example.org>") }

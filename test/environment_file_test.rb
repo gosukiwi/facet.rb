@@ -31,9 +31,9 @@ class EnvironmentFileTest < Minitest::Test
     Dir.mktmpdir do |directory|
       env = {"FACET_ENV_FILE" => ".env", "FACET_SAMPLE_A" => nil}
       script = <<~RUBY
-        require "facet/environment_file"
+        require "facet/environment"
         begin
-          Facet::EnvironmentFile.load
+          Facet::Environment.load_file
         rescue => error
           puts error.message
           puts ENV["FACET_SAMPLE_A"].inspect
@@ -83,7 +83,7 @@ class EnvironmentFileTest < Minitest::Test
   private
 
   def run_loader(directory, env)
-    script = 'require "facet/environment_file"; Facet::EnvironmentFile.load; puts JSON.generate(%w[FACET_SAMPLE_A FACET_SAMPLE_B FACET_SAMPLE_C FACET_SAMPLE_EMPTY FACET_SAMPLE_D].map { |key| ENV[key] })'
+    script = 'require "facet/environment"; Facet::Environment.load_file; puts JSON.generate(%w[FACET_SAMPLE_A FACET_SAMPLE_B FACET_SAMPLE_C FACET_SAMPLE_EMPTY FACET_SAMPLE_D].map { |key| ENV[key] })'
     Open3.capture2e(env, RbConfig.ruby, "-rjson", "-I", FRAMEWORK, "-e", script, chdir: directory)
   end
 end

@@ -93,10 +93,9 @@ See the [session API and store contract](../../docs/framework.md#sessions).
 
 ### Welcome email
 
-The app reads its database and mail settings through `Posts::Environment` in
-`config/environment.rb`. It reads values when needed, so database-only commands
-do not require mail configuration. By default it uses the process environment;
-Ruby callers can supply another hash-like source.
+The app reads database and mail settings through `Facet::Environment` and the
+Facet mail factory. Values are read when needed, so database-only commands do
+not require mail configuration. Ruby callers can supply another hash-like source.
 
 Mail delivery is disabled when `POSTS_MAIL_MODE` is unset or `off`. In
 `preview` or `smtp` mode, signing up

@@ -74,6 +74,13 @@ HTTP handler slot and for a worker, but migration and job inspection commands
 only open the database. A worker uses a separate database connection to claim and
 renew jobs. Job registries require both a database factory and `require "facet/jobs"`.
 
+## Environment values
+
+Require `facet/environment` and use `Facet::Environment.new` to read the live
+process environment through `[]` and `fetch`. Pass a hash-like source to the
+constructor to use different values. `fetch` accepts a default or block, like
+`ENV.fetch`. Apps choose the variables they need.
+
 ## Optional environment file
 
 Set `FACET_ENV_FILE` in the process environment to explicitly select a file.

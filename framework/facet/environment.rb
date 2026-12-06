@@ -1,6 +1,22 @@
 module Facet
-  module EnvironmentFile
-    def self.load
+  class Environment
+    MISSING = Object.new.freeze
+    private_constant :MISSING
+
+    def initialize(source = ENV)
+      @source = source
+    end
+
+    def [](key)
+      @source[key]
+    end
+
+    def fetch(key, default = MISSING, &fallback)
+      return @source.fetch(key, &fallback) if default.equal?(MISSING)
+      @source.fetch(key, default, &fallback)
+    end
+
+    def self.load_file
       path = ENV["FACET_ENV_FILE"]
       return unless path
 
