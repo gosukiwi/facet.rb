@@ -233,6 +233,12 @@ The component tests check the initial title and character count, then use
 browser input to verify independent field counts and component instances. See [component tests](../../README.md#component-tests) to set up
 the browser driver.
 
+## Lint and format Ruby
+
+From the framework checkout root, run `bundle install`, then `bin/lint` to
+check framework and posts Ruby or `bin/format` to safely correct layout. Both
+commands use the shared checkout configuration and accept paths.
+
 ## Seed the example and run checkout checks
 
 Run `bundle install` from the framework checkout, put `facet` on `PATH`,

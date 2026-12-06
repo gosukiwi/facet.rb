@@ -1,0 +1,45 @@
+AllCops:
+  TargetRubyVersion: 3.4
+  NewCops: disable
+  DisabledByDefault: true
+  Include:
+    - 'framework/**/*.rb'
+    - 'examples/posts/**/*.rb'
+    - 'examples/posts/bin/seed-demo'
+  Exclude:
+    - '**/build/**/*'
+    - '**/vendor/**/*'
+    - '**/node_modules/**/*'
+
+Lint/DuplicateBranch:
+  Enabled: true
+  Exclude:
+    - "framework/facet/mail/smtp.rb"
+    - "framework/production_worker.rb"
+Lint/DuplicateMethods:
+  Enabled: true
+Lint/DuplicateHashKey:
+  Enabled: true
+Lint/UnreachableCode:
+  Enabled: true
+Lint/Void:
+  Enabled: true
+Layout/TrailingWhitespace:
+  Enabled: true
+Layout/TrailingEmptyLines:
+  Enabled: true
+Layout/IndentationWidth:
+  Enabled: true
+  Exclude:
+    - "framework/facet/mail.rb"
+    - "framework/facet/mail/smtp.rb"
+    - "framework/facet/postgres_spinel.rb"
+    - "framework/http.rb"
+    - "framework/mail_stylesheet.rb"
+    - "framework/rbx.rb"
+Layout/SpaceAroundOperators:
+  Enabled: true
+Layout/SpaceAfterComma:
+  Enabled: true
+Layout/SpaceInsideParens:
+  Enabled: true

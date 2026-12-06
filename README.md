@@ -271,6 +271,11 @@ From a framework checkout with Node.js 20+ and CRuby 3.4+, run
 `bundle install`, `npm ci`, and `bundle exec bin/test`. The CSS Modules tests
 use the native Lightning CSS compiler installed by npm on Apple Silicon macOS
 and x86-64 Linux.
+Run `bin/lint` to check Ruby in `framework/` and `examples/posts/`, including
+the posts seed script. Run `bin/format` to safely correct layout offenses.
+Both commands accept paths and use the checkout’s shared RuboCop configuration;
+generated build and vendor directories are excluded.
+
 The suite uses temporary app fixtures to exercise RBX compilation, route
 generation, HTTP request handling, and client instance state without starting
 the example app. Set `SPINEL_DIR` to enable native integration tests for
