@@ -72,7 +72,15 @@ class BuildRouteTable
     (0..parts.length).each_with_object({}) do |length, result|
       dir = length.zero? ? '.' : File.join(*parts.take(length))
       settings = @declarations[dir]&.settings
-      result.merge!(settings) if settings
+      next unless settings
+
+      settings.each do |key, value|
+        if key == 'constraints' && value
+          result[key] = (result[key] || {}).merge(value)
+        else
+          result[key] = value
+        end
+      end
     end
   end
 
@@ -87,10 +95,15 @@ class BuildRouteTable
   def register(method, path, body)
     parts = self.class.segments(File.dirname(path))
     condition, captures = match(parts)
+    constraints = settings_for(File.dirname(path))['constraints'] || {}
+    checks = parts.each_with_index.filter_map do |part, index|
+      rule = constraints[part[PARAMETER_SEGMENT, 1]]
+      "#{rule}.match?(parts[#{index}])" if rule
+    end
     key = [method, condition]
     raise "Duplicate #{method} route in #{@routes.fetch(key).path} and #{path}" if @routes.key?(key)
 
-    @routes[key] = Route.new(method, path, parts, condition, captures, body)
+    @routes[key] = Route.new(method, path, parts, ([condition] + checks).join(' && '), captures, body)
   end
 
   def match(parts)

@@ -14,6 +14,7 @@
 | Route pattern | A literal URL shape, such as `/posts/[id]`, used to identify a route and its dynamic segments. |
 | Route link | A server RBX `Link` that renders a native anchor to a build-checked route pattern. |
 | Route setting | A policy declared for a route directory and inherited by its descendants. For each setting, the nearest declaration supplies a value or clears it. |
+| Route parameter constraint | An inherited regular expression that must match the entire decoded value of a named dynamic segment for a route to match. |
 | Dynamic segment | A directory such as `[id]` that captures part of the URL in the route parameters. |
 | Client component | A class declared in a `.client.rbx` file. It renders initial HTML on the server and handles browser events through compiled WebAssembly. Each mounted instance has its own Ruby state. |
 | Enhanced form | A native form in a client component whose submission is sent by the browser bridge and whose response is delivered to a named Ruby method. |

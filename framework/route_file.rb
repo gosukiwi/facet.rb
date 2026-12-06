@@ -138,7 +138,7 @@ class RouteFile
       hash.elements.each_with_object({}) do |entry, settings|
         key = settings_key(entry)
         invalid_settings if settings.key?(key)
-        settings[key] = header_value(entry.value)
+        settings[key] = key == 'constraints' ? constraints_value(entry.value) : header_value(entry.value)
       end
     end
 
@@ -148,9 +148,37 @@ class RouteFile
       invalid_settings unless entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode)
 
       key = entry.key.unescaped
-      invalid_settings unless key == 'cache_control'
+      invalid_settings unless %w[cache_control constraints].include?(key)
 
       key
+    end
+
+    def constraints_value(node)
+      return if node.is_a?(Prism::NilNode)
+
+      invalid_settings unless node.is_a?(Prism::HashNode) && node.opening_loc
+      node.elements.each_with_object({}) do |entry, constraints|
+        invalid_settings unless entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode)
+        key = entry.key.unescaped
+        invalid_settings unless key.match?(/\A[a-z_]\w*\z/) && !constraints.key?(key)
+        value = entry.value
+        invalid_settings unless value.is_a?(Prism::NilNode) || value.is_a?(Prism::RegularExpressionNode)
+        if value.is_a?(Prism::NilNode)
+          constraints[key] = nil
+        else
+          begin
+            Regexp.new(value.unescaped, value.options)
+          rescue RegexpError, ArgumentError
+            invalid_settings
+          end
+          pattern = "#{value.opening}\\A(?:#{value.content})\\z#{value.closing}"
+          unless Prism.parse(pattern).success?
+            pattern = "#{value.opening}\\A(?:#{value.content}\n)\\z#{value.closing}"
+            invalid_settings unless Prism.parse(pattern).success?
+          end
+          constraints[key] = pattern
+        end
+      end
     end
 
     def header_value(node)

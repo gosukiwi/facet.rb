@@ -90,6 +90,60 @@ class RoutesTest < Minitest::Test
     assert_equal 404, dispatch("GET", "/child/clear/unknown").first
   end
 
+  def test_route_parameter_constraints_match_decoded_segments
+    write("app/items/route.rb", "module ItemsRoute\n  SETTINGS = {constraints: {id: /[1-9][0-9]*/}}\nend\n")
+    page("app/items/[id]/page.rbx", "ItemPage", '<p>{request.params.fetch("id")}</p>')
+    build!
+    assert_equal "<!doctype html>\n<p>42</p>", dispatch("GET", "/items/%34%32")[2]
+    assert_equal 404, dispatch("GET", "/items/a42").first
+  end
+
+  def test_constraints_override_clear_and_fall_back
+    write("app/route.rb", "module RootRoute\n  SETTINGS = {constraints: {id: /[0-9]+/, slug: /[a-z]+/}}\nend\n")
+    write("app/items/[id]/route.rb", <<~RUBY)
+      module ItemRoute
+        SETTINGS = {constraints: {id: /[A-Z]+/}}
+        def self.post(request); Response.text(request.params.fetch("id")); end
+      end
+    RUBY
+    page("app/items/[id]/[slug]/page.rbx", "ItemPage", '<p>{request.params.fetch("id")} {request.params.fetch("slug")}</p>')
+    write("app/items/[id]/clear/route.rb", "module ClearRoute\n  SETTINGS = {constraints: {id: nil}}\nend\n")
+    page("app/items/[id]/clear/[slug]/page.rbx", "ClearPage", "<p>clear</p>")
+    write("app/items/[id]/all/route.rb", "module AllRoute\n  SETTINGS = {constraints: nil}\nend\n")
+    page("app/items/[id]/all/[slug]/page.rbx", "AllPage", "<p>all</p>")
+    write("app/choices/route.rb", "module ChoicesRoute\n  SETTINGS = {constraints: {id: /[0-9]+/}}\nend\n")
+    page("app/choices/[id]/fixed/page.rbx", "ChoicePage", "<p>choice</p>")
+    page("app/choices/[other]/[name]/page.rbx", "FallbackPage", "<p>fallback</p>")
+    build!
+    assert_equal "ABC", dispatch("POST", "/items/%41BC")[2]
+    assert_equal 404, dispatch("POST", "/items/12").first
+    assert_equal 200, dispatch("GET", "/items/ABC/word").first
+    assert_equal 404, dispatch("GET", "/items/ABC/123").first
+    assert_equal 200, dispatch("GET", "/items/12/clear/word").first
+    assert_equal 404, dispatch("GET", "/items/12/clear/123").first
+    assert_equal 200, dispatch("GET", "/items/12/all/123").first
+    assert_equal "<!doctype html>\n<p>fallback</p>", dispatch("GET", "/choices/abc/fixed")[2]
+  end
+
+  def test_constraint_extended_regex_with_trailing_comment
+    write("app/route.rb", "module RootRoute\n  SETTINGS = {constraints: {id: /a(?x) # comment/}}\nend\n")
+    page("app/[id]/page.rbx", "ItemPage", "<p>matched</p>")
+    build!
+    assert_equal 200, dispatch("GET", "/a").first
+    assert_equal 404, dispatch("GET", "/ab").first
+  end
+
+  def test_invalid_constraint_declarations_report_source
+    ['{constraints: []}', '{constraints: {id: "x"}}', '{constraints: {id: /a/, id: /b/}}',
+     '{constraints: {"id" => /a/}}', '{constraints: {:"bad-name" => /a/}}',
+     '{constraints: {id: /#{1}/}}', '{constraints: {id: Regexp.new("a")}}', '{constraints: {id: /[a-/}}'].each do |value|
+      write("app/route.rb", "module RootRoute\n  SETTINGS = #{value}\nend\n")
+      output, status = build
+      refute status.success?, value
+      assert_includes output, "app/route.rb", value
+    end
+  end
+
   def test_invalid_route_settings_fail_build_with_source
     ["some_method", "some_method.freeze", "{}.freeze(1)", "{}.freeze {}", "{}.freeze.freeze", "{unknown: \"x\"}", "{cache_control: 1}", "{cache_control: \" \"}",
      "{cache_control: \"bad\\nheader\"}", "{cache_control: \"a\", cache_control: \"b\"}",
