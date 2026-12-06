@@ -2,9 +2,11 @@ require "pathname"
 require_relative "build_views"
 require_relative "route_file"
 require_relative "migrate"
+require_relative "build_route_paths"
+require_relative "route_paths"
 
 class BuildRoutes
-  PARAMETER_SEGMENT = /\A\[([a-z_]\w*)\]\z/
+  PARAMETER_SEGMENT = Facet::PARAMETER_SEGMENT
 
   def initialize(root, build = File.join(root, "build"), runtime = build, dev_version = nil)
     @dev_version = dev_version
@@ -12,17 +14,33 @@ class BuildRoutes
     @build = File.realpath(build)
     @runtime = File.expand_path(runtime)
     @app = File.join(@root, "app")
-    @views = BuildViews.new(@root, @build)
+    @view_paths = Dir.glob("**/{layout,page}.rbx", base: @app)
+    @endpoints = Dir.glob("**/route.rb", base: @app)
+    @pages = @view_paths.select { |path| File.basename(path) == "page.rbx" }
   end
 
   def run
+    declarations = @endpoints.to_h do |path|
+      source = File.join(@app, path)
+      [File.dirname(path), RouteFile.read(source, module_name(source))]
+    end
+    handler_paths = @endpoints.reject { |path| declarations.fetch(File.dirname(path)).methods.empty? }
+    patterns = (@pages + handler_paths).to_h do |path|
+      parts = segments(File.dirname(path))
+      ["/" + parts.join("/"), parts.filter_map { |part| part[PARAMETER_SEGMENT, 1] }.uniq]
+    end
+    route_paths = BuildRoutePaths.new(patterns)
+    excluded = %w[build test node_modules].map { |name| File.join(@root, name) }
+    excluded.concat([@build, @runtime].reject { |path| path == @root })
+    route_paths.validate_ruby_sources(@root, excluded)
+    view_builder = BuildViews.new(@root, @build, route_paths: route_paths)
     operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     migration = migration_entry(operations_build)
-    mailers = @views.compile_mailers
+    mailers = view_builder.compile_mailers
     layout_metadata = {}
-    views = Dir.glob("**/{layout,page}.rbx", base: @app).to_h do |path|
+    views = @view_paths.to_h do |path|
       source = File.join(@app, path)
-      compiled = @views.compile(source)
+      compiled = view_builder.compile(source)
       name = module_name(source)
       layout_metadata[path] = accepts_metadata?(compiled, name) if File.basename(path) == "layout.rbx"
       [path, name]
@@ -31,20 +49,17 @@ class BuildRoutes
       source = File.join(@app, path)
       next unless File.file?(source)
 
-      @views.compile(source)
+      view_builder.compile(source)
       views[path] = module_name(source)
     end
-    @views.write_stylesheets
-    endpoints = Dir.glob("**/route.rb", base: @app)
-    declarations = endpoints.to_h { |path| [File.dirname(path), RouteFile.read(File.join(@app, path), module_name(File.join(@app, path)))] }
+    view_builder.write_stylesheets
     app = Pathname.new(@root).relative_path_from(Pathname.new(@build).realpath).to_s
     imports = mailers + ["#{app}/application"]
     imports.concat(views.keys.map { |path| "./views/app/#{path.delete_suffix('.rbx')}" })
-    imports.concat(endpoints.map { |path| "#{app}/app/#{path.delete_suffix('.rb')}" })
+    imports.concat(@endpoints.map { |path| "#{app}/app/#{path.delete_suffix('.rb')}" })
 
     routes = {}
-    pages = views.keys.select { |path| File.basename(path) == "page.rbx" }
-    pages.each do |path|
+    @pages.each do |path|
       directory = File.dirname(path)
       _, params = match(directory)
       body = ["content = #{views.fetch(path)}.render(operations, form.merge(#{params}))",
@@ -66,13 +81,13 @@ class BuildRoutes
       register(routes, "GET", path, body)
     end
 
-    endpoints.each do |path|
-      route_file = declarations.fetch(File.dirname(path))
+    handler_paths.each do |path|
+      directory = File.dirname(path)
+      route_file = declarations.fetch(directory)
       name = route_file.name
-      methods = route_file.methods
-      settings = settings_for(File.dirname(path), declarations)
-      _, params = match(File.dirname(path))
-      methods.each do |definition|
+      settings = settings_for(directory, declarations)
+      _, params = match(directory)
+      route_file.methods.each do |definition|
         method = definition.name
         args = method == :get ? "operations, form.merge(#{params})" : "operations, #{params}, form"
         usual_arity = method == :get ? 2 : 3
@@ -163,7 +178,7 @@ class BuildRoutes
       end
     RUBY
     File.write(File.join(@build, "server.rb"), entry)
-    @views.browser_components
+    view_builder.browser_components
   end
 
   private

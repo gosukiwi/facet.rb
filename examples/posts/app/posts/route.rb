@@ -5,7 +5,7 @@ module PostsFormRoute
     body = form.fetch("body", "")
     result = operations.posts.create_draft(author_id, title, body)
     if result.status == 201
-      return Facet::FormResponse.redirect(request, "/posts/#{result.id}").no_store
+      return Facet::FormResponse.redirect(request, Facet.path("/posts/[id]", params: { id: result.id })).no_store
     end
     if result.status == 401
       return (request.accepts_json? ? Response.json({"error" => result.error}, 401) : Response.text(result.error, 401)).no_store

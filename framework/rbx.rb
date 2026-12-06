@@ -24,7 +24,7 @@ class RBX
 
   Compilation = Data.define(:server_source, :browser_component)
 
-  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: "", mail: nil, &resolve_import)
+  def compile(client: nil, browser_output: nil, resolve_css: nil, javascript_import_map: "", mail: nil, route_paths: nil, &resolve_import)
     @client = client
     @javascript_import_map = javascript_import_map
     @mail = mail
@@ -35,6 +35,7 @@ class RBX
       raise "#{@path}:#{diagnostic.location.start_line}: #{diagnostic.message}"
     end
 
+    route_paths.validate(parsed.value, @path) if route_paths && !client
     edits = Styles.new(@path, resolve_css).edits(parsed.value)
     edits.concat(import_edits(parsed.value, &resolve_import)) if resolve_import
     edits.concat(mail_render_edits(parsed.value)) if mail == :template
