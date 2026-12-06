@@ -87,52 +87,6 @@ class SessionStoreWritersTest < Minitest::Test
     end
   end
 
-  def test_overlapping_updates_merge_independent_keys
-    Dir.mktmpdir do |directory|
-      path = File.join(directory, 'sessions.sqlite3')
-      guard = SQLite3::Database.new(path)
-      create_session_table(guard)
-      guard.execute('INSERT INTO sessions VALUES (?, ?, ?)', ['old', '{"author_id":1}', 100])
-      writers = Array.new(2) { SQLite3::Database.new(path) }
-      waiting = Queue.new
-      gates = Array.new(2) { Queue.new }
-      threads = []
-      begin
-        guard.execute('BEGIN IMMEDIATE')
-        writers.each_with_index do |db, index|
-          first_contention = true
-          db.busy_handler do |_count|
-            if first_contention
-              first_contention = false
-              waiting << index
-              gates[index].pop
-            else
-              Thread.pass
-            end
-            true
-          end
-          threads << Thread.new do
-            PostsSessionStore.new(db).update_if_active('old', { "key#{index}" => [true, index] }, 50)
-          end
-        end
-        blocked = Timeout.timeout(10) { [waiting.pop, waiting.pop] }
-        assert_equal [0, 1], blocked.sort
-        guard.execute('COMMIT')
-        gates.each { |gate| gate << true }
-        Timeout.timeout(10) { threads.each(&:value) }
-        assert_equal({ 'data' => { 'author_id' => 1, 'key0' => 0, 'key1' => 1 }, 'expires_at' => 100 },
-                     PostsSessionStore.new(guard).load('old'))
-      ensure
-        guard.execute('ROLLBACK') if guard.transaction_active?
-        gates.each { |gate| gate << true }
-        threads.each { |thread| thread.kill if thread.alive? }
-        threads.each(&:join)
-        writers.each(&:close)
-        guard.close
-      end
-    end
-  end
-
   private
 
   def with_facet_sqlite_pair
@@ -243,5 +197,84 @@ class SessionStoreClaimRaceTest < Minitest::Test
     @writer.execute('UPDATE sessions SET data = ? WHERE token_hash = ?',
                     [JSON.generate({ 'notice' => @new_notice, 'other' => 1 }), 'session'])
     @writer.execute('COMMIT')
+  end
+end
+
+class SessionStoreOverlapTest < Minitest::Test
+  include ConcurrentSessionSchema
+
+  def setup
+    @directory = Dir.mktmpdir
+    path = File.join(@directory, 'sessions.sqlite3')
+    @guard = SQLite3::Database.new(path)
+    create_session_table(@guard)
+    @guard.execute('INSERT INTO sessions VALUES (?, ?, ?)', ['old', '{"author_id":1}', 100])
+    @writers = Array.new(2) { SQLite3::Database.new(path) }
+    @waiting = Queue.new
+    @gates = Array.new(2) { Queue.new }
+    @threads = []
+  end
+
+  def teardown
+    @guard.execute('ROLLBACK') if @guard&.transaction_active?
+    stop_writers
+    close_databases
+    FileUtils.remove_entry(@directory) if @directory
+  end
+
+  def test_overlapping_updates_merge_independent_keys
+    @guard.execute('BEGIN IMMEDIATE')
+    start_writers
+    blocked = Timeout.timeout(10) { [@waiting.pop, @waiting.pop] }
+    assert_equal [0, 1], blocked.sort
+    @guard.execute('COMMIT')
+    @gates.each { |gate| gate << true }
+    Timeout.timeout(10) { @threads.each(&:value) }
+    assert_equal({ 'data' => { 'author_id' => 1, 'key0' => 0, 'key1' => 1 }, 'expires_at' => 100 },
+                 PostsSessionStore.new(@guard).load('old'))
+  end
+
+  private
+
+  def stop_writers
+    @gates&.each { |gate| gate << true }
+    @threads&.each { |thread| terminate_thread(thread) }
+    @threads&.each(&:join)
+  end
+
+  def terminate_thread(thread)
+    thread.kill if thread.alive?
+  end
+
+  def close_databases
+    @writers&.each(&:close)
+    @guard&.close
+  end
+
+  def start_writers
+    @writers.each_with_index do |db, index|
+      install_contention_handler(db, index)
+      @threads << Thread.new do
+        PostsSessionStore.new(db).update_if_active('old', { "key#{index}" => [true, index] }, 50)
+      end
+    end
+  end
+
+  def install_contention_handler(db, index)
+    first_contention = true
+    db.busy_handler do |_count|
+      if first_contention
+        first_contention = false
+        wait_for_release(index)
+      else
+        Thread.pass
+      end
+      true
+    end
+  end
+
+  def wait_for_release(index)
+    @waiting << index
+    @gates[index].pop
   end
 end
