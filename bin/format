@@ -1,5 +1,0 @@
-#!/bin/sh
-set -eu
-unset RUBOCOP_OPTS
-cd "$(dirname "$0")/.."
-exec bundle exec rubocop --force-exclusion --only Layout --autocorrect -- "$@"

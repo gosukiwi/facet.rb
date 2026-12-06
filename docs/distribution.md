@@ -14,6 +14,9 @@ mkdir -p "$PWD/build/gem-cache"
   cd "$PWD/build/gem-cache"
   gem fetch nokolexbor --version 0.8.0 --platform arm64-darwin
   gem fetch pg --version 1.7.0 --platform arm64-darwin
+  for gem in $(ruby --disable-gems ../../packaging/locked-quality-gems ../../Gemfile.lock); do
+    curl -fsSL "https://rubygems.org/downloads/$gem.gem" -o "$gem.gem"
+  done
 )
 ```
 
@@ -43,7 +46,8 @@ FACET_NPM=/absolute/path/to/npm-cli.js \
 bin/package-facet
 ```
 
-The recipe verifies the binary gems against `Gemfile.lock`, installs them
+The recipe verifies the binary gems and RuboCop dependency archives against
+`Gemfile.lock`, installs them
 into an isolated directory, and uses
 `npm ci` with the committed lockfile in a staging directory. It writes
 `build/facet-0.1.0-arm64-darwin.tar.gz`. The archive can be unpacked to a new

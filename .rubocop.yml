@@ -4,8 +4,6 @@ AllCops:
   DisabledByDefault: true
   Include:
     - 'framework/**/*.rb'
-    - 'examples/posts/**/*.rb'
-    - 'examples/posts/bin/seed-demo'
   Exclude:
     - '**/build/**/*'
     - '**/vendor/**/*'

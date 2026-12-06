@@ -1,0 +1,34 @@
+AllCops:
+  TargetRubyVersion: 3.4
+  NewCops: disable
+  DisabledByDefault: true
+  Include:
+    - '**/*.rb'
+    - 'bin/seed-demo'
+  Exclude:
+    - '**/build/**/*'
+    - '**/vendor/**/*'
+    - '**/node_modules/**/*'
+
+Lint/DuplicateBranch:
+  Enabled: true
+Lint/DuplicateMethods:
+  Enabled: true
+Lint/DuplicateHashKey:
+  Enabled: true
+Lint/UnreachableCode:
+  Enabled: true
+Lint/Void:
+  Enabled: true
+Layout/TrailingWhitespace:
+  Enabled: true
+Layout/TrailingEmptyLines:
+  Enabled: true
+Layout/IndentationWidth:
+  Enabled: true
+Layout/SpaceAroundOperators:
+  Enabled: true
+Layout/SpaceAfterComma:
+  Enabled: true
+Layout/SpaceInsideParens:
+  Enabled: true

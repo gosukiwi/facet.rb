@@ -271,10 +271,16 @@ From a framework checkout with Node.js 20+ and CRuby 3.4+, run
 `bundle install`, `npm ci`, and `bundle exec bin/test`. The CSS Modules tests
 use the native Lightning CSS compiler installed by npm on Apple Silicon macOS
 and x86-64 Linux.
-Run `bin/lint` to check Ruby in `framework/` and `examples/posts/`, including
-the posts seed script. Run `bin/format` to safely correct layout offenses.
-Both commands accept paths and use the checkout’s shared RuboCop configuration;
-generated build and vendor directories are excluded.
+Run `bundle exec bin/facet lint` from the checkout to check framework Ruby, and
+`bundle exec bin/facet format` to safely correct layout offenses. For the posts
+app, run `bundle exec ../../bin/facet lint` or `bundle exec ../../bin/facet format`
+from `examples/posts/`. Both commands accept paths and use the current directory's
+RuboCop configuration. Generated build and vendor directories are excluded.
+
+A packaged Facet CLI includes RuboCop and its dependencies: from a standalone
+posts app run `facet lint` or `facet format` without installing Ruby or Bundler.
+Paths beginning with `-` must be written with a `./` prefix. RuboCop's
+`.rubocop` options file is honored, so do not put correction options in it.
 
 The suite uses temporary app fixtures to exercise RBX compilation, route
 generation, HTTP request handling, and client instance state without starting

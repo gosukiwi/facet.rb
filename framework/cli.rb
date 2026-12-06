@@ -2,6 +2,7 @@ module Facet
   module CLI
     USAGE = <<~USAGE
       Usage: facet migrate [database] | facet build | facet dev [port] | facet test [path] | facet runtime-path
+             facet lint [paths...] | facet format [paths...]
              facet jobs install | facet cache install
              facet js pin PACKAGE VERSION --path PATH
              facet js update PACKAGE
@@ -13,6 +14,14 @@ module Facet
       in ["migrate", *args] if args.size <= 1
         require_relative "migrate"
         Migrate.run(Dir.pwd, args)
+      in [command, *paths] if %w[lint format].include?(command)
+        abort "Paths must not start with -; use ./ for such paths" if paths.any? { |path| path.start_with?("-") }
+
+        require "rbconfig"
+        options = ["--force-exclusion"]
+        options.concat(["--only", "Layout", "--autocorrect"]) if command == "format"
+        exec({ "RUBOCOP_OPTS" => nil }, RbConfig.ruby, "-rrubygems", "-e",
+             'load Gem.bin_path("rubocop", "rubocop")', "--", *options, "--", *paths)
       in ["build"]
         require_relative "build"
         Build.new(Dir.pwd).run
