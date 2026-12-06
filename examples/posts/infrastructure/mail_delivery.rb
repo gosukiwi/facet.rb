@@ -1,0 +1,32 @@
+# Spinel needs the SMTP class definitions and aliases during startup.
+require "facet/mail/smtp" if RUBY_ENGINE == "spinel"
+
+module Infrastructure
+  module MailDelivery
+    def self.mode
+      value = ENV.fetch("POSTS_MAIL_MODE", "off")
+      raise ArgumentError, "POSTS_MAIL_MODE must be off, preview, or smtp" unless ["off", "preview", "smtp"].include?(value)
+      value
+    end
+
+    def self.sender
+      from = ENV.fetch("POSTS_MAIL_FROM")
+      unless Facet::Mail::Message.valid_address?(from)
+        raise ArgumentError, "POSTS_MAIL_FROM must be a bare ASCII email address"
+      end
+      from
+    end
+
+    def self.build(mode)
+      return nil if mode == "off"
+      if mode == "preview"
+        directory = ENV.fetch("POSTS_MAIL_PREVIEW_DIR")
+        raise ArgumentError, "POSTS_MAIL_PREVIEW_DIR must name a directory" if directory.empty?
+        Facet::Mail::FileDelivery.new(directory)
+      else
+        require "facet/mail/smtp" unless RUBY_ENGINE == "spinel"
+        Facet::Mail::SMTPDelivery.from_env(prefix: "POSTS_SMTP_")
+      end
+    end
+  end
+end

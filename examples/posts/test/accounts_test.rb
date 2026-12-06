@@ -34,32 +34,46 @@ class AccountsTest < Minitest::Test
   end
 
   def test_web_enables_welcome_queue_without_delivery_settings
-    previous = %w[POSTS_WELCOME_MAIL POSTS_WELCOME_FROM POSTS_WELCOME_PREVIEW_DIR].to_h { |key| [key, ENV[key]] }
-    ENV.update("POSTS_WELCOME_MAIL" => "preview", "POSTS_WELCOME_FROM" => nil, "POSTS_WELCOME_PREVIEW_DIR" => nil)
+    previous = %w[POSTS_MAIL_MODE POSTS_MAIL_FROM POSTS_MAIL_PREVIEW_DIR].to_h { |key| [key, ENV[key]] }
+    ENV.update("POSTS_MAIL_MODE" => "preview", "POSTS_MAIL_FROM" => nil, "POSTS_MAIL_PREVIEW_DIR" => nil)
     operations = Posts.operations(Facet::Application::Services.new(@database, Object.new, :web))
     refute_nil operations.accounts
   ensure
     ENV.update(previous)
   end
 
+  def test_mailer_delivers_an_arbitrary_message
+    delivery = Facet::Mail::MemoryDelivery.new
+    mailer = PostsMailer.new(from: "posts@example.org", delivery: delivery)
+    mailer.deliver(to: "reader@example.org", subject: "News", text: "Update",
+                   html: "<p>Update</p>", message_id: "<news.1@example.org>")
+    message = delivery.messages.fetch(0)
+    assert_equal "posts@example.org", message.from
+    assert_equal ["reader@example.org"], message.to
+    assert_equal "News", message.subject
+    assert_equal "Update", message.text
+    assert_equal "<p>Update</p>", message.html
+    assert_equal "<news.1@example.org>", message.message_id
+  end
+
   def test_disabled_worker_rejects_queued_welcome_mail
-    previous = ENV["POSTS_WELCOME_MAIL"]
-    ENV["POSTS_WELCOME_MAIL"] = "off"
+    previous = ENV["POSTS_MAIL_MODE"]
+    ENV["POSTS_MAIL_MODE"] = "off"
     operations = Posts.operations(Facet::Application::Services.new(@database, Object.new, :worker))
-    error = assert_raises(RuntimeError) { WelcomeMailJob.call(operations, {"author_id" => 1, "message_id" => "id"}) }
+    error = assert_raises(RuntimeError) { WelcomeMailOperation.perform(operations, {"author_id" => 1, "message_id" => "id"}) }
     assert_equal "Welcome mail delivery is disabled", error.message
   ensure
-    ENV["POSTS_WELCOME_MAIL"] = previous
+    ENV["POSTS_MAIL_MODE"] = previous
   end
 
   def test_enabled_welcome_mail_requires_a_bare_sender_address
-    config = {"POSTS_WELCOME_MAIL" => "preview", "POSTS_WELCOME_PREVIEW_DIR" => __dir__,
-              "POSTS_WELCOME_FROM" => "Posts <posts@example.org>"}
+    config = {"POSTS_MAIL_MODE" => "preview", "POSTS_MAIL_PREVIEW_DIR" => __dir__,
+              "POSTS_MAIL_FROM" => "Posts <posts@example.org>"}
     previous = config.keys.to_h { |key| [key, ENV[key]] }
     ENV.update(config)
 
     error = assert_raises(ArgumentError) { Posts.operations(Facet::Application::Services.new(@database, Object.new, :worker)) }
-    assert_equal "POSTS_WELCOME_FROM must be a bare ASCII email address", error.message
+    assert_equal "POSTS_MAIL_FROM must be a bare ASCII email address", error.message
   ensure
     ENV.update(previous)
   end

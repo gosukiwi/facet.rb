@@ -146,8 +146,8 @@ class PostsHTTPTest < Minitest::Test
     skip "Build the posts app first" unless File.executable?(SERVER)
     with_database do |database|
       env = {"FACET_ENV" => "test", "FACET_DATABASE" => database,
-             "POSTS_WELCOME_MAIL" => "preview", "POSTS_WELCOME_FROM" => nil,
-             "POSTS_WELCOME_PREVIEW_DIR" => nil}
+             "POSTS_MAIL_MODE" => "preview", "POSTS_MAIL_FROM" => nil,
+             "POSTS_MAIL_PREVIEW_DIR" => nil}
       migrate = ENV["FACET_TEST_PG_URL"] ? "facet" : SERVER
       output, status = Open3.capture2e(env, migrate, "migrate", database, chdir: APP)
       assert status.success?, output
@@ -171,9 +171,9 @@ class PostsHTTPTest < Minitest::Test
         @database = selected_database
         migrate_database
         Dir.mktmpdir("posts-welcome-preview") do |previews|
-          mail = {"POSTS_WELCOME_MAIL" => "preview", "POSTS_WELCOME_FROM" => MAIL_FROM,
-                  "POSTS_WELCOME_PREVIEW_DIR" => previews}
-          start_server(mail: {"POSTS_WELCOME_MAIL" => "preview", "POSTS_WELCOME_FROM" => nil, "POSTS_WELCOME_PREVIEW_DIR" => nil})
+          mail = {"POSTS_MAIL_MODE" => "preview", "POSTS_MAIL_FROM" => MAIL_FROM,
+                  "POSTS_MAIL_PREVIEW_DIR" => previews}
+          start_server(mail: {"POSTS_MAIL_MODE" => "preview", "POSTS_MAIL_FROM" => nil, "POSTS_MAIL_PREVIEW_DIR" => nil})
           assert_includes authenticate("/signup", "invalid..address@example.org", "correct horse").body, "valid email"
           assert_equal "303", authenticate("/signup", "selected@example.org", "correct horse").code
           assert_includes authenticate("/signup", "SELECTED@example.org", "correct horse").body, "already"
@@ -211,7 +211,7 @@ class PostsHTTPTest < Minitest::Test
       migrate_database
       TCPServer.open("127.0.0.1", 0) do |relay|
         recipient = "retry@example.org"
-        mail = {"POSTS_WELCOME_MAIL" => "smtp", "POSTS_WELCOME_FROM" => MAIL_FROM,
+        mail = {"POSTS_MAIL_MODE" => "smtp", "POSTS_MAIL_FROM" => MAIL_FROM,
                 "POSTS_SMTP_HOST" => "127.0.0.1", "POSTS_SMTP_PORT" => relay.addr[1].to_s,
                 "POSTS_SMTP_MODE" => "plain", "POSTS_SMTP_USERNAME" => nil,
                 "POSTS_SMTP_PASSWORD" => nil, "POSTS_SMTP_CA_FILE" => nil}
@@ -372,7 +372,7 @@ class PostsHTTPTest < Minitest::Test
     @port = TCPServer.open("127.0.0.1", 0) { |socket| socket.addr[1] }
     @origin = loopback || !@production_server ? "http://127.0.0.1:#{@port}" : "https://authors.example"
     env = {"FACET_ENV" => environment, "FACET_WORKER" => nil, "FACET_BIND" => "127.0.0.1", "FACET_PORT" => @port.to_s,
-           "FACET_ORIGIN" => @origin, "FACET_DATABASE" => @database, "POSTS_WELCOME_MAIL" => nil}.merge(mail)
+           "FACET_ORIGIN" => @origin, "FACET_DATABASE" => @database, "POSTS_MAIL_MODE" => nil}.merge(mail)
     args = @production_server ? [] : [@port.to_s]
     @server = IO.popen([env, [SERVER, SERVER], *args], err: [:child, :out])
     startup = @production_server ? "Facet.rb at #{@origin} (4 workers)" : "Facet.rb at #{@origin}"
