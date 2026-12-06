@@ -146,4 +146,37 @@ class StarterCLITest < Minitest::Test
     end
   end
 
+  def test_start_respects_effective_inherited_and_worktree_hooks
+    Dir.mktmpdir do |parent|
+      output, status = Open3.capture2e(CLI, 'new', 'app', stdin_data: "\n", chdir: parent)
+      assert status.success?, output
+      app = File.join(parent, 'app')
+      system('git', 'config', '--local', '--unset', 'core.hooksPath', chdir: app, exception: true)
+      included = File.join(parent, 'included')
+      global = File.join(parent, 'global')
+      File.write(included, "[core]\n  hooksPath = global-hooks\n")
+      File.write(global, "[include]\n  path = #{included}\n")
+      env = { 'GIT_CONFIG_GLOBAL' => global, 'GIT_CONFIG_NOSYSTEM' => '1' }
+      output, status = Open3.capture2e(env, CLI, 'new', 'fresh', stdin_data: "\n", chdir: parent)
+      assert status.success?, output
+      fresh = File.join(parent, 'fresh')
+      assert_equal '.githooks', Open3.capture2(env, 'git', 'config', '--local', 'core.hooksPath', chdir: fresh).first.strip
+      assert_includes File.read(included), 'global-hooks'
+      output, status = Open3.capture2e(env, CLI, 'start', chdir: app)
+      refute status.success?, output
+      assert_includes output, 'global-hooks'
+      system('git', 'config', '--local', 'extensions.worktreeConfig', 'true', chdir: app, exception: true)
+      system('git', 'config', '--worktree', 'core.hooksPath', 'worktree-hooks', chdir: app, exception: true)
+      system('git', 'config', '--local', 'core.hooksPath', '.githooks', chdir: app, exception: true)
+      output, status = Open3.capture2e(env, CLI, 'start', chdir: app)
+      refute status.success?, output
+      assert_includes output, 'worktree-hooks'
+      system('git', 'config', '--local', 'core.hooksPath', 'local-custom', chdir: app, exception: true)
+      system('git', 'config', '--worktree', 'core.hooksPath', '.githooks', chdir: app, exception: true)
+      output, status = Open3.capture2e(env, CLI, 'start', chdir: app)
+      refute status.success?, output
+      assert_includes output, 'local-custom'
+    end
+  end
+
 end

@@ -7,7 +7,6 @@ module NotesList
     end
     message = notes.empty? ? "No notes yet. Add your first note below." : "Select a note to edit it."
     <section>
-      <p class="eyebrow">Your workspace</p>
       <h1>Notes</h1>
       <p>{message}</p>
       <ul class="notes">{items}</ul>

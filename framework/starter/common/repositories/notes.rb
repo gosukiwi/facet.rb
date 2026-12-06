@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'notes_schema'
+
 # Reads and writes notes in the configured database.
 class NotesRepository
   Note = Struct.new(:id, :title, :body)
@@ -10,6 +12,10 @@ class NotesRepository
 
   def ready?
     @database.execute('SELECT 1').first[0].to_i == 1
+  end
+
+  def table_ready?
+    !@database.execute(NotesSchema::QUERY).empty?
   end
 
   def list

@@ -8,10 +8,10 @@ module Facet
       @output = output
     end
 
-    def run
+    def run(fresh: false)
       validate_app
       validate_runtime
-      prepare_git
+      prepare_git(fresh: fresh)
       runtime = File.join(@directory, '.facet', 'runtime')
       FileUtils.mkdir_p(File.dirname(runtime))
       File.symlink(Starter::RUNTIME, runtime) unless File.symlink?(runtime)
@@ -42,7 +42,7 @@ module Facet
       raise "Conflicting runtime path: #{runtime}"
     end
 
-    def prepare_git
+    def prepare_git(fresh:)
       git_dir = File.join(@directory, '.git')
       run_git('init', '--quiet') unless File.exist?(git_dir) || File.symlink?(git_dir)
       root, status = Open3.capture2(git_environment, 'git', 'rev-parse', '--show-toplevel',
@@ -51,20 +51,28 @@ module Facet
         raise 'App root must be its own Git repository.'
       end
 
+      run_git('config', '--local', 'core.hooksPath', '.githooks') if fresh
       configure_hooks
     end
 
     def configure_hooks
-      hooks, status = Open3.capture2(git_environment, 'git', 'config', '--local', '--get', 'core.hooksPath',
+      check_hooks('--local', '--includes')
+      configured = check_hooks('--includes')
+      run_git('config', '--local', 'core.hooksPath', '.githooks') unless configured
+    end
+
+    def check_hooks(*scope)
+      hooks, status = Open3.capture2(git_environment, 'git', 'config', *scope, '--get', 'core.hooksPath',
                                      chdir: @directory)
-      raise 'Unable to read local core.hooksPath.' unless status.success? || status.exitstatus == 1
+      raise 'Unable to read core.hooksPath.' unless status.success? || status.exitstatus == 1
       raise "Conflicting core.hooksPath: #{hooks.strip}" if status.success? && hooks.strip != '.githooks'
 
-      run_git('config', '--local', 'core.hooksPath', '.githooks') unless status.success?
+      status.success?
     end
 
     def git_environment
-      ENV.keys.grep(/\AGIT_/).to_h { |key| [key, nil] }
+      ENV.keys.grep(/\AGIT_/).reject { |key| %w[GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM].include?(key) }
+         .to_h { |key| [key, nil] }
     end
 
     def run_git(*args)

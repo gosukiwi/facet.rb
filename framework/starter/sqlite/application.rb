@@ -16,5 +16,7 @@ Application = Facet::Application.new(
 
     Facet::SQLite.open(path)
   },
-  operations: ->(services) { OpenStruct.new(notes: NoteOperations.new(NotesRepository.new(services.database))) }
+  operations: lambda { |services|
+    OpenStruct.new(notes: NoteOperations.new(NotesRepository.new(services.database)))
+  }
 )

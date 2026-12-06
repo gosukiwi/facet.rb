@@ -28,9 +28,9 @@ module Facet
       @output.puts "Created #{name}"
     end
 
-    def start
+    def start(fresh: false)
       require_relative 'starter_setup'
-      StarterSetup.new(@directory, @output).run
+      StarterSetup.new(@directory, @output).run(fresh: fresh)
     end
 
     private
@@ -43,7 +43,7 @@ module Facet
 
     def generate(destination, name, database)
       copy_templates(destination, name, database)
-      self.class.new(destination, input: @input, output: @output).start
+      self.class.new(destination, input: @input, output: @output).start(fresh: true)
     rescue StandardError
       FileUtils.remove_entry(destination) if File.directory?(destination) && !File.symlink?(destination)
       raise

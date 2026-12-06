@@ -3,7 +3,6 @@ module HomePage
     ready = request.operations.notes.ready?
     status = ready ? "#{DATABASE_LABEL} connected" : "Database unavailable"
     <section class="welcome">
-      <p class="eyebrow">Your Facet app</p>
       <h1>Welcome to {{APP_NAME}}.</h1>
       <p class="lead">A simple place to capture your ideas and start building something of your own.</p>
       <p class="status">{status}</p>

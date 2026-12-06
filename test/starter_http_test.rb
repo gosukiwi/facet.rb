@@ -38,6 +38,11 @@ class StarterHTTPTest < Minitest::Test
         assert_includes home.body, 'my-notes'
         assert File.exist?(File.join(app, 'development.sqlite3'))
 
+        setup = get(port, '/notes')
+        assert_equal '200', setup.code
+        assert_includes setup.body, 'facet migrate'
+        refute_includes setup.body, '<form'
+
         output, status = Open3.capture2e(env, FACET, 'migrate', chdir: app)
         assert status.success?, output
         assert_includes get(port, '/notes').body, 'No notes yet'
@@ -65,6 +70,11 @@ class StarterHTTPTest < Minitest::Test
         assert_equal '404', get(port, '/notes/1').code
         assert_equal '404', get(port, '/notes/invalid').code
         assert_equal '404', post(port, '/notes/1/delete', {}).code
+        assert_equal '303', post(port, '/notes', 'title' => 'Replacement', 'body' => 'Safe').code
+        assert_equal '404', get(port, '/notes/1').code
+        assert_equal '404', post(port, '/notes/1', 'title' => 'Hijacked', 'body' => 'Changed').code
+        assert_equal '404', post(port, '/notes/1/delete', {}).code
+        assert_includes get(port, '/notes').body, 'Replacement'
       ensure
         Process.kill('TERM', pid) rescue nil
         begin

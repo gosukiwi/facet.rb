@@ -17,5 +17,7 @@ Application = Facet::Application.new(
 
     Facet::Postgres.open(url)
   },
-  operations: ->(services) { OpenStruct.new(notes: NoteOperations.new(NotesRepository.new(services.database))) }
+  operations: lambda { |services|
+    OpenStruct.new(notes: NoteOperations.new(NotesRepository.new(services.database)))
+  }
 )

@@ -13,6 +13,10 @@ class NoteOperations
     @notes.ready?
   end
 
+  def table_ready?
+    @notes.table_ready?
+  end
+
   def list
     @notes.list
   end
