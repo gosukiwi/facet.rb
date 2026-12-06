@@ -1,5 +1,5 @@
 module LogoutRoute
-  def self.post(operations, _params, _form, request)
+  def self.post(request)
     request.session.destroy
     Response.redirect("/account")
   end

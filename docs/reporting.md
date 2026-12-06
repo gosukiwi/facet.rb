@@ -24,8 +24,8 @@ Application = Facet::Application.new(
 
 A `request` event records the generated `request_id`, HTTP `method`, `route`,
 response `status`, and elapsed `duration_ms`. Facet returns that same ID in the
-`X-Request-Id` response header and exposes it as `request.id` to route handlers
-that accept a `Request` argument. Use the ID to find the corresponding log event.
+`X-Request-Id` response header and exposes it as `request.id` in handlers, pages,
+and layouts. Use the ID to find the corresponding log event.
 Request completions are logged at `info`, and uncaught handler exceptions are
 logged at `error` with their `exception_class`.
 

@@ -123,9 +123,9 @@ class ProductionTest < Minitest::Test
           end
         end
         module CustomRoute
-          def self.get(_directory, params)
+          def self.get(request)
             response = CustomResponse.new
-            params["reload"] == "1" ? HTTP.with_live_reload(response, "abc") : response
+            request.params["reload"] == "1" ? HTTP.with_live_reload(response, "abc") : response
           end
         end
       RUBY
@@ -162,7 +162,7 @@ class ProductionTest < Minitest::Test
       RBX
       File.write(File.join(app, "app/layout.rbx"), <<~'RBX')
         module RootLayout
-          def self.render(_content)
+          def self.render(_content, _request)
             raise "private-layout-error"
           end
         end
@@ -170,7 +170,7 @@ class ProductionTest < Minitest::Test
       FileUtils.mkdir_p(File.join(app, "app/page"))
       File.write(File.join(app, "app/page/page.rbx"), <<~'RBX')
         module FixturePage
-          def self.render(_operations, _params)
+          def self.render(_request)
             <p>Page</p>
           end
         end
@@ -257,7 +257,7 @@ class ProductionTest < Minitest::Test
       RUBY
       File.write(File.join(app, "app/route.rb"), <<~RUBY)
         module IndexRoute
-          def self.get(value, _params); Response.text(value); end
+          def self.get(request); Response.text(request.operations); end
         end
       RUBY
       Facet::Build.new(app).run
@@ -491,8 +491,8 @@ class ProductionTest < Minitest::Test
     FileUtils.mkdir_p(File.join(app, "app/items/[id]"))
     File.write(File.join(app, "app/items/[id]/route.rb"), <<~'RUBY')
       module ItemRoute
-        def self.get(_directory, params, request)
-          case params.fetch("id")
+        def self.get(request)
+          case request.params.fetch("id")
           when "exception" then raise ArgumentError, "private-exception-message"
           when "script-error" then raise NotImplementedError, "private-script-error"
           when "intentional" then Response.text("intentional", 500)
@@ -855,7 +855,7 @@ class ProductionTest < Minitest::Test
     FileUtils.mkdir_p(File.join(app, "app/health"))
     File.write(File.join(app, "app/health/route.rb"), <<~RUBY)
       module HealthRoute
-        def self.get(_database, _params)
+        def self.get(_request)
           Response.text("healthy")
         end
       end
@@ -863,9 +863,9 @@ class ProductionTest < Minitest::Test
     FileUtils.mkdir_p(File.join(app, "app/write"))
     File.write(File.join(app, "app/write/route.rb"), <<~RUBY)
       module WriteRoute
-        def self.post(database, _params, _form)
+        def self.post(request)
           File.write(File.join(ENV.fetch("FIXTURE_DIRECTORY"), "writing"), "")
-          database.execute("INSERT INTO records VALUES (1)")
+          request.operations.execute("INSERT INTO records VALUES (1)")
           Response.text("written")
         end
       end
@@ -886,7 +886,7 @@ class ProductionTest < Minitest::Test
     FileUtils.mkdir_p(File.join(app, "app", "binary_headers"))
     File.write(File.join(app, "app", "binary_headers", "route.rb"), <<~'FIXTURE')
       module BinaryHeadersRoute
-        def self.get(_directory, _params)
+        def self.get(_request)
           Response.new(200, "text/plain; description=\"café\"", "ok", "", "", "test=\"\xFF\"".b)
         end
       end
@@ -896,26 +896,26 @@ class ProductionTest < Minitest::Test
     FileUtils.mkdir_p(File.join(app, "app", "pid"))
     File.write(File.join(app, "app", "pid", "route.rb"), <<~RUBY)
       module PidRoute
-        def self.get(_directory, _params)
+        def self.get(_request)
           Response.text(Process.pid.to_s)
         end
       end
     RUBY
     File.write(File.join(app, "app", "route.rb"), <<~RUBY)
       module IndexRoute
-        def self.get(_directory, _params)
+        def self.get(_request)
           Response.text("ready")
         end
 
-        def self.post(_directory, _params, form)
-          Response.text(form.fetch("payload"))
+        def self.post(request)
+          Response.text(request.form.fetch("payload"))
         end
       end
     RUBY
     File.write(File.join(app, "app", "invalid", "route.rb"), <<~RUBY)
       module InvalidRoute
-        def self.get(_directory, params)
-          case params.fetch("kind")
+        def self.get(request)
+          case request.params.fetch("kind")
           when "nil" then nil
           when "body" then Response.text(nil)
           when "status" then Response.text("bad", "200")
@@ -925,12 +925,12 @@ class ProductionTest < Minitest::Test
     RUBY
     File.write(File.join(app, "app", "hold", "route.rb"), <<~'FIXTURE')
       module HoldRoute
-        def self.get(directory, params)
+        def self.get(request)
           pid = Process.pid
-          id = params.fetch("id", "deadline")
-          File.write(File.join(directory, "held-#{id}"), pid.to_s)
-          release = File.join(directory, "release-holds")
-          own_release = File.join(directory, "release-#{id}")
+          id = request.params.fetch("id", "deadline")
+          File.write(File.join(request.operations, "held-#{id}"), pid.to_s)
+          release = File.join(request.operations, "release-holds")
+          own_release = File.join(request.operations, "release-#{id}")
           sleep(0.01) until File.file?(release) || File.file?(own_release)
           Response.text("complete")
         end

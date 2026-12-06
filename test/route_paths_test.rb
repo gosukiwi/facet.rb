@@ -4,10 +4,10 @@ class RoutePathsTest < Minitest::Test
   include RouteFixture
 
   def test_route_paths_encode_segments_and_query
-    page("app/posts/[id]/page.rbx", "PostPage", "<p>{params[\"id\"]}</p>")
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>{request.params[\"id\"]}</p>")
     write("app/links/route.rb", <<~RUBY)
       module LinksRoute
-        def self.get(_operations, _params)
+        def self.get(_request)
           Response.text(Facet.path("/posts/[id]", params: {id: "a/b + café"}, query: {tab: "comments", q: "ruby & wasm"}))
         end
       end
@@ -19,7 +19,7 @@ class RoutePathsTest < Minitest::Test
   def test_invalid_route_path_reports_original_ruby_location
     write("app/links/route.rb", <<~RUBY)
       module LinksRoute
-        def self.get(_operations, _params)
+        def self.get(_request)
           Response.text(Facet.path("/missing"))
         end
       end
@@ -34,7 +34,7 @@ class RoutePathsTest < Minitest::Test
     write("app/page.rbx", <<~RBX)
       require_relative "../shared/link.rbx"
       module HomePage
-        def self.render(_operations, _params)
+        def self.render(_request)
           <p>Home</p>
         end
       end
@@ -80,7 +80,7 @@ class RoutePathsTest < Minitest::Test
   def test_route_path_requires_literal_patterns_and_exact_parameter_names
     write("app/posts/[id]/route.rb", <<~RUBY)
       module PostRoute
-        def self.post(_operations, _params, _form)
+        def self.post(_request)
           Response.text("ok")
         end
       end
@@ -98,7 +98,7 @@ class RoutePathsTest < Minitest::Test
   def test_route_path_validation_scans_routes_named_like_excluded_directories
     write("app/test/route.rb", <<~RUBY)
       module TestRoute
-        def self.get(_operations, _params)
+        def self.get(_request)
           Response.text(Facet.path("/missing"))
         end
       end
@@ -115,7 +115,7 @@ class RoutePathsTest < Minitest::Test
     end
     write("app/links/route.rb", <<~RUBY)
       module LinksRoute
-        def self.get(_operations, _params)
+        def self.get(_request)
           Response.text(Facet.path("/offers/50%"))
         end
       end
@@ -134,7 +134,7 @@ class RoutePathsTest < Minitest::Test
     page("app/groups/[id]/posts/[id]/page.rbx", "GroupPost", "<p>Post</p>")
     write("app/links/route.rb", <<~RUBY)
       module LinksRoute
-        def self.get(_operations, _params)
+        def self.get(_request)
           Response.text(Facet.path("/groups/[id]/posts/[id]", params: {id: 42}))
         end
       end
@@ -151,7 +151,7 @@ class RoutePathsTest < Minitest::Test
     write("app/links/route.rb", <<~RUBY)
       require File.expand_path('../../vendor/links', __dir__)
       module LinksRoute
-        def self.get(a, b)
+        def self.get(_request)
           Response.text('ok')
         end
       end
@@ -160,7 +160,7 @@ class RoutePathsTest < Minitest::Test
     output, status = build
     refute status.success?
     assert_match %r{vendor/links.rb:1:.*unknown route}, output
-    write("app/links/route.rb", "module LinksRoute\n  def self.get(a, b)\n    Response.text('ok')\n  end\nend\n")
+    write("app/links/route.rb", "module LinksRoute\n  def self.get(_request)\n    Response.text('ok')\n  end\nend\n")
     output, status = build
     refute status.success?
     assert_match %r{vendor/links.rb:1:.*unknown route}, output

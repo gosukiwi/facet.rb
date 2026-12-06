@@ -16,20 +16,18 @@ class BuildTest < Minitest::Test
         greetings = { path = "../greetings" }
       TOML
       write(root, "facet runtime/spin.toml", "[package]\nname = \"facet\"\n")
-      write(root, "facet runtime/facet/application.rb", File.read(File.expand_path("../framework/facet/application.rb", __dir__)))
-      write(root, "facet runtime/facet/environment.rb", File.read(File.expand_path("../framework/facet/environment.rb", __dir__)))
+      %w[facet/application.rb facet/environment.rb request.rb response.rb form_data.rb session.rb flash.rb http_request.rb].each do |source|
+        write(root, "facet runtime/#{source}", File.read(File.expand_path("../framework/#{source}", __dir__)))
+      end
       write(root, "facet runtime/facet.rb", <<~RUBY)
         require_relative "facet/application"
+        require_relative "request"
+        require_relative "http_request"
+        require_relative "response"
 
-        module Request
-          def self.path_segments(_path)
-            []
-          end
-        end
-
-        module Response
-          def self.text(message)
-            "Facet package: " + message
+        class Response
+          def self.text(message, code = 200)
+            Response.new(code, "text/plain", "Facet package: " + message)
           end
         end
 
@@ -54,7 +52,7 @@ class BuildTest < Minitest::Test
           end
 
           def self.run(_build, _port, operations)
-            puts Routes.dispatch("GET", "/", {}, operations)
+            puts Routes.dispatch("GET", "/", {}, operations).body
           end
         end
       RUBY
@@ -69,8 +67,8 @@ class BuildTest < Minitest::Test
         require "facet"
 
         module IndexRoute
-          def self.get(operations, _params)
-            Response.text(operations)
+          def self.get(request)
+            Response.text(request.operations)
           end
         end
       RUBY
@@ -177,7 +175,7 @@ class BuildTest < Minitest::Test
       File.write(page, <<~RBX)
         require_relative "../client/badge.client.rbx"
         module Page
-          def self.render(_operations, _params)
+          def self.render(_request)
             <p>First</p>
           end
         end
@@ -408,7 +406,7 @@ class BuildTest < Minitest::Test
       write(runtime, "browser/vendor/morphdom.js", "morphdom")
       write(runtime, "browser/runtime.js", "// Declared runtime")
       write(root, "app/client/counter.client.rbx", "class Counter\n  def render\n    <p>Counter</p>\n  end\nend\n")
-      write(root, "app/app/page.rbx", "require_relative \"../client/counter.client.rbx\"\nmodule Page\n  def self.render(operations, params)\n    <p>First</p>\n  end\nend\n")
+      write(root, "app/app/page.rbx", "require_relative \"../client/counter.client.rbx\"\nmodule Page\n  def self.render(_request)\n    <p>First</p>\n  end\nend\n")
       write(root, "toolchain/spinel", <<~SCRIPT)
         #!#{RbConfig.ruby}
         if ARGV == ["--version"]

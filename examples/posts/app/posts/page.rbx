@@ -2,9 +2,9 @@ require_relative "../../components/post_link.rbx"
 require_relative "../../components/post_search.client.rbx"
 
 module PostsPage
-  def self.render(operations, params)
-    query = params.fetch("q", "").to_s
-    links = operations.posts.search_posts(query).map { |post| PostLink.render(post: post) }
+  def self.render(request)
+    query = request.params.fetch("q", "").to_s
+    links = request.operations.posts.search_posts(query).map { |post| PostLink.render(post: post) }
     empty = links.empty? ? "No posts found." : ""
     description = "Ideas, stories, and notes from our authors."
     <section class="page">

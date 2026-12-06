@@ -61,71 +61,69 @@ class BuildRoutes
     routes = {}
     @pages.each do |path|
       directory = File.dirname(path)
-      _, params = match(directory)
-      body = ["content = #{views.fetch(path)}.render(operations, form.merge(#{params}))",
-              'return not_found(accept) if content.nil?']
+      body = ["response = request.render do",
+              "  content = #{views.fetch(path)}.render(request)",
+              "  unless content.nil?"]
       page_layouts = layouts(directory).select { |layout| views.key?(layout) }
       if page_layouts.any? { |layout| layout_metadata.fetch(layout) }
-        body << "metadata = content.is_a?(HTML::Fragment) ? content.metadata : nil"
+        body << "    metadata = content.is_a?(HTML::Fragment) ? content.metadata : nil"
       end
 
       page_layouts.each do |layout|
-        call = "#{views.fetch(layout)}.render(content)"
+        call = "#{views.fetch(layout)}.render(content, request)"
         if layout_metadata.fetch(layout)
-          body << "content = metadata ? #{views.fetch(layout)}.render(content, metadata: metadata) : #{call}"
+          body << "    content = metadata ? #{views.fetch(layout)}.render(content, request, metadata: metadata) : #{call}"
         else
-          body << "content = #{call}"
+          body << "    content = #{call}"
         end
       end
-      body << response_return("Response.html(content)", settings_for(directory, declarations))
+      body.concat(["    Response.html(content)", "  end", "end"])
+      body << "response = request.not_found if response.nil?"
+      body << response_return("request.commit_session(response)", settings_for(directory, declarations))
       register(routes, "GET", path, body)
     end
 
     handler_paths.each do |path|
       directory = File.dirname(path)
       route_file = declarations.fetch(directory)
-      name = route_file.name
       settings = settings_for(directory, declarations)
-      _, params = match(directory)
       route_file.methods.each do |definition|
         method = definition.name
-        args = method == :get ? "operations, form.merge(#{params})" : "operations, #{params}, form"
-        usual_arity = method == :get ? 2 : 3
-        parameters = definition.parameters
-        body = if parameters && parameters.requireds.length + parameters.optionals.length + parameters.posts.length > usual_arity
-          [
-            "request = report ? Request.new(accept, cookies, slot.session_config, report.id) : Request.new(accept, cookies, slot.session_config)",
-            response_return("request.commit_session(#{name}.#{method}(#{args}, request))", settings)
-          ]
-        else
-          [response_return("#{name}.#{method}(#{args})", settings)]
-        end
+        body = [response_return("request.commit_session(#{route_file.name}.#{method}(request))", settings)]
         register(routes, method.to_s.upcase, path, body)
       end
     end
 
     route_lines = <<~'RUBY'.lines(chomp: true)
       module Routes
-        def self.dispatch(method, path, form, slot, accept = "", cookies = "", report = nil)
+        def self.dispatch(method, path, fields, slot, accept = "", cookies = "", report = nil)
           parts = Request.path_segments(path)
           if parts.nil?
             report.route = "rejected" if report
             return Response.text("Bad request", 400)
           end
-          operations = slot.operations
+          query = method == "GET" ? fields : {}
+          form = HTTP::RequestHead::WRITE_METHODS.include?(method) ? fields : nil
+          request_id = report&.id
     RUBY
     ordered(routes).each do |(method, condition), (path, body)|
       route = "/" + segments(File.dirname(path)).join("/")
+      _, captures = match(File.dirname(path))
+      params = method == "GET" ? "query.merge(#{captures})" : captures
       route_lines << "    if method == #{method.dump} && #{condition}"
       route_lines << "      report.match(#{route.dump}) if report"
+      route_lines << "      request = Request.new(accept, cookies, slot.session_config, request_id, operations: slot.operations, params: #{params}, form: form, method: method, path: path)"
       route_lines.concat(body.map { |line| "      #{line}" })
       route_lines << "    end"
     end
-    route_lines.concat(['    not_found(accept)', "  end", "", "  def self.not_found(accept)"])
+    route_lines.concat([
+      "    request = Request.new(accept, cookies, slot.session_config, request_id, operations: slot.operations, params: query, form: form, method: method, path: path)",
+      "    request.commit_session(request.not_found)", "  end", "", "  def self.not_found(request)"
+    ])
     if views.key?("not-found.rbx")
-      route_lines << '    return Response.text("Not found", 404).with_vary_accept if Request.new(accept).accepts_json?'
+      route_lines << '    return Response.text("Not found", 404).with_vary_accept if request.accepts_json?'
       route_lines << "    content = #{views.fetch('not-found.rbx')}.render"
-      route_lines << "    content = #{views.fetch('layout.rbx')}.render(content)" if views.key?("layout.rbx")
+      route_lines << "    content = #{views.fetch('layout.rbx')}.render(content, request)" if views.key?("layout.rbx")
       route_lines << "    Response.html(content, 404).with_vary_accept"
     else
       route_lines << '    Response.text("Not found", 404)'

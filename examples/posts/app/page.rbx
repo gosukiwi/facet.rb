@@ -1,5 +1,5 @@
 module HomePage
-  def self.render(_operations, _params)
+  def self.render(_request)
     <section class="home">
       <p class="eyebrow">A place for ideas</p>
       <h1>Read and publish<br /> posts.</h1>

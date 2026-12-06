@@ -1,7 +1,8 @@
 module Facet
   module FormResponse
     def self.redirect(request, location)
-      request.accepts_json? ? Response.json({"location" => location}) : Response.redirect(location)
+      response = request.accepts_json? ? Response.json({"location" => location}) : Response.redirect(location)
+      Response.copy(response, navigation_location: location)
     end
 
     def self.invalid(request, errors:)

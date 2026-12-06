@@ -17,6 +17,8 @@ module Facet
 
   class Session
     COOKIE_NAME = "session"
+    FLASH_KEY = "__facet_flash"
+    private_constant :FLASH_KEY
     NO_DEFAULT = Object.new.freeze
     private_constant :NO_DEFAULT
 
@@ -59,6 +61,27 @@ module Facet
       return nil unless @data.key?(key)
       @changes[key] = [false, nil]
       @data.delete(key)
+    end
+
+    def queue_flash(path, values)
+      load_data
+      return if @destroyed
+
+      self[FLASH_KEY] = {"id" => SecureRandom.hex(16), "path" => path, "values" => values}
+    end
+
+    def pending_flash(path)
+      load_data
+      return nil if @regenerated || @destroyed
+
+      pending = @data[FLASH_KEY]
+      pending if pending.is_a?(Hash) && pending["path"] == path
+    end
+
+    def claim_flash(expected)
+      claimed = @config.store.delete_value_if_active(@digest, FLASH_KEY, expected, Time.now.to_i)
+      @data.delete(FLASH_KEY) if @data[FLASH_KEY] == expected
+      claimed
     end
 
     def regenerate

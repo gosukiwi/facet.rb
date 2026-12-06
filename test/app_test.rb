@@ -124,7 +124,7 @@ class AppTest < Minitest::Test
         require_relative "../../shared/counter.rbx"
 
         module HomePage
-          def self.render(_operations, _params)
+          def self.render(_request)
             EmailScope::SharedCounter.render(interactive: true)
           end
         end
@@ -178,10 +178,10 @@ class AppTest < Minitest::Test
       RBX
       write(app, "app/route.rb", <<~RUBY)
         module MailRoute
-          def self.get(_operations, params)
-            if params["shared"]
-              Response.text(EmailScope::WelcomeMail.render(interactive: params["shared"] == "client").markup)
-            elsif params["default"]
+          def self.get(request)
+            if request.params["shared"]
+              Response.text(EmailScope::WelcomeMail.render(interactive: request.params["shared"] == "client").markup)
+            elsif request.params["default"]
               Response.text(EmailScope::DefaultMail.render.markup)
             else
               Response.text(PreviewScope::WelcomeMail.render.markup)
@@ -274,21 +274,21 @@ class AppTest < Minitest::Test
       RUBY
       write(app, "app/route.rb", <<~RUBY)
         module Index
-          def self.get(operations, params, request)
+          def self.get(request)
             session = request.session
-            user = if params["required"]
+            user = if request.params["required"]
               session.fetch("user")
-            elsif params["block"]
+            elsif request.params["block"]
               session.fetch("user") { |key| key + " guest" }
             else
               session.fetch("user", "guest")
             end
-            Response.text(user + ":" + request.cookie("theme") + ":" + operations.writes.to_s)
+            Response.text(user + ":" + request.cookie("theme") + ":" + request.operations.writes.to_s)
           rescue KeyError
             Response.text("Required session value missing", 400)
           end
-          def self.post(_operations, _params, form, request)
-            request.session["user"] = form["user"]
+          def self.post(request)
+            request.session["user"] = request.form["user"]
             Response.redirect("/").with_cookie("theme=dark; Path=/")
           end
         end
@@ -334,18 +334,18 @@ class AppTest < Minitest::Test
       SQL
       write(app, "app/route.rb", <<~RUBY)
         module IndexRoute
-          def self.get(database, _params, request)
+          def self.get(request)
             return Response.text("Not found", 404) unless request.cookie("session") == "author"
             return Response.text("Bad request", 400) unless request.accepts_json?
 
-            rows = database.execute("SELECT body FROM messages")
+            rows = request.operations.execute("SELECT body FROM messages")
             Response.json({"body" => rows[0][0]})
           end
 
-          def self.post(_database, _params, form, request)
-            return Response.text("Bad request", 400) unless request.accepts_json? && form["email"] == "author@example.org"
+          def self.post(request)
+            return Response.text("Bad request", 400) unless request.accepts_json? && request.form["email"] == "author@example.org"
 
-            expiry = case form["expiry"]
+            expiry = case request.form["expiry"]
             when "past"
               "; Expires=Sat, 01 Jan 2000 00:00:00 GMT"
             when "future"

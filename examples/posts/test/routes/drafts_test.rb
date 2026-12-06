@@ -7,12 +7,26 @@ test "a draft is visible to its author" do
   signup = author.post("/signup", form: {"email" => "author@example.org", "password" => "correct horse"})
   assert_equal 303, signup.status
 
+  other = browser_session
+  other.post("/login", form: {"email" => "author@example.org", "password" => "correct horse"})
+  prior = author.post("/posts", form: {"title" => "Earlier", "body" => "Earlier body"}, accept: :json)
+  prior_location = prior.json.fetch("location")
   draft = author.post("/posts", form: {"title" => "Private draft", "body" => "Draft body"}, accept: :json)
   assert_equal 200, draft.status
   location = draft.json.fetch("location")
   assert_equal true, location.match?(/\A\/posts\/[1-9][0-9]*\z/)
 
+  other_detail = other.get(location)
+  assert_equal 200, other_detail.status
+  assert_equal false, other_detail.body.include?("Draft created.")
+  assert_equal false, author.get(prior_location).body.include?("Draft created.")
+  assert_equal 200, author.get("/assets/global.css").status
+  assert_equal 200, author.get("/posts").status
+  invalid = author.post("/posts", form: {"title" => "", "body" => ""})
+  assert_equal 422, invalid.status
   detail = author.get(location)
+  assert_includes detail.body, "Draft created."
+  assert_equal false, author.get(location).body.include?("Draft created.")
   assert_equal 200, detail.status
   assert_includes detail.body, "Draft body"
   assert_equal 404, guest.get(location).status

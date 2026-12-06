@@ -15,6 +15,16 @@ class SessionStoreTest < Minitest::Test
     @store = PostsSessionStore.new(@db)
   end
 
+  def test_delete_value_if_active_compares_and_preserves_other_values_and_expiry
+    notice = {"id" => "one", "path" => "/posts/1", "message" => "hello"}
+    @store.update_if_active("old", {"notice" => [true, notice]}, 50)
+    refute @store.delete_value_if_active("old", "notice", notice.merge("id" => "other"), 50)
+    refute @store.delete_value_if_active("old", "notice", notice, 100)
+    assert @store.delete_value_if_active("old", "notice", notice, 50)
+    refute @store.delete_value_if_active("old", "notice", notice, 50)
+    assert_equal({"data" => {"author_id" => 1}, "expires_at" => 100}, @store.load("old"))
+  end
+
   def test_migration_preserves_existing_sessions_and_updates_merge_without_revival
     assert_equal({"data" => {"author_id" => 1}, "expires_at" => 100}, @store.load("old"))
     @store.update_if_active("old", {"a" => [true, 1]}, 50)
@@ -63,6 +73,40 @@ class SessionStoreTest < Minitest::Test
       end
       writer&.close
       guard&.close
+    end
+  end
+
+  def test_claim_does_not_delete_a_notice_replaced_after_its_read
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "sessions.sqlite3")
+      writer = SQLite3::Database.new(path)
+      claimant = SQLite3::Database.new(path)
+      writer.execute("CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, data TEXT NOT NULL, expires_at INTEGER NOT NULL)")
+      old_notice = {"id" => "old", "message" => "hello"}
+      new_notice = {"id" => "new", "message" => "hello"}
+      writer.execute("INSERT INTO sessions VALUES (?, ?, ?)", ["session", JSON.generate({"notice" => old_notice, "other" => 1}), 100])
+      writer.execute("BEGIN IMMEDIATE")
+      waiting = Queue.new
+      resume = Queue.new
+      claimant.busy_handler do |_count|
+        waiting << true
+        resume.pop
+        true
+      end
+      claim = Thread.new { PostsSessionStore.new(claimant).delete_value_if_active("session", "notice", old_notice, 50) }
+      Timeout.timeout(10) { waiting.pop }
+      writer.execute("UPDATE sessions SET data = ? WHERE token_hash = ?", [JSON.generate({"notice" => new_notice, "other" => 1}), "session"])
+      writer.execute("COMMIT")
+      resume << true
+      refute Timeout.timeout(10) { claim.value }
+      assert_equal({"data" => {"notice" => new_notice, "other" => 1}, "expires_at" => 100}, PostsSessionStore.new(writer).load("session"))
+    ensure
+      writer&.execute("ROLLBACK") if writer&.transaction_active?
+      resume << true if resume
+      claim&.kill if claim&.alive?
+      claim&.join
+      claimant&.close
+      writer&.close
     end
   end
 

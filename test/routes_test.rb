@@ -6,7 +6,7 @@ class RoutesTest < Minitest::Test
   def test_page_metadata_passes_through_nested_layouts_and_plain_pages_use_defaults
     write("app/layout.rbx", <<~RBX)
       module RootLayout
-        def self.render(content, metadata: {"title" => "Default"})
+        def self.render(content, _request, metadata: {"title" => "Default"})
           <main><h1>{metadata.fetch("title")}</h1>{content}</main>
         end
       end
@@ -15,20 +15,20 @@ class RoutesTest < Minitest::Test
     write("app/nested/route.rb", "module NestedRoute\n  SETTINGS = {cache_control: \"public, max-age=60\"}\nend\n")
     write("app/nested/deep/layout.rbx", <<~RBX)
       module InnerLayout
-        def self.render(content, metadata: {"title" => "Inner default"})
+        def self.render(content, _request, metadata: {"title" => "Inner default"})
           <section data-description={metadata.fetch("description")}><h2>{metadata.fetch("title")}</h2>{content}</section>
         end
       end
     RBX
     write("app/nested/deep/page.rbx", <<~RBX)
       module MetadataPage
-        def self.render(_operations, params)
-          <p><Metadata title="Earlier title" />Content<Metadata title={params.fetch("title")} description="Nested description" /></p>
+        def self.render(request)
+          <p><Metadata title="Earlier title" />Content<Metadata title={request.params.fetch("title")} description="Nested description" /></p>
         end
       end
     RBX
     page("app/page.rbx", "HomePage", "<p>Home</p>")
-    write("app/nil/page.rbx", "module NilPage\n  def self.render(_operations, _params); nil; end\nend\n")
+    write("app/nil/page.rbx", "module NilPage\n  def self.render(_request); nil; end\nend\n")
     build!
 
     response = dispatch("GET", "/nested/deep", {"title" => "Custom"})
@@ -43,7 +43,7 @@ class RoutesTest < Minitest::Test
     assert_equal "<!doctype html>\n<p>Home</p>", dispatch("GET", "/")[2]
     write("app/page.rbx", <<~RBX)
       module HomePage
-        def self.render(_operations, _params)
+        def self.render(_request)
           <p><Metadata title="Unused" />Unwrapped</p>
         end
       end
@@ -58,13 +58,13 @@ class RoutesTest < Minitest::Test
     write("app/child/route.rb", <<~RUBY)
       module ChildRoute
         SETTINGS = {cache_control: "private"}
-        def self.post(_operations, _params, _form)
+        def self.post(_request)
           Response.redirect("/")
         end
-        def self.put(_operations, _params, _form)
+        def self.put(_request)
           Response.text("error", 404).no_store
         end
-        def self.delete(_operations, _params, _form)
+        def self.delete(_request)
           Response.text("error", 422)
         end
       end
@@ -77,11 +77,11 @@ class RoutesTest < Minitest::Test
     page("app/child/clear/deep/again/page.rbx", "AgainPage", "<p>Again</p>")
     write("app/sibling/route.rb", "module SiblingRoute\n  SETTINGS = {}\nend\n")
     page("app/sibling/page.rbx", "SiblingPage", "<p>Sibling</p>")
-    write("app/nil/page.rbx", "module NilPage\n  def self.render(_operations, _params); nil; end\nend\n")
+    write("app/nil/page.rbx", "module NilPage\n  def self.render(_request); nil; end\nend\n")
     build!
     {"/" => "public, max-age=60", "/child" => "private", "/child/clear" => "",
      "/child/clear/deep" => "", "/child/clear/deep/again" => "no-cache", "/sibling" => "public, max-age=60",
-     "/nil" => "", "/missing" => ""}.each do |path, expected|
+     "/nil" => "public, max-age=60", "/missing" => ""}.each do |path, expected|
       assert_equal expected, dispatch("GET", path).last, path
     end
     assert_equal "private", dispatch("POST", "/child").last
@@ -108,7 +108,7 @@ class RoutesTest < Minitest::Test
      "self::SETTINGS ||= {}", "self::SETTINGS &&= {}",
      "SETTINGS, OTHER = {}, 1", "OTHER, self::SETTINGS = 1, {}",
      "SETTINGS = {}\n  self::SETTINGS = {}"].each do |assignment|
-      write("app/route.rb", "module RootRoute\n  #{assignment}\n  def self.get(_operations, _params); Response.text('ok'); end\nend\n")
+      write("app/route.rb", "module RootRoute\n  #{assignment}\n  def self.get(_request); Response.text('ok'); end\nend\n")
       output, status = build
       refute status.success?, assignment
       assert_includes output, "app/route.rb", assignment
@@ -118,7 +118,7 @@ class RoutesTest < Minitest::Test
   def test_rejects_settings_writes_in_module_control_flow_and_reopened_module
     ["SETTINGS = {} if true", "SETTINGS = {}\n  if true\n    SETTINGS = {}\n  end",
      "if true\n    self::SETTINGS ||= {}\n  end"].each do |source|
-      write("app/route.rb", "module RootRoute\n  #{source}\n  def self.get(_operations, _params); Response.text('ok'); end\nend\n")
+      write("app/route.rb", "module RootRoute\n  #{source}\n  def self.get(_request); Response.text('ok'); end\nend\n")
       output, status = build
       refute status.success?, source
       assert_includes output, "app/route.rb", source
@@ -135,10 +135,10 @@ class RoutesTest < Minitest::Test
   def test_reopened_route_module_does_not_register_handler_twice
     write("app/route.rb", <<~RUBY)
       module RootRoute
-        def self.get(_operations, _params); Response.text("first"); end
+        def self.get(_request); Response.text("first"); end
       end
       module RootRoute
-        def self.get(_operations, _params); Response.text("second"); end
+        def self.get(_request); Response.text("second"); end
       end
     RUBY
     build!
@@ -151,7 +151,7 @@ class RoutesTest < Minitest::Test
      "module ::RootRoute\n  SETTINGS = {cache_control: 'no-store'}\nend",
      "module Other\n  module ::RootRoute\n    SETTINGS = {cache_control: 'no-store'}\n  end\nend",
      "begin\n  module RootRoute\n    SETTINGS = {cache_control: 'no-store'}\n  end\nend"].each do |later|
-      write("app/route.rb", "module RootRoute\n  SETTINGS = {cache_control: 'public'}\n  def self.get(_operations, _params); Response.text('ok'); end\nend\n#{later}\n")
+      write("app/route.rb", "module RootRoute\n  SETTINGS = {cache_control: 'public'}\n  def self.get(_request); Response.text('ok'); end\nend\n#{later}\n")
       output, status = build
       refute status.success?, later
       assert_includes output, "app/route.rb", later
@@ -162,7 +162,7 @@ class RoutesTest < Minitest::Test
     write("app/route.rb", <<~RUBY)
       module RootRoute
         SETTINGS = {cache_control: "public"}
-        def self.get(_operations, _params); Response.text("ok"); end
+        def self.get(_request); Response.text("ok"); end
       end
       first, second = ::RootRoute::SETTINGS
     RUBY
@@ -172,7 +172,7 @@ class RoutesTest < Minitest::Test
   def test_rejects_settings_writes_nested_in_other_assignments
     ["first, second = (::RootRoute::SETTINGS = {})",
      "Other::CONSTANT = (::RootRoute::SETTINGS = {})"].each do |assignment|
-      write("app/route.rb", "module RootRoute\n  SETTINGS = {cache_control: 'public'}\n  def self.get(_operations, _params); Response.text('ok'); end\nend\n#{assignment}\n")
+      write("app/route.rb", "module RootRoute\n  SETTINGS = {cache_control: 'public'}\n  def self.get(_request); Response.text('ok'); end\nend\n#{assignment}\n")
       output, status = build
       refute status.success?, assignment
       assert_includes output, "app/route.rb", assignment
@@ -195,7 +195,7 @@ class RoutesTest < Minitest::Test
   def test_unrelated_module_with_rescue_builds
     write("app/route.rb", <<~RUBY)
       module RootRoute
-        def self.get(_operations, _params); Response.text("ok"); end
+        def self.get(_request); Response.text("ok"); end
       end
       module Helper
         VALUE = 1
@@ -211,7 +211,7 @@ class RoutesTest < Minitest::Test
       write("app/route.rb", <<~RUBY)
         module RootRoute
           SETTINGS = {cache_control: "public"}
-          def self.get(_operations, _params); Response.text("ok"); end
+          def self.get(_request); Response.text("ok"); end
         end
         #{scope}
           ::RootRoute::SETTINGS = {cache_control: "no-store"}
@@ -239,13 +239,25 @@ class RoutesTest < Minitest::Test
         def self.other_method
           self::SETTINGS ||= {}
         end
-        def self.get(_operations, _params); Response.text("ok"); end
+        def self.get(_request); Response.text("ok"); end
       end
     RUBY
     build!
   end
 
   def test_not_found_view_wraps_unmatched_and_nil_pages_and_respects_json
+    write("application.rb", <<~RUBY)
+      class Store
+        def replace(_old_digest, _new_digest, data, _expires_at)
+          raise "duplicate session commit" if @committed
+          raise "early session commit" if data["source"] == "handler" && !data["handled"]
+          @committed = true
+        end
+      end
+
+      Application = Facet::Application.new(operations: ->(_services) { "repository" },
+        session: ->(_services) { Facet::SessionConfig.new(Store.new, 300) })
+    RUBY
     write("app/not-found.rbx", <<~RBX)
       module MissingView
         def self.render
@@ -253,29 +265,40 @@ class RoutesTest < Minitest::Test
         end
       end
     RBX
-    layout("app/layout.rbx", "RootLayout", "main")
+    write("app/layout.rbx", <<~RBX)
+      module RootLayout
+        def self.render(content, request)
+          source = request.session.fetch("source", request.params.fetch("source"))
+          request.session["rendered"] = true
+          <main data-source={source}>{content}</main>
+        end
+      end
+    RBX
     layout("app/nested/layout.rbx", "NestedLayout", "article")
     write("app/nested/page.rbx", <<~RBX)
       module NestedPage
-        def self.render(_operations, _params)
+        def self.render(request)
+          request.session["source"] = "page"
           nil
         end
       end
     RBX
     write("app/opt/route.rb", <<~RUBY)
       module OptRoute
-        def self.get(_operations, _params, request)
-          request.not_found.no_store
+        def self.get(request)
+          request.session["source"] = "handler"
+          response = request.not_found.no_store
+          request.session["handled"] = true
+          response
         end
       end
     RUBY
     build!
-    opted = dispatch("GET", "/opt")
-    assert_equal [404, "text/html; charset=utf-8", "<!doctype html>\n<main><p>Recovery</p></main>"], opted.take(3)
-    assert_equal "no-store", opted.last
-    assert_equal [404, "text/plain; charset=utf-8", "Not found"], dispatch("GET", "/opt", accept: "application/json").take(3)
-    ["/missing", "/nested"].each do |path|
-      assert_equal [404, "text/html; charset=utf-8", "<!doctype html>\n<main><p>Recovery</p></main>"], dispatch("GET", path).take(3)
+    {"/missing" => "query", "/nested" => "page", "/opt" => "handler"}.each do |path, source|
+      response = dispatch("GET", path, {"source" => "query"})
+      assert_equal [404, "text/html; charset=utf-8", "<!doctype html>\n<main data-source=\"#{source}\"><p>Recovery</p></main>"], response.take(3)
+      assert_match(/\Asession=[0-9a-f]{64};/, response[4])
+      assert_equal "no-store", response.last if path == "/opt"
       assert_equal [404, "text/plain; charset=utf-8", "Not found"], dispatch("GET", path, accept: "application/json").take(3)
     end
   end
@@ -290,14 +313,14 @@ class RoutesTest < Minitest::Test
     RBX
     write("app/opt/route.rb", <<~RUBY)
       module OptRoute
-        def self.get(_operations, _params, request)
+        def self.get(request)
           request.not_found.no_store
         end
       end
     RUBY
     write("app/explicit/route.rb", <<~RUBY)
       module ExplicitRoute
-        def self.get(_operations, _params)
+        def self.get(_request)
           Response.json({"error" => "Not found"}, 404)
         end
       end
@@ -324,7 +347,7 @@ class RoutesTest < Minitest::Test
     page("app/page.rbx", "HomePage", "<p>Home</p>")
     write("app/layout.rbx", <<~RBX)
       module RootLayout
-        def self.render(content)
+        def self.render(content, _request)
           <html>
             <head>
               <JavaScriptImportMap />
@@ -387,8 +410,8 @@ class RoutesTest < Minitest::Test
     write("app/items/[id]/page.rbx", <<~'RBX')
       require_relative "../../../components/label.rbx"
       module ItemPage
-        def self.render(_operations, params)
-          <Label text={params.fetch("id")} />
+        def self.render(request)
+          <Label text={request.params.fetch("id")} />
         end
       end
     RBX
@@ -403,6 +426,153 @@ class RoutesTest < Minitest::Test
     assert_equal "<!doctype html>\n<main><section><b>Item 42</b></section></main>", body
     refute_path_exists File.join(@root, "build", "views", "app", "items", "shared.rb")
     refute_path_exists File.join(@root, "build", "views", "components", "unused.rb")
+  end
+
+  def test_form_flash_reaches_generated_pages_and_layouts_at_the_redirect_path
+    write("application.rb", <<~'RUBY')
+      class Store
+        def initialize
+          @path = File.join(Facet::BUILD_DIR, "session.json")
+        end
+
+        def load(digest)
+          saved_digest, record = JSON.parse(File.read(@path))
+          record if saved_digest == digest
+        end
+
+        def replace(_old_digest, new_digest, data, expires_at)
+          File.write(@path, JSON.generate([new_digest, {"data" => data, "expires_at" => expires_at}]))
+        end
+
+        def delete_value_if_active(digest, key, expected, now)
+          record = load(digest)
+          return false unless record && record["expires_at"] > now && record["data"][key] == expected
+
+          record["data"].delete(key)
+          File.write(@path, JSON.generate([digest, record]))
+          true
+        end
+      end
+
+      Application = Facet::Application.new(operations: ->(_services) {},
+        session: ->(_services) { Facet::SessionConfig.new(Store.new, 300) })
+    RUBY
+    write("app/route.rb", <<~'RUBY')
+      module RootRoute
+        SETTINGS = {cache_control: "private"}
+
+        def self.post(request)
+          request.flash[:notice] = "Draft"
+          Facet::FormResponse.redirect(request, "/items/42?tab=draft#title").with_cookie("theme=dark")
+        end
+      end
+    RUBY
+    write("app/items/[id]/page.rbx", <<~'RBX')
+      module ItemPage
+        def self.render(request)
+          return nil if request.params["missing"]
+
+          <p>{request.flash.fetch(:notice, "none")} {request.params.fetch("id")}</p>
+        end
+      end
+    RBX
+    write("app/not-found.rbx", <<~'RBX')
+      module NotFound
+        def self.render
+          <p>Missing</p>
+        end
+      end
+    RBX
+    write("app/layout.rbx", <<~'RBX')
+      module RootLayout
+        def self.render(content, request)
+          <main data-notice={request.flash.fetch("notice", "none")}>{content}</main>
+        end
+      end
+    RBX
+
+    build!
+    ["", "application/json"].each do |accept|
+      response = dispatch("POST", "/", accept: accept)
+      assert_equal "private", response.last
+      cookie = response[4].split(";").first
+      assert_match(/\Asession=[0-9a-f]{64}\z/, cookie)
+      assert_equal %(<main data-notice="none"><p>none 41</p></main>), dispatch("GET", "/items/41", cookie: cookie)[2].split("\n").last
+      missing = dispatch("GET", "/items/42", {"missing" => "yes"}, cookie: cookie)
+      assert_equal [404, %(<main data-notice="none"><p>Missing</p></main>)], [missing.first, missing[2].split("\n").last]
+      assert_equal %(<main data-notice="Draft"><p>Draft 42</p></main>), dispatch("GET", "/items/42", {"tab" => "draft"}, cookie: cookie)[2].split("\n").last
+      assert_equal %(<main data-notice="none"><p>none 42</p></main>), dispatch("GET", "/items/42", cookie: cookie)[2].split("\n").last
+    end
+  end
+
+  def test_request_carries_page_and_layout_session_changes_into_a_write_handler
+    write("application.rb", <<~'RUBY')
+      class Store
+        def load(digest)
+          saved_digest, record = JSON.parse(File.read(File.join(Facet::BUILD_DIR, "session.json")))
+          record if saved_digest == digest
+        end
+
+        def replace(old_digest, new_digest, data, expires_at)
+          path = File.join(Facet::BUILD_DIR, "session.json")
+          raise "duplicate session commit" if File.exist?(path)
+          File.write(path, JSON.generate([new_digest, {"data" => data, "expires_at" => expires_at}]))
+        end
+      end
+
+      Application = Facet::Application.new(operations: ->(_services) { "repository" },
+        session: ->(_services) { Facet::SessionConfig.new(Store.new, 300) })
+    RUBY
+    write("app/items/[id]/page.rbx", <<~'RBX')
+      require_relative "../../../components/label.rbx"
+      module ItemPage
+        def self.render(request)
+          request.session["page"] = request.params.fetch("id")
+          raise "expected empty form" unless request.form.is_a?(Facet::FormData) && request.form.empty?
+          <Label request={request} />
+        end
+      end
+    RBX
+    write("components/label.rbx", <<~'RBX')
+      module Label
+        def self.render(request:)
+          request.session["component"] = request.params.fetch("tab")
+          <b>{request.operations} {request.session.fetch("page")}</b>
+        end
+      end
+    RBX
+    write("app/items/layout.rbx", <<~'RBX')
+      module InnerLayout
+        def self.render(content, request)
+          request.session["inner"] = request.session.fetch("component")
+          <section>{content}</section>
+        end
+      end
+    RBX
+    write("app/layout.rbx", <<~'RBX')
+      module RootLayout
+        def self.render(content, request)
+          request.session["root"] = request.session.fetch("inner")
+          <main>{content}</main>
+        end
+      end
+    RBX
+    write("app/items/[id]/route.rb", <<~'RUBY')
+      module ItemRoute
+        def self.post(request)
+          Response.json([request.session.fetch("page"), request.session.fetch("root"), request.params,
+            request.form.fetch("tag"), request.form.get_all("tag")])
+        end
+      end
+    RUBY
+
+    build!
+    _, _, html, _, cookie = dispatch("GET", "/items/42", {"id" => "query", "tab" => "draft & review"})
+    assert_equal "<!doctype html>\n<main><section><b>repository 42</b></section></main>", html
+    assert_match(/\Asession=[0-9a-f]{64};/, cookie)
+    fields = [["tag", "ruby"], ["tag", ""], ["tag", "ruby"], ["tag", "wasm"]]
+    _, _, json = dispatch("POST", "/items/42?id=query&tab=ignored", fields, cookie: cookie.split(";").first)
+    assert_equal ["42", "draft & review", {"id" => "42"}, "wasm", ["ruby", "", "ruby", "wasm"]], JSON.parse(json)
   end
 
   def test_mail_styles_render_in_shared_component_without_an_asset
@@ -426,7 +596,7 @@ class RoutesTest < Minitest::Test
     write("app/page.rbx", <<~RBX)
       require_relative "../shared/card.rbx"
       module HomePage
-        def self.render(_operations, _params)
+        def self.render(_request)
           <Card />
         end
       end
@@ -517,7 +687,7 @@ class RoutesTest < Minitest::Test
     write("app/page.rbx", <<~RBX)
       require_relative "../shared/script.rbx"
       module HomePage
-        def self.render(_operations, _params)
+        def self.render(_request)
           <div><Script /><SharedScript /><SharedOrder /></div>
         end
       end
@@ -543,7 +713,7 @@ class RoutesTest < Minitest::Test
     write("app/page.rbx", <<~RBX)
       require_relative "../shared/web_script.rbx"
       module HomePage
-        def self.render(_operations, _params)
+        def self.render(_request)
           <WebScript />
         end
       end
@@ -611,7 +781,7 @@ class RoutesTest < Minitest::Test
       require_relative "../components/label.rbx"
       require_relative "../components/badge.client.rbx"
       module HomePage
-        def self.render(_operations, _params)
+        def self.render(_request)
           <main><StyledLabel /><Badge /></main>
         end
       end
@@ -659,7 +829,7 @@ class RoutesTest < Minitest::Test
     write("app/page.rbx", <<~RBX)
       import_css "./present.module.css", as: Sheet
       module HomePage
-        def self.render(_operations, _params)
+        def self.render(_request)
           <p
             title="Example"
             class={Sheet.missing}
@@ -715,7 +885,7 @@ class RoutesTest < Minitest::Test
     write("app/page.rbx", <<~RBX)
       import_css "./styles.module.css", as: Styles
       module HomePage
-        def self.render(_operations, _params)
+        def self.render(_request)
           <p class={Styles.field}>Example</p>
         end
       end
@@ -781,7 +951,7 @@ class RoutesTest < Minitest::Test
     write("app/page.rbx", <<~RUBY)
       require_relative "../components/counter.client.rbx"
       module HomePage
-        def self.render(_operations, _params)
+        def self.render(_request)
           <main><Counter name="title" /><Counter name="body" caption="Body count" value="asd" /></main>
         end
       end
@@ -796,10 +966,10 @@ class RoutesTest < Minitest::Test
   end
 
   def test_static_ruby_get_takes_precedence_over_a_dynamic_page
-    page("app/items/[id]/page.rbx", "ItemPage", '<p>{params.fetch("id")}</p>')
+    page("app/items/[id]/page.rbx", "ItemPage", '<p>{request.params.fetch("id")}</p>')
     write("app/items/search/route.rb", <<~RUBY)
       module SearchRoute
-        def self.get(_operations, _params)
+        def self.get(_request)
           Response.text("search endpoint")
         end
       end
@@ -813,7 +983,7 @@ class RoutesTest < Minitest::Test
   end
 
   def test_url_path_segments_decode_once_without_turning_separators_into_path_boundaries
-    page("app/items/[id]/page.rbx", "ItemPage", '<p>{params.fetch("id")}</p>')
+    page("app/items/[id]/page.rbx", "ItemPage", '<p>{request.params.fetch("id")}</p>')
     page("app/items/café/page.rbx", "CafePage", "<p>Static café</p>")
     page("app/items/[team-west]/page.rbx", "WestPage", "<p>West team</p>")
     build!
@@ -827,29 +997,29 @@ class RoutesTest < Minitest::Test
   end
 
   def test_write_methods_dispatch_to_dynamic_routes
-    page("app/items/[id]/page.rbx", "ItemPage", '<p>item {params.fetch("id")}</p>')
+    page("app/items/[id]/page.rbx", "ItemPage", '<p>item {request.params.fetch("id")}</p>')
     write("app/items/[id]/route.rb", <<~RUBY)
       module ItemRoute
-        def self.post(_operations, params, _form)
-          Response.text("dynamic post " + params.fetch("id"))
+        def self.post(request)
+          Response.text("dynamic post " + request.params.fetch("id"))
         end
-        def self.put(operations, params, form)
-          Response.json([operations, params["id"], form["id"]], 201)
+        def self.put(request)
+          Response.json([request.operations, request.params["id"], request.form["id"]], 201)
         end
-        def self.patch(operations, params, form, request)
-          Response.json([params["id"], form["id"], request.accepts_json?], 202)
+        def self.patch(request)
+          Response.json([request.params["id"], request.form["id"], request.accepts_json?], 202)
         end
-        def self.delete(operations, params, form)
-          Response.json([params["id"], form["id"]], 200)
+        def self.delete(request)
+          Response.json([request.params["id"], request.form["id"]], 200)
         end
       end
     RUBY
     write("app/items/special/route.rb", <<~RUBY)
       module SpecialRoute
-        def self.get(_operations, _params)
+        def self.get(_request)
           Response.text("static get")
         end
-        def self.post(_operations, _params, _form)
+        def self.post(_request)
           Response.text("static post")
         end
       end
@@ -875,7 +1045,7 @@ class RoutesTest < Minitest::Test
     RUBY
     write("app/route.rb", <<~RUBY)
       module Index
-        def self.get(operations, _params); Response.text(operations); end
+        def self.get(request); Response.text(request.operations); end
       end
     RUBY
     build!
@@ -885,8 +1055,8 @@ class RoutesTest < Minitest::Test
   def test_plain_post_gets_operations_path_params_and_form_data
     write("app/items/[id]/route.rb", <<~RUBY)
       module ItemRoute
-        def self.post(operations, params, form)
-          Response.json({"operations" => operations, "id" => params["id"], "title" => form["title"]}, 201)
+        def self.post(request)
+          Response.json({"operations" => request.operations, "id" => request.params["id"], "title" => request.form["title"]}, 201)
         end
       end
     RUBY
@@ -901,11 +1071,11 @@ class RoutesTest < Minitest::Test
   end
 
   def test_page_and_post_handler_share_a_dynamic_path
-    page("app/items/[id]/page.rbx", "ItemPage", '<p>{params.fetch("id")}</p>')
+    page("app/items/[id]/page.rbx", "ItemPage", '<p>{request.params.fetch("id")}</p>')
     write("app/items/[id]/route.rb", <<~RUBY)
       module ItemRoute
-        def self.post(_operations, params, form)
-          Response.redirect("/items/" + params.fetch("id") + "/" + form.fetch("tab"))
+        def self.post(request)
+          Response.redirect("/items/" + request.params.fetch("id") + "/" + request.form.fetch("tab"))
         end
       end
     RUBY
@@ -921,7 +1091,7 @@ class RoutesTest < Minitest::Test
     page("app/items/[id]/page.rbx", "ItemPage", "<p>Page</p>")
     write("app/items/[slug]/route.rb", <<~RUBY)
       module ItemRoute
-        def self.get(_operations, _params)
+        def self.get(_request)
           Response.text("competing endpoint")
         end
       end
@@ -936,11 +1106,11 @@ class RoutesTest < Minitest::Test
   def test_route_can_choose_json_or_native_navigation_for_the_same_post
     write("app/items/[id]/route.rb", <<~RUBY)
       module ItemRoute
-        def self.post(_operations, params, form, request)
+        def self.post(request)
           if request.accepts_json?
-            Response.json({"id" => params.fetch("id"), "title" => form.fetch("title")}, 201)
+            Response.json({"id" => request.params.fetch("id"), "title" => request.form.fetch("title")}, 201)
           else
-            Response.redirect("/items/" + params.fetch("id"))
+            Response.redirect("/items/" + request.params.fetch("id"))
           end
         end
       end
@@ -982,8 +1152,8 @@ class RoutesTest < Minitest::Test
     RUBY
     write("app/route.rb", <<~RUBY)
       module Index
-        def self.get(operations, _params)
-          Response.json(operations)
+        def self.get(request)
+          Response.json(request.operations)
         end
       end
     RUBY
@@ -1011,7 +1181,7 @@ class RoutesTest < Minitest::Test
     write("application.rb", store + application)
     write("app/route.rb", <<~RUBY)
       module Index
-        def self.post(_operations, _params, _form, request)
+        def self.post(request)
           request.session["user"] = "42"
           Response.redirect("/")
         end

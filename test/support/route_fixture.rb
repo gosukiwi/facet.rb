@@ -12,9 +12,18 @@ module RouteFixture
 
     # Let the generated entry point call into the route table without opening a socket.
     module HTTP
-      def self.run(_build, _port, operations, _dev_version = nil)
-        method, path, form, accept = JSON.parse(ENV.fetch("ROUTE_REQUEST"))
-        response = Routes.dispatch(method, path, form, operations, accept)
+      def self.run(build, _port, slot, _dev_version = nil)
+        method, path, fields, accept, cookie = JSON.parse(ENV.fetch("ROUTE_REQUEST"))
+        origin = "http://localhost"
+        body = URI.encode_www_form(fields)
+        if HTTP::RequestHead::WRITE_METHODS.include?(method)
+          headers = "\r\nOrigin: #{origin}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: #{body.bytesize}"
+        else
+          path += "?#{body}" unless body.empty?
+          body = ""
+        end
+        head = HTTP::RequestHead.new("#{method} #{path} HTTP/1.1\r\nHost: localhost\r\nAccept: #{accept}\r\nCookie: #{cookie}#{headers}", origin, "localhost")
+        response = head.error || HTTP.dispatch(head, body, build, slot, "")
         if ENV["SERIALIZE_RESPONSE"]
           response = response.with_cookie("theme=dark").with_session_cookie("session=abc").no_store
           response = HTTP.with_live_reload(response, "dev")
@@ -50,7 +59,7 @@ module RouteFixture
   def page(path, name, markup)
     write(path, <<~RUBY)
       module #{name}
-        def self.render(_operations, params)
+        def self.render(request)
           #{markup}
         end
       end
@@ -60,7 +69,7 @@ module RouteFixture
   def layout(path, name, tag)
     write(path, <<~RUBY)
       module #{name}
-        def self.render(content)
+        def self.render(content, _request)
           <#{tag}>{content}</#{tag}>
         end
       end
@@ -76,8 +85,8 @@ module RouteFixture
     assert status.success?, output
   end
 
-  def dispatch(method, path, form = {}, root: @root, accept: "", serialize: false)
-    env = {"ROUTE_REQUEST" => JSON.generate([method, path, form, accept])}
+  def dispatch(method, path, form = {}, root: @root, accept: "", serialize: false, cookie: "")
+    env = {"ROUTE_REQUEST" => JSON.generate([method, path, form, accept, cookie])}
     env["SERIALIZE_RESPONSE"] = "1" if serialize
     output, status = Open3.capture2e(env, RbConfig.ruby, "-I", FRAMEWORK, "-e", DISPATCH, File.join(root, "build", "server.rb"))
     assert status.success?, output

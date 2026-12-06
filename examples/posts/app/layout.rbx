@@ -1,9 +1,7 @@
-require_relative "../components/account_panel.rbx"
 require_relative "../components/author_posts.rbx"
-require_relative "../components/post_detail.rbx"
 
 module RootLayout
-  def self.render(content, metadata: {})
+  def self.render(content, _request, metadata: {})
     title = metadata.fetch("title", "Facet.rb Posts")
     description = metadata["description"]
     description_tag = description_meta(description) if description

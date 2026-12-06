@@ -85,17 +85,17 @@ class HTTPPostgresTest < Minitest::Test
     FileUtils.mkdir_p(File.join(app, "app/slow"))
     File.write(File.join(app, "app/route.rb"), <<~RUBY)
       module FastRoute
-        def self.get(database, _params)
-          database.execute("SELECT 1")
+        def self.get(request)
+          request.operations.execute("SELECT 1")
           Response.text("fast")
         end
       end
     RUBY
     File.write(File.join(app, "app/slow/route.rb"), <<~RUBY)
       module SlowRoute
-        def self.get(database, _params)
-          database.execute(#{query.dump})
-          database.execute("SELECT pg_advisory_unlock(#{lock})")
+        def self.get(request)
+          request.operations.execute(#{query.dump})
+          request.operations.execute("SELECT pg_advisory_unlock(#{lock})")
           Response.text("slow")
         end
       end
