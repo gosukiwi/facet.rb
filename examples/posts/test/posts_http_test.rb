@@ -201,12 +201,18 @@ class PostsHTTPCommandTest < PostsHTTPTest
               'POSTS_MAIL_MODE' => 'preview', 'POSTS_MAIL_FROM' => nil,
               'POSTS_MAIL_PREVIEW_DIR' => nil }
       migrate = ENV['FACET_TEST_PG_URL'] ? 'facet' : SERVER
-      output, status = Open3.capture2e(env, migrate, 'migrate', chdir: APP)
-      assert status.success?, output
-      output, status = Open3.capture2e(env, SERVER, 'jobs', 'list', chdir: APP)
-      assert status.success?, output
+      assert_command_succeeds(env, migrate, 'migrate')
+      output = assert_command_succeeds(env, SERVER, 'jobs', 'list')
       assert_equal [], JSON.parse(output)
     end
+  end
+
+  private
+
+  def assert_command_succeeds(env, *args)
+    output, status = Open3.capture2e(env, *args, chdir: APP)
+    assert status.success?, output
+    output
   end
 end
 
