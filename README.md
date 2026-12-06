@@ -271,8 +271,8 @@ From a framework checkout with Node.js 20+ and CRuby 3.4+, run
 `bundle install`, `npm ci`, and `bundle exec bin/test`. The CSS Modules tests
 use the native Lightning CSS compiler installed by npm on Apple Silicon macOS
 and x86-64 Linux.
-Run `bundle exec bin/facet lint` from the checkout to check framework Ruby, and
-`bundle exec bin/facet format` to safely correct layout offenses. For the posts
+Run `bundle exec bin/facet lint framework` from the checkout to check framework
+Ruby, and `bundle exec bin/facet format framework` to safely correct layout offenses. For the posts
 app, run `bundle exec ../../bin/facet lint` or `bundle exec ../../bin/facet format`
 from `examples/posts/`. Both commands accept paths and use the current directory's
 RuboCop configuration with stock rules. Generated build and vendor directories
