@@ -72,6 +72,22 @@ A nonempty body uses the same form rules. All write requests require the
 configured Origin. An optional final `Request` argument exposes cookies, content
 negotiation, and sessions. Handlers can return HTML, text, JSON, or a redirect.
 
+Declare route-wide policies in a named route module with a literal `SETTINGS`
+hash, even when that module has no handlers:
+
+```ruby
+module PrivateRoute
+  SETTINGS = {cache_control: "no-store"}
+end
+```
+
+Settings inherit independently from the nearest route directory, including the
+directory's own `page.rbx` and handlers. Omit a key to inherit its parent value;
+set it to `nil` to clear the inherited value. An explicit response header takes
+precedence over a route setting, which takes precedence over framework-generated
+fallback headers. Invalid `SETTINGS` declarations fail the build. See the
+[routing notes](docs/framework.md#build-and-request-flow) for details.
+
 Applications can opt into durable sessions by providing a store through
 the application `session:` callable. See the [session API and store contract](docs/framework.md#sessions).
 
