@@ -7,6 +7,7 @@ module PostDetail
     editor = PostEditor.render(post, error, title, body) if owner
     notice_html = render_notice(notice) if notice
     <article class={PostDetailStyles.article}>
+      {render_metadata(post) if post.published && error.empty?}
       <a class="back_link" href="/posts">← Browse posts</a>
       {notice_html}
       <p class="eyebrow">{label}</p>
@@ -15,6 +16,12 @@ module PostDetail
       {editor}
     </article>
   end
+
+  def self.render_metadata(post)
+    description = post.body.gsub(/[[:space:]]+/, " ").strip[0, 160]
+    <Metadata title={post.title} description={description} />
+  end
+  private_class_method :render_metadata
 
   def self.render_notice(notice)
     <p role="status">{notice}</p>

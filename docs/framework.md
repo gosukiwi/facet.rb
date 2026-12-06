@@ -30,7 +30,8 @@ paths alone.
   declaration (including one in the route's own directory). An omitted key
   inherits; a key set to `nil` clears the inherited value. For response headers,
   an explicitly returned header wins over the route setting, which wins over a
-  framework-generated fallback. Invalid declarations fail the build. See the
+  framework-generated fallback. A matched page returning nil applies its settings
+  to the generated 404; an unmatched path has no route settings. Invalid declarations fail the build. See the
   [README routing section](../README.md#routing-and-rendering) for an example.
 - [rbx.rb](../framework/rbx.rb) lowers tags to Ruby. For example, `<PostForm />`
   becomes a call to `PostForm.render`. HTML text and attribute values are

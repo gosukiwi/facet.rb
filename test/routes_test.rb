@@ -81,7 +81,7 @@ class RoutesTest < Minitest::Test
     build!
     {"/" => "public, max-age=60", "/child" => "private", "/child/clear" => "",
      "/child/clear/deep" => "", "/child/clear/deep/again" => "no-cache", "/sibling" => "public, max-age=60",
-     "/nil" => "", "/missing" => ""}.each do |path, expected|
+     "/nil" => "public, max-age=60", "/missing" => ""}.each do |path, expected|
       assert_equal expected, dispatch("GET", path).last, path
     end
     assert_equal "private", dispatch("POST", "/child").last

@@ -110,6 +110,13 @@ class PostsHTTPTest < Minitest::Test
         assert_includes missing.body, "Page not found"
         assert_equal "no-store", hidden.fetch("Cache-Control")
         assert_equal "no-store", missing.fetch("Cache-Control")
+        hidden_json = get(detail, visitor, accept: "application/json")
+        missing_json = get("/posts/999999999999999999", visitor, accept: "application/json")
+        assert_equal "404", hidden_json.code
+        assert_equal missing_json.body, hidden_json.body
+        assert_equal "no-store", hidden_json.fetch("Cache-Control")
+        assert_equal "no-store", missing_json.fetch("Cache-Control")
+        assert_equal "Accept", hidden_json.fetch("Vary")
         assert_equal "404", get(api_detail, visitor).code
         %w[publish edit delete].each do |action|
           hidden_post = post(detail, {"action" => action}, visitor)
@@ -126,7 +133,9 @@ class PostsHTTPTest < Minitest::Test
       assert_equal [], JSON.parse(get("/api/search?q=unique", owner).body)
       refute_includes get("/posts?q=unique", owner).body, "Private unique Éclair"
 
-      assert_equal detail, post(detail, {"action" => "publish"}, owner).fetch("Location")
+      published = post(detail, {"action" => "publish"}, owner)
+      assert_equal detail, published.fetch("Location")
+      assert_equal "no-store", published.fetch("Cache-Control")
       stop_server
       start_server
       assert_includes get(detail).body, "Owner draft"
@@ -565,10 +574,10 @@ class PostsHTTPTest < Minitest::Test
     server&.close
   end
 
-  def get(path, cookie = "")
+  def get(path, cookie = "", accept: "")
     Net::HTTP.start("127.0.0.1", @port) do |http|
       http.response_body_encoding = Encoding::UTF_8
-      http.get(path, {"Cookie" => cookie, "Host" => @origin.split("://", 2).last})
+      http.get(path, {"Cookie" => cookie, "Host" => @origin.split("://", 2).last, "Accept" => accept})
     end
   end
 

@@ -78,7 +78,7 @@ class BuildRoutes
         end
       end
       body.concat(["    Response.html(content)", "  end", "end"])
-      body << "return request.commit_session(request.not_found) if response.nil?"
+      body << "response = request.not_found if response.nil?"
       body << response_return("request.commit_session(response)", settings_for(directory, declarations))
       register(routes, "GET", path, body)
     end

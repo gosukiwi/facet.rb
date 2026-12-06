@@ -70,10 +70,12 @@ examples/posts/
   app/
     layout.rbx                      # Shared page layout
     page.rbx                        # GET /
+    account/page.rbx                # GET /account
     posts/
       page.rbx                      # GET /posts
       route.rb                      # POST /posts
-      [id]/route.rb                # GET and POST /posts/:id
+      [id]/page.rbx                 # GET /posts/:id
+      [id]/route.rb                 # POST /posts/:id
       mine/route.rb                # GET /posts/mine
     api/posts/route.rb              # GET and POST /api/posts
   components/
