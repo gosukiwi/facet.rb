@@ -1,9 +1,22 @@
 require "prism"
+require "find"
 
 # Validates source calls while route patterns and source locations are available.
 class BuildRoutePaths
   def initialize(patterns)
     @patterns = patterns
+  end
+
+  def validate_ruby_sources(root, excluded)
+    Find.find(root) do |source|
+      if source != root && (File.basename(source).start_with?(".") || excluded.include?(source))
+        Find.prune
+      end
+      next unless File.file?(source) && !File.symlink?(source) && source.end_with?(".rb")
+
+      parsed = Prism.parse_file(source)
+      validate(parsed.value, source) if parsed.success?
+    end
   end
 
   def validate(program, path)

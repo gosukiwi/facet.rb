@@ -1,9 +1,11 @@
 require "uri"
 
 module Facet
+  PARAMETER_SEGMENT = /\A\[([a-z_]\w*)\]\z/
+
   def self.path(pattern, params: {}, query: {})
     parts = pattern.split("/").map do |part|
-      if part.match?(/\A\[[a-z_]\w*\]\z/)
+      if part.match?(PARAMETER_SEGMENT)
         name = part[1...-1]
         value = ""
         params.each { |key, item| value = item.to_s if key.to_s == name }

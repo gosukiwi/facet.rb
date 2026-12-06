@@ -1,0 +1,170 @@
+require_relative "support/route_fixture"
+
+class RoutePathsTest < Minitest::Test
+  include RouteFixture
+
+  def test_route_paths_encode_segments_and_query
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>{params[\"id\"]}</p>")
+    write("app/links/route.rb", <<~RUBY)
+      module LinksRoute
+        def self.get(_operations, _params)
+          Response.text(Facet.path("/posts/[id]", params: {id: "a/b + café"}, query: {tab: "comments", q: "ruby & wasm"}))
+        end
+      end
+    RUBY
+    build!
+    assert_equal "/posts/a%2Fb%20%2B%20caf%C3%A9?tab=comments&q=ruby+%26+wasm", dispatch("GET", "/links")[2]
+  end
+
+  def test_invalid_route_path_reports_original_ruby_location
+    write("app/links/route.rb", <<~RUBY)
+      module LinksRoute
+        def self.get(_operations, _params)
+          Response.text(Facet.path("/missing"))
+        end
+      end
+    RUBY
+    output, status = build
+    refute status.success?
+    assert_match %r{app/links/route.rb:3:}, output
+  end
+
+  def test_route_path_validation_covers_ruby_and_imported_rbx
+    page("app/posts/[id]/page.rbx", "PostPage", "<p>Post</p>")
+    write("app/page.rbx", <<~RBX)
+      require_relative "../shared/link.rbx"
+      module HomePage
+        def self.render(_operations, _params)
+          <p>Home</p>
+        end
+      end
+    RBX
+    write("shared/link.rbx", <<~RBX)
+      module Link
+        def self.render
+          <a
+            href={\n              ::Facet.path("/posts/[id]", params: { wrong: 1 })}>
+            Link
+          </a>
+        end
+      end
+    RBX
+    output, status = build
+    refute status.success?
+    assert_match %r{shared/link.rbx:5:.*params}, output
+    write("shared/link.rbx", "module Link\nend\n")
+    write("lib/helper.rb", "Facet.path('/posts/[id]', params: {})\n")
+    output, status = build
+    refute status.success?
+    assert_match %r{lib/helper.rb:1:.*params}, output
+  end
+
+  def test_route_path_requires_literal_patterns_and_exact_parameter_names
+    write("app/posts/[id]/route.rb", <<~RUBY)
+      module PostRoute
+        def self.post(_operations, _params, _form)
+          Response.text("ok")
+        end
+      end
+    RUBY
+    ["Facet.path(route)", "Facet.path('/posts/[id]')", "Facet.path('/posts/[id]', params: {id: 1, extra: 2})", "Facet.path('/posts/[id]', params: values)"].each do |call|
+      write("lib/link.rb", "#{call}\n")
+      output, status = build
+      refute status.success?, call
+      assert_match %r{lib/link.rb:1:}, output
+    end
+    write("lib/link.rb", "Facet.path('/posts/[id]', params: {id: 1}, query: {q: 'x'})\n")
+    build!
+  end
+
+  def test_route_path_validation_scans_routes_named_like_excluded_directories
+    write("app/test/route.rb", <<~RUBY)
+      module TestRoute
+        def self.get(_operations, _params)
+          Response.text(Facet.path("/missing"))
+        end
+      end
+    RUBY
+    output, status = build
+    refute status.success?
+    assert_match %r{app/test/route.rb:3:.*unknown route}, output
+  end
+
+  def test_route_path_encodes_static_segments_and_dispatches_them
+    require_relative "../framework/route_paths"
+    ["50%", "what?", "hash#"].each_with_index do |segment, index|
+      page("app/offers/#{segment}/page.rbx", "Offer#{index}", "<p>Offer</p>")
+    end
+    write("app/links/route.rb", <<~RUBY)
+      module LinksRoute
+        def self.get(_operations, _params)
+          Response.text(Facet.path("/offers/50%"))
+        end
+      end
+    RUBY
+    build!
+    assert_equal "/offers/50%25", dispatch("GET", "/links")[2]
+    ["50%25", "what%3F", "hash%23"].each do |encoded|
+      assert_equal 200, dispatch("GET", "/offers/#{encoded}")[0]
+    end
+    assert_equal "/offers/what%3F", Facet.path("/offers/what?")
+    assert_equal "/offers/hash%23", Facet.path("/offers/hash#")
+  end
+
+  def test_route_path_accepts_repeated_segment_name_once
+    require_relative "../framework/route_paths"
+    page("app/groups/[id]/posts/[id]/page.rbx", "GroupPost", "<p>Post</p>")
+    write("app/links/route.rb", <<~RUBY)
+      module LinksRoute
+        def self.get(_operations, _params)
+          Response.text(Facet.path("/groups/[id]/posts/[id]", params: {id: 42}))
+        end
+      end
+    RUBY
+    build!
+    assert_equal "/groups/42/posts/42", Facet.path("/groups/[id]/posts/[id]", params: {id: 42})
+    write("lib/duplicate.rb", "Facet.path('/groups/[id]/posts/[id]', params: {id: 42, 'id' => 43})\n")
+    output, status = build
+    refute status.success?
+    assert_match %r{lib/duplicate.rb:1:.*params}, output
+  end
+
+  def test_route_path_validates_app_ruby_with_computed_import
+    write("app/links/route.rb", <<~RUBY)
+      require File.expand_path('../../vendor/links', __dir__)
+      module LinksRoute
+        def self.get(a, b)
+          Response.text('ok')
+        end
+      end
+    RUBY
+    write("vendor/links.rb", "Facet.path('/missing')\n")
+    output, status = build
+    refute status.success?
+    assert_match %r{vendor/links.rb:1:.*unknown route}, output
+    write("app/links/route.rb", "module LinksRoute\n  def self.get(a, b)\n    Response.text('ok')\n  end\nend\n")
+    output, status = build
+    refute status.success?
+    assert_match %r{vendor/links.rb:1:.*unknown route}, output
+  end
+
+  def test_route_path_validation_excludes_root_tests_and_generated_files
+    write("test/fixture.rb", "Facet.path('/missing')\n")
+    write("node_modules/package/source.rb", "Facet.path('/missing')\n")
+    write("build/generated.rb", "Facet.path('/missing')\n")
+    page("app/page.rbx", "HomePage", "<p>Home</p>")
+    build!
+  end
+
+  def test_route_path_runtime_edges
+    require_relative "../framework/route_paths"
+    assert_equal "/", Facet.path("/")
+    assert_equal "/items/%5BID%5D", Facet.path("/items/[ID]")
+    assert_equal "/items/42", Facet.path("/items/[id]", params: {id: 42}, query: {})
+    assert_equal "/items/value?q=other", Facet.path("/items/[query]", params: {query: "value"}, query: {q: "other"})
+    ["", ".", ".."].each do |value|
+      assert_raises(ArgumentError) { Facet.path("/items/[id]", params: {id: value}) }
+    end
+  end
+
+end

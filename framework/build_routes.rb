@@ -1,11 +1,11 @@
 require "pathname"
-require "find"
 require_relative "build_views"
 require_relative "migrate"
 require_relative "build_route_paths"
+require_relative "route_paths"
 
 class BuildRoutes
-  PARAMETER_SEGMENT = /\A\[([a-z_]\w*)\]\z/
+  PARAMETER_SEGMENT = Facet::PARAMETER_SEGMENT
 
   def initialize(root, build = File.join(root, "build"), runtime = build, dev_version = nil)
     @dev_version = dev_version
@@ -13,8 +13,10 @@ class BuildRoutes
     @build = File.realpath(build)
     @runtime = File.expand_path(runtime)
     @app = File.join(@root, "app")
-    paths = Dir.glob("**/{page.rbx,route.rb}", base: @app)
-    patterns = paths.to_h do |path|
+    @view_paths = Dir.glob("**/{layout,page}.rbx", base: @app)
+    @endpoints = Dir.glob("**/route.rb", base: @app)
+    @pages = @view_paths.select { |path| File.basename(path) == "page.rbx" }
+    patterns = (@pages + @endpoints).to_h do |path|
       parts = segments(File.dirname(path))
       ["/" + parts.join("/"), parts.filter_map { |part| part[PARAMETER_SEGMENT, 1] }.uniq]
     end
@@ -25,19 +27,11 @@ class BuildRoutes
   def run
     excluded = %w[build test node_modules].map { |name| File.join(@root, name) }
     excluded.concat([@build, @runtime].reject { |path| path == @root })
-    Find.find(@root) do |source|
-      if source != @root && (File.basename(source).start_with?(".") || excluded.include?(source))
-        Find.prune
-      end
-      next unless File.file?(source) && !File.symlink?(source) && source.end_with?(".rb")
-
-      parsed = Prism.parse_file(source)
-      @route_paths.validate(parsed.value, source) if parsed.success?
-    end
+    @route_paths.validate_ruby_sources(@root, excluded)
     operations_build = @dev_version ? File.join(@root, "build").dump : "Facet::BUILD_DIR"
     migration = migration_entry(operations_build)
     mailers = @views.compile_mailers
-    views = Dir.glob("**/{layout,page}.rbx", base: @app).to_h do |path|
+    views = @view_paths.to_h do |path|
       source = File.join(@app, path)
       @views.compile(source)
       [path, module_name(source)]
@@ -50,15 +44,13 @@ class BuildRoutes
       views[path] = module_name(source)
     end
     @views.write_stylesheets
-    endpoints = Dir.glob("**/route.rb", base: @app)
     app = Pathname.new(@root).relative_path_from(Pathname.new(@build).realpath).to_s
     imports = mailers + ["#{app}/application"]
     imports.concat(views.keys.map { |path| "./views/app/#{path.delete_suffix('.rbx')}" })
-    imports.concat(endpoints.map { |path| "#{app}/app/#{path.delete_suffix('.rb')}" })
+    imports.concat(@endpoints.map { |path| "#{app}/app/#{path.delete_suffix('.rb')}" })
 
     routes = {}
-    pages = views.keys.select { |path| File.basename(path) == "page.rbx" }
-    pages.each do |path|
+    @pages.each do |path|
       directory = File.dirname(path)
       _, params = match(directory)
       body = ["content = #{views.fetch(path)}.render(operations, form.merge(#{params}))",
@@ -70,7 +62,7 @@ class BuildRoutes
       register(routes, "GET", path, body)
     end
 
-    endpoints.each do |path|
+    @endpoints.each do |path|
       name, methods = endpoint_methods(File.join(@app, path))
       _, params = match(File.dirname(path))
       methods.each do |definition|
