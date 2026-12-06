@@ -401,14 +401,7 @@ class RBX
       return "HTML::Fragment.new(#{@javascript_import_map.dump})"
     end
 
-    if link
-      raise "#{@path}:#{link_line}: Link requires a server web view" if @client || @mail
-      raise "#{@path}:#{link_line}: Link must have children and a closing tag" if closed
-      to = attributes.find { |key, _, _| key == "to" }
-      raise "#{@path}:#{link_line}: Link requires to" unless to
-      attributes.each { |key, _, _| raise "#{@path}:#{link_line}: Link owns href" if key.downcase == "href" }
-      component = false
-    end
+    return link_element(attributes, closed, link_line, link_padding, preserve_whitespace) if link
 
     if component
       error("components must be self-closing") unless closed
@@ -443,16 +436,8 @@ class RBX
       error("on_request_start requires a form with on_response") unless name == "form" && attributes.any? { |key, _, _| key == "on_response" }
     end
 
-    opening = if link
-      entries = attributes.map do |key, value, _literal|
-        value = "HTML.attribute(#{key.dump}, #{value})" unless %w[to params query].include?(key)
-        "#{key.dump} => #{value}"
-      end
-      ["::HTML.link_open({#{entries.join(', ')}})"]
-    else
-      [("<" + name).dump]
-    end
-    (link ? [] : attributes).each do |key, value, literal|
+    opening = [("<" + name).dump]
+    attributes.each do |key, value, literal|
       if adapter && key == "js_adapter"
         key = "data-ruby-adapter"
       elsif adapter && key == "options"
@@ -493,7 +478,7 @@ class RBX
         "HTML.attribute(#{key.dump}, #{value})"
       end
     end
-    opening << '">"' unless link
+    opening << '">"'
     pieces = opening
     unless VOID.include?(name)
       unless closed
@@ -504,18 +489,35 @@ class RBX
           pieces.concat(children(name, preserve_whitespace || name == "pre"))
         end
       end
-      pieces << ("</" + (link ? "a" : name) + ">").dump
+      pieces << ("</" + name + ">").dump
     end
 
     if captures_child_data?
       diagnostic = "#{@path}:#{tag_line}: literal script is not allowed in mail views" if script
-      "#{link_padding}HTML.fragment([#{pieces.join(', ')}], #{diagnostic ? diagnostic.dump : 'nil'})"
+      "HTML.fragment([#{pieces.join(', ')}], #{diagnostic ? diagnostic.dump : 'nil'})"
     elsif script && !@client
       diagnostic = "#{@path}:#{tag_line}: literal script is not allowed in mail views"
       "HTML::Fragment.new(#{pieces.join(' + ')}, #{diagnostic.dump})"
     else
       "HTML::Fragment.new(#{pieces.join(' + ')})"
     end
+  end
+
+  def link_element(attributes, closed, link_line, link_padding, preserve_whitespace)
+    raise "#{@path}:#{link_line}: Link requires a server web view" if @client || @mail
+    raise "#{@path}:#{link_line}: Link must have children and a closing tag" if closed
+    raise "#{@path}:#{link_line}: Link requires to" unless attributes.any? { |key, _, _| key == "to" }
+    attributes.each { |key, _, _| raise "#{@path}:#{link_line}: Link owns href" if key.downcase == "href" }
+    error("js_adapter requires a client component HTML container") if attributes.any? { |key, _, _| key == "js_adapter" }
+
+    entries = attributes.map do |key, value, _literal|
+      value = "HTML.attribute(#{key.dump}, #{value})" unless %w[to params query].include?(key)
+      "#{key.dump} => #{value}"
+    end
+    pieces = ["::HTML.link_open({#{entries.join(', ')}})"]
+    pieces.concat(children("Link", preserve_whitespace))
+    pieces << "</a>".dump
+    "#{link_padding}HTML.fragment([#{pieces.join(', ')}], nil)"
   end
 
   def children(name, preserve_whitespace)

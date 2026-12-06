@@ -43,10 +43,7 @@ class BuildRoutePaths
   def check(node, path)
     fail_at = ->(message) { raise "#{path}:#{node.location.start_line}: #{message}" }
     args = node.arguments&.arguments || []
-    pattern = args.first
-    fail_at.call("Facet.path requires a literal route pattern") unless pattern.is_a?(Prism::StringNode)
-    names = @patterns[pattern.unescaped]
-    fail_at.call("unknown route pattern #{pattern.unescaped.inspect}") unless names
+    names = check_pattern(args.first, "Facet.path", fail_at)
     options = args[1]
     fail_at.call("invalid Facet.path arguments") unless args.size <= 2 && (!options || options.is_a?(Prism::KeywordHashNode)) && !node.block
     entries = options ? options.elements : []
@@ -72,11 +69,15 @@ class BuildRoutePaths
     props = entries.filter_map do |entry|
       [entry.key.unescaped, entry.value] if entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::StringNode)
     end.to_h
-    pattern = unwrap_expression(props["to"])
-    fail_at.call("Link requires a literal route pattern") unless pattern.is_a?(Prism::StringNode)
+    names = check_pattern(unwrap_expression(props["to"]), "Link", fail_at)
+    check_params(unwrap_expression(props["params"]), names, fail_at)
+  end
+
+  def check_pattern(pattern, caller_name, fail_at)
+    fail_at.call("#{caller_name} requires a literal route pattern") unless pattern.is_a?(Prism::StringNode)
     names = @patterns[pattern.unescaped]
     fail_at.call("unknown route pattern #{pattern.unescaped.inspect}") unless names
-    check_params(unwrap_expression(props["params"]), names, fail_at)
+    names
   end
 
   def unwrap_expression(node)
