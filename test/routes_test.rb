@@ -115,6 +115,19 @@ class RoutesTest < Minitest::Test
     build!
   end
 
+  def test_route_path_validation_scans_routes_named_like_excluded_directories
+    write("app/test/route.rb", <<~RUBY)
+      module TestRoute
+        def self.get(_operations, _params)
+          Response.text(Facet.path("/missing"))
+        end
+      end
+    RUBY
+    output, status = build
+    refute status.success?
+    assert_match %r{app/test/route.rb:3:.*unknown route}, output
+  end
+
   def test_route_path_runtime_edges
     require_relative "../framework/route_paths"
     assert_equal "/", Facet.path("/")

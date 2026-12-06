@@ -22,9 +22,11 @@ class BuildRoutes
   end
 
   def run
+    excluded = %w[build vendor test node_modules].map { |name| File.join(@root, name) }
+    excluded.concat([@build, @runtime].reject { |path| path == @root })
     Dir.glob("**/*.rb", base: @root).each do |relative|
-      next if relative.split("/").any? { |part| %w[build vendor test .git node_modules].include?(part) || part.start_with?(".facet") }
       source = File.join(@root, relative)
+      next if excluded.any? { |directory| source.start_with?("#{directory}/") }
       parsed = Prism.parse_file(source)
       @route_paths.validate(parsed.value, source) if parsed.success?
     end
