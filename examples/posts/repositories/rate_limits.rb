@@ -8,13 +8,16 @@ class PostsRateLimitStore
   end
 
   def consume(policy, key, limit, window)
-    now = @clock.call
-    prune(now)
+    prune(@clock.call)
     @db.transaction do
-      next nil if increment(policy, key, limit, window, now)
+      loop do
+        now = @clock.call
+        break nil if increment(policy, key, limit, window, now)
 
-      row = @db.execute('SELECT expires_at FROM rate_limits WHERE policy = $1 AND key = $2', [policy, key]).first
-      [(row[0].to_i - now + 999) / 1000, 1].max
+        row = @db.execute('SELECT expires_at FROM rate_limits WHERE policy = $1 AND key = $2', [policy, key]).first
+        remaining = row[0].to_i - @clock.call
+        break (remaining + 999) / 1000 if remaining.positive?
+      end
     end
   end
 

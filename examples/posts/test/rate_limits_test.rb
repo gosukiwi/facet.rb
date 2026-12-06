@@ -2,9 +2,10 @@
 
 require 'minitest/autorun'
 require 'facet/database'
-require_relative '../disposable_database'
-require_relative '../../repositories/rate_limits'
+require_relative 'disposable_database'
+require_relative '../repositories/rate_limits'
 
+# Shared database setup for rate limit tests.
 module RateLimitTestHelpers
   private
 
@@ -76,15 +77,34 @@ module RateLimitTestHelpers
 
   def migrate_rate_limits(db)
     dialect = ENV['FACET_TEST_PG_URL'] ? 'postgresql/' : ''
-    File.read(File.expand_path("../../migrations/#{dialect}006_rate_limits.sql", __dir__)).split(';').each do |sql|
+    File.read(File.expand_path("../migrations/#{dialect}006_rate_limits.sql", __dir__)).split(';').each do |sql|
       db.execute(sql) unless sql.strip.empty?
     end
   end
 end
 
+# Exercises shared fixed-window limits on both database backends.
 class RateLimitsTest < Minitest::Test
   include DisposableDatabase
   include RateLimitTestHelpers
+
+  def test_retries_when_window_expires_during_decision
+    with_store do |store, db, clock|
+      assert_nil store.consume('login', 'client', 1, 10)
+      samples = [clock[0], clock[0], clock[0] + 10_000]
+      waiting_store = PostsRateLimitStore.new(db, clock: -> { samples.shift || clock[0] + 10_000 })
+      assert_nil waiting_store.consume('login', 'client', 1, 10)
+    end
+  end
+
+  def test_denial_uses_time_after_the_decision
+    with_store do |store, db, clock|
+      assert_nil store.consume('login', 'client', 1, 10)
+      samples = [clock[0], clock[0], clock[0] + 2500]
+      waiting_store = PostsRateLimitStore.new(db, clock: -> { samples.shift || clock[0] + 2500 })
+      assert_equal 8, waiting_store.consume('login', 'client', 1, 10)
+    end
+  end
 
   def test_consumes_until_limit_and_resets_after_expiry
     with_store do |store, _db, clock|
