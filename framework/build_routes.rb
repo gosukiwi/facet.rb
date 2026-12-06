@@ -87,6 +87,8 @@ class BuildRoutes
     runtime = @dev_version ? @runtime.dump : "File.dirname(EXECUTABLE)"
     entry = <<~RUBY
       require "facet"
+      require "facet/environment"
+      Facet::Environment.load_file
 
       module Facet
         EXECUTABLE = #{executable}

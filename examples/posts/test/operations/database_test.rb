@@ -1,11 +1,18 @@
 require "tmpdir"
-require_relative "../../infrastructure/database"
+require "facet/database"
+
+def open_posts_database(path)
+  values = {"FACET_DATABASE" => path}
+  synchronous = ENV["POSTS_SQLITE_SYNCHRONOUS"]
+  values["POSTS_SQLITE_SYNCHRONOUS"] = synchronous if synchronous
+  Facet::Database.from_env(environment: Facet::Environment.new(values), sqlite_synchronous_key: "POSTS_SQLITE_SYNCHRONOUS")
+end
 
 if ARGV.first == "--open-sqlite"
   puts "ready"
   STDOUT.flush
   begin
-    database = Infrastructure::Database.open(ARGV.fetch(1))
+    database = open_posts_database(ARGV[1].to_s)
     assert_equal "wal", database.get_first_value("PRAGMA journal_mode")
     database.close
     exit 0
@@ -18,7 +25,7 @@ end
 test "configures SQLite connections using the runtime engine version" do
   ENV.delete("POSTS_SQLITE_SYNCHRONOUS")
   Dir.mktmpdir("posts-sqlite") do |directory|
-    database = Infrastructure::Database.open(File.join(directory, "posts.sqlite3"))
+    database = open_posts_database(File.join(directory, "posts.sqlite3"))
     wal_supported = SQLite3.libversion >= 3_051_003
     assert_equal wal_supported ? "wal" : "delete", database.get_first_value("PRAGMA journal_mode")
     assert_equal 1, database.get_first_value("PRAGMA foreign_keys")
@@ -35,7 +42,7 @@ test "allows NORMAL durability and rejects unsupported SQLite settings" do
   Dir.mktmpdir("posts-sqlite") do |directory|
     path = File.join(directory, "posts.sqlite3")
     ENV["POSTS_SQLITE_SYNCHRONOUS"] = "NORMAL"
-    database = Infrastructure::Database.open(path)
+    database = open_posts_database(path)
     if SQLite3.libversion >= 3_051_003
       assert_equal 1, database.get_first_value("PRAGMA synchronous")
     end
@@ -43,7 +50,7 @@ test "allows NORMAL durability and rejects unsupported SQLite settings" do
 
     ENV["POSTS_SQLITE_SYNCHRONOUS"] = "OFF"
     message = begin
-      extra_database = Infrastructure::Database.open(path)
+      extra_database = open_posts_database(path)
       extra_database.close
       ""
     rescue ArgumentError => error
@@ -55,7 +62,7 @@ end
 
 test "keeps in-memory SQLite databases in memory journal mode" do
   ENV.delete("POSTS_SQLITE_SYNCHRONOUS")
-  database = Infrastructure::Database.open(":memory:")
+  database = open_posts_database(":memory:")
   assert_equal "memory", database.get_first_value("PRAGMA journal_mode")
 ensure
   database.close if database

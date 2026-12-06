@@ -24,6 +24,7 @@ module Facet
       end
 
       def initialize(database, clock: nil)
+        raise "SQL jobs require a database connection" unless database
         @db = database
         @clock = clock
       end

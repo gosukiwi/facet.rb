@@ -1,6 +1,7 @@
 require "minitest/autorun"
 require "open3"
 require "tmpdir"
+require "sqlite3"
 require_relative "../application"
 
 class DemoTest < Minitest::Test
@@ -25,7 +26,7 @@ class DemoTest < Minitest::Test
   def test_application_database_requires_a_nonempty_environment_value
     previous = ENV["FACET_DATABASE"]
     ENV.delete("FACET_DATABASE")
-    assert_raises(KeyError) { Application.database("build", []) }
+    assert_nil Application.database("build", [])
     ENV["FACET_DATABASE"] = ""
     error = assert_raises(RuntimeError) { Application.database("build", []) }
     assert_equal "FACET_DATABASE must name a database", error.message
@@ -39,8 +40,10 @@ class DemoTest < Minitest::Test
       sentinel = File.join(directory, "production.sqlite3")
       SQLite3::Database.new(sentinel) { |db| db.execute("CREATE TABLE existing_data (id INTEGER)") }
       original = File.binread(sentinel)
-      production = {"FACET_ENV" => "production", "FACET_DATABASE" => sentinel}
-      output, error, status = Open3.capture3(production, RbConfig.ruby, SEED, path)
+      settings = File.join(directory, "posts.env")
+      File.write(settings, "FACET_DATABASE=#{sentinel}\nPOSTS_MAIL_MODE=off\n")
+      production = {"FACET_ENV" => "production", "FACET_DATABASE" => nil, "FACET_ENV_FILE" => "posts.env"}
+      output, error, status = Open3.capture3(production, RbConfig.ruby, SEED, path, chdir: directory)
       assert_equal original, File.binread(sentinel)
       assert status.success?, error
       email, password = output.lines.map { |line| line.split(": ", 2).last.strip }

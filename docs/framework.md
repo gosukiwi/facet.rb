@@ -74,6 +74,58 @@ HTTP handler slot and for a worker, but migration and job inspection commands
 only open the database. A worker uses a separate database connection to claim and
 renew jobs. Job registries require both a database factory and `require "facet/jobs"`.
 
+## Environment values
+
+Require `facet/environment` and use `Facet::Environment.new` to read the live
+process environment through `[]` and `fetch`. Pass a hash-like source to the
+constructor to use different values. `fetch` accepts a default or block, like
+`ENV.fetch`. Apps choose the variables they need.
+
+## Optional environment file
+
+Set `FACET_ENV_FILE` in the process environment to explicitly select a file.
+Relative paths resolve from the command's current directory. With the variable
+unset, Facet does not look for a file. A missing or malformed selected file
+fails the command. The CLI reads it before choosing a migration database; the
+compiled server reads it before application configuration for web, worker,
+migration, and job commands. `facet dev` passes the selection to its server.
+
+Use one `KEY=value` assignment per line, optionally preceded by `export `.
+Keys start with an ASCII letter or underscore and contain only ASCII letters,
+digits, and underscores. Blank lines and lines beginning with `#` are ignored.
+Values may be empty, unquoted without whitespace, quotes, or `#`, or enclosed
+in single or double quotes. Quote a literal `#`; a whitespace-separated
+trailing `#` starts a comment.
+Quotes preserve their contents literally; there are no escapes, interpolation,
+or shell execution. The last assignment in the file wins, but a value already
+in the process environment wins over the file, including an empty value. Facet
+parses the entire file before adding any values to the environment. Keep files
+containing credentials out of version control.
+
+## Configured database connections
+
+Require `facet/database` and use `Facet::Database.from_env` as a database
+factory when `FACET_DATABASE` selects the connection. An unset value returns
+nil; an empty value raises an error. PostgreSQL URLs use the PostgreSQL adapter,
+and other paths (including `:memory:`) use SQLite. Unsupported URL schemes are
+rejected. Each call opens a fresh connection.
+
+SQLite reads `FACET_SQLITE_SYNCHRONOUS`, defaulting to `FULL`. Supply
+`sqlite_synchronous_key:` to use an app-specific key, and `environment:` to
+read from a `Facet::Environment` backed by another source:
+
+```ruby
+Application = Facet::Application.new(
+  database: ->(_build, _args) { Facet::Database.from_env },
+  operations: ->(services) { AppOperations.new(services.database) }
+)
+```
+
+An app can instead supply any `database:` factory that opens its preferred
+connection. Configure a database before using jobs or SQLite migrations; those commands
+report a missing connection if the factory returns nil. Apps without jobs can
+use nil for database-free HTTP operations.
+
 ## SQLite connections
 
 Apps can `require "facet/sqlite"` and call `Facet::SQLite.open(path)` from their

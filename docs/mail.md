@@ -4,6 +4,23 @@ An application operation builds a message and passes it to an injected delivery
 adapter. Require `facet/mail` to use messages, capture mail in tests, or write
 local previews. Require `facet/mail/smtp` to send through an SMTP relay.
 
+## Configure from the environment
+
+Require `facet/mail/configuration` to use the optional factory:
+
+```ruby
+require "facet/mail/configuration"
+mailer = Facet::Mail.from_env
+```
+
+`FACET_MAIL_MODE` defaults to off; `preview` and `smtp` enable delivery. The
+factory validates the mode immediately and reads `FACET_MAIL_FROM` and, for
+preview, `FACET_MAIL_PREVIEW_DIR` when the first message is delivered. SMTP
+uses `SMTP_` settings described below. Pass `prefix:` and `smtp_prefix:` to
+change the key prefixes, and `environment:` to supply a `Facet::Environment`
+backed by a different hash-like source. A disabled factory returns nil. The
+resulting mailer caches its adapter after its first successful configuration.
+
 ## Use a configured mailer
 
 A `Facet::Mail::Mailer` binds a sender to a delivery adapter. Inject it into
@@ -147,7 +164,8 @@ SendWelcome.new(delivery).call("reader@example.org", "Ada")
 
 Alternatively, `Facet::Mail::SMTPDelivery.from_env` reads `SMTP_HOST`,
 `SMTP_PORT`, `SMTP_MODE`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_CA_FILE`.
-Pass `prefix: "POSTS_SMTP_"` to use that prefix instead. Port is parsed as an
+Pass `prefix: "POSTS_SMTP_"` to use that prefix instead, or `env: settings` to
+read from another hash-like source instead of `ENV`. Port is parsed as an
 integer and mode as a symbol; the same constructor validation applies. Other
 options use their constructor defaults.
 

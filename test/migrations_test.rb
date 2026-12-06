@@ -171,16 +171,30 @@ class MigrationsTest < Minitest::Test
   def test_explicit_database_overrides_environment_in_external_app
     write_migration("1_create_posts.sql", "CREATE TABLE posts (title TEXT);")
     build
-    env = {"FACET_DATABASE" => "configured.sqlite3"}
+    File.write(File.join(@app, ".env"), "FACET_DATABASE=file.sqlite3\n")
+    env = {"FACET_DATABASE" => "configured.sqlite3", "FACET_ENV_FILE" => ".env"}
     _output, error, status = Open3.capture3(env, COMMAND, "migrate", "explicit database.sqlite3", chdir: @app)
     assert status.success?, error
     refute File.exist?(File.join(@app, "configured.sqlite3"))
     _output, error, status = Open3.capture3(env, COMMAND, "migrate", chdir: @app)
     assert status.success?, error
-    ["explicit database.sqlite3", "configured.sqlite3"].each do |path|
+    _output, error, status = Open3.capture3(env.merge("FACET_DATABASE" => nil), COMMAND, "migrate", chdir: @app)
+    assert status.success?, error
+    File.write(File.join(@app, ".env"), "FACET_DATABASE=direct.sqlite3\n")
+    _output, error, status = Open3.capture3(env.merge("FACET_DATABASE" => nil), File.join(@app, "build/server"), "migrate", chdir: @app)
+    assert status.success?, error
+    ["explicit database.sqlite3", "configured.sqlite3", "file.sqlite3", "direct.sqlite3"].each do |path|
       SQLite3::Database.new(File.join(@app, path), readonly: true) do |db|
         assert_equal "posts", db.get_first_value("SELECT name FROM sqlite_master WHERE name = 'posts'")
       end
+    end
+    ["\v", "\r"].each do |whitespace|
+      File.binwrite(File.join(@app, ".env"), "FACET_DATABASE=invalid.sqlite3\nBAD=secret#{whitespace}value\n")
+      output, status = Open3.capture2e(env.merge("FACET_DATABASE" => nil), File.join(@app, "build/server"), "migrate", chdir: @app)
+      refute status.success?
+      assert_includes output, ".env:2"
+      refute_includes output, "secret"
+      refute File.exist?(File.join(@app, "invalid.sqlite3"))
     end
   end
 

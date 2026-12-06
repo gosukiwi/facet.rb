@@ -10,14 +10,18 @@ Run commands in this README from the posts app directory. In the repository, tha
 
 ```sh
 facet build
-export FACET_DATABASE="$PWD/build/app.sqlite3"
+cp .env.example .env
+mkdir -p -m 700 tmp/welcome-mail
+export FACET_ENV_FILE=.env
 facet migrate
 facet dev
 ```
 
 Open [Posts](http://127.0.0.1:3000/posts). Use `facet dev 4000` to choose another port. To serve the compiled release, run `./build/server`.
 
-Start with a fresh database. Older prototype posts have no author IDs. Set `FACET_DATABASE` to choose a different database before running migrations and starting the app.
+Start with a fresh database. Older prototype posts have no author IDs. Edit `.env`
+to choose a different database, or export `FACET_DATABASE` to override it.
+Use the same `FACET_ENV_FILE` in terminals running the server and worker.
 
 ## App structure
 
@@ -38,7 +42,6 @@ examples/posts/
     post_form.client.rbx            # Form submission and inline validation
     post_link.rbx
   config/javascript.json            # JavaScript pins for browser adapters
-  infrastructure/database.rb       # Open the configured database connection
   migrations/001_create_posts.sql   # Create the posts table
   models/post.shared.rb             # Plain Ruby data for server and browser use
   operations/posts.rb
@@ -88,6 +91,10 @@ migration 004 before deploying the updated app. It preserves existing sessions.
 See the [session API and store contract](../../docs/framework.md#sessions).
 
 ### Welcome email
+
+The app reads database and mail settings through `Facet::Environment` and the
+Facet mail factory. Values are read when needed, so database-only commands do
+not require mail configuration. Ruby callers can supply another hash-like source.
 
 Mail delivery is disabled when `POSTS_MAIL_MODE` is unset or `off`. In
 `preview` or `smtp` mode, signing up

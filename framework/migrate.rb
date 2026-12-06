@@ -1,6 +1,9 @@
+require_relative "facet/environment"
+
 module Facet
   module Migrate
     def self.run(app, args)
+      Environment.load_file
       database = args.first || ENV["FACET_DATABASE"]
       if database&.start_with?("postgresql://", "postgres://")
         require_relative "postgres_migrate"
@@ -15,7 +18,7 @@ module Facet
       executable = File.join(app, "build", "server")
       raise "Run facet build before facet migrate" unless File.executable?(executable)
 
-      exec executable, "migrate", *args
+      exec({"FACET_ENV_FILE" => nil}, executable, "migrate", *args)
     end
 
     def self.files(app)

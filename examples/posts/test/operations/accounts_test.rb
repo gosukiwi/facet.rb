@@ -1,11 +1,11 @@
 require "json"
-require_relative "../../infrastructure/database"
+require "facet/sqlite"
 require_relative "../../repositories/accounts"
 require_relative "../../operations/accounts"
 require "facet/jobs"
 
 test "signup enqueues a welcome job with the new author and a unique message id" do
-  database = Infrastructure::Database.open(":memory:")
+  database = Facet::SQLite.open(":memory:")
   database.execute_batch(File.read(File.expand_path("../../migrations/002_accounts.sql", __dir__)))
   database.execute_batch(File.read(File.expand_path("../../migrations/005_background_jobs.sql", __dir__)))
   queue = Facet::Jobs::Queue.new(database, {"authors.welcome" => Object.new})
@@ -32,7 +32,7 @@ ensure
 end
 
 test "signup rolls back the author when enqueue fails" do
-  database = Infrastructure::Database.open(":memory:")
+  database = Facet::SQLite.open(":memory:")
   database.execute_batch(File.read(File.expand_path("../../migrations/002_accounts.sql", __dir__)))
   queue = Facet::Jobs::Queue.new(database, {"authors.welcome" => Object.new})
   accounts = AccountOperations.new(AccountsRepository.new(database), jobs: queue, mailer: Facet::Mail::Mailer.new(from: "posts@example.org", delivery: Facet::Mail::MemoryDelivery.new))
@@ -49,7 +49,7 @@ ensure
 end
 
 test "signup rejects addresses that cannot receive welcome mail before writing" do
-  database = Infrastructure::Database.open(":memory:")
+  database = Facet::SQLite.open(":memory:")
   database.execute_batch(File.read(File.expand_path("../../migrations/002_accounts.sql", __dir__)))
   database.execute_batch(File.read(File.expand_path("../../migrations/005_background_jobs.sql", __dir__)))
   queue = Facet::Jobs::Queue.new(database, {"authors.welcome" => Object.new})
@@ -65,7 +65,7 @@ ensure
 end
 
 test "signup keeps its address format when welcome mail is disabled" do
-  database = Infrastructure::Database.open(":memory:")
+  database = Facet::SQLite.open(":memory:")
   database.execute_batch(File.read(File.expand_path("../../migrations/002_accounts.sql", __dir__)))
   database.execute_batch(File.read(File.expand_path("../../migrations/005_background_jobs.sql", __dir__)))
   queue = Facet::Jobs::Queue.new(database, {"authors.welcome" => Object.new})

@@ -8,6 +8,13 @@ class ApplicationTest < Minitest::Test
     assert_match(/database/, error.message)
   end
 
+  def test_jobs_reject_a_missing_connection_before_building_operations
+    app = Facet::Application.new(database: ->(_build, _args) { nil }, jobs: {},
+      operations: ->(_services) { flunk "operations must not start" })
+    error = assert_raises(RuntimeError) { app.operations("build", []) }
+    assert_equal "SQL jobs require a database connection", error.message
+  end
+
   def test_operations_receive_connection_and_queue
     connection = Object.new
     app = Facet::Application.new(database: ->(build, args) { [build, args]; connection },

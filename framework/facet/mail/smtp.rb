@@ -20,12 +20,12 @@ module Facet
       PORTS = { starttls: 587, implicit_tls: 465, plain: 25 }.freeze
       private_constant :PORTS
 
-      def self.from_env(prefix: "SMTP_")
-        port = ENV["#{prefix}PORT"]
-        new(host: ENV.fetch("#{prefix}HOST"), port: port && Integer(port, 10),
-            mode: ENV.fetch("#{prefix}MODE", "starttls").to_sym,
-            username: ENV["#{prefix}USERNAME"], password: ENV["#{prefix}PASSWORD"],
-            ca_file: ENV["#{prefix}CA_FILE"])
+      def self.from_env(prefix: "SMTP_", env: ENV)
+        port = env["#{prefix}PORT"]
+        new(host: env.fetch("#{prefix}HOST"), port: port && Integer(port, 10),
+            mode: env.fetch("#{prefix}MODE", "starttls").to_sym,
+            username: env["#{prefix}USERNAME"], password: env["#{prefix}PASSWORD"],
+            ca_file: env["#{prefix}CA_FILE"])
       end
 
       def initialize(host:, port: nil, mode: :starttls, username: nil, password: nil,

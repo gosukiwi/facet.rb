@@ -5,6 +5,8 @@ abort "Usage: bin/seed-demo NEW_DATABASE" unless ARGV.length == 1
 runtime, status = Open3.capture2("facet", "runtime-path")
 abort "Could not locate the Facet runtime" unless status.success?
 $LOAD_PATH.unshift(runtime.strip)
+require "facet/environment"
+Facet::Environment.load_file
 require_relative "../application"
 
 app = File.expand_path("..", __dir__)
@@ -13,7 +15,7 @@ database = File.expand_path(ARGV.first)
 begin
   File.open(database, File::CREAT | File::EXCL | File::WRONLY, 0o600) {}
   ENV["FACET_DATABASE"] = database
-  system("facet", "migrate", chdir: app, exception: true)
+  system({"FACET_ENV_FILE" => nil}, "facet", "migrate", chdir: app, exception: true)
   operations = Application.operations(app, [])
 
   email = "demo@example.test"
