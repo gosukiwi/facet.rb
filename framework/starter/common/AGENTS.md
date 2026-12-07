@@ -14,5 +14,5 @@ from the app root.
   with the app's selected database.
 - Edit source files and run `facet build` to regenerate `build/`. Keep local
   database files, credentials, and the `.facet/` runtime link out of Git.
-- Run `facet lint` and `facet format --check` before pushing. Use
-  `facet format` to fix layout offenses.
+- The pre-push hook runs `facet format --check` and `facet lint` automatically.
+  Use `facet format` to fix layout offenses.
