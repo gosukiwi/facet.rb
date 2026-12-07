@@ -1,8 +1,42 @@
 # {{APP_NAME}}
 
-A Facet app with a notes example. Install the Facet CLI and a native C toolchain,
-plus [Spinel {{SPINEL_RELEASE}}](https://github.com/matz/spinel/releases/tag/{{SPINEL_RELEASE}})
-with its WASI runtime. Put `spin` and `spinel` on your PATH.
+A Facet app with a notes example.
+
+## Install the tools
+
+Install the [Facet CLI](https://github.com/gosukiwi/facet.rb#install-the-cli).
+To run `facet dev` or `facet build`, you also need a native C toolchain and
+Spinel. On Debian or Ubuntu, install `build-essential`, `pkg-config`,
+`libsqlite3-dev`, and `libssl-dev`. On macOS, install the Command Line Tools
+and OpenSSL 3.
+
+Download and unpack the source archive for
+[Spinel {{SPINEL_RELEASE}}](https://github.com/matz/spinel/releases/tag/{{SPINEL_RELEASE}}).
+From the extracted directory, run:
+
+```sh
+facet_prefix=$(dirname "$(facet runtime-path)")
+PATH="$facet_prefix/libexec/ruby/bin:$PATH" make -j2
+PATH="$facet_prefix/libexec/ruby/bin:$PATH" make install PREFIX="$HOME/.local"
+export PATH="$HOME/.local/bin:$PATH"
+spinel --version
+```
+
+The build uses the Ruby bundled with the Facet release when available. The
+install adds `spin` and `spinel` to `~/.local/bin`. See the
+[Spinel build instructions](https://github.com/matz/spinel/blob/{{SPINEL_RELEASE}}/README.md#building)
+for more details.
+
+If you add browser components, return to the Spinel source directory and build
+its WASI runtime with the SDK bundled in the Facet release:
+
+```sh
+make wasm-rt WASI_SDK="$(dirname "$(facet runtime-path)")/libexec/wasi-sdk"
+```
+
+Then rerun the `make install` command above.
+
+## Run the app
 
 After cloning, run `facet start` from the app root to link the installed runtime
 and enable the read-only pre-push formatting and lint checks. The generator
