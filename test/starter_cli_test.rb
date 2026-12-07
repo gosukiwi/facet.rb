@@ -23,7 +23,7 @@ class StarterCLITest < Minitest::Test
         output, status = Open3.capture2e(CLI, 'new', 'app', stdin_data: "#{database}\n", chdir: parent)
         assert status.success?, output
         app = File.join(parent, 'app')
-        %w[Dockerfile .dockerignore README.md DATABASE.md spin.lock].each do |path|
+        %w[Dockerfile .dockerignore AGENTS.md README.md DATABASE.md spin.lock].each do |path|
           assert File.file?(File.join(app, path)), "missing #{path} for #{database}"
         end
         assert_includes File.read(File.join(app, 'README.md')), '(DATABASE.md)'

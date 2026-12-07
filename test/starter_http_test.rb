@@ -34,6 +34,8 @@ class StarterHTTPTest < Minitest::Test
         end
         home = get(port, '/')
         assert_equal '200', home.code
+        assert_includes home.body, 'Welcome to Facet!'
+        assert_includes home.body, 'facet migrate'
         assert_includes home.body, 'SQLite connected'
         assert_includes home.body, 'my-notes'
         assert File.exist?(File.join(app, 'development.sqlite3'))
