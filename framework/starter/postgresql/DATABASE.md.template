@@ -1,0 +1,37 @@
+# PostgreSQL setup
+
+This disposable local database uses a throwaway password and disables TLS only
+for this loopback example. From the app root:
+
+```sh
+podman network create {{APP_NAME}}-net
+podman run -d --name {{APP_NAME}}-pg --network {{APP_NAME}}-net \
+  -p 127.0.0.1:5433:5432 -e POSTGRES_PASSWORD=localtest \
+  -e POSTGRES_DB=facet_app postgres:17
+until podman exec {{APP_NAME}}-pg pg_isready -U postgres; do sleep 1; done
+export FACET_DATABASE='postgresql://postgres:localtest@127.0.0.1:5433/facet_app?sslmode=disable'
+facet migrate
+facet dev
+```
+
+Stop the development server with Ctrl-C. Keep credentials out of Git. For a
+production database, use a trusted TLS connection and provide `FACET_DATABASE`
+to the app. PostgreSQL defaults to TLS `verify-full`. Configure `sslrootcert`
+when needed.
+
+To run the app image, first build it as described in the [README](README.md).
+Run `facet migrate` from the source app against the target database before
+starting the image. The container reaches the example database on their shared
+network using its container name:
+
+```sh
+podman run --rm -d --name {{APP_NAME}} --platform linux/amd64 --network {{APP_NAME}}-net \
+  -p 127.0.0.1:3000:3000 -e FACET_ORIGIN=http://127.0.0.1:3000 \
+  -e 'FACET_DATABASE=postgresql://postgres:localtest@{{APP_NAME}}-pg:5432/facet_app?sslmode=disable' {{APP_NAME}}
+podman stop --time 25 {{APP_NAME}}
+podman rm -f {{APP_NAME}}-pg
+podman network rm {{APP_NAME}}-net
+```
+
+Set `FACET_ORIGIN` to your public origin and provide the production database URL
+when deploying. Stop the old server before applying migrations for an upgrade.

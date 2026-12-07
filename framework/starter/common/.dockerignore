@@ -1,0 +1,14 @@
+.git
+.facet
+.facet-*
+build
+*.sqlite3*
+*.db
+*.db-wal
+*.db-shm
+cookies*
+.env
+.env.*
+!.env.example
+credentials*
+!.facet-dist/

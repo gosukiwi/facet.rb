@@ -1,0 +1,76 @@
+# {{APP_NAME}}
+
+A Facet app with a notes example.
+
+## Install the tools
+
+Install the [Facet CLI](https://github.com/gosukiwi/facet.rb#install-the-cli).
+To run `facet dev` or `facet build`, you also need a native C toolchain and
+Spinel. On Debian or Ubuntu, install `build-essential`, `pkg-config`,
+`libsqlite3-dev`, and `libssl-dev`. On macOS, install the Command Line Tools
+and OpenSSL 3.
+
+Download and unpack the source archive for
+[Spinel {{SPINEL_RELEASE}}](https://github.com/matz/spinel/releases/tag/{{SPINEL_RELEASE}}).
+From the extracted directory, run:
+
+```sh
+facet_prefix=$(dirname "$(facet runtime-path)")
+PATH="$facet_prefix/libexec/ruby/bin:$PATH" make -j2
+PATH="$facet_prefix/libexec/ruby/bin:$PATH" make install PREFIX="$HOME/.local"
+export PATH="$HOME/.local/bin:$PATH"
+spinel --version
+```
+
+The build uses the Ruby bundled with the Facet release when available. The
+install adds `spin` and `spinel` to `~/.local/bin`. See the
+[Spinel build instructions](https://github.com/matz/spinel/blob/{{SPINEL_RELEASE}}/README.md#building)
+for more details.
+
+If you add browser components, return to the Spinel source directory and build
+its WASI runtime with the SDK bundled in the Facet release:
+
+```sh
+make wasm-rt WASI_SDK="$(dirname "$(facet runtime-path)")/libexec/wasi-sdk"
+```
+
+Then rerun the `make install` command above.
+
+## Run the app
+
+After cloning, run `facet start` from the app root to link the installed runtime
+and enable the read-only pre-push formatting and lint checks. The generator
+already does this for a new app. Follow the [database setup](DATABASE.md) to
+run the app and its migrations.
+
+Routes and server views live in `app/`, with the shared layout in
+`app/layout.rbx`. Operations hold application behavior, repositories own SQL,
+and `assets/global.css` holds global styles. Migrations are in `migrations/`.
+
+Run `facet lint` to check Ruby and `facet format` to apply formatting. `facet format --check` reports formatting
+without changing files. Run `spin lock` after changing `spin.toml`.
+
+## Build and deploy
+
+Run `facet build` to produce `build/server` and `build/assets`. Build on the
+target OS and architecture, and deploy both together. For example, after
+configuring your database and running migrations:
+
+```sh
+FACET_ENV=production FACET_BIND=0.0.0.0 FACET_ORIGIN=http://127.0.0.1:3000 ./build/server
+```
+
+Set `FACET_ORIGIN` to the actual public origin in production. See the
+[database guide](DATABASE.md) for container commands. The Dockerfile builds an
+amd64 Linux image and defaults to the Facet {{FACET_VERSION}} release archive.
+That URL works once that release is published. For a local archive, put
+`facet-{{FACET_VERSION}}-x86_64-linux.tar.gz` and its `.sha256` file (containing
+only the 64-character SHA-256) in `.facet-dist/`, then build with:
+
+```sh
+podman build --platform linux/amd64 -t {{APP_NAME}} \
+  --build-arg FACET_ARCHIVE_URL=file:///source/.facet-dist/facet-{{FACET_VERSION}}-x86_64-linux.tar.gz .
+```
+
+The default release URL also expects the checksum beside the archive. The local
+archive directory is ignored by Git but included in the container build context.

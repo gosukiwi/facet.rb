@@ -4,7 +4,8 @@ module Facet
   # Dispatches commands issued through the Facet executable.
   module CLI
     USAGE = <<~USAGE
-      Usage: facet migrate [database] | facet build | facet dev [port] | facet test [path] | facet runtime-path
+      Usage: facet new [app-name] | facet start
+             facet migrate [database] | facet build | facet dev [port] | facet test [path] | facet runtime-path
              facet lint [paths...] | facet format [--check] [paths...]
              facet schema install NAME (sessions | rate-limits | jobs | cache)
              facet js pin PACKAGE VERSION --path PATH
@@ -13,6 +14,7 @@ module Facet
     USAGE
 
     COMMANDS = {
+      'new' => [:new_app, 0..1], 'start' => [:start, 0..0],
       'migrate' => [:migrate, 0..1], 'build' => [:build, 0..0], 'test' => [:test, 0..1], 'dev' => [:dev, 0..1],
       'runtime-path' => [:runtime_path, 0..0], '--help' => [:help, 0..0], '-h' => [:help, 0..0],
       'schema' => [:install_schema, 2..2], 'js' => [:javascript, 2..4],
@@ -32,6 +34,16 @@ module Facet
       abort "Missing Ruby database driver: #{e.path}"
     rescue StandardError => e
       abort e.message
+    end
+
+    def self.new_app(name = nil)
+      require_relative 'starter'
+      Starter.new(Dir.pwd).create(name)
+    end
+
+    def self.start
+      require_relative 'starter_setup'
+      StarterSetup.new(Dir.pwd, $stdout).run
     end
 
     def self.migrate(*args)
@@ -104,19 +116,10 @@ module Facet
     end
 
     def self.quality(paths, layout:, correct:)
-      if File.exist?('.rubocop') && !File.directory?('.rubocop')
-        abort 'Remove .rubocop; configure rules in .rubocop.yml. Facet lint and format use fixed modes.'
-      end
-      abort 'Paths must not start with -; use ./ for such paths' if paths.any? { |path| path.start_with?('-') }
-
-      ENV.delete('RUBOCOP_OPTS')
-      require 'rubocop'
-      options = ['--force-exclusion']
-      options.concat(['--only', 'Layout']) if layout
-      options << '--autocorrect' if correct
-      exit RuboCop::CLI.new.run([*options, '--', *paths])
+      require_relative 'cli_quality'
+      CLIQuality.run(paths, layout: layout, correct: correct)
     end
-    private_class_method :migrate, :build, :test, :dev, :runtime_path, :help, :install_schema,
+    private_class_method :new_app, :start, :migrate, :build, :test, :dev, :runtime_path, :help, :install_schema,
                          :javascript, :javascript_pins, :lint, :format, :quality
   end
 end
