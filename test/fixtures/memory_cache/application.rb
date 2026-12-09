@@ -1,13 +1,12 @@
 require "facet/cache"
 
 module CacheFixture
-  CACHE = Facet::Cache::MemoryStore.new
   COUNTER = {"long" => 0, "short" => 0}
   COUNTER_LOCK = Mutex.new
 
   class Operations
-    def initialize(cache)
-      @cache = cache
+    def initialize(services)
+      @cache = services.cache
     end
 
     def value(key)
@@ -26,4 +25,4 @@ module CacheFixture
 
 end
 
-Application = Facet::Application.new(operations: ->(_services) { CacheFixture::Operations.new(CacheFixture::CACHE) })
+Application = Facet::Application.new(cache: :memory, operations: ->(services) { CacheFixture::Operations.new(services) })

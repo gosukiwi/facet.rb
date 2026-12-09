@@ -27,15 +27,16 @@ therefore calculate the same value more than once.
 
 ## In-memory store
 
-Create one store and reuse it across the operation objects for that process's
-handler slots:
+Set `cache: :memory` to share one store across the process's handler slots:
 
 ```ruby
-require "facet/cache"
-
-CACHE = Facet::Cache::MemoryStore.new
-Application = Facet::Application.new(operations: ->(_services) { Operations.new(cache: CACHE) })
+Application = Facet::Application.new(
+  cache: :memory,
+  operations: ->(services) { Operations.new(cache: services.cache) }
+)
 ```
+
+For custom limits, create a `Facet::Cache::MemoryStore` and pass it as `cache:`.
 
 By default, the store holds up to 1,000 entries, 16 MiB of key plus encoded
 value bytes, and 256 KiB per encoded value. Override these with `max_entries:`,
@@ -65,31 +66,26 @@ before starting the app. SQLite migrations are included in the release; run
 `facet migrate` from the app or `./build/server migrate` from the deployed
 release. For PostgreSQL, run `facet migrate` from the source app with the
 database URL in `FACET_DATABASE` or as the command's database argument.
+For either dialect, the environment variable takes precedence over the argument.
 If the cache uses a separate database, apply only the matching generated cache
 migration there with your chosen migration tooling; do not apply the primary
 app's schema to that database.
 
-Inject a store using the app's connection. For example, with SQLite:
+Set `cache: :sql` to create a store on each slot or worker's database
+connection. Facet infers the dialect from a supported SQLite or PostgreSQL
+connection and reports a missing or unsupported database.
 
 ```ruby
-require "facet/cache/sql"
-require "facet/sqlite"
-
 Application = Facet::Application.new(
-  database: ->(_build, _args) { Facet::SQLite.open(ENV.fetch("FACET_DATABASE")) },
-  operations: ->(services) {
-    cache = Facet::Cache::SQLStore.new(services.database, dialect: :sqlite)
-    Operations.new(cache: cache)
-  }
+  cache: :sql,
+  operations: ->(services) { Operations.new(cache: services.cache) }
 )
 ```
 
-For PostgreSQL, require `facet/postgres` and construct the store with
-`Facet::Postgres.open(ENV.fetch("FACET_DATABASE"))` and
-`dialect: :postgresql`. The app owns the connection's lifetime and is
-responsible for its transaction and concurrency requirements, including any
-connection affinity. Cache operations use the supplied connection and its
-current transaction; database errors propagate to the caller.
+The store uses the connection's current transaction; database errors propagate
+to the caller. For a separate database or custom limits, create a standalone
+`Facet::Cache::SQLStore` with the connection and `dialect: :sqlite` or
+`:postgresql`, and pass it as `cache:`.
 
 The SQL store has the same key, value, TTL, read, delete, and validation rules
 as the in-memory store. Its encoded value limit defaults to 256 KiB and can be

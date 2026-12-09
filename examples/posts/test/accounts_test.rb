@@ -9,7 +9,9 @@ class AccountsTest < Minitest::Test
   def setup
     @database = SQLite3::Database.new(':memory:')
     @database.execute_batch(File.read(File.expand_path('../migrations/002_accounts.sql', __dir__)))
-    @accounts = AccountOperations.new(AccountsRepository.new(@database))
+    @accounts = AccountOperations.new(AccountsRepository.new(@database),
+                                      Facet::Application::Services.new(database: @database, jobs: nil, cache: nil,
+                                                                       mailer: nil))
   end
 
   def test_signup_validates_and_normalizes_email_and_password
@@ -74,7 +76,8 @@ class AccountsTest < Minitest::Test
   def test_enabled_welcome_mail_requires_a_bare_sender_address
     with_mail_preview(__dir__, 'Posts <posts@example.org>') do
       mailer = Facet::Mail.from_env(prefix: 'POSTS_MAIL_', smtp_prefix: 'POSTS_SMTP_')
-      accounts = AccountOperations.new(AccountsRepository.new(@database), mailer: mailer)
+      services = Facet::Application::Services.new(database: @database, jobs: nil, cache: nil, mailer: mailer)
+      accounts = AccountOperations.new(AccountsRepository.new(@database), services)
       author = accounts.signup('reader@example.org', 'correct horse')
       with_welcome_template do
         error = assert_raises(ArgumentError) { accounts.send_welcome_mail(author.author_id, '<id@example.org>') }

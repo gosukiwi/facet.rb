@@ -22,6 +22,8 @@ Open [Posts](http://127.0.0.1:3000/posts). Use `facet dev 4000` to choose anothe
 Start with a fresh database. Older prototype posts have no author IDs. Edit `.env`
 to choose a different database, or export `FACET_DATABASE` to override it.
 Use the same `FACET_ENV_FILE` in terminals running the server and worker.
+For migrations, `FACET_DATABASE` takes precedence over an explicit database
+argument for both SQLite and PostgreSQL; the argument is used when it is unset.
 
 Login accepts five POST attempts per normalized email address in a 60-second
 window, including successful attempts. Email addresses are trimmed and folded

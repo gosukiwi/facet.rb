@@ -58,8 +58,9 @@ module Facet
       end
       return database(build, args) unless selected.nil? && args.first
 
-      values = {'FACET_DATABASE' => args.first, @sqlite_synchronous_key => ENV.fetch(@sqlite_synchronous_key, 'FULL')}
-      Facet::Database.from_env(environment: Facet::Environment.new(values), sqlite_synchronous_key: @sqlite_synchronous_key)
+      values = { 'FACET_DATABASE' => args.first, @sqlite_synchronous_key => ENV.fetch(@sqlite_synchronous_key, 'FULL') }
+      Facet::Database.from_env(environment: Facet::Environment.new(values),
+                               sqlite_synchronous_key: @sqlite_synchronous_key)
     end
 
     def jobs_configured?
@@ -85,7 +86,8 @@ module Facet
 
     def services(build, args)
       connection = database(build, args)
-      Services.new(database: connection, jobs: job_queue(connection), cache: cache_store(connection), mailer: @mailer&.call)
+      Services.new(database: connection, jobs: job_queue(connection), cache: cache_store(connection),
+                   mailer: @mailer&.call)
     end
 
     def cache_store(connection)

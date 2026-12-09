@@ -18,6 +18,7 @@ Build and migrate before starting the server or worker. For SQLite, run
 `facet migrate` from the app or `./build/server migrate` from the deployed
 release. For PostgreSQL, run `facet migrate` from the source app with the
 PostgreSQL URL in `FACET_DATABASE` or as the command's database argument.
+For either dialect, the environment variable takes precedence over the argument.
 
 Define the registry in `application.rb`. Each name is a stable string and each
 lambda receives the app's operations and a hash of arguments. The lambda
@@ -25,18 +26,16 @@ calls an ordinary operation.
 
 ```ruby
 require "facet/jobs"
-require_relative "infrastructure/database"
 require_relative "operations/reports"
 
 Application = Facet::Application.new(
-  database: ->(_build, _args) { Infrastructure::Database.open(ENV.fetch("FACET_DATABASE")) },
   jobs: {"reports.generate" => ->(operations, args) { operations.generate(args.fetch("report_id")) }},
   operations: ->(services) { ReportOperations.new(services.database, services.jobs) }
 )
 ```
 
-The database factory opens a fresh app adapter or connection
-to the same database used by the app. The worker uses it to claim, renew,
+The default database setup opens a fresh connection to the database selected by
+`FACET_DATABASE`. An optional `database:` factory can supply an app adapter. The worker uses it to claim, renew,
 and finish jobs. The adapter provides `execute(sql, parameters)` with
 numbered placeholders such as `$1` and returns rows as arrays. The worker also
 builds operations with a separate connection and initializes their other

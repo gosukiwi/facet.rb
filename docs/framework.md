@@ -131,18 +131,24 @@ Explicit responses and HTTP protocol errors keep their own behavior.
 
 ## Application declaration
 
-Declare `Application = Facet::Application.new(...)` in `application.rb`. Supply
-`operations:` as a callable receiving a services object. Its `database` is the
-fresh connection returned by the optional `database:` factory; `jobs` is a queue
-using that same connection when a `jobs:` registry is configured. Use the same
-operations builder for HTTP and workers, and defer optional dependencies until
-they are needed. The optional `session:` and `reporting:` callables configure
-those features.
+Declare `Application = Facet::Application.new(...)` in `application.rb`. The
+`operations:` callable receives a services object with `database`, `jobs`,
+`cache`, and `mailer` readers. HTTP handler slots and workers use the same
+bundle API. A fresh database connection is opened for each slot or worker;
+when configured, jobs use that connection. Sessions and rate limits receive the
+same services object as the slot's operations.
 
-The database factory receives `(build, args)`. Facet builds operations for each
-HTTP handler slot and for a worker, but migration and job inspection commands
-only open the database. A worker uses a separate database connection to claim and
-renew jobs. Job registries require both a database factory and `require "facet/jobs"`.
+`cache: :memory` shares a process-local store across handler slots;
+`cache: :sql` builds a store on the slot or worker connection, inferring SQLite
+or PostgreSQL. An omitted cache is nil; a custom store can be supplied directly.
+`mailer:` is a zero-argument callable evaluated when services are assembled and
+may return nil. Admin commands open only the database. Workers use a separate
+connection to claim and renew jobs. Job registries require a connection and
+`require "facet/jobs"`.
+
+The optional `database:` factory receives `(build, args)` and can replace the
+default connection setup. The optional `session:` and `reporting:` callables
+configure those features.
 
 ## Environment values
 
@@ -196,27 +202,16 @@ and pass them as props or JSON when client components need them.
 
 ## Configured database connections
 
-Require `facet/database` and use `Facet::Database.from_env` as a database
-factory when `FACET_DATABASE` selects the connection. An unset value returns
-nil; an empty value raises an error. PostgreSQL URLs use the PostgreSQL adapter,
-and other paths (including `:memory:`) use SQLite. Unsupported URL schemes are
-rejected. Each call opens a fresh connection.
+By default, applications call `Facet::Database.from_env` for each connection.
+`FACET_DATABASE` selects a SQLite path (including `:memory:`) or PostgreSQL URL.
+An unset value returns nil, an empty value raises an error, and unsupported URL
+schemes are rejected. SQLite reads `FACET_SQLITE_SYNCHRONOUS`, defaulting to
+`FULL`. Set `sqlite_synchronous_key:` on the application to select another key.
 
-SQLite reads `FACET_SQLITE_SYNCHRONOUS`, defaulting to `FULL`. Supply
-`sqlite_synchronous_key:` to use an app-specific key, and `environment:` to
-read from a `Facet::Environment` backed by another source:
-
-```ruby
-Application = Facet::Application.new(
-  database: ->(_build, _args) { Facet::Database.from_env },
-  operations: ->(services) { AppOperations.new(services.database) }
-)
-```
-
-An app can instead supply any `database:` factory that opens its preferred
-connection. Configure a database before using jobs or SQLite migrations; those commands
-report a missing connection if the factory returns nil. Apps without jobs can
-use nil for database-free HTTP operations.
+An app can supply a `database:` factory that opens its preferred connection.
+Jobs and SQLite migrations report a missing connection if none is configured.
+For standalone use, require `facet/database` and call `Facet::Database.from_env`;
+it also accepts a custom `environment:`.
 
 ## SQLite connections
 
@@ -234,10 +229,12 @@ at a time, and a request reports the database error if its lock wait expires.
 
 The native entry point embeds the ordered SQL from the app's root
 `migrations/` directory and dispatches `migrate` before HTTP startup.
-The application database factory receives the directory containing the release
-executable and command arguments. Development builds pass the app's stable `build/` directory and serve assets from the active build. The factory opens a fresh SQLite connection using the app's
-database selection and connection setup. PostgreSQL apps can omit the
-factory and use `facet migrate` with a PostgreSQL URL from the app directory.
+`FACET_DATABASE` takes precedence over the optional migration argument, including
+when loaded from the configured environment file; the argument is a fallback
+when the variable is unset. This applies to SQLite and PostgreSQL. PostgreSQL
+migrations run through `facet migrate` from the source app. Custom factories
+receive the build directory and migration arguments, with the selected environment
+value passed first when present.
 
 The runner uses an immediate transaction for each migration. It reads
 migration history under the write lock, and commits the SQL and the version
