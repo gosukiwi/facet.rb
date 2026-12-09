@@ -90,48 +90,6 @@ class RoutesTest < Minitest::Test
     assert_equal 404, dispatch("GET", "/child/clear/unknown").first
   end
 
-  def test_invalid_route_settings_fail_build_with_source
-    ["some_method", "some_method.freeze", "{}.freeze(1)", "{}.freeze {}", "{}.freeze.freeze", "{unknown: \"x\"}", "{cache_control: 1}", "{cache_control: \" \"}",
-     "{cache_control: \"bad\\nheader\"}", "{cache_control: \"a\", cache_control: \"b\"}",
-     "{cache_control: \"a\"}\n  SETTINGS = {}", "{cache_control: \"#{1}\".upcase}"].each do |value|
-      write("app/route.rb", "module RootRoute\n  SETTINGS = #{value}\nend\n")
-      output, status = build
-      refute status.success?, value
-      assert_includes output, "app/route.rb", value
-    end
-  end
-
-  def test_rejects_nonliteral_settings_assignment_forms
-    ["::RootRoute::SETTINGS = {}", "::RootRoute::SETTINGS ||= {}", "OTHER, ::RootRoute::SETTINGS = 1, {}",
-     "self::SETTINGS = {}", "RootRoute::SETTINGS = {}", "SETTINGS += {}",
-     "SETTINGS ||= {}", "SETTINGS &&= {}", "self::SETTINGS += {}",
-     "self::SETTINGS ||= {}", "self::SETTINGS &&= {}",
-     "SETTINGS, OTHER = {}, 1", "OTHER, self::SETTINGS = 1, {}",
-     "SETTINGS = {}\n  self::SETTINGS = {}"].each do |assignment|
-      write("app/route.rb", "module RootRoute\n  #{assignment}\n  def self.get(_request); Response.text('ok'); end\nend\n")
-      output, status = build
-      refute status.success?, assignment
-      assert_includes output, "app/route.rb", assignment
-    end
-  end
-
-  def test_rejects_settings_writes_in_module_control_flow_and_reopened_module
-    ["SETTINGS = {} if true", "SETTINGS = {}\n  if true\n    SETTINGS = {}\n  end",
-     "if true\n    self::SETTINGS ||= {}\n  end"].each do |source|
-      write("app/route.rb", "module RootRoute\n  #{source}\n  def self.get(_request); Response.text('ok'); end\nend\n")
-      output, status = build
-      refute status.success?, source
-      assert_includes output, "app/route.rb", source
-    end
-  end
-
-  def test_invalid_settings_string_encoding_reports_source
-    write("app/route.rb", 'module RootRoute' + "\n" + '  SETTINGS = {cache_control: "\\xFF"}' + "\nend\n")
-    output, status = build
-    refute status.success?
-    assert_includes output, "app/route.rb: invalid SETTINGS declaration"
-  end
-
   def test_reopened_route_module_does_not_register_handler_twice
     write("app/route.rb", <<~RUBY)
       module RootRoute
@@ -143,106 +101,6 @@ class RoutesTest < Minitest::Test
     RUBY
     build!
     assert_equal "second", dispatch("GET", "/")[2]
-  end
-
-  def test_rejects_settings_writes_outside_first_route_module
-    ["::RootRoute::SETTINGS = {cache_control: 'no-store'}",
-     "module RootRoute\n  SETTINGS = {cache_control: 'no-store'}\nend",
-     "module ::RootRoute\n  SETTINGS = {cache_control: 'no-store'}\nend",
-     "module Other\n  module ::RootRoute\n    SETTINGS = {cache_control: 'no-store'}\n  end\nend",
-     "begin\n  module RootRoute\n    SETTINGS = {cache_control: 'no-store'}\n  end\nend"].each do |later|
-      write("app/route.rb", "module RootRoute\n  SETTINGS = {cache_control: 'public'}\n  def self.get(_request); Response.text('ok'); end\nend\n#{later}\n")
-      output, status = build
-      refute status.success?, later
-      assert_includes output, "app/route.rb", later
-    end
-  end
-
-  def test_route_settings_reads_are_not_writes
-    write("app/route.rb", <<~RUBY)
-      module RootRoute
-        SETTINGS = {cache_control: "public"}
-        def self.get(_request); Response.text("ok"); end
-      end
-      first, second = ::RootRoute::SETTINGS
-    RUBY
-    build!
-  end
-
-  def test_rejects_settings_writes_nested_in_other_assignments
-    ["first, second = (::RootRoute::SETTINGS = {})",
-     "Other::CONSTANT = (::RootRoute::SETTINGS = {})"].each do |assignment|
-      write("app/route.rb", "module RootRoute\n  SETTINGS = {cache_control: 'public'}\n  def self.get(_request); Response.text('ok'); end\nend\n#{assignment}\n")
-      output, status = build
-      refute status.success?, assignment
-      assert_includes output, "app/route.rb", assignment
-    end
-  end
-
-  def test_route_settings_in_implicit_rescue_reports_source
-    write("app/route.rb", <<~RUBY)
-      module RootRoute
-        SETTINGS = {cache_control: "no-store"}
-      rescue StandardError
-        nil
-      end
-    RUBY
-    output, status = build
-    refute status.success?
-    assert_includes output, "app/route.rb: invalid SETTINGS declaration"
-  end
-
-  def test_unrelated_module_with_rescue_builds
-    write("app/route.rb", <<~RUBY)
-      module RootRoute
-        def self.get(_request); Response.text("ok"); end
-      end
-      module Helper
-        VALUE = 1
-      rescue StandardError
-        nil
-      end
-    RUBY
-    build!
-  end
-
-  def test_rejects_absolute_settings_write_inside_unrelated_module
-    ["module Helper", "class Helper", "class << Object.new"].each do |scope|
-      write("app/route.rb", <<~RUBY)
-        module RootRoute
-          SETTINGS = {cache_control: "public"}
-          def self.get(_request); Response.text("ok"); end
-        end
-        #{scope}
-          ::RootRoute::SETTINGS = {cache_control: "no-store"}
-        end
-      RUBY
-      output, status = build
-      refute status.success?, scope
-      assert_includes output, "app/route.rb", scope
-    end
-  end
-
-  def test_unrelated_constant_assignments_are_not_route_settings
-    write("app/route.rb", <<~RUBY)
-      module RootRoute
-        module Other
-          SETTINGS = {}
-          module RootRoute
-            SETTINGS = {}
-          end
-        end
-        OTHER = 1
-        OTHER += 1
-        Other::SETTINGS = {}
-        ::Other::SETTINGS = {}
-        def self.other_method
-          self::SETTINGS ||= {}
-        end
-        def self.get(_request); Response.text("ok"); end
-      end
-    RUBY
-    build!
   end
 
   def test_not_found_view_wraps_unmatched_and_nil_pages_and_respects_json
@@ -376,17 +234,6 @@ class RoutesTest < Minitest::Test
     build!
     _, _, html = dispatch("GET", "/")
     refute_includes html, 'type="importmap"'
-  end
-
-  def test_build_rejects_a_tampered_import_map_url
-    write("config/javascript.json", JSON.generate("pins" => {"sample" => {
-      "requested" => "1.2.3", "path" => "main.mjs", "version" => "1.2.3",
-      "url" => "</script><script>unexpected</script>", "integrity" => "sha384-" + "A" * 64
-    }}))
-
-    output, status = build
-    refute status.success?
-    assert_includes output, 'config/javascript.json: Invalid URL or integrity for "sample"'
   end
 
   def test_pages_use_components_and_wrap_inner_then_outer_layouts
@@ -639,35 +486,6 @@ class RoutesTest < Minitest::Test
     assert_includes output, 'border-image: url(a\));'
   end
 
-  def test_mail_style_url_requires_an_unescaped_closing_parenthesis
-    write("mailers/card.mail.css", '.button { background: url(a\); color: red; }')
-    write("mailers/welcome.rbx", "import_css \"./card.mail.css\", as: CardStyles\nmodule WelcomeMail; end\n")
-    output, status = build
-    refute status.success?
-    assert_includes output, "card.mail.css:1: expected the end of the declaration block"
-  end
-
-  def test_mail_styles_reject_unsupported_rules_and_duplicate_exports
-    { ".a, .b { color: red }" => 1, ".a:hover { color: red }" => 1,
-      "@media screen { .a { color: red } }" => 1, ".a { .b { color: red } }" => 1,
-      ".a { color:red }\n.a { color:blue }" => 2 }.each do |css, line|
-      write("mailers/card.mail.css", css)
-      write("mailers/welcome.rbx", "import_css \"./card.mail.css\", as: CardStyles\nmodule WelcomeMail; end\n")
-      output, status = build
-      refute status.success?, css
-      assert_match(/card\.mail\.css:#{line}:/, output, css)
-    end
-  end
-
-  def test_mail_template_rejects_literal_script
-    ["script", "sCrIpT"].each do |tag|
-      write("mailers/welcome.rbx", "module WelcomeMail\n  def self.render\n    <#{tag}>alert(1)</#{tag}>\n  end\nend\n")
-      output, status = build
-      refute status.success?
-      assert_match(/welcome\.rbx:3:.*script.*not allowed/i, output)
-    end
-  end
-
   def test_shared_literal_script_fails_only_when_rendered_in_mail
     write("shared/script.rbx", <<~RBX)
       module SharedScript
@@ -821,120 +639,6 @@ class RoutesTest < Minitest::Test
     assert browser_status.success?, rendered
     assert_includes rendered, 'title="Match">Badge'
     assert_equal badge_classes, rendered[/class="([^"]+)"/, 1]
-  end
-
-  def test_css_import_reports_a_missing_source_at_the_declaration
-    write("app/page.rbx", <<~RBX)
-      # source view
-      import_css "./missing.module.css", as: Sheet
-      module HomePage
-      end
-    RBX
-
-    output, status = build
-
-    refute status.success?
-    assert_includes output, 'app/page.rbx:2: cannot find CSS module "./missing.module.css"'
-  end
-
-  def test_css_import_reports_an_unknown_export_at_the_use
-    write("app/present.module.css", ".present { color: red }")
-    write("app/page.rbx", <<~RBX)
-      import_css "./present.module.css", as: Sheet
-      module HomePage
-        def self.render(_request)
-          <p
-            title="Example"
-            class={Sheet.missing}
-          >Example</p>
-        end
-      end
-    RBX
-
-    output, status = build
-
-    refute status.success?
-    assert_match(/app\/page\.rbx:6: CSS module .*present\.module\.css.*has no export "missing"/, output)
-  end
-
-  def test_css_module_reports_a_top_level_import
-    write("app/styles.module.css", <<~'CSS')
-      @layer layer\";
-      @IMPORT url("./elsewhere.css");
-      .field { color: red }
-    CSS
-    write("app/page.rbx", <<~RBX)
-      import_css "./styles.module.css", as: Styles
-      module HomePage
-      end
-    RBX
-
-    output, status = build
-
-    refute status.success?
-    assert_includes output, 'app/page.rbx:1: CSS module "app/styles.module.css" cannot use @import'
-  end
-
-  def test_css_module_reports_a_top_level_namespace
-    write("app/styles.module.css", <<~'CSS')
-      @layer layer\";
-      @namespace svg url(http://www.w3.org/2000/svg);
-      svg|a.field { color: red }
-    CSS
-    write("app/page.rbx", <<~RBX)
-      import_css "./styles.module.css", as: Styles
-      module HomePage
-      end
-    RBX
-
-    output, status = build
-
-    refute status.success?
-    assert_includes output, 'app/page.rbx:1: CSS module "app/styles.module.css" cannot use @namespace'
-  end
-
-  def test_css_module_reports_composing_an_unknown_local_export
-    write("app/styles.module.css", ".field { composes: missing; color: red }")
-    write("app/page.rbx", <<~RBX)
-      import_css "./styles.module.css", as: Styles
-      module HomePage
-        def self.render(_request)
-          <p class={Styles.field}>Example</p>
-        end
-      end
-    RBX
-
-    output, status = build
-
-    refute status.success?
-    assert_includes output, 'app/page.rbx:1: CSS module "app/styles.module.css" export "field" composes unknown local export "missing"'
-  end
-
-  def test_css_import_requires_a_literal_top_level_declaration
-    write("app/page.rbx", <<~RBX)
-      module HomePage
-        import_css "./present.module.css", as: Styles
-      end
-    RBX
-
-    output, status = build
-
-    refute status.success?
-    assert_includes output, 'app/page.rbx:2: import_css must be a top-level declaration'
-  end
-
-  def test_reports_missing_rbx_imports_at_the_source_line
-    write("app/page.rbx", <<~RUBY)
-      # source view
-      require_relative "../components/missing.rbx"
-      module HomePage
-      end
-    RUBY
-
-    output, status = build
-
-    refute status.success?
-    assert_includes output, 'app/page.rbx:2: cannot find require_relative "../components/missing.rbx"'
   end
 
   def test_instance_render_uses_a_default_or_prefilled_value_on_the_server

@@ -1,5 +1,6 @@
 build/
 !/framework/build/
+!/test/build/
 /node_modules/
 
 .env

@@ -1,7 +1,7 @@
 require "minitest/autorun"
-require_relative "../framework/rbx"
-require_relative "../framework/html"
-require_relative "../framework/response"
+require_relative "../../framework/rbx"
+require_relative "../../framework/html"
+require_relative "../../framework/response"
 
 class RBXTest < Minitest::Test
   def test_renders_nested_tags_and_components_with_escaped_values
@@ -84,7 +84,7 @@ class RBXTest < Minitest::Test
   end
 
   def test_import_map_does_not_collide_with_link_markers
-    require_relative "../framework/build/route_paths"
+    require_relative "../../framework/build/route_paths"
     source = <<~'RBX'
       def self.view
         <div><JavaScriptImportMap /><Link to="/">Home</Link></div>

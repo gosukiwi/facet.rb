@@ -2,12 +2,12 @@ require "minitest/autorun"
 require "json"
 require "open3"
 require "tmpdir"
-require_relative "../framework/javascript_pins"
+require_relative "../../framework/javascript_pins"
 
 class JavaScriptPinsTest < Minitest::Test
   def test_unpin_cli_reports_an_unknown_package
     Dir.mktmpdir do |app|
-      cli = File.expand_path("../bin/facet", __dir__)
+      cli = File.expand_path("../../bin/facet", __dir__)
       output, status = Open3.capture2e(cli, "js", "unpin", "sample", chdir: app)
       refute status.success?
       assert_includes output, 'No JavaScript pin for "sample"'
