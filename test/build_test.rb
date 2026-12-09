@@ -15,12 +15,11 @@ class BuildTest < Minitest::Test
         facet = { path = "../facet runtime" }
         greetings = { path = "../greetings" }
       TOML
-      write(root, "facet runtime/spin.toml", "[package]\nname = \"facet\"\n")
-      %w[facet/application.rb facet/environment.rb request.rb response.rb form_data.rb session.rb flash.rb http_request.rb].each do |source|
-        write(root, "facet runtime/#{source}", File.read(File.expand_path("../framework/#{source}", __dir__)))
-      end
+      runtime = File.join(root, "facet runtime")
+      FileUtils.cp_r(File.expand_path("../framework", __dir__), runtime)
       write(root, "facet runtime/facet.rb", <<~RUBY)
         require_relative "facet/application"
+        require_relative "facet/base_path"
         require_relative "request"
         require_relative "http_request"
         require_relative "response"
