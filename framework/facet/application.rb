@@ -3,6 +3,7 @@
 require_relative 'database'
 require_relative 'cache'
 require_relative 'cache/sql'
+require_relative 'mail/configuration'
 
 module Facet
   # Builds the app dependencies used by each native command and handler.
@@ -91,7 +92,7 @@ module Facet
     def services(build, args)
       connection = database(build, args)
       Services.new(database: connection, jobs: job_queue(connection), cache: cache_store(connection),
-                   mailer: @mailer&.call)
+                   mailer: @mailer ? @mailer.call : Facet::Mail.from_env)
     end
 
     def cache_store(connection)

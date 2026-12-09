@@ -1,4 +1,5 @@
 require "minitest/autorun"
+require "tmpdir"
 $LOAD_PATH.unshift(File.expand_path("../framework", __dir__))
 require_relative "../framework/facet"
 require_relative "../framework/facet/jobs"
@@ -34,6 +35,30 @@ class ApplicationTest < Minitest::Test
     ENV["FACET_DATABASE"] = previous
   end
 
+  def test_default_mailer_for_http_and_workers
+    keys = %w[FACET_MAIL_MODE FACET_MAIL_FROM FACET_MAIL_PREVIEW_DIR]
+    previous = ENV.to_h.slice(*keys)
+    keys.each { |key| ENV.delete(key) }
+    app = Facet::Application.new(database: ->(*) {}, operations: ->(services) { services })
+    assert_nil app.operations("build", []).mailer
+
+    Dir.mktmpdir do |directory|
+      ENV.update("FACET_MAIL_MODE" => "preview", "FACET_MAIL_FROM" => "posts@example.org",
+                 "FACET_MAIL_PREVIEW_DIR" => directory)
+      http = app.handler_slot("build", []).operations
+      worker = app.operations("build", [])
+      [http, worker].each do |services|
+        services.mailer.deliver(to: "reader@example.org", subject: "Welcome", text: "Hello")
+      end
+      assert_equal 2, Dir.glob("*.eml", base: directory).size
+    end
+
+    ENV["FACET_MAIL_MODE"] = "off"
+    assert_nil app.handler_slot("build", []).operations.mailer
+  ensure
+    keys.each { |key| ENV[key] = previous[key] }
+  end
+
   def test_default_database_uses_configured_synchronous_key
     previous_database = ENV["FACET_DATABASE"]
     previous_sync = ENV["APP_SYNC"]
@@ -66,7 +91,6 @@ class ApplicationTest < Minitest::Test
     services.cache.write("rolled-back", 2, expires_in: 60)
     services.database.execute("ROLLBACK")
     assert_nil services.cache.read("rolled-back")
-    assert_nil services.mailer
     assert_nil services.jobs
     services.database.close
     custom = Object.new

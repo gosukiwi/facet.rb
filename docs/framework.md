@@ -141,8 +141,9 @@ same services object as the slot's operations.
 `cache: :memory` shares a process-local store across handler slots;
 `cache: :sql` builds a store on the slot or worker connection, inferring SQLite
 or PostgreSQL. An omitted cache is nil; a custom store can be supplied directly.
-`mailer:` is a zero-argument callable evaluated when services are assembled and
-may return nil. Admin commands open only the database. Workers use a separate
+`services.mailer` uses the [mail environment settings](mail.md#configure-from-the-environment)
+by default. A custom `mailer:` callable takes no arguments and may return nil.
+Admin commands open only the database. Workers use a separate
 connection to claim and renew jobs. Job registries require a connection and
 `require "facet/jobs"`.
 

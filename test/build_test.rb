@@ -75,7 +75,8 @@ class BuildTest < Minitest::Test
       Facet::Build.new(app).run
 
       executable = File.join(app, "build/server")
-      output, status = Open3.capture2e({"FACET_DATABASE" => nil, "FACET_ENV_FILE" => nil}, [executable, executable])
+      environment = {"FACET_DATABASE" => nil, "FACET_ENV_FILE" => nil, "FACET_MAIL_MODE" => nil}
+      output, status = Open3.capture2e(environment, [executable, executable])
       assert status.success?, output
       assert_equal "Facet package: hello from an app dependency\n", output
     end

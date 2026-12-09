@@ -350,8 +350,8 @@ class PostsHTTPCommandTest < PostsHTTPTest
     skip 'Build the posts app first' unless File.executable?(SERVER)
     with_database do |database|
       env = { 'FACET_ENV' => 'test', 'FACET_DATABASE' => database,
-              'POSTS_MAIL_MODE' => 'preview', 'POSTS_MAIL_FROM' => nil,
-              'POSTS_MAIL_PREVIEW_DIR' => nil }
+              'FACET_MAIL_MODE' => 'preview', 'FACET_MAIL_FROM' => nil,
+              'FACET_MAIL_PREVIEW_DIR' => nil }
       migrate = ENV['FACET_TEST_PG_URL'] ? 'facet' : SERVER
       assert_command_succeeds(env, migrate, 'migrate')
       output = assert_command_succeeds(env, SERVER, 'jobs', 'list')
@@ -422,8 +422,8 @@ class PostsHTTPWelcomeTest < PostsHTTPTest
   end
 
   def queue_selected_welcome
-    start_server(mail: { 'POSTS_MAIL_MODE' => 'preview', 'POSTS_MAIL_FROM' => nil,
-                         'POSTS_MAIL_PREVIEW_DIR' => nil })
+    start_server(mail: { 'FACET_MAIL_MODE' => 'preview', 'FACET_MAIL_FROM' => nil,
+                         'FACET_MAIL_PREVIEW_DIR' => nil })
     assert_includes authenticate('/signup', 'invalid..address@example.org', 'correct horse').body, 'valid email'
     assert_equal '303', authenticate('/signup', 'selected@example.org', 'correct horse').code
     assert_includes authenticate('/signup', 'SELECTED@example.org', 'correct horse').body, 'already'
@@ -437,8 +437,8 @@ class PostsHTTPWelcomeTest < PostsHTTPTest
   end
 
   def deliver_welcome_preview(previews)
-    mail = { 'POSTS_MAIL_MODE' => 'preview', 'POSTS_MAIL_FROM' => MAIL_FROM,
-             'POSTS_MAIL_PREVIEW_DIR' => previews, 'FACET_ENV' => 'production', 'FACET_DATABASE' => @database }
+    mail = { 'FACET_MAIL_MODE' => 'preview', 'FACET_MAIL_FROM' => MAIL_FROM,
+             'FACET_MAIL_PREVIEW_DIR' => previews, 'FACET_ENV' => 'production', 'FACET_DATABASE' => @database }
     with_welcome_worker(mail, @configured_database) { wait_for_welcome_delivery(1) }
   end
 
@@ -465,10 +465,10 @@ class PostsHTTPWelcomeTest < PostsHTTPTest
   end
 
   def smtp_settings(relay)
-    { 'POSTS_MAIL_MODE' => 'smtp', 'POSTS_MAIL_FROM' => MAIL_FROM,
-      'POSTS_SMTP_HOST' => '127.0.0.1', 'POSTS_SMTP_PORT' => relay.addr[1].to_s,
-      'POSTS_SMTP_MODE' => 'plain', 'POSTS_SMTP_USERNAME' => nil,
-      'POSTS_SMTP_PASSWORD' => nil, 'POSTS_SMTP_CA_FILE' => nil }
+    { 'FACET_MAIL_MODE' => 'smtp', 'FACET_MAIL_FROM' => MAIL_FROM,
+      'SMTP_HOST' => '127.0.0.1', 'SMTP_PORT' => relay.addr[1].to_s,
+      'SMTP_MODE' => 'plain', 'SMTP_USERNAME' => nil,
+      'SMTP_PASSWORD' => nil, 'SMTP_CA_FILE' => nil }
   end
 
   def assert_retried_delivery(relay, recipient, message_id)

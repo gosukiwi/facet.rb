@@ -40,8 +40,8 @@ class AccountsTest < Minitest::Test
   end
 
   def test_builder_enables_welcome_queue_without_delivery_settings
-    config = { 'FACET_DATABASE' => ':memory:', 'POSTS_MAIL_MODE' => 'preview',
-               'POSTS_MAIL_FROM' => nil, 'POSTS_MAIL_PREVIEW_DIR' => nil }
+    config = { 'FACET_DATABASE' => ':memory:', 'FACET_MAIL_MODE' => 'preview',
+               'FACET_MAIL_FROM' => nil, 'FACET_MAIL_PREVIEW_DIR' => nil }
     previous = config.keys.to_h { |key| [key, ENV[key]] }
     ENV.update(config)
     operations = Application.operations(__dir__, [])
@@ -53,9 +53,9 @@ class AccountsTest < Minitest::Test
   def test_lazy_mailer_reuses_its_delivery_after_first_send
     Dir.mktmpdir do |directory|
       with_mail_preview(directory, 'posts@example.org') do
-        mailer = Facet::Mail.from_env(prefix: 'POSTS_MAIL_', smtp_prefix: 'POSTS_SMTP_')
+        mailer = Facet::Mail.from_env
         mailer.deliver(to: 'reader@example.org', subject: 'First', text: 'Hello')
-        ENV.update('POSTS_MAIL_FROM' => nil, 'POSTS_MAIL_PREVIEW_DIR' => nil)
+        ENV.update('FACET_MAIL_FROM' => nil, 'FACET_MAIL_PREVIEW_DIR' => nil)
         mailer.deliver(to: 'reader@example.org', subject: 'Second', text: 'Hello')
         assert_equal 2, Dir.children(directory).length
       end
@@ -63,7 +63,7 @@ class AccountsTest < Minitest::Test
   end
 
   def test_disabled_mail_rejects_queued_welcome_mail
-    config = { 'FACET_DATABASE' => ':memory:', 'POSTS_MAIL_MODE' => 'off' }
+    config = { 'FACET_DATABASE' => ':memory:', 'FACET_MAIL_MODE' => 'off' }
     previous = config.keys.to_h { |key| [key, ENV[key]] }
     ENV.update(config)
     operations = Application.operations(__dir__, [])
@@ -75,13 +75,13 @@ class AccountsTest < Minitest::Test
 
   def test_enabled_welcome_mail_requires_a_bare_sender_address
     with_mail_preview(__dir__, 'Posts <posts@example.org>') do
-      mailer = Facet::Mail.from_env(prefix: 'POSTS_MAIL_', smtp_prefix: 'POSTS_SMTP_')
+      mailer = Facet::Mail.from_env
       services = Facet::Application::Services.new(database: @database, jobs: nil, cache: nil, mailer: mailer)
       accounts = AccountOperations.new(AccountsRepository.new(@database), services)
       author = accounts.signup('reader@example.org', 'correct horse')
       with_welcome_template do
         error = assert_raises(ArgumentError) { accounts.send_welcome_mail(author.author_id, '<id@example.org>') }
-        assert_equal 'POSTS_MAIL_FROM must be a bare ASCII email address', error.message
+        assert_equal 'FACET_MAIL_FROM must be a bare ASCII email address', error.message
       end
     end
   end
@@ -96,7 +96,7 @@ class AccountsTest < Minitest::Test
   end
 
   def with_mail_preview(directory, sender)
-    config = { 'POSTS_MAIL_MODE' => 'preview', 'POSTS_MAIL_PREVIEW_DIR' => directory, 'POSTS_MAIL_FROM' => sender }
+    config = { 'FACET_MAIL_MODE' => 'preview', 'FACET_MAIL_PREVIEW_DIR' => directory, 'FACET_MAIL_FROM' => sender }
     previous = config.keys.to_h { |key| [key, ENV[key]] }
     ENV.update(config)
     yield

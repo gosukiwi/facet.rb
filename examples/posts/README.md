@@ -145,7 +145,7 @@ The app reads database and mail settings through `Facet::Environment` and the
 Facet mail factory. Values are read when needed, so database-only commands do
 not require mail configuration. Ruby callers can supply another hash-like source.
 
-Mail delivery is disabled when `POSTS_MAIL_MODE` is unset or `off`. In
+Mail delivery is disabled when `FACET_MAIL_MODE` is unset or `off`. In
 `preview` or `smtp` mode, signing up
 creates the account and queues a welcome email in the same database
 transaction. Signup can complete while the mail worker is offline. These
@@ -159,16 +159,16 @@ the posts app directory:
 ```sh
 mkdir -p -m 700 "$PWD/tmp/welcome-mail"
 export FACET_DATABASE="$PWD/tmp/posts.sqlite3"
-export POSTS_MAIL_MODE=preview
+export FACET_MAIL_MODE=preview
 ```
 
 Run `facet migrate` and start `./build/server` in the first terminal. In the
-worker terminal, set `FACET_DATABASE` and `POSTS_MAIL_MODE` as above, and
+worker terminal, set `FACET_DATABASE` and `FACET_MAIL_MODE` as above, and
 configure delivery before starting the worker:
 
 ```sh
-export POSTS_MAIL_FROM=posts@example.org
-export POSTS_MAIL_PREVIEW_DIR="$PWD/tmp/welcome-mail"
+export FACET_MAIL_FROM=posts@example.org
+export FACET_MAIL_PREVIEW_DIR="$PWD/tmp/welcome-mail"
 ./build/server worker
 ```
 
@@ -176,21 +176,21 @@ Create an account. Open the resulting `.eml` file in a mail client to view the
 plain-text and HTML versions. The posts migrations already include the jobs table for SQLite and
 PostgreSQL. Other Facet apps can add that table with `facet schema install jobs`.
 
-For relay delivery, set `POSTS_MAIL_MODE=smtp`, keep `POSTS_MAIL_FROM`,
+For relay delivery, set `FACET_MAIL_MODE=smtp`, keep `FACET_MAIL_FROM`,
 and provide the SMTP settings in the worker environment. The web process needs
-only `POSTS_MAIL_MODE=smtp`.
+only `FACET_MAIL_MODE=smtp`.
 
 | Setting | Value |
 | --- | --- |
-| `POSTS_SMTP_HOST` | Required relay hostname. |
-| `POSTS_SMTP_MODE` | `starttls` by default. Use `implicit_tls` for a relay that starts with TLS. `plain` is for a literal loopback address in development or test and requires credentials and the CA setting to be unset. |
-| `POSTS_SMTP_PORT` | Optional port override. The defaults are 587 for `starttls`, 465 for `implicit_tls`, and 25 for `plain`. |
-| `POSTS_SMTP_USERNAME` and `POSTS_SMTP_PASSWORD` | Set both if the relay requires authentication. The app uses SMTP AUTH PLAIN over TLS. |
-| `POSTS_SMTP_CA_FILE` | Optional PEM bundle for a private CA. Facet verifies the relay's hostname and certificate and uses the system trust store by default. |
+| `SMTP_HOST` | Required relay hostname. |
+| `SMTP_MODE` | `starttls` by default. Use `implicit_tls` for a relay that starts with TLS. `plain` is for a literal loopback address in development or test and requires credentials and the CA setting to be unset. |
+| `SMTP_PORT` | Optional port override. The defaults are 587 for `starttls`, 465 for `implicit_tls`, and 25 for `plain`. |
+| `SMTP_USERNAME` and `SMTP_PASSWORD` | Set both if the relay requires authentication. The app uses SMTP AUTH PLAIN over TLS. |
+| `SMTP_CA_FILE` | Optional PEM bundle for a private CA. Facet verifies the relay's hostname and certificate and uses the system trust store by default. |
 
 In production, start the worker with `FACET_ENV=production ./build/server worker`.
 Give the HTTP server and worker the same `FACET_DATABASE` and
-`POSTS_MAIL_MODE` mode. Only the worker needs sender and delivery settings. They are validated when the
+`FACET_MAIL_MODE` mode. Only the worker needs sender and delivery settings. They are validated when the
 worker first attempts delivery, rather than at startup.
 Inspect completed jobs with `./build/server jobs list` and terminal failures with
 `./build/server jobs list --failed` against that database.
@@ -198,7 +198,7 @@ The worker retries failed deliveries after 10, 20, 40, and 80 seconds. Every
 attempt uses the same Message-ID. A relay can accept a message just before a
 connection failure, so a retry can still send a duplicate.
 
-Stop the worker before switching the server to `POSTS_MAIL_MODE=off`.
+Stop the worker before switching the server to `FACET_MAIL_MODE=off`.
 Leave it stopped while delivery is disabled. Any queued welcome jobs remain
 in the database and can be delivered when the worker runs with delivery enabled
 again.
