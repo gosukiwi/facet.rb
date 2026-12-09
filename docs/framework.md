@@ -2,9 +2,11 @@
 
 ## Build and request flow
 
-`facet build` generates an entry point for the app in the working directory and compiles it
-to a native executable with Spinel. It also compiles browser components to
-Wasm. See the [README](../README.md) for the pinned toolchain and commands.
+`facet build` calls [Facet::Build](../framework/build.rb), which uses the
+modules in [framework/build/](../framework/build/) to generate an app entry
+point, compile the native executable with Spinel, and compile browser
+components to Wasm. See the [README](../README.md) for the pinned toolchain
+and commands.
 
 Apps declare Facet and other Spinel dependencies in their own `spin.toml`.
 Both release and dev builds resolve native dependencies with `spin flags`.
@@ -17,7 +19,7 @@ bundled, native server and operation test builds pass its search path to
 Spinel before package search paths. Browser builds use the Ruby include
 paths alone.
 
-- [build_routes.rb](../framework/build_routes.rb) discovers routes and layouts
+- [The route compiler](../framework/build/routes.rb) discovers routes and layouts
   in `app/`. `page.rbx` renders GET, and `route.rb` can return a response for
   GET, POST, PUT, PATCH, or DELETE. Each page's `render(request)` and each handler
   method take one `Request`. Facet passes page HTML and the same request to each

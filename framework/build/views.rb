@@ -2,9 +2,9 @@
 
 require 'fileutils'
 require 'pathname'
-require_relative 'rbx'
-require_relative 'css_modules'
-require_relative 'javascript_pins'
+require_relative '../rbx'
+require_relative '../css_modules'
+require_relative '../javascript_pins'
 
 # Compiles RBX views and collects their server and browser assets.
 class BuildViews

@@ -77,7 +77,7 @@ module RouteFixture
   end
 
   def build(root = @root)
-    Open3.capture2e(RbConfig.ruby, File.join(FRAMEWORK, "build_routes.rb"), root)
+    Open3.capture2e(RbConfig.ruby, File.join(FRAMEWORK, "build", "routes.rb"), root)
   end
 
   def build!(root = @root)

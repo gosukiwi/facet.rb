@@ -433,7 +433,7 @@ class JobsRuntimeTest < Minitest::Test
   end
 
   def test_generated_commands_dispatch_before_http_startup
-    require_relative "../framework/build_routes"
+    require_relative "../framework/build/routes"
     FileUtils.mkdir_p(File.join(@directory, "build"))
     File.write(File.join(@directory, "application.rb"), <<~APP)
       Application = Facet::Application.new(database: ->(_build, _args) { nil },
@@ -451,7 +451,7 @@ class JobsRuntimeTest < Minitest::Test
   end
 
   def test_native_migration_rejects_postgresql_before_opening_connection
-    require_relative "../framework/build_routes"
+    require_relative "../framework/build/routes"
     FileUtils.mkdir_p(File.join(@directory, "build"))
     FileUtils.mkdir_p(File.join(@directory, "migrations"))
     File.write(File.join(@directory, "migrations", "001_init.sql"), "SELECT 1;")
@@ -470,7 +470,7 @@ class JobsRuntimeTest < Minitest::Test
   end
 
   def test_job_hooks_without_the_jobs_runtime_fail_as_unconfigured
-    require_relative "../framework/build_routes"
+    require_relative "../framework/build/routes"
     FileUtils.mkdir_p(File.join(@directory, "build"))
     File.write(File.join(@directory, "application.rb"), <<~APP)
       Application = Facet::Application.new(jobs: {},
@@ -485,7 +485,7 @@ class JobsRuntimeTest < Minitest::Test
   end
 
   def test_generated_sql_commands_report_missing_database_connection
-    require_relative "../framework/build_routes"
+    require_relative "../framework/build/routes"
     FileUtils.mkdir_p(File.join(@directory, "build"))
     FileUtils.mkdir_p(File.join(@directory, "migrations"))
     File.write(File.join(@directory, "migrations", "001_init.sql"), "SELECT 1;")
@@ -508,7 +508,7 @@ class JobsRuntimeTest < Minitest::Test
   end
 
   def test_generated_admin_commands_open_only_the_database_for_valid_commands
-    require_relative "../framework/build_routes"
+    require_relative "../framework/build/routes"
     FileUtils.mkdir_p(File.join(@directory, "build"))
     File.write(File.join(@directory, "application.rb"), <<~APP)
       require "facet/jobs"

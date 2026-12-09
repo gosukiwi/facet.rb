@@ -1158,7 +1158,7 @@ class RoutesTest < Minitest::Test
     runtime = File.join(File.realpath(@root), "build", "runtime")
     FileUtils.mkdir_p(stage)
     write("build/runtime/assets/sample.txt", "candidate asset")
-    log, status = Open3.capture2e(RbConfig.ruby, File.join(FRAMEWORK, "build_routes.rb"), @root, stage, runtime, "abc")
+    log, status = Open3.capture2e(RbConfig.ruby, File.join(FRAMEWORK, "build", "routes.rb"), @root, stage, runtime, "abc")
     assert status.success?, log
     env = {"ROUTE_REQUEST" => JSON.generate(["GET", "/", {}, ""])}
     log, status = Open3.capture2e(env, RbConfig.ruby, "-I", FRAMEWORK, "-e", DISPATCH, File.join(stage, "server.rb"))

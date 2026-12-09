@@ -84,7 +84,7 @@ class RBXTest < Minitest::Test
   end
 
   def test_import_map_does_not_collide_with_link_markers
-    require_relative "../framework/build_route_paths"
+    require_relative "../framework/build/route_paths"
     source = <<~'RBX'
       def self.view
         <div><JavaScriptImportMap /><Link to="/">Home</Link></div>

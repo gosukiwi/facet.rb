@@ -1,14 +1,14 @@
 # frozen_string_literal: true
 
 require 'pathname'
-require_relative 'build_views'
+require_relative 'views'
 require_relative 'route_file'
-require_relative 'migrate'
-require_relative 'build_route_table'
-require_relative 'build_route_dispatch'
-require_relative 'build_server_entry'
-require_relative 'build_route_paths'
+require_relative '../migrate'
+require_relative 'route_table'
+require_relative 'route_dispatch'
+require_relative 'server_entry'
 require_relative 'route_paths'
+require_relative '../route_paths'
 
 # Routes from the app’s files become a generated Ruby server entry point.
 class BuildRoutes
