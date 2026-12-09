@@ -13,7 +13,8 @@ module Facet
       executable = File.join(app, 'build', 'server')
       raise 'Run facet build before facet migrate' unless File.executable?(executable)
 
-      exec({ 'FACET_ENV_FILE' => nil }, executable, 'migrate', *args)
+      forwarded = ENV['FACET_DATABASE'] && !args.empty? ? [ENV['FACET_DATABASE']] + args.drop(1) : args
+      exec({ 'FACET_ENV_FILE' => nil }, executable, 'migrate', *forwarded)
     end
 
     def self.migrate_postgres(database, app)

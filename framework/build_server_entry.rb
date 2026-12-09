@@ -50,7 +50,7 @@ class BuildServerEntry
         Facet::Jobs.run_command(ARGV, database, handlers, operations, reporting)
         exit
       end
-      abort 'Job commands require an application jobs registry and database factory, plus require "facet/jobs" in the application.'
+      abort 'Job commands require an application jobs registry and require "facet/jobs" in the application.'
     end
 
   RUBY

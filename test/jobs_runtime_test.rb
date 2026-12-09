@@ -446,7 +446,26 @@ class JobsRuntimeTest < Minitest::Test
     [["worker"], ["jobs", "list"], ["jobs", "prune"]].each do |arguments|
       output, exit_status = Open3.capture2e(*command, *arguments)
       refute exit_status.success?
-      assert_includes output, "Job commands require an application jobs registry and database factory"
+      assert_includes output, 'Job commands require an application jobs registry and require "facet/jobs"'
+    end
+  end
+
+  def test_native_migration_rejects_postgresql_before_opening_connection
+    require_relative "../framework/build_routes"
+    FileUtils.mkdir_p(File.join(@directory, "build"))
+    FileUtils.mkdir_p(File.join(@directory, "migrations"))
+    File.write(File.join(@directory, "migrations", "001_init.sql"), "SELECT 1;")
+    File.write(File.join(@directory, "application.rb"), <<~APP)
+      Application = Facet::Application.new(database: ->(*) { raise "database opened" }, operations: ->(*) {})
+    APP
+    BuildRoutes.new(@directory).run
+    command = [RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), File.join(@directory, "build", "server.rb")]
+    [{"FACET_DATABASE" => "postgresql://example/db"}, {"FACET_DATABASE" => nil}].each_with_index do |env, i|
+      args = i.zero? ? ["ignored.sqlite"] : ["postgres://example/db"]
+      output, status = Open3.capture2e(env, *command, "migrate", *args)
+      refute status.success?
+      assert_includes output, "PostgreSQL migrations require facet migrate from the source app"
+      refute_includes output, "database opened"
     end
   end
 

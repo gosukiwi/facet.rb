@@ -234,7 +234,8 @@ when loaded from the configured environment file; the argument is a fallback
 when the variable is unset. This applies to SQLite and PostgreSQL. PostgreSQL
 migrations run through `facet migrate` from the source app. Custom factories
 receive the build directory and migration arguments, with the selected environment
-value passed first when present.
+value replacing the first argument when an argument is present; an empty
+argument list stays empty.
 
 The runner uses an immediate transaction for each migration. It reads
 migration history under the write lock, and commits the SQL and the version

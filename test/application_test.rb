@@ -80,6 +80,16 @@ class ApplicationTest < Minitest::Test
     ENV["FACET_DATABASE"] = previous
   end
 
+  def test_custom_migration_factory_preserves_empty_arguments
+    previous = ENV["FACET_DATABASE"]
+    ENV["FACET_DATABASE"] = "selected.sqlite"
+    app = Facet::Application.new(database: ->(_build, args) { args }, operations: ->(_) {})
+    assert_equal [], app.migration_database("build", [])
+    assert_equal ["selected.sqlite", "extra"], app.migration_database("build", ["ignored.sqlite", "extra"])
+  ensure
+    ENV["FACET_DATABASE"] = previous
+  end
+
   def test_migration_database_uses_environment_before_argument
     previous = ENV["FACET_DATABASE"]
     ENV["FACET_DATABASE"] = ":memory:"
