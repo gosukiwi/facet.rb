@@ -2,6 +2,7 @@ require 'minitest/autorun'
 require 'sqlite3'
 require_relative '../framework/facet/session/sql'
 require_relative '../framework/facet/rate_limit/sql'
+require_relative '../framework/facet/application'
 
 class BuiltinSQLStoresTest < Minitest::Test
   def setup
@@ -59,11 +60,16 @@ class BuiltinPostgresSQLStoresTest < Minitest::Test
     begin
       db = Facet::Postgres.open(url)
       begin
-        %w[session rate_limit].each do |feature|
+        %w[session rate_limit cache].each do |feature|
           File.read(File.expand_path("../framework/facet/#{feature}/schema/postgresql.sql", __dir__)).split(';').each do |sql|
             db.execute(sql) unless sql.strip.empty?
           end
         end
+        app = Facet::Application.new(database: ->(*) { db }, cache: :sql, operations: ->(services) { services })
+        services = app.handler_slot('build', []).operations
+        assert services.cache.write('key', { 'value' => 1 }, expires_in: 60)
+        assert_equal({ 'value' => 1 }, services.cache.read('key'))
+        assert_equal [['1']], db.execute("SELECT count(*) FROM facet_cache_entries WHERE cache_key = 'key'")
         sessions = Facet::Session::SQLStore.new(db)
         expiry = Time.now.to_i + 60
         sessions.replace(nil, 'digest', { 'user' => 1 }, expiry)

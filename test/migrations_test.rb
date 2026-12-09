@@ -286,7 +286,7 @@ class MigrationsTest < Minitest::Test
     executable = File.join(@app, "build", "server")
     output, status = Open3.capture2e(executable, "migrate", chdir: @app)
     refute status.success?, output
-    assert_includes output, "SQLite migrations require an application database factory"
+    assert_includes output, "SQLite migrations require a database connection"
   end
 
   def test_build_rejects_invalid_names_and_duplicate_numeric_versions

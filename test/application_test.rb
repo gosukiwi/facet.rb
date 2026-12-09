@@ -57,8 +57,15 @@ class ApplicationTest < Minitest::Test
     previous = ENV["FACET_DATABASE"]
     ENV["FACET_DATABASE"] = ":memory:"
     app = Facet::Application.new(cache: :sql, operations: ->(services) { services })
-    services = app.operations("build", [])
-    assert_instance_of Facet::Cache::SQLStore, services.cache
+    services = app.handler_slot("build", []).operations
+    services.database.execute_batch(File.read(File.expand_path("../framework/facet/cache/schema/sqlite.sql", __dir__)))
+    assert services.cache.write("key", {"value" => 1}, expires_in: 60)
+    assert_equal({"value" => 1}, services.cache.read("key"))
+    assert_equal 1, services.database.get_first_value("SELECT count(*) FROM facet_cache_entries")
+    services.database.execute("BEGIN")
+    services.cache.write("rolled-back", 2, expires_in: 60)
+    services.database.execute("ROLLBACK")
+    assert_nil services.cache.read("rolled-back")
     assert_nil services.mailer
     assert_nil services.jobs
     services.database.close
