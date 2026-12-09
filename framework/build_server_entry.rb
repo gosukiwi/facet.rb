@@ -58,7 +58,7 @@ class BuildServerEntry
     require "facet/sqlite_migrations"
 
     if command == :migrate
-      Facet::SQLiteMigrations.run(Application.database(%<operations_build>s, ARGV.drop(1)), [
+      Facet::SQLiteMigrations.run(Application.migration_database(%<operations_build>s, ARGV.drop(1)), [
     %<entries>s
       ])
       exit

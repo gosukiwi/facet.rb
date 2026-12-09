@@ -1,11 +1,91 @@
 require "minitest/autorun"
+$LOAD_PATH.unshift(File.expand_path("../framework", __dir__))
 require_relative "../framework/facet"
 require_relative "../framework/facet/jobs"
 
 class ApplicationTest < Minitest::Test
-  def test_jobs_require_database
-    error = assert_raises(ArgumentError) { Facet::Application.new(jobs: {}, operations: ->(_services) {}) }
-    assert_match(/database/, error.message)
+  def test_default_database_and_services
+    previous = ENV["FACET_DATABASE"]
+    ENV["FACET_DATABASE"] = ":memory:"
+    app = Facet::Application.new(jobs: {}, cache: :memory, mailer: -> { :mailer }, operations: ->(services) { services })
+    first = app.handler_slot("build", []).operations
+    second = app.operations("build", [])
+    assert_instance_of SQLite3::Database, first.database
+    refute_same first.database, second.database
+    assert_instance_of Facet::Jobs::Queue, first.jobs
+    assert_same first.cache, second.cache
+    assert_equal :mailer, first.mailer
+  ensure
+    first&.database&.close
+    second&.database&.close
+    ENV["FACET_DATABASE"] = previous
+  end
+
+  def test_default_database_handles_unset_and_empty_values
+    previous = ENV["FACET_DATABASE"]
+    ENV.delete("FACET_DATABASE")
+    app = Facet::Application.new(operations: ->(services) { services })
+    assert_nil app.operations("build", []).database
+    jobs_app = Facet::Application.new(jobs: {}, operations: ->(services) { services })
+    assert_equal "SQL jobs require a database connection", assert_raises(RuntimeError) { jobs_app.operations("build", []) }.message
+    ENV["FACET_DATABASE"] = ""
+    assert_equal "FACET_DATABASE must name a database", assert_raises(RuntimeError) { app.operations("build", []) }.message
+  ensure
+    ENV["FACET_DATABASE"] = previous
+  end
+
+  def test_default_database_uses_configured_synchronous_key
+    previous_database = ENV["FACET_DATABASE"]
+    previous_sync = ENV["APP_SYNC"]
+    ENV["FACET_DATABASE"] = ":memory:"
+    ENV["APP_SYNC"] = "invalid"
+    app = Facet::Application.new(sqlite_synchronous_key: "APP_SYNC", operations: ->(services) { services })
+    assert_match(/synchronous/, assert_raises(ArgumentError) { app.operations("build", []) }.message)
+  ensure
+    ENV["FACET_DATABASE"] = previous_database
+    ENV["APP_SYNC"] = previous_sync
+  end
+
+  def test_sql_cache_requires_supported_connection
+    app = Facet::Application.new(database: ->(*) { nil }, cache: :sql, operations: ->(services) { services })
+    assert_match(/database/i, assert_raises(RuntimeError) { app.operations("build", []) }.message)
+    app = Facet::Application.new(database: ->(*) { Object.new }, cache: :sql, operations: ->(services) { services })
+    assert_match(/unsupported/i, assert_raises(RuntimeError) { app.operations("build", []) }.message)
+  end
+
+  def test_sql_cache_uses_connection_and_custom_configuration
+    previous = ENV["FACET_DATABASE"]
+    ENV["FACET_DATABASE"] = ":memory:"
+    app = Facet::Application.new(cache: :sql, operations: ->(services) { services })
+    services = app.operations("build", [])
+    assert_instance_of Facet::Cache::SQLStore, services.cache
+    assert_nil services.mailer
+    assert_nil services.jobs
+    services.database.close
+    custom = Object.new
+    app = Facet::Application.new(database: ->(build, args) { [build, args] }, cache: custom,
+      operations: ->(value) { value })
+    services = app.operations("build", ["argument"])
+    assert_equal ["build", ["argument"]], services.database
+    assert_same custom, services.cache
+  ensure
+    services&.database&.close if services&.database.respond_to?(:close)
+    ENV["FACET_DATABASE"] = previous
+  end
+
+  def test_migration_database_uses_environment_before_argument
+    previous = ENV["FACET_DATABASE"]
+    ENV["FACET_DATABASE"] = ":memory:"
+    app = Facet::Application.new(operations: ->(services) { services })
+    db = app.migration_database("build", ["unused.sqlite3"])
+    assert_equal "", db.execute("PRAGMA database_list").first[2]
+    db.close
+    ENV.delete("FACET_DATABASE")
+    db = app.migration_database("build", [":memory:"])
+    assert_instance_of SQLite3::Database, db
+  ensure
+    db&.close rescue nil
+    ENV["FACET_DATABASE"] = previous
   end
 
   def test_jobs_reject_a_missing_connection_before_building_operations

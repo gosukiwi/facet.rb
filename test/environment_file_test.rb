@@ -89,7 +89,7 @@ class EnvironmentFileTest < Minitest::Test
         module Facet::PostgresMigrate
           def self.run(url, _migrations); puts url; end
         end
-        Facet::Migrate.run(Dir.pwd, [])
+        Facet::Migrate.run(Dir.pwd, ["ignored.sqlite3"])
       RUBY
       env = {"FACET_ENV_FILE" => ".env", "FACET_DATABASE" => nil}
       output, status = Open3.capture2e(env, RbConfig.ruby, "-I", FRAMEWORK, "-e", script, chdir: directory)

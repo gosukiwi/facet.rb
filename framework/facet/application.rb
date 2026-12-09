@@ -1,15 +1,21 @@
 # frozen_string_literal: true
 
+require_relative 'database'
+require_relative 'cache'
+require_relative 'cache/sql'
+
 module Facet
   # Builds the app dependencies used by each native command and handler.
   class Application
     # Holds the shared database connection and optional job queue.
     class Services
-      attr_reader :database, :jobs
+      attr_reader :database, :jobs, :cache, :mailer
 
-      def initialize(database, jobs)
+      def initialize(database:, jobs:, cache:, mailer:)
         @database = database
         @jobs = jobs
+        @cache = cache
+        @mailer = mailer
       end
     end
 
@@ -26,28 +32,38 @@ module Facet
 
     attr_reader :jobs
 
-    def initialize(operations:, database: nil, jobs: nil, session: nil, reporting: nil, rate_limit_store: nil) # rubocop:disable Metrics/ParameterLists
-      raise ArgumentError, 'Jobs require an application database factory' if jobs && !database
-
+    def initialize(operations:, database: nil, jobs: nil, session: nil, reporting: nil, rate_limit_store: nil,
+                   sqlite_synchronous_key: 'FACET_SQLITE_SYNCHRONOUS', cache: nil, mailer: nil) # rubocop:disable Metrics/ParameterLists
       @database = database
+      @sqlite_synchronous_key = sqlite_synchronous_key
       @jobs = jobs
       @session = session
       @rate_limit_store = rate_limit_store
       @reporting = reporting
       @operations = operations
+      @cache = cache == :memory ? Facet::Cache::MemoryStore.new : cache
+      @mailer = mailer
     end
 
     def database(build, args)
-      unless @database
-        raise 'SQLite migrations require an application database factory. ' \
-              'For PostgreSQL, run facet migrate with a PostgreSQL URL.'
-      end
+      return @database.call(build, args) if @database
 
-      @database.call(build, args)
+      Facet::Database.from_env(sqlite_synchronous_key: @sqlite_synchronous_key)
+    end
+
+    def migration_database(build, args)
+      selected = ENV['FACET_DATABASE']
+      if @database
+        return @database.call(build, selected.nil? ? args : [selected] + args.drop(1))
+      end
+      return database(build, args) unless selected.nil? && args.first
+
+      values = {'FACET_DATABASE' => args.first, @sqlite_synchronous_key => ENV.fetch(@sqlite_synchronous_key, 'FULL')}
+      Facet::Database.from_env(environment: Facet::Environment.new(values), sqlite_synchronous_key: @sqlite_synchronous_key)
     end
 
     def jobs_configured?
-      !@database.nil? && !@jobs.nil?
+      !@jobs.nil?
     end
 
     def operations(build, args)
@@ -68,8 +84,22 @@ module Facet
     private
 
     def services(build, args)
-      connection = @database ? database(build, args) : nil
-      Services.new(connection, job_queue(connection))
+      connection = database(build, args)
+      Services.new(database: connection, jobs: job_queue(connection), cache: cache_store(connection), mailer: @mailer&.call)
+    end
+
+    def cache_store(connection)
+      return @cache unless @cache == :sql
+      raise 'SQL cache requires a database connection' unless connection
+
+      dialect = if defined?(SQLite3::Database) && connection.is_a?(SQLite3::Database)
+                  :sqlite
+                elsif defined?(Facet::Postgres) && connection.is_a?(Facet::Postgres)
+                  :postgresql
+                else
+                  raise 'SQL cache has an unsupported database connection'
+                end
+      Facet::Cache::SQLStore.new(connection, dialect: dialect)
     end
 
     def job_queue(connection)

@@ -7,7 +7,7 @@ module Facet
   module Migrate
     def self.run(app, args)
       Environment.load_file
-      database = args.first || ENV['FACET_DATABASE']
+      database = ENV['FACET_DATABASE'] || args.first
       return migrate_postgres(database, app) if database&.start_with?('postgresql://', 'postgres://')
 
       executable = File.join(app, 'build', 'server')

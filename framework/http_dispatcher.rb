@@ -39,7 +39,7 @@ module HTTP
     end
 
     def version_path?(path)
-      !@dev_version.empty? && path == Facet::DevVersion::PATH
+      !@dev_version.empty? && path.eql?(Facet::DevVersion::PATH)
     end
 
     def dispatch_asset(path, report)

@@ -168,14 +168,31 @@ class MigrationsTest < Minitest::Test
     end
   end
 
-  def test_explicit_database_overrides_environment_in_external_app
+  def test_default_database_migration_selection
+    File.write(File.join(@app, "application.rb"), <<~RUBY)
+      Application = Facet::Application.new(operations: ->(_services) { raise "unexpected operations" })
+    RUBY
+    write_migration("1_create_posts.sql", "CREATE TABLE posts (title TEXT);")
+    build
+    env = {"FACET_DATABASE" => "selected.sqlite3", "FACET_ENV_FILE" => nil}
+    output, status = Open3.capture2e(env, File.join(@app, "build/server"), "migrate", "ignored.sqlite3", chdir: @app)
+    assert status.success?, output
+    refute File.exist?(File.join(@app, "ignored.sqlite3"))
+    assert File.exist?(File.join(@app, "selected.sqlite3"))
+    output, status = Open3.capture2e(env.merge("FACET_DATABASE" => nil), COMMAND, "migrate", "fallback.sqlite3", chdir: @app)
+    assert status.success?, output
+    assert File.exist?(File.join(@app, "fallback.sqlite3"))
+  end
+
+  def test_environment_database_overrides_explicit_argument_in_external_app
     write_migration("1_create_posts.sql", "CREATE TABLE posts (title TEXT);")
     build
     File.write(File.join(@app, ".env"), "FACET_DATABASE=file.sqlite3\n")
     env = {"FACET_DATABASE" => "configured.sqlite3", "FACET_ENV_FILE" => ".env"}
     _output, error, status = Open3.capture3(env, COMMAND, "migrate", "explicit database.sqlite3", chdir: @app)
     assert status.success?, error
-    refute File.exist?(File.join(@app, "configured.sqlite3"))
+    assert File.exist?(File.join(@app, "configured.sqlite3"))
+    refute File.exist?(File.join(@app, "explicit database.sqlite3"))
     _output, error, status = Open3.capture3(env, COMMAND, "migrate", chdir: @app)
     assert status.success?, error
     _output, error, status = Open3.capture3(env.merge("FACET_DATABASE" => nil), COMMAND, "migrate", chdir: @app)
@@ -183,7 +200,7 @@ class MigrationsTest < Minitest::Test
     File.write(File.join(@app, ".env"), "FACET_DATABASE=direct.sqlite3\n")
     _output, error, status = Open3.capture3(env.merge("FACET_DATABASE" => nil), File.join(@app, "build/server"), "migrate", chdir: @app)
     assert status.success?, error
-    ["explicit database.sqlite3", "configured.sqlite3", "file.sqlite3", "direct.sqlite3"].each do |path|
+    ["configured.sqlite3", "file.sqlite3", "direct.sqlite3"].each do |path|
       SQLite3::Database.new(File.join(@app, path), readonly: true) do |db|
         assert_equal "posts", db.get_first_value("SELECT name FROM sqlite_master WHERE name = 'posts'")
       end
