@@ -57,11 +57,8 @@ module Facet
       if @database
         return @database.call(build, selected.nil? || args.empty? ? args : [selected] + args.drop(1))
       end
-      return database(build, args) unless selected.nil? && args.first
 
-      values = { 'FACET_DATABASE' => args.first, @sqlite_synchronous_key => ENV.fetch(@sqlite_synchronous_key, 'FULL') }
-      Facet::Database.from_env(environment: Facet::Environment.new(values),
-                               sqlite_synchronous_key: @sqlite_synchronous_key)
+      Facet::Database.from_env(sqlite_synchronous_key: @sqlite_synchronous_key, fallback_path: args.first)
     end
 
     def jobs_configured?

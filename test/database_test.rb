@@ -14,6 +14,23 @@ class DatabaseTest < Minitest::Test
     assert_equal "FACET_DATABASE must name a database", error.message
   end
 
+  def test_fallback_path_is_used_only_when_environment_is_unset
+    Dir.mktmpdir do |directory|
+      fallback = File.join(directory, "fallback.sqlite")
+      selected = File.join(directory, "selected.sqlite")
+      db = Facet::Database.from_env(environment: Facet::Environment.new({}), fallback_path: fallback)
+      db.close
+      assert File.exist?(fallback)
+      db = Facet::Database.from_env(environment: Facet::Environment.new({"FACET_DATABASE" => selected}), fallback_path: fallback)
+      db.close
+      assert File.exist?(selected)
+      error = assert_raises(RuntimeError) do
+        Facet::Database.from_env(environment: Facet::Environment.new({"FACET_DATABASE" => ""}), fallback_path: fallback)
+      end
+      assert_equal "FACET_DATABASE must name a database", error.message
+    end
+  end
+
   def test_unsupported_url_scheme_does_not_expose_credentials
     error = assert_raises(ArgumentError) do
       Facet::Database.from_env(environment: Facet::Environment.new({"FACET_DATABASE" => "mysql://user:secret@example.test/db"}))

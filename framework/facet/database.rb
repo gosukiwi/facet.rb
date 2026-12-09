@@ -11,8 +11,9 @@ end
 module Facet
   # Selects and opens the app database from the environment.
   module Database
-    def self.from_env(environment: Facet::Environment.new, sqlite_synchronous_key: 'FACET_SQLITE_SYNCHRONOUS')
-      path = environment['FACET_DATABASE']
+    def self.from_env(environment: Facet::Environment.new, sqlite_synchronous_key: 'FACET_SQLITE_SYNCHRONOUS',
+                      fallback_path: nil)
+      path = environment['FACET_DATABASE'] || fallback_path
       return nil if path.nil?
       raise 'FACET_DATABASE must name a database' if path.empty?
 

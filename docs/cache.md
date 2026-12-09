@@ -83,9 +83,11 @@ Application = Facet::Application.new(
 ```
 
 The store uses the connection's current transaction; database errors propagate
-to the caller. For a separate database or custom limits, create a standalone
-`Facet::Cache::SQLStore` with the connection and `dialect: :sqlite` or
-`:postgresql`, and pass it as `cache:`.
+to the caller. For a separate database or custom limits, construct a standalone
+`Facet::Cache::SQLStore` with a connection and `dialect: :sqlite` or
+`:postgresql`. An object passed as `cache:` is shared unchanged across handler
+slots. To use the slot-bound connection, construct the standalone store inside
+`operations:` from `services.database` for each slot instead.
 
 The SQL store has the same key, value, TTL, read, delete, and validation rules
 as the in-memory store. Its encoded value limit defaults to 256 KiB and can be
