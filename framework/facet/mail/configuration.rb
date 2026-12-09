@@ -10,11 +10,11 @@ module Facet
   module Mail
     # Initializes the mailer when the application first sends a message.
     class ConfiguredMailer
-      def initialize(mode, environment, prefix, smtp_prefix)
+      def initialize(mode, environment, from, preview_dir)
         @mode = mode
         @environment = environment
-        @prefix = prefix
-        @smtp_prefix = smtp_prefix
+        @from = from
+        @preview_dir = preview_dir
         @mailer = nil
       end
 
@@ -26,33 +26,30 @@ module Facet
       private
 
       def sender
-        key = "#{@prefix}FROM"
-        from = @environment.fetch(key)
-        raise ArgumentError, "#{key} must be a bare ASCII email address" unless Message.valid_address?(from)
+        from = @environment.fetch('FACET_MAIL_FROM', @from)
+        raise ArgumentError, 'FACET_MAIL_FROM must be a bare ASCII email address' unless Message.valid_address?(from)
 
         from
       end
 
       def delivery
-        if @mode == 'preview'
-          key = "#{@prefix}PREVIEW_DIR"
-          directory = @environment.fetch(key)
-          raise ArgumentError, "#{key} must name a directory" if directory.empty?
+        if @mode == :preview
+          directory = @environment.fetch('FACET_MAIL_PREVIEW_DIR', @preview_dir || 'tmp/mail')
+          raise ArgumentError, 'FACET_MAIL_PREVIEW_DIR must name a directory' if directory.empty?
 
           FileDelivery.new(directory)
         else
           require 'facet/mail/smtp' unless RUBY_ENGINE == 'spinel'
-          SMTPDelivery.from_env(prefix: @smtp_prefix, env: @environment)
+          SMTPDelivery.from_env(env: @environment)
         end
       end
     end
 
-    def self.from_env(environment: Facet::Environment.new, prefix: 'FACET_MAIL_', smtp_prefix: 'SMTP_')
-      mode = environment["#{prefix}MODE"]
+    def self.configure(mode:, from: nil, preview_dir: nil, environment: Facet::Environment.new)
       case mode
-      when nil, 'off' then nil
-      when 'preview', 'smtp' then ConfiguredMailer.new(mode, environment, prefix, smtp_prefix)
-      else raise ArgumentError, "#{prefix}MODE must be off, preview, or smtp"
+      when :off then nil
+      when :preview, :smtp then ConfiguredMailer.new(mode, environment, from, preview_dir)
+      else raise ArgumentError, 'mail mode must be :off, :preview, or :smtp'
       end
     end
   end

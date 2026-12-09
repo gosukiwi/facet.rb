@@ -40,8 +40,7 @@ module PostsHTTPServer
     @port = TCPServer.open('127.0.0.1', 0) { |socket| socket.addr[1] }
     @origin = loopback || !@production_server ? "http://127.0.0.1:#{@port}" : 'https://authors.example'
     env = { 'FACET_ENV' => environment, 'FACET_WORKER' => nil, 'FACET_BIND' => '127.0.0.1', 'FACET_PORT' => @port.to_s,
-            'FACET_ORIGIN' => @origin, 'FACET_BASE_PATH' => base_path, 'FACET_DATABASE' => @database,
-            'FACET_MAIL_MODE' => nil }.merge(mail)
+            'FACET_ORIGIN' => @origin, 'FACET_BASE_PATH' => base_path, 'FACET_DATABASE' => @database }.merge(mail)
     args = @production_server ? [] : [@port.to_s]
     @server = IO.popen([env, [SERVER, SERVER], *args], err: %i[child out])
     startup = @production_server ? "Facet.rb at #{@origin} (4 workers)" : "Facet.rb at #{@origin}"

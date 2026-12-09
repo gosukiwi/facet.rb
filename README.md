@@ -245,8 +245,9 @@ when the import runs. Builds and tests read the recorded pins. Only `pin` and
 ## Mail
 
 Build plain-text and optional RBX HTML messages in application operations.
-Use `services.mailer` for local previews or SMTP delivery. Set
-`FACET_MAIL_MODE` to select the delivery mode. See the [mail guide](docs/mail.md).
+Use `services.mailer` for local previews or SMTP delivery. Declare
+`mail: { mode: :preview }` or `mail: { mode: :smtp }` in the application.
+See the [mail guide](docs/mail.md).
 
 ## Migrations
 

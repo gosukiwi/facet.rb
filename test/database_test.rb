@@ -40,9 +40,9 @@ class DatabaseTest < Minitest::Test
 
   def test_sqlite_opens_fresh_connections_and_applies_custom_synchronous_setting
     Dir.mktmpdir do |directory|
-      env = Facet::Environment.new({"FACET_DATABASE" => File.join(directory, "test.sqlite3"), "APP_SYNC" => "NORMAL"})
-      first = Facet::Database.from_env(environment: env, sqlite_synchronous_key: "APP_SYNC")
-      second = Facet::Database.from_env(environment: env, sqlite_synchronous_key: "APP_SYNC")
+      env = Facet::Environment.new({"FACET_DATABASE" => File.join(directory, "test.sqlite3"), "FACET_SQLITE_SYNCHRONOUS" => "NORMAL"})
+      first = Facet::Database.from_env(environment: env)
+      second = Facet::Database.from_env(environment: env)
       refute_same first, second
       assert_equal 1, first.get_first_value("PRAGMA synchronous") if SQLite3.libversion >= 3_051_003
       first.execute("CREATE TABLE records (id INTEGER)")

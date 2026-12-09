@@ -4,6 +4,8 @@ require_relative 'database'
 require_relative 'cache'
 require_relative 'cache/sql'
 require_relative 'mail/configuration'
+require_relative 'session/sql'
+require_relative 'rate_limit/sql'
 
 module Facet
   # Builds the app dependencies used by each native command and handler.
@@ -31,25 +33,29 @@ module Facet
       end
     end
 
-    attr_reader :jobs
+    attr_reader :jobs, :job_retention
 
+    # rubocop:disable Metrics/MethodLength, Metrics/ParameterLists
     def initialize(operations:, database: nil, jobs: nil, session: nil, reporting: nil, rate_limit_store: nil,
-                   sqlite_synchronous_key: 'FACET_SQLITE_SYNCHRONOUS', cache: nil, mailer: nil) # rubocop:disable Metrics/ParameterLists
+                   sqlite_synchronous: 'FULL', cache: nil, mail: nil, mailer: nil, job_retention: nil)
       @database = database
-      @sqlite_synchronous_key = sqlite_synchronous_key
+      @sqlite_synchronous = sqlite_synchronous
       @jobs = jobs
+      @job_retention = job_retention
       @session = session
       @rate_limit_store = rate_limit_store
       @reporting = reporting
       @operations = operations
       @cache = cache == :memory ? Facet::Cache::MemoryStore.new : cache
+      @mail = mail
       @mailer = mailer
     end
+    # rubocop:enable Metrics/MethodLength, Metrics/ParameterLists
 
     def database(build, args)
       return @database.call(build, args) if @database
 
-      Facet::Database.from_env(sqlite_synchronous_key: @sqlite_synchronous_key)
+      Facet::Database.from_env(sqlite_synchronous: @sqlite_synchronous)
     end
 
     def migration_database(build, args)
@@ -59,7 +65,7 @@ module Facet
         return @database.call(build, selected.nil? || args.empty? ? args : [selected] + args.drop(1))
       end
 
-      Facet::Database.from_env(sqlite_synchronous_key: @sqlite_synchronous_key, fallback_path: args.first)
+      Facet::Database.from_env(sqlite_synchronous: @sqlite_synchronous, fallback_path: args.first)
     end
 
     def jobs_configured?
@@ -73,8 +79,7 @@ module Facet
     def handler_slot(build, args)
       shared = services(build, args)
       operations = @operations.call(shared)
-      config = @session&.call(shared)
-      HandlerSlot.new(operations, config, @rate_limit_store&.call(shared))
+      HandlerSlot.new(operations, session_config(shared), rate_limit_store(shared))
     end
 
     def reporting
@@ -92,7 +97,28 @@ module Facet
     def services(build, args)
       connection = database(build, args)
       Services.new(database: connection, jobs: job_queue(connection), cache: cache_store(connection),
-                   mailer: @mailer ? @mailer.call : Facet::Mail.from_env)
+                   mailer: configured_mailer)
+    end
+
+    def configured_mailer
+      return @mailer.call if @mailer
+      return unless @mail
+
+      Facet::Mail.configure(mode: @mail.fetch(:mode), from: @mail[:from], preview_dir: @mail[:preview_dir])
+    end
+
+    def session_config(services)
+      return @session&.call(services) unless @session.is_a?(Integer)
+      raise 'SQL sessions require a database connection' unless services.database
+
+      Facet::SessionConfig.new(Facet::Session::SQLStore.new(services.database), @session)
+    end
+
+    def rate_limit_store(services)
+      return @rate_limit_store&.call(services) unless @rate_limit_store == :sql
+      raise 'SQL rate limits require a database connection' unless services.database
+
+      Facet::RateLimit::SQLStore.new(services.database)
     end
 
     def cache_store(connection)

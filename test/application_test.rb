@@ -35,16 +35,16 @@ class ApplicationTest < Minitest::Test
     ENV["FACET_DATABASE"] = previous
   end
 
-  def test_default_mailer_for_http_and_workers
-    keys = %w[FACET_MAIL_MODE FACET_MAIL_FROM FACET_MAIL_PREVIEW_DIR]
+  def test_app_mail_configuration_for_http_and_workers
+    keys = %w[FACET_MAIL_FROM FACET_MAIL_PREVIEW_DIR]
     previous = ENV.to_h.slice(*keys)
     keys.each { |key| ENV.delete(key) }
     app = Facet::Application.new(database: ->(*) {}, operations: ->(services) { services })
     assert_nil app.operations("build", []).mailer
 
     Dir.mktmpdir do |directory|
-      ENV.update("FACET_MAIL_MODE" => "preview", "FACET_MAIL_FROM" => "posts@example.org",
-                 "FACET_MAIL_PREVIEW_DIR" => directory)
+      app = Facet::Application.new(database: ->(*) {}, operations: ->(services) { services },
+        mail: {mode: :preview, from: "posts@example.org", preview_dir: directory})
       http = app.handler_slot("build", []).operations
       worker = app.operations("build", [])
       [http, worker].each do |services|
@@ -52,23 +52,41 @@ class ApplicationTest < Minitest::Test
       end
       assert_equal 2, Dir.glob("*.eml", base: directory).size
     end
-
-    ENV["FACET_MAIL_MODE"] = "off"
-    assert_nil app.handler_slot("build", []).operations.mailer
   ensure
     keys.each { |key| ENV[key] = previous[key] }
   end
 
-  def test_default_database_uses_configured_synchronous_key
+  def test_default_database_uses_app_synchronous_default_and_deployment_override
     previous_database = ENV["FACET_DATABASE"]
-    previous_sync = ENV["APP_SYNC"]
+    previous_sync = ENV["FACET_SQLITE_SYNCHRONOUS"]
     ENV["FACET_DATABASE"] = ":memory:"
-    ENV["APP_SYNC"] = "invalid"
-    app = Facet::Application.new(sqlite_synchronous_key: "APP_SYNC", operations: ->(services) { services })
+    ENV.delete("FACET_SQLITE_SYNCHRONOUS")
+    app = Facet::Application.new(sqlite_synchronous: "invalid", operations: ->(services) { services })
     assert_match(/synchronous/, assert_raises(ArgumentError) { app.operations("build", []) }.message)
+    ENV["FACET_SQLITE_SYNCHRONOUS"] = "NORMAL"
+    connection = app.migration_database("build", [])
+    assert_instance_of SQLite3::Database, connection
   ensure
+    connection&.close
     ENV["FACET_DATABASE"] = previous_database
-    ENV["APP_SYNC"] = previous_sync
+    ENV["FACET_SQLITE_SYNCHRONOUS"] = previous_sync
+  end
+
+  def test_sql_handler_services_use_the_slot_connection
+    connection = SQLite3::Database.new(":memory:")
+    app = Facet::Application.new(database: ->(*) { connection }, operations: ->(services) { services },
+      session: 60, rate_limit_store: :sql)
+    slot = app.handler_slot("build", [])
+    connection.execute_batch(File.read(File.expand_path("../framework/facet/session/schema/sqlite.sql", __dir__)))
+    connection.execute_batch(File.read(File.expand_path("../framework/facet/rate_limit/schema/sqlite.sql", __dir__)))
+    assert_equal 60, slot.session_config.lifetime_seconds
+    slot.session_config.store.replace(nil, "token", {"user" => 3}, Time.now.to_i + 60)
+    assert_equal({"user" => 3}, slot.session_config.store.load("token")["data"])
+    assert_nil slot.rate_limit_store.consume("test", "key", 1, 60)
+    assert_operator slot.rate_limit_store.consume("test", "key", 1, 60), :>, 0
+    assert_same connection, app.operations("build", []).database
+  ensure
+    connection&.close
   end
 
   def test_sql_cache_requires_supported_connection

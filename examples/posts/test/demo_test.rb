@@ -73,7 +73,7 @@ class DemoTest < Minitest::Test
 
   def prepare_production_settings(directory, sentinel)
     SQLite3::Database.new(sentinel) { |db| db.execute('CREATE TABLE existing_data (id INTEGER)') }
-    File.write(File.join(directory, 'posts.env'), "FACET_DATABASE=#{sentinel}\nFACET_MAIL_MODE=off\n")
+    File.write(File.join(directory, 'posts.env'), "FACET_DATABASE=#{sentinel}\n")
   end
 
   def assert_demo_posts(operations, author_id)

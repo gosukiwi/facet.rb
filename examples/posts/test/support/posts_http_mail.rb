@@ -1,7 +1,11 @@
 # frozen_string_literal: false
 
+require_relative 'posts_smtp_relay'
+
 # Runs mail workers and a test SMTP relay for HTTP integration tests.
 module PostsHTTPMail
+  include PostsSMTPRelay
+
   private
 
   def query(database, sql)

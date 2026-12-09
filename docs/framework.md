@@ -141,15 +141,15 @@ same services object as the slot's operations.
 `cache: :memory` shares a process-local store across handler slots;
 `cache: :sql` builds a store on the slot or worker connection, inferring SQLite
 or PostgreSQL. An omitted cache is nil; a custom store can be supplied directly.
-`services.mailer` uses the [mail environment settings](mail.md#configure-from-the-environment)
-by default. A custom `mailer:` callable takes no arguments and may return nil.
+`mail:` selects the [mail delivery mode](mail.md#configure-delivery) for
+`services.mailer`. A custom `mailer:` callable takes no arguments and may return nil.
 Admin commands open only the database. Workers use a separate
 connection to claim and renew jobs. Job registries require a connection and
 `require "facet/jobs"`.
 
 The optional `database:` factory receives `(build, args)` and can replace the
-default connection setup. The optional `session:` and `reporting:` callables
-configure those features.
+default connection setup. Configure `session:`, `rate_limit_store:`, and
+`reporting:` where the app uses those features.
 
 ## Environment values
 
@@ -207,7 +207,8 @@ By default, applications call `Facet::Database.from_env` for each connection.
 `FACET_DATABASE` selects a SQLite path (including `:memory:`) or PostgreSQL URL.
 An unset value returns nil, an empty value raises an error, and unsupported URL
 schemes are rejected. SQLite reads `FACET_SQLITE_SYNCHRONOUS`, defaulting to
-`FULL`. Set `sqlite_synchronous_key:` on the application to select another key.
+`FULL`. Set `sqlite_synchronous:` on the application to change that default.
+`FACET_SQLITE_SYNCHRONOUS` overrides the app default in both startup and native migrations.
 
 An app can supply a `database:` factory that opens its preferred connection.
 Jobs and SQLite migrations report a missing connection if none is configured.
@@ -511,16 +512,15 @@ over HTTP.
 
 ## Rate limits
 
-Run `facet schema install rate-limits`, then build and migrate the app. Require
-`facet/rate_limit/sql` and configure `rate_limit_store:` on the application.
-Facet calls the factory once per HTTP handler slot with the same services object
-used for that slot's operations. Background workers build operations without
-building a rate limit store.
+Run `facet schema install rate-limits`, then build and migrate the app. Set
+`rate_limit_store: :sql` to use the handler slot's database connection. A
+custom callable receives the same services object used for the slot's
+operations. Background workers build operations without a rate limit store.
 
 ```ruby
 Application = Facet::Application.new(
   operations: ->(services) { AppOperations.new(services.database) },
-  rate_limit_store: ->(services) { Facet::RateLimit::SQLStore.new(services.database) }
+  rate_limit_store: :sql
 )
 
 # In a route module with SETTINGS = { middleware: { throttle: :post } }
@@ -541,17 +541,16 @@ for a denied request. A denial returns plain HTTP 429 with `Retry-After` and
 
 ## Sessions
 
-Run `facet schema install sessions`, then build and migrate the app. Require
-`facet/session/sql`. An application opts into sessions with a `session:` callable returning a
-`Facet::SessionConfig` with a durable store and a positive integer lifetime in
-seconds. Facet calls it once for each handler slot, passing the same services
-object used to build that slot’s operations. Workers build only operations.
+Run `facet schema install sessions`, then build and migrate the app. Set
+`session:` to a positive integer lifetime in seconds to use the handler
+slot's database connection. A custom callable can return a
+`Facet::SessionConfig` with another durable store. It receives the slot’s
+services object. Workers build only operations.
 
 ```ruby
 Application = Facet::Application.new(
-  database: ->(_build, _args) { AppDatabase.open },
   operations: ->(services) { AppOperations.new(services.database) },
-  session: ->(services) { Facet::SessionConfig.new(Facet::Session::SQLStore.new(services.database), 14 * 24 * 60 * 60) }
+  session: 14 * 24 * 60 * 60
 )
 ```
 

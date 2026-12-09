@@ -131,7 +131,7 @@ or reaches terminal failure.
 
 `prune` deletes old completed rows in batches and returns a JSON count.
 It keeps successes for 24 hours and terminal failures for seven days by
-default. To change retention, set `FACET_JOBS_SUCCESS_RETENTION_SECONDS`
-and `FACET_JOBS_FAILURE_RETENTION_SECONDS` when running the command. Run
+default. Set `job_retention: { succeeded: 86_400, failed: 604_800 }` on the
+application to change either retention period in seconds. Run
 `./build/server jobs prune` hourly from an external scheduler with the app's
 database configuration.

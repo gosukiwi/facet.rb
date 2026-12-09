@@ -349,8 +349,7 @@ class PostsHTTPCommandTest < PostsHTTPTest
   def test_migrations_and_job_inspection_do_not_boot_mail
     skip 'Build the posts app first' unless File.executable?(SERVER)
     with_database do |database|
-      env = { 'FACET_ENV' => 'test', 'FACET_DATABASE' => database,
-              'FACET_MAIL_MODE' => 'preview', 'FACET_MAIL_FROM' => nil,
+      env = { 'FACET_ENV' => 'development', 'FACET_DATABASE' => database, 'FACET_MAIL_FROM' => nil,
               'FACET_MAIL_PREVIEW_DIR' => nil }
       migrate = ENV['FACET_TEST_PG_URL'] ? 'facet' : SERVER
       assert_command_succeeds(env, migrate, 'migrate')
@@ -385,7 +384,7 @@ class PostsHTTPWelcomeTest < PostsHTTPTest
     with_database do |database|
       @database = database
       migrate_database
-      TCPServer.open('127.0.0.1', 0) { |relay| assert_smtp_retry(relay) }
+      with_smtp_relay { |relay, port, ca_file| assert_smtp_retry(relay, port, ca_file) }
     ensure
       stop_server(verify: false)
     end
@@ -396,7 +395,7 @@ class PostsHTTPWelcomeTest < PostsHTTPTest
   def assert_disabled_mail_queues_nothing
     @database = @configured_database
     migrate_database
-    start_server
+    start_server(environment: 'test')
     assert_equal '303', authenticate('/signup', 'configured@example.org', 'correct horse').code
     stop_server
     assert_empty query(@configured_database, 'SELECT id FROM facet_jobs')
@@ -422,8 +421,7 @@ class PostsHTTPWelcomeTest < PostsHTTPTest
   end
 
   def queue_selected_welcome
-    start_server(mail: { 'FACET_MAIL_MODE' => 'preview', 'FACET_MAIL_FROM' => nil,
-                         'FACET_MAIL_PREVIEW_DIR' => nil })
+    start_server(environment: 'development', mail: { 'FACET_MAIL_FROM' => nil, 'FACET_MAIL_PREVIEW_DIR' => nil })
     assert_includes authenticate('/signup', 'invalid..address@example.org', 'correct horse').body, 'valid email'
     assert_equal '303', authenticate('/signup', 'selected@example.org', 'correct horse').code
     assert_includes authenticate('/signup', 'SELECTED@example.org', 'correct horse').body, 'already'
@@ -437,8 +435,8 @@ class PostsHTTPWelcomeTest < PostsHTTPTest
   end
 
   def deliver_welcome_preview(previews)
-    mail = { 'FACET_MAIL_MODE' => 'preview', 'FACET_MAIL_FROM' => MAIL_FROM,
-             'FACET_MAIL_PREVIEW_DIR' => previews, 'FACET_ENV' => 'production', 'FACET_DATABASE' => @database }
+    mail = { 'FACET_MAIL_FROM' => MAIL_FROM, 'FACET_MAIL_PREVIEW_DIR' => previews,
+             'FACET_ENV' => 'development', 'FACET_DATABASE' => @database }
     with_welcome_worker(mail, @configured_database) { wait_for_welcome_delivery(1) }
   end
 
@@ -452,23 +450,21 @@ class PostsHTTPWelcomeTest < PostsHTTPTest
     assert_equal message_id, message[/^Message-ID: (.+)\r$/, 1]
   end
 
-  def assert_smtp_retry(relay)
+  def assert_smtp_retry(relay, port, ca_file)
     recipient = 'retry@example.org'
-    mail = smtp_settings(relay)
-    start_server(mail: mail, environment: 'test')
+    mail = smtp_settings(port, ca_file)
+    start_server(mail: mail)
     assert_equal '303', authenticate('/signup', recipient, 'correct horse').code
     stop_server
     message_id = queued_welcome.fetch('message_id')
-    with_welcome_worker(mail.merge('FACET_ENV' => 'test', 'FACET_DATABASE' => @database)) do
+    with_welcome_worker(mail.merge('FACET_ENV' => 'production', 'FACET_DATABASE' => @database)) do
       assert_retried_delivery(relay, recipient, message_id)
     end
   end
 
-  def smtp_settings(relay)
-    { 'FACET_MAIL_MODE' => 'smtp', 'FACET_MAIL_FROM' => MAIL_FROM,
-      'SMTP_HOST' => '127.0.0.1', 'SMTP_PORT' => relay.addr[1].to_s,
-      'SMTP_MODE' => 'plain', 'SMTP_USERNAME' => nil,
-      'SMTP_PASSWORD' => nil, 'SMTP_CA_FILE' => nil }
+  def smtp_settings(port, ca_file)
+    { 'FACET_MAIL_FROM' => MAIL_FROM, 'SMTP_HOST' => '127.0.0.1', 'SMTP_PORT' => port.to_s,
+      'SMTP_MODE' => 'implicit_tls', 'SMTP_USERNAME' => nil, 'SMTP_PASSWORD' => nil, 'SMTP_CA_FILE' => ca_file }
   end
 
   def assert_retried_delivery(relay, recipient, message_id)

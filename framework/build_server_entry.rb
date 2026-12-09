@@ -47,7 +47,7 @@ class BuildServerEntry
         database = ->(args) { Application.database(%<operations_build>s, args) }
         handlers = -> { Application.jobs }
         operations = ->(args) { Application.operations(%<operations_build>s, args) }
-        Facet::Jobs.run_command(ARGV, database, handlers, operations, reporting)
+        Facet::Jobs.run_command(ARGV, database, handlers, operations, reporting, retention: Application.job_retention)
         exit
       end
       abort 'Job commands require an application jobs registry and require "facet/jobs" in the application.'

@@ -20,13 +20,14 @@ class AccountOperations
     email.strip.downcase
   end
 
-  def initialize(repository, services)
+  def initialize(repository:, jobs:, mailer:)
     @repository = repository
-    @services = services
+    @jobs = jobs
+    @mailer = mailer
   end
 
   def signup(email, password)
-    send_welcome = @services.jobs && @services.mailer
+    send_welcome = @jobs && @mailer
     email = self.class.normalize_email(email)
     error = signup_error(email, password, send_welcome)
     return AuthenticationResult.new('', error) if error
@@ -40,14 +41,13 @@ class AccountOperations
   end
 
   def send_welcome_mail(author_id, message_id)
-    raise 'Welcome mail delivery is disabled' unless @services.mailer
+    raise 'Welcome mail delivery is disabled' unless @mailer
 
     email = @repository.email_for(author_id)
     raise KeyError, 'No author for welcome mail' unless email
 
-    @services.mailer.deliver(to: email, subject: 'Welcome to Posts',
-                             text: 'Welcome to Posts! Your author account is ready.',
-                             html: WelcomeMail.render.markup, message_id: message_id)
+    @mailer.deliver(to: email, subject: 'Welcome to Posts', text: 'Welcome to Posts! Your author account is ready.',
+                    html: WelcomeMail.render.markup, message_id: message_id)
   end
 
   def login(email, password)
@@ -76,10 +76,10 @@ class AccountOperations
     return @repository.register(email, salt, hash) unless send_welcome
 
     @repository.register(email, salt, hash) do |author_id|
-      @services.jobs.enqueue('authors.welcome', {
-                               'author_id' => author_id,
-                               'message_id' => "<#{SecureRandom.hex(16)}@posts.facet.invalid>"
-                             })
+      @jobs.enqueue('authors.welcome', {
+                      'author_id' => author_id,
+                      'message_id' => "<#{SecureRandom.hex(16)}@posts.facet.invalid>"
+                    })
     end
   end
 
