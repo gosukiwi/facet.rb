@@ -234,8 +234,17 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 
   position: absolute; top: 8px; right: 8px;
   padding: 4px 9px; border-radius: 6px; font-size: 0.74rem;
   border: 1px solid #3f3f46; background: #18181b; color: #a1a1aa; cursor: pointer;
+  opacity: 0; transition: opacity 0.15s ease;
+}
+.doc-article pre:hover .copy-btn,
+.doc-article pre:focus-within .copy-btn,
+.copy-btn.copied {
+  opacity: 1;
 }
 .copy-btn:hover { color: #fff; border-color: #71717a; }
+@media (hover: none) {
+  .copy-btn { opacity: 0.85; }
+}
 
 .doc-article table {
   width: 100%; border-collapse: collapse; margin: 0 0 22px; font-size: 0.9rem;
