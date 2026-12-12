@@ -84,9 +84,8 @@ module Facet
     end
 
     def copy_template(from, target, name, version)
-      values = { 'APP_NAME' => name, 'FACET_VERSION' => version, 'SPINEL_RELEASE' => BuildToolchain::SPINEL_RELEASE,
-                 'SPINEL_SOURCE_SHA256' => BuildToolchain::SPINEL_SOURCE_SHA256 }
-      contents = File.binread(from).gsub(/\{\{(APP_NAME|FACET_VERSION|SPINEL_RELEASE|SPINEL_SOURCE_SHA256)\}\}/) do
+      values = { 'APP_NAME' => name, 'FACET_VERSION' => version, 'SPINEL_RELEASE' => BuildToolchain::SPINEL_RELEASE }
+      contents = File.binread(from).gsub(/\{\{(APP_NAME|FACET_VERSION|SPINEL_RELEASE)\}\}/) do
         values.fetch(Regexp.last_match(1))
       end
       File.binwrite(target, contents)

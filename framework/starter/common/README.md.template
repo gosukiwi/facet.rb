@@ -62,14 +62,15 @@ FACET_ENV=production FACET_BIND=0.0.0.0 FACET_ORIGIN=http://127.0.0.1:3000 ./bui
 
 Set `FACET_ORIGIN` to the actual public origin in production. See the
 [database guide](DATABASE.md) for container commands. The Dockerfile builds an
-amd64 Linux image and defaults to the Facet {{FACET_VERSION}} release archive.
+arm64 Linux image using `ghcr.io/gosukiwi/facet-builder:{{SPINEL_RELEASE}}` and
+defaults to the Facet {{FACET_VERSION}} release archive.
 That URL works once that release is published. For a local archive, put
-`facet-{{FACET_VERSION}}-x86_64-linux.tar.gz` and its `.sha256` file (containing
+`facet-{{FACET_VERSION}}-aarch64-linux.tar.gz` and its `.sha256` file (containing
 only the 64-character SHA-256) in `.facet-dist/`, then build with:
 
 ```sh
-podman build --platform linux/amd64 -t {{APP_NAME}} \
-  --build-arg FACET_ARCHIVE_URL=file:///source/.facet-dist/facet-{{FACET_VERSION}}-x86_64-linux.tar.gz .
+podman build --platform linux/arm64 -t {{APP_NAME}} \
+  --build-arg FACET_ARCHIVE_URL=file:///source/.facet-dist/facet-{{FACET_VERSION}}-aarch64-linux.tar.gz .
 ```
 
 The default release URL also expects the checksum beside the archive. The local

@@ -192,16 +192,13 @@ class StarterCLITest < Minitest::Test
       pin = File.join(runtime, 'build', 'toolchain.rb')
       source = File.read(pin).sub(/SPINEL_RELEASE = '[^']+'/,
                                   "SPINEL_RELEASE = '2099.01.01'")
-      source = source.sub(/SPINEL_SOURCE_SHA256 = '[^']+'/,
-                          "SPINEL_SOURCE_SHA256 = '#{'a' * 64}'")
       File.write(pin, source)
       output, status = Open3.capture2e(RbConfig.ruby, File.join(runtime, 'cli.rb'), 'new', 'pinned',
                                        stdin_data: "\n", chdir: parent)
       assert status.success?, output
       docker = File.read(File.join(parent, 'pinned', 'Dockerfile'))
       readme = File.read(File.join(parent, 'pinned', 'README.md'))
-      assert_includes docker, '/2099.01.01/spinel-2099.01.01.tar.xz'
-      assert_includes docker, 'a' * 64
+      assert_includes docker, 'ghcr.io/gosukiwi/facet-builder:2099.01.01'
       assert_includes readme, 'Spinel 2099.01.01'
     end
   end
