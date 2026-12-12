@@ -5,6 +5,7 @@ class RBX
   class ClientView
     include SourceEdits
     include ClientEntry
+    include ClientJsHandlers
     include ClientRequestHandlers
 
     Events = Data.define(:handlers, :request_start, :types)
@@ -52,6 +53,7 @@ class RBX
     def render_handlers(methods)
       handlers = @events.handlers + request_handlers(methods)
       validate_handlers(methods, handlers)
+      validate_js_handlers(methods)
       handlers
     end
 

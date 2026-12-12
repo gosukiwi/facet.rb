@@ -14,6 +14,7 @@ require_relative 'rbx/html_markup'
 require_relative 'rbx/html_attributes'
 require_relative 'rbx/expression'
 require_relative 'rbx/client_entry'
+require_relative 'rbx/client_js_handlers'
 require_relative 'rbx/client_request_handlers'
 require_relative 'rbx/client_view'
 
