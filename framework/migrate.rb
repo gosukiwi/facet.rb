@@ -12,21 +12,24 @@ module Facet
     def self.run(app, args)
       command, steps = parse_command(args)
       Environment.load_file
-      if Environment.postgres?
-        require_relative 'postgres_migrate'
-        migrations = files(app)
-        raise "No SQL migrations in #{File.join(app, 'migrations')}" if migrations.empty? && command == :up
-
-        # This CLI process uses the database URL instead of libpq service files.
-        Environment.delete('PGSERVICE')
-        return PostgresMigrate.run(Environment.database, migrations, command: command, steps: steps)
-      end
+      return run_postgres(app, command, steps) if Environment.postgres?
 
       executable = File.join(app, 'build', 'server')
       raise 'Run facet build before facet migrate' unless File.executable?(executable)
 
       exec({ 'FACET_ENV_FILE' => nil }, executable, 'migrate', *args)
     end
+
+    def self.run_postgres(app, command, steps)
+      require_relative 'postgres_migrate'
+      migrations = files(app)
+      raise "No SQL migrations in #{File.join(app, 'migrations')}" if migrations.empty? && command == :up
+
+      # This CLI process uses the database URL instead of libpq service files.
+      Environment.delete('PGSERVICE')
+      PostgresMigrate.run(Environment.database, migrations, command: command, steps: steps)
+    end
+    private_class_method :run_postgres
 
     def self.parse_command(args)
       MigrationRunner.parse_command(args)
@@ -36,36 +39,51 @@ module Facet
       directory = File.join(app, 'migrations')
       return [] unless Dir.exist?(directory)
 
+      ups, downs = collect_migration_files(directory)
+      attach_down_migrations(ups, downs)
+      ups.values.sort_by { |entry| entry[:version] }
+    end
+
+    def self.collect_migration_files(directory)
       ups = {}
       downs = {}
-
       Dir.glob('*.sql', base: directory).sort.each do |filename|
-        match = FILENAME_PATTERN.match(filename)
-        raise "Invalid migration filename #{filename}; expected NUMBER_name.up.sql or NUMBER_name.down.sql" unless match
-
-        version = match[1].to_i
-        name = "#{match[1]}_#{match[2]}"
-        path = File.join(directory, filename)
-
-        if match[3] == 'up'
-          raise "Duplicate migration version #{version}" if ups.key?(version)
-
-          ups[version] = { version: version, name: name, up_path: path, down_path: nil }
-        else
-          raise "Duplicate down migration version #{version}" if downs.key?(version)
-
-          downs[version] = { filename: filename, name: name, path: path }
-        end
+        register_migration_file(directory, filename, ups, downs)
       end
+      [ups, downs]
+    end
+    private_class_method :collect_migration_files
 
+    def self.register_migration_file(directory, filename, ups, downs)
+      version, name, direction, path = parse_filename(directory, filename)
+      if direction == 'up'
+        raise "Duplicate migration version #{version}" if ups.key?(version)
+
+        ups[version] = { version: version, name: name, up_path: path, down_path: nil }
+      else
+        raise "Duplicate down migration version #{version}" if downs.key?(version)
+
+        downs[version] = { filename: filename, name: name, path: path }
+      end
+    end
+    private_class_method :register_migration_file
+
+    def self.parse_filename(directory, filename)
+      match = FILENAME_PATTERN.match(filename)
+      raise "Invalid migration filename #{filename}; expected NUMBER_name.up.sql or NUMBER_name.down.sql" unless match
+
+      [match[1].to_i, "#{match[1]}_#{match[2]}", match[3], File.join(directory, filename)]
+    end
+    private_class_method :parse_filename
+
+    def self.attach_down_migrations(ups, downs)
       downs.each do |version, down|
         up = ups[version]
         raise "Orphan down migration #{down[:filename]}; missing matching .up.sql" unless up && up[:name] == down[:name]
 
         up[:down_path] = down[:path]
       end
-
-      ups.values.sort_by { |entry| entry[:version] }
     end
+    private_class_method :attach_down_migrations
   end
 end
