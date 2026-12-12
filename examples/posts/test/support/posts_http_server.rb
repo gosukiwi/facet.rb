@@ -30,8 +30,7 @@ module PostsHTTPServer
   end
 
   def migrate_database
-    command = ENV['FACET_TEST_PG_URL'] ? 'facet' : SERVER
-    output, status = Open3.capture2e({ 'FACET_DATABASE' => @database }, command, 'migrate', chdir: APP)
+    output, status = Open3.capture2e({ 'FACET_DATABASE' => @database }, SERVER, 'migrate', chdir: APP)
     assert status.success?, output
   end
 

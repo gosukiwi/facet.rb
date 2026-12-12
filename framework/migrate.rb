@@ -4,23 +4,18 @@ require_relative 'facet/environment'
 require_relative 'facet/migration_runner'
 
 module Facet
-  # Selects an app database and applies its pending schema migrations.
+  # Discovers migrations/ files and delegates app migrations to build/server migrate.
   module Migrate
     FILENAME_PATTERN = /\A(\d+)_([\w-]+)\.(up|down)\.sql\z/
-    STEP_PATTERN = MigrationRunner::STEP_PATTERN
 
     def self.run(app, args, env: Environment.new)
-      parse_command(args)
+      MigrationRunner.parse_command(args)
       Environment.load_file(env)
 
       executable = File.join(app, 'build', 'server')
       raise 'Run facet build before facet migrate' unless File.executable?(executable)
 
       exec(env.to_h.merge('FACET_ENV_FILE' => nil), executable, 'migrate', *args)
-    end
-
-    def self.parse_command(args)
-      MigrationRunner.parse_command(args)
     end
 
     def self.files(app)

@@ -2,10 +2,10 @@ require "minitest/autorun"
 require "stringio"
 
 require_relative "../framework/facet/postgres"
-require_relative "../framework/facet/postgres_migrations"
+require_relative "../framework/facet/migrations"
 
 class PostgresMigrationsUnitTest < Minitest::Test
-  class FakePostgresDB
+  class FakePostgresDB < Facet::Postgres
     attr_reader :applied_versions, :executed_sql, :closed, :transaction_count
     attr_accessor :error_on_do
 
@@ -149,7 +149,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
     ]
     fake_db = FakePostgresDB.new(applied_versions: ["1"])
 
-    Facet::PostgresMigrations.run_command(fake_db, ["up"], migrations)
+    Facet::Migrations.run_command(fake_db, ["up"], migrations)
 
     assert fake_db.closed
     assert_equal %w[1 2 10], fake_db.applied_versions
@@ -172,7 +172,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
     ]
 
     fake_db = FakePostgresDB.new(applied_versions: %w[1 2 10])
-    Facet::PostgresMigrations.run_command(fake_db, ["down"], migrations)
+    Facet::Migrations.run_command(fake_db, ["down"], migrations)
     assert fake_db.closed
     assert_equal %w[1 2], fake_db.applied_versions
     assert_includes fake_db.executed_sql, "SELECT pg_advisory_xact_lock(92165821)"
@@ -181,7 +181,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
     assert_includes do_statements[0], "DROP TABLE tags;"
 
     fake_db2 = FakePostgresDB.new(applied_versions: %w[1 2])
-    Facet::PostgresMigrations.run_command(fake_db2, ["down", "10"], migrations)
+    Facet::Migrations.run_command(fake_db2, ["down", "10"], migrations)
     assert_equal [], fake_db2.applied_versions
     do_statements2 = fake_db2.executed_sql.select { |entry| entry.is_a?(String) && entry.start_with?("DO ") }
     assert_equal 2, do_statements2.length
@@ -189,7 +189,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
     assert_includes do_statements2[1], "DROP TABLE posts;"
 
     fake_db3 = FakePostgresDB.new(applied_versions: [])
-    Facet::PostgresMigrations.run_command(fake_db3, ["down"], migrations)
+    Facet::Migrations.run_command(fake_db3, ["down"], migrations)
     assert fake_db3.closed
     assert_equal [], fake_db3.applied_versions
     assert_empty fake_db3.executed_sql.select { |entry| entry.is_a?(String) && entry.start_with?("DO ") }
@@ -203,7 +203,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
     ]
 
     fake_db = FakePostgresDB.new(applied_versions: %w[1 2])
-    Facet::PostgresMigrations.run_command(fake_db, ["redo"], migrations)
+    Facet::Migrations.run_command(fake_db, ["redo"], migrations)
     assert_equal %w[1 2], fake_db.applied_versions
     do_statements = fake_db.executed_sql.select { |entry| entry.is_a?(String) && entry.start_with?("DO ") }
     assert_equal 2, do_statements.length
@@ -211,7 +211,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
     assert_includes do_statements[1], "up2;"
 
     fake_db2 = FakePostgresDB.new(applied_versions: %w[1 2])
-    Facet::PostgresMigrations.run_command(fake_db2, ["redo", "2"], migrations)
+    Facet::Migrations.run_command(fake_db2, ["redo", "2"], migrations)
     assert_equal %w[1 2], fake_db2.applied_versions
     do_statements2 = fake_db2.executed_sql.select { |entry| entry.is_a?(String) && entry.start_with?("DO ") }
     assert_equal 4, do_statements2.length
@@ -230,7 +230,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
     fake_db = FakePostgresDB.new(applied_versions: %w[1 99])
     out = StringIO.new
 
-    Facet::PostgresMigrations.run_command(fake_db, ["status"], migrations, out: out)
+    Facet::Migrations.run_command(fake_db, ["status"], migrations, out: out)
 
     assert fake_db.closed
     expected = <<~TEXT
@@ -251,7 +251,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
     %w[down redo].each do |cmd|
       fake_db = FakePostgresDB.new(applied_versions: %w[1 2])
       error = assert_raises(RuntimeError) do
-        Facet::PostgresMigrations.run_command(fake_db, [cmd, "2"], migrations)
+        Facet::Migrations.run_command(fake_db, [cmd, "2"], migrations)
       end
       assert_equal "002_irreversible: has no down migration", error.message
       assert fake_db.closed
@@ -261,7 +261,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
 
       fake_db_missing = FakePostgresDB.new(applied_versions: %w[1 99])
       error_missing = assert_raises(RuntimeError) do
-        Facet::PostgresMigrations.run_command(fake_db_missing, [cmd, "2"], migrations)
+        Facet::Migrations.run_command(fake_db_missing, [cmd, "2"], migrations)
       end
       assert_equal "Applied migration version 99 is missing from migrations", error_missing.message
       assert fake_db_missing.closed
@@ -287,7 +287,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
     fake_db_up = FakePostgresDB.new(applied_versions: [])
     fake_db_up.error_on_do = pg_error
     err_up = assert_raises(RuntimeError) do
-      Facet::PostgresMigrations.run_command(fake_db_up, ["up"], migrations)
+      Facet::Migrations.run_command(fake_db_up, ["up"], migrations)
     end
     assert_equal "001_create_posts: PostgreSQL migration failed (42601)", err_up.message
     assert fake_db_up.closed
@@ -295,7 +295,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
     fake_db_down = FakePostgresDB.new(applied_versions: %w[1])
     fake_db_down.error_on_do = pg_error
     err_down = assert_raises(RuntimeError) do
-      Facet::PostgresMigrations.run_command(fake_db_down, ["down"], migrations)
+      Facet::Migrations.run_command(fake_db_down, ["down"], migrations)
     end
     assert_equal "001_create_posts: PostgreSQL migration failed (42601)", err_down.message
     assert fake_db_down.closed
@@ -317,7 +317,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
     fake_db.error_on_do = ->(sql) { pg_error if sql.include?("up1;") }
 
     err = assert_raises(RuntimeError) do
-      Facet::PostgresMigrations.run_command(fake_db, ["redo"], migrations)
+      Facet::Migrations.run_command(fake_db, ["redo"], migrations)
     end
     assert_equal "001_events: PostgreSQL migration failed (42000)", err.message
     assert_equal 1, fake_db.transaction_count
@@ -341,7 +341,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
     fake_db.error_on_do = pg_error
 
     assert_raises(RuntimeError) do
-      Facet::PostgresMigrations.run_command(fake_db, ["up"], migrations)
+      Facet::Migrations.run_command(fake_db, ["up"], migrations)
     end
 
     assert_equal "SELECT pg_advisory_lock(92165821)", fake_db.executed_sql.first
@@ -349,32 +349,36 @@ class PostgresMigrationsUnitTest < Minitest::Test
     assert fake_db.closed
   end
 
-  def test_do_block_escapes_single_quotes_in_migration_sql
+  def test_do_block_dollar_quotes_single_quotes_and_backslashes_and_avoids_tag_collisions
     migrations = [
-      ["1", "001_seed", "INSERT INTO posts (title) VALUES ('it''s ok');", nil]
+      ["1", "001_seed", "INSERT INTO posts (title) VALUES ('it''s \\ok\\n');", nil],
+      ["2", "002_collision", "SELECT '$facet_migration$';", nil]
     ]
     fake_db = FakePostgresDB.new(applied_versions: [])
 
-    Facet::PostgresMigrations.run_command(fake_db, [], migrations)
+    Facet::Migrations.run_command(fake_db, [], migrations)
 
-    do_statement = fake_db.executed_sql.find { |entry| entry.is_a?(String) && entry.start_with?("DO ") }
-    assert_equal "DO 'BEGIN\nINSERT INTO posts (title) VALUES (''it''''s ok'');\nEND'", do_statement
+    do_statements = fake_db.executed_sql.select { |entry| entry.is_a?(String) && entry.start_with?("DO ") }
+    assert_equal [
+      "DO $facet_migration$BEGIN\nINSERT INTO posts (title) VALUES ('it''s \\ok\\n');\nEND$facet_migration$",
+      "DO $facet_migration_1$BEGIN\nSELECT '$facet_migration$';\nEND$facet_migration_1$"
+    ], do_statements
   end
 
   def test_run_command_resolves_callable_db_and_rejects_nil_db
     fake_db = FakePostgresDB.new
-    Facet::PostgresMigrations.run_command(-> { fake_db }, [], [])
+    Facet::Migrations.run_command(-> { fake_db }, [], [])
     assert fake_db.closed
 
     err = assert_raises(RuntimeError) do
-      Facet::PostgresMigrations.run_command(nil, [], [])
+      Facet::Migrations.run_command(nil, [], [])
     end
-    assert_equal "PostgreSQL migrations require a database connection", err.message
+    assert_equal "SQL migrations require a database connection", err.message
   end
 
   def test_parse_command_delegates_to_migration_runner
-    assert_equal [:down, 3], Facet::PostgresMigrations.parse_command(%w[down 3])
-    assert_raises(RuntimeError) { Facet::PostgresMigrations.parse_command(["bogus"]) }
+    assert_equal [:down, 3], Facet::Migrations.parse_command(%w[down 3])
+    assert_raises(RuntimeError) { Facet::Migrations.parse_command(["bogus"]) }
   end
 
   def test_runs_against_facet_postgres_instance
@@ -384,35 +388,35 @@ class PostgresMigrationsUnitTest < Minitest::Test
     ]
 
     pg_conn = FakePGConnection.new(applied_versions: [])
-    Facet::PostgresMigrations.run_command(Facet::Postgres.new(pg_conn), ["up"], migrations)
+    Facet::Migrations.run_command(Facet::Postgres.new(pg_conn), ["up"], migrations)
     assert pg_conn.closed
     assert_equal %w[1 2], pg_conn.applied_versions
     assert_equal "SELECT pg_advisory_lock(92165821)", pg_conn.executed_sql.first
     assert_equal "SELECT pg_advisory_unlock(92165821)", pg_conn.executed_sql.last
-    assert_includes pg_conn.executed_sql, "DO 'BEGIN\nCREATE TABLE posts (id INT);\nEND'"
-    assert_includes pg_conn.executed_sql, "DO 'BEGIN\nCREATE TABLE tags (id INT);\nEND'"
+    assert_includes pg_conn.executed_sql, "DO $facet_migration$BEGIN\nCREATE TABLE posts (id INT);\nEND$facet_migration$"
+    assert_includes pg_conn.executed_sql, "DO $facet_migration$BEGIN\nCREATE TABLE tags (id INT);\nEND$facet_migration$"
 
     status_conn = FakePGConnection.new(applied_versions: %w[1])
     out = StringIO.new
-    Facet::PostgresMigrations.run_command(Facet::Postgres.new(status_conn), ["status"], migrations, out: out)
+    Facet::Migrations.run_command(Facet::Postgres.new(status_conn), ["status"], migrations, out: out)
     assert status_conn.closed
     assert_equal "1\t001_create_posts\tapplied\n2\t002_create_tags\tpending\n", out.string
 
     redo_conn = FakePGConnection.new(applied_versions: %w[1 2])
-    Facet::PostgresMigrations.run_command(Facet::Postgres.new(redo_conn), ["redo"], migrations)
+    Facet::Migrations.run_command(Facet::Postgres.new(redo_conn), ["redo"], migrations)
     assert redo_conn.closed
     assert_equal %w[1 2], redo_conn.applied_versions
     redo_dos = redo_conn.executed_sql.select { |entry| entry.is_a?(String) && entry.start_with?("DO ") }
     assert_equal [
-      "DO 'BEGIN\nDROP TABLE tags;\nEND'",
-      "DO 'BEGIN\nCREATE TABLE tags (id INT);\nEND'"
+      "DO $facet_migration$BEGIN\nDROP TABLE tags;\nEND$facet_migration$",
+      "DO $facet_migration$BEGIN\nCREATE TABLE tags (id INT);\nEND$facet_migration$"
     ], redo_dos
 
     down_conn = FakePGConnection.new(applied_versions: %w[1 2])
-    Facet::PostgresMigrations.run_command(Facet::Postgres.new(down_conn), ["down"], migrations)
+    Facet::Migrations.run_command(Facet::Postgres.new(down_conn), ["down"], migrations)
     assert down_conn.closed
     assert_equal %w[1], down_conn.applied_versions
-    assert_includes down_conn.executed_sql, "DO 'BEGIN\nDROP TABLE tags;\nEND'"
+    assert_includes down_conn.executed_sql, "DO $facet_migration$BEGIN\nDROP TABLE tags;\nEND$facet_migration$"
   end
 
   def test_facet_postgres_wraps_pg_error_and_rolls_back_transaction
@@ -431,7 +435,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
     pg_conn.error_on_do = ->(sql) { pg_error if sql.include?("CREATE TABLE posts") }
 
     err = assert_raises(RuntimeError) do
-      Facet::PostgresMigrations.run_command(Facet::Postgres.new(pg_conn), ["redo"], migrations)
+      Facet::Migrations.run_command(Facet::Postgres.new(pg_conn), ["redo"], migrations)
     end
 
     assert_equal "001_create_posts: PostgreSQL migration failed (22012)", err.message

@@ -2,7 +2,7 @@ require "minitest/autorun"
 
 require "pg"
 require_relative "../framework/facet/postgres"
-require_relative "../framework/facet/postgres_migrations"
+require_relative "../framework/facet/migrations"
 
 class PostgresMigratePolicyTest < Minitest::Test
   def test_connection_uses_explicit_tls_and_credential_defaults
@@ -35,7 +35,7 @@ class PostgresMigratePolicyTest < Minitest::Test
         def db.close; end
       end
     end
-    Facet::PostgresMigrations.run_command(-> { Facet::Postgres.open(url) }, [], [])
+    Facet::Migrations.run_command(-> { Facet::Postgres.open(url) }, [], [])
     captured
   ensure
     PG.define_singleton_method(:connect, original)

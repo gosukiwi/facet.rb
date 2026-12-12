@@ -3,6 +3,7 @@
 module Facet
   # Shared migration command parsing, target selection, and status formatting.
   module MigrationRunner
+    SCHEMA_MIGRATIONS_SQL = 'CREATE TABLE IF NOT EXISTS facet_schema_migrations (version TEXT PRIMARY KEY NOT NULL)'
     STEP_PATTERN = /\A[1-9]\d*\z/
     SIMPLE_COMMANDS = {
       [] => [:up, nil],

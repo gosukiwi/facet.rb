@@ -7,13 +7,21 @@ module Facet
   # Applies embedded migrations and records their versions in PostgreSQL.
   module PostgresMigrations
     ADVISORY_LOCK_ID = 92_165_821
-    SCHEMA_MIGRATIONS_SQL = 'CREATE TABLE IF NOT EXISTS facet_schema_migrations (version TEXT PRIMARY KEY NOT NULL)'
 
     # Adapts a Facet::Postgres connection to the MigrationRunner engine interface.
     class Engine
       def initialize(db)
         @db = db
         @batch_tx = false
+      end
+
+      def around_run
+        @db.execute_batch("SELECT pg_advisory_lock(#{ADVISORY_LOCK_ID})")
+        begin
+          yield
+        ensure
+          @db.execute_batch("SELECT pg_advisory_unlock(#{ADVISORY_LOCK_ID})")
+        end
       end
 
       def in_batch_transaction
@@ -70,52 +78,29 @@ module Facet
 
       def prepare_schema_table
         @db.execute_batch("SELECT pg_advisory_xact_lock(#{ADVISORY_LOCK_ID})")
-        @db.execute_batch(SCHEMA_MIGRATIONS_SQL)
+        @db.execute_batch(MigrationRunner::SCHEMA_MIGRATIONS_SQL)
       end
 
       def execute_do_block(sql)
         # A DO block within a transaction forbids migration-level COMMIT/ROLLBACK.
         body = "BEGIN\n#{sql}\nEND"
-        @db.execute_batch("DO '#{body.gsub("'", "''")}'")
+        tag = dollar_quote_tag(body)
+        @db.execute_batch("DO #{tag}#{body}#{tag}")
+      end
+
+      def dollar_quote_tag(body)
+        tag = '$facet_migration$'
+        suffix = 0
+        while body.include?(tag)
+          suffix += 1
+          tag = "$facet_migration_#{suffix}$"
+        end
+        tag
       end
 
       def version_missing?(version)
         @db.execute('SELECT 1 FROM facet_schema_migrations WHERE version = $1', [version]).empty?
       end
     end
-    private_constant :Engine
-
-    def self.parse_command(args)
-      MigrationRunner.parse_command(args)
-    end
-
-    def self.run_command(db, args, migrations, out: $stdout)
-      command, steps = parse_command(args)
-      db = db.call if db.respond_to?(:call)
-      raise 'PostgreSQL migrations require a database connection' unless db
-
-      with_advisory_lock(db) do
-        MigrationRunner.run(entries_for(migrations), command: command, steps: steps, out: out, engine: Engine.new(db))
-      end
-    ensure
-      db.close if db.respond_to?(:close)
-    end
-
-    def self.entries_for(migrations)
-      migrations.map do |version, name, up_sql, down_sql|
-        { version: version.to_s, name: name, up: up_sql, down: down_sql }
-      end
-    end
-    private_class_method :entries_for
-
-    def self.with_advisory_lock(db)
-      db.execute_batch("SELECT pg_advisory_lock(#{ADVISORY_LOCK_ID})")
-      begin
-        yield
-      ensure
-        db.execute_batch("SELECT pg_advisory_unlock(#{ADVISORY_LOCK_ID})")
-      end
-    end
-    private_class_method :with_advisory_lock
   end
 end

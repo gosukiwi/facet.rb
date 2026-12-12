@@ -495,7 +495,7 @@ class JobsRuntimeTest < Minitest::Test
     APP
     BuildRoutes.new(@directory).run
     command = [RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), File.join(@directory, "build", "server.rb")]
-    { ["migrate"] => "SQLite migrations require a database connection",
+    { ["migrate"] => "SQL migrations require a database connection",
       ["worker"] => "SQL jobs require a database connection",
       ["jobs", "list"] => "SQL jobs require a database connection",
       ["jobs", "prune"] => "SQL jobs require a database connection" }.each do |arguments, message|

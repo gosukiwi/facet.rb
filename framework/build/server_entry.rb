@@ -68,10 +68,10 @@ class BuildServerEntry
 
   RUBY
   EMPTY_MIGRATIONS = <<~'RUBY'
-    require "facet/migrations"
+    require "facet/migration_runner"
 
     if command == :migrate
-      Facet::Migrations.parse_command(ARGV.drop(1))
+      Facet::MigrationRunner.parse_command(ARGV.drop(1))
       exit
     end
 

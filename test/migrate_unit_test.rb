@@ -111,21 +111,21 @@ class MigrateUnitTest < Minitest::Test
   end
 
   def test_parse_command_valid_forms
-    assert_equal [:up, nil], Facet::Migrate.parse_command([])
-    assert_equal [:up, nil], Facet::Migrate.parse_command(["up"])
-    assert_equal [:down, 1], Facet::Migrate.parse_command(["down"])
-    assert_equal [:down, 3], Facet::Migrate.parse_command(["down", "3"])
-    assert_equal [:redo, 1], Facet::Migrate.parse_command(["redo"])
-    assert_equal [:redo, 2], Facet::Migrate.parse_command(["redo", "2"])
-    assert_equal [:status, nil], Facet::Migrate.parse_command(["status"])
+    assert_equal [:up, nil], Facet::MigrationRunner.parse_command([])
+    assert_equal [:up, nil], Facet::MigrationRunner.parse_command(["up"])
+    assert_equal [:down, 1], Facet::MigrationRunner.parse_command(["down"])
+    assert_equal [:down, 3], Facet::MigrationRunner.parse_command(["down", "3"])
+    assert_equal [:redo, 1], Facet::MigrationRunner.parse_command(["redo"])
+    assert_equal [:redo, 2], Facet::MigrationRunner.parse_command(["redo", "2"])
+    assert_equal [:status, nil], Facet::MigrationRunner.parse_command(["status"])
   end
 
   def test_parse_command_rejects_invalid_step_counts
     %w[0 -1 abc 01 1.5].each do |raw_steps|
-      error = assert_raises(RuntimeError) { Facet::Migrate.parse_command(["down", raw_steps]) }
+      error = assert_raises(RuntimeError) { Facet::MigrationRunner.parse_command(["down", raw_steps]) }
       assert_equal "Invalid step count #{raw_steps}; expected a positive integer", error.message
 
-      error = assert_raises(RuntimeError) { Facet::Migrate.parse_command(["redo", raw_steps]) }
+      error = assert_raises(RuntimeError) { Facet::MigrationRunner.parse_command(["redo", raw_steps]) }
       assert_equal "Invalid step count #{raw_steps}; expected a positive integer", error.message
     end
   end
@@ -138,7 +138,7 @@ class MigrateUnitTest < Minitest::Test
       ["postgres://localhost/db"],
       ["unknown"]
     ].each do |args|
-      error = assert_raises(RuntimeError) { Facet::Migrate.parse_command(args) }
+      error = assert_raises(RuntimeError) { Facet::MigrationRunner.parse_command(args) }
       assert_equal "Invalid migrate command; expected: facet migrate [up | down [steps] | redo [steps] | status]",
         error.message
     end

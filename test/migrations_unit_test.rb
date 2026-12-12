@@ -42,21 +42,62 @@ class MigrationsUnitTest < Minitest::Test
   end
 
   def test_run_command_dispatches_postgres_to_postgres_migrations
-    pg = Facet::Postgres.allocate
-    received = nil
+    pg_conn = Struct.new(:closed, :transaction_status).new(false, PG::PQTRANS_IDLE)
+    pg_conn.define_singleton_method(:exec) do |sql|
+      self.transaction_status = PG::PQTRANS_INTRANS if sql == 'BEGIN'
+      self.transaction_status = PG::PQTRANS_IDLE if %w[COMMIT ROLLBACK].include?(sql)
+      nil
+    end
+    pg_conn.define_singleton_method(:exec_params) do |sql, _params|
+      rows = sql.include?('SELECT version') ? [['1']] : []
+      Struct.new(:rows) do
+        def nfields = rows.first ? rows.first.length : 0
+        def ntuples = rows.length
+        def getvalue(row, col) = rows[row][col]
+      end.new(rows)
+    end
+    pg_conn.define_singleton_method(:close) { self.closed = true }
+
     out = StringIO.new
     migrations = [['1', '001_posts', 'CREATE TABLE posts (id INT);', nil]]
 
-    original = Facet::PostgresMigrations.method(:run_command)
-    Facet::PostgresMigrations.define_singleton_method(:run_command) do |db, args, entries, out: $stdout|
-      received = [db, args, entries, out]
+    Facet::Migrations.run_command(-> { Facet::Postgres.new(pg_conn) }, ['status'], migrations, out: out)
+
+    assert pg_conn.closed
+    assert_equal "1\t001_posts\tapplied (no down)\n", out.string
+  end
+
+  def test_run_command_rejects_nil_connection
+    [nil, -> { nil }].each do |db|
+      error = assert_raises(RuntimeError) do
+        Facet::Migrations.run_command(db, ['up'], [])
+      end
+      assert_equal 'SQL migrations require a database connection', error.message
     end
-    begin
-      Facet::Migrations.run_command(-> { pg }, ['status'], migrations, out: out)
-    ensure
-      Facet::PostgresMigrations.define_singleton_method(:run_command, original)
+  end
+
+  def test_run_command_rejects_unsupported_connection_and_closes_it
+    closed = false
+    unsupported = Object.new
+    unsupported.define_singleton_method(:close) { closed = true }
+
+    error = assert_raises(RuntimeError) do
+      Facet::Migrations.run_command(unsupported, ['up'], [])
     end
 
-    assert_equal [pg, ['status'], migrations, out], received
+    assert_equal 'Unsupported migration database connection', error.message
+    assert closed
+  end
+
+  def test_run_command_closes_non_callable_connection_when_parse_command_raises
+    Dir.mktmpdir('facet-migrations-close-') do |dir|
+      db = SQLite3::Database.new(File.join(dir, 'app.sqlite3'))
+      error = assert_raises(RuntimeError) do
+        Facet::Migrations.run_command(db, ['unknown'], [])
+      end
+      assert_equal 'Invalid migrate command; expected: facet migrate [up | down [steps] | redo [steps] | status]',
+                   error.message
+      assert db.closed?
+    end
   end
 end

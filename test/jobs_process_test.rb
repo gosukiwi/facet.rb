@@ -40,7 +40,7 @@ class JobsProcessTest < Minitest::Test
       begin
         with_app("postgresql") do
           @env["FACET_DATABASE"] = test_url
-          command(File.join(ROOT, "bin/facet"), "migrate")
+          command(File.join(@app, "build", "server"), "migrate")
           PG.connect(test_url) do |db|
             assert_equal database, db.exec("SELECT current_database()").getvalue(0, 0)
             @query = ->(sql) { db.exec(sql).values }

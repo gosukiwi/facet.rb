@@ -4,7 +4,7 @@ require "sqlite3"
 require "stringio"
 require "tmpdir"
 
-require_relative "../framework/facet/sqlite_migrations"
+require_relative "../framework/facet/migrations"
 require_relative "../framework/build/routes"
 
 class SQLiteMigrationsTest < Minitest::Test
@@ -45,18 +45,18 @@ class SQLiteMigrationsTest < Minitest::Test
 
   def test_up_and_default_apply_pending_in_numeric_order_and_close_db
     db = open_db
-    Facet::SQLiteMigrations.run_command(db, [], migrations_fixture)
+    Facet::Migrations.run_command(db, [], migrations_fixture)
     assert db.closed?
 
     assert_equal %w[comments facet_schema_migrations posts], table_names
     assert_equal %w[1 2 10], applied_versions
 
     # Re-running with `up` is a no-op for already-applied migrations
-    Facet::SQLiteMigrations.run_command(open_db, ["up"], migrations_fixture)
+    Facet::Migrations.run_command(open_db, ["up"], migrations_fixture)
     assert_equal %w[1 2 10], applied_versions
 
-    # Legacy run delegates to run_command(..., [], ...)
-    Facet::SQLiteMigrations.run(open_db, migrations_fixture)
+    # Default empty args runs `up`
+    Facet::Migrations.run_command(open_db, [], migrations_fixture)
     assert_equal %w[1 2 10], applied_versions
   end
 
@@ -67,26 +67,26 @@ class SQLiteMigrationsTest < Minitest::Test
       ["10", "010_create_tags", "CREATE TABLE tags (id INT);", "DROP TABLE tags;"]
     ]
 
-    Facet::SQLiteMigrations.run_command(open_db, ["up"], migrations)
+    Facet::Migrations.run_command(open_db, ["up"], migrations)
     assert_equal %w[1 2 10], applied_versions
 
     # Default down reverts 1 (version 10)
-    Facet::SQLiteMigrations.run_command(open_db, ["down"], migrations)
+    Facet::Migrations.run_command(open_db, ["down"], migrations)
     assert_equal %w[1 2], applied_versions
     assert_equal %w[comments facet_schema_migrations posts], table_names
 
     # Down with step count larger than remaining applied count caps at applied count
-    Facet::SQLiteMigrations.run_command(open_db, ["down", "10"], migrations)
+    Facet::Migrations.run_command(open_db, ["down", "10"], migrations)
     assert_equal [], applied_versions
     assert_equal %w[facet_schema_migrations], table_names
 
     # Down when nothing is applied is a no-op without error
-    Facet::SQLiteMigrations.run_command(open_db, ["down"], migrations)
+    Facet::Migrations.run_command(open_db, ["down"], migrations)
     assert_equal [], applied_versions
   end
 
   def test_down_on_empty_database_without_schema_table_is_noop
-    Facet::SQLiteMigrations.run_command(open_db, ["down"], migrations_fixture)
+    Facet::Migrations.run_command(open_db, ["down"], migrations_fixture)
     assert_equal [], applied_versions
   end
 
@@ -98,10 +98,10 @@ class SQLiteMigrationsTest < Minitest::Test
     ]
 
     # Apply 1 and 2, leave 3 pending
-    Facet::SQLiteMigrations.run_command(open_db, ["up"], migrations.first(2))
+    Facet::Migrations.run_command(open_db, ["up"], migrations.first(2))
 
     # Redo 1
-    Facet::SQLiteMigrations.run_command(open_db, ["redo"], migrations)
+    Facet::Migrations.run_command(open_db, ["redo"], migrations)
     db = open_db
     rows = db.execute("SELECT step FROM log ORDER BY rowid").flatten
     db.close
@@ -109,7 +109,7 @@ class SQLiteMigrationsTest < Minitest::Test
     assert_equal %w[1 2], applied_versions
 
     # Redo 2: rolls back 2, 1 then re-applies 1, 2 (leaving 3 pending)
-    Facet::SQLiteMigrations.run_command(open_db, ["redo", "2"], migrations)
+    Facet::Migrations.run_command(open_db, ["redo", "2"], migrations)
     db = open_db
     rows = db.execute("SELECT step FROM log ORDER BY rowid").flatten
     db.close
@@ -118,7 +118,7 @@ class SQLiteMigrationsTest < Minitest::Test
   end
 
   def test_redo_when_empty_is_noop
-    Facet::SQLiteMigrations.run_command(open_db, ["redo"], migrations_fixture)
+    Facet::Migrations.run_command(open_db, ["redo"], migrations_fixture)
     assert_equal [], applied_versions
   end
 
@@ -130,14 +130,14 @@ class SQLiteMigrationsTest < Minitest::Test
       ["4", "004_tags", "CREATE TABLE tags (id INT);", nil]
     ]
 
-    Facet::SQLiteMigrations.run_command(open_db, ["up"], migrations.first(2))
+    Facet::Migrations.run_command(open_db, ["up"], migrations.first(2))
     db = open_db
     db.execute("INSERT INTO facet_schema_migrations (version) VALUES ('99')")
     db.execute("INSERT INTO facet_schema_migrations (version) VALUES ('50')")
     db.close
 
     out = StringIO.new
-    Facet::SQLiteMigrations.run_command(open_db, ["status"], migrations, out: out)
+    Facet::Migrations.run_command(open_db, ["status"], migrations, out: out)
 
     expected = <<~TEXT
       1\t001_posts\tapplied
@@ -155,18 +155,18 @@ class SQLiteMigrationsTest < Minitest::Test
       ["1", "001_posts", "CREATE TABLE posts (id INT);", nil],
       ["2", "002_comments", "CREATE TABLE comments (id INT);", "DROP TABLE comments;"]
     ]
-    Facet::SQLiteMigrations.run_command(open_db, ["up"], migrations)
+    Facet::Migrations.run_command(open_db, ["up"], migrations)
 
     # Stepping back 2 hits version 1 (no down_sql); version 2 must NOT be rolled back
     error = assert_raises(RuntimeError) do
-      Facet::SQLiteMigrations.run_command(open_db, ["down", "2"], migrations)
+      Facet::Migrations.run_command(open_db, ["down", "2"], migrations)
     end
     assert_equal "001_posts: has no down migration", error.message
     assert_equal %w[1 2], applied_versions
     assert_includes table_names, "comments"
 
     error = assert_raises(RuntimeError) do
-      Facet::SQLiteMigrations.run_command(open_db, ["redo", "2"], migrations)
+      Facet::Migrations.run_command(open_db, ["redo", "2"], migrations)
     end
     assert_equal "001_posts: has no down migration", error.message
     assert_equal %w[1 2], applied_versions
@@ -178,19 +178,19 @@ class SQLiteMigrationsTest < Minitest::Test
       ["1", "001_posts", "CREATE TABLE posts (id INT);", "DROP TABLE posts;"],
       ["2", "002_comments", "CREATE TABLE comments (id INT);", "DROP TABLE comments;"]
     ]
-    Facet::SQLiteMigrations.run_command(open_db, ["up"], migrations)
+    Facet::Migrations.run_command(open_db, ["up"], migrations)
 
     # Remove version 1 from migrations list
     remaining = [migrations[1]]
     error = assert_raises(RuntimeError) do
-      Facet::SQLiteMigrations.run_command(open_db, ["down", "2"], remaining)
+      Facet::Migrations.run_command(open_db, ["down", "2"], remaining)
     end
     assert_equal "Applied migration version 1 is missing from migrations", error.message
     assert_equal %w[1 2], applied_versions
     assert_includes table_names, "comments"
 
     error = assert_raises(RuntimeError) do
-      Facet::SQLiteMigrations.run_command(open_db, ["redo", "2"], remaining)
+      Facet::Migrations.run_command(open_db, ["redo", "2"], remaining)
     end
     assert_equal "Applied migration version 1 is missing from migrations", error.message
     assert_equal %w[1 2], applied_versions
@@ -201,10 +201,10 @@ class SQLiteMigrationsTest < Minitest::Test
     migrations = [
       ["1", "001_posts", "CREATE TABLE posts (id INT, title TEXT);", "ALTER TABLE posts DROP COLUMN title; INSERT INTO missing_table VALUES (1);"]
     ]
-    Facet::SQLiteMigrations.run_command(open_db, ["up"], migrations)
+    Facet::Migrations.run_command(open_db, ["up"], migrations)
 
     error = assert_raises(RuntimeError) do
-      Facet::SQLiteMigrations.run_command(open_db, ["down"], migrations)
+      Facet::Migrations.run_command(open_db, ["down"], migrations)
     end
     assert_includes error.message, "001_posts:"
     assert_equal %w[1], applied_versions
@@ -219,10 +219,10 @@ class SQLiteMigrationsTest < Minitest::Test
     migrations = [
       ["1", "001_posts", "CREATE TABLE posts (id INT);", "DROP TABLE posts; COMMIT;"]
     ]
-    Facet::SQLiteMigrations.run_command(open_db, ["up"], migrations)
+    Facet::Migrations.run_command(open_db, ["up"], migrations)
 
     error = assert_raises(RuntimeError) do
-      Facet::SQLiteMigrations.run_command(open_db, ["down"], migrations)
+      Facet::Migrations.run_command(open_db, ["down"], migrations)
     end
     assert_includes error.message, "001_posts:"
     assert_equal %w[1], applied_versions
@@ -231,27 +231,27 @@ class SQLiteMigrationsTest < Minitest::Test
 
   def test_invalid_commands_and_missing_database_raise_and_close_db
     error = assert_raises(RuntimeError) do
-      Facet::SQLiteMigrations.run_command(nil, ["up"], [])
+      Facet::Migrations.run_command(nil, ["up"], [])
     end
-    assert_equal "SQLite migrations require a database connection", error.message
+    assert_equal "SQL migrations require a database connection", error.message
 
     %w[0 -1 abc 01].each do |raw|
       db = open_db
-      err = assert_raises(RuntimeError) { Facet::SQLiteMigrations.run_command(db, ["down", raw], []) }
+      err = assert_raises(RuntimeError) { Facet::Migrations.run_command(db, ["down", raw], []) }
       assert_equal "Invalid step count #{raw}; expected a positive integer", err.message
       assert db.closed?
     end
 
     [["up", "1"], ["status", "1"], ["down", "1", "2"], ["unknown"]].each do |args|
       db = open_db
-      err = assert_raises(RuntimeError) { Facet::SQLiteMigrations.run_command(db, args, []) }
+      err = assert_raises(RuntimeError) { Facet::Migrations.run_command(db, args, []) }
       assert_equal "Invalid migrate command; expected: facet migrate [up | down [steps] | redo [steps] | status]", err.message
       assert db.closed?
     end
 
     called = false
     err = assert_raises(RuntimeError) do
-      Facet::SQLiteMigrations.run_command(-> { called = true; open_db }, ["unknown"], [])
+      Facet::Migrations.run_command(-> { called = true; open_db }, ["unknown"], [])
     end
     assert_equal "Invalid migrate command; expected: facet migrate [up | down [steps] | redo [steps] | status]", err.message
     refute called, "expected database lambda not to be called for invalid command"
@@ -287,13 +287,13 @@ class SQLiteMigrationsTest < Minitest::Test
     BuildRoutes.new(app, build).run
     server_rb = File.read(File.join(build, "server.rb"))
 
-    assert_includes server_rb, 'require "facet/migrations"'
-    assert_includes server_rb, "Facet::Migrations.parse_command(ARGV.drop(1))"
+    assert_includes server_rb, 'require "facet/migration_runner"'
+    assert_includes server_rb, "Facet::MigrationRunner.parse_command(ARGV.drop(1))"
     refute_includes server_rb, "Migrations.run_command"
     refute_includes server_rb, "Application.migration_database(Facet::BUILD_DIR, ARGV.drop(1))"
 
-    assert_equal [:status, nil], Facet::SQLiteMigrations.parse_command(["status"])
-    err = assert_raises(RuntimeError) { Facet::SQLiteMigrations.parse_command(["bogus"]) }
+    assert_equal [:status, nil], Facet::MigrationRunner.parse_command(["status"])
+    err = assert_raises(RuntimeError) { Facet::MigrationRunner.parse_command(["bogus"]) }
     assert_equal "Invalid migrate command; expected: facet migrate [up | down [steps] | redo [steps] | status]", err.message
   end
 
@@ -301,7 +301,7 @@ class SQLiteMigrationsTest < Minitest::Test
     migrations = [
       ["1", "001_events", "CREATE TABLE events (name TEXT); INSERT INTO events VALUES ('up1');", "INSERT INTO events VALUES ('down1');"]
     ]
-    Facet::SQLiteMigrations.run_command(open_db, ["up"], migrations)
+    Facet::Migrations.run_command(open_db, ["up"], migrations)
 
     db = open_db
     concurrent_removed = false
@@ -318,7 +318,7 @@ class SQLiteMigrationsTest < Minitest::Test
       super(*args, &block)
     end
 
-    Facet::SQLiteMigrations.run_command(db, ["down"], migrations)
+    Facet::Migrations.run_command(db, ["down"], migrations)
 
     check = open_db
     events = check.execute("SELECT name FROM events").flatten
@@ -331,13 +331,13 @@ class SQLiteMigrationsTest < Minitest::Test
     migrations = [
       ["1", "001_posts", "CREATE TABLE posts (id INT, title TEXT); INSERT INTO posts VALUES (1, 'hello');", "DROP TABLE posts;"]
     ]
-    Facet::SQLiteMigrations.run_command(open_db, ["up"], migrations)
+    Facet::Migrations.run_command(open_db, ["up"], migrations)
 
     failing_redo = [
       ["1", "001_posts", "CREATE TABLE posts (id INT); INSERT INTO missing_table VALUES (1);", "DROP TABLE posts;"]
     ]
     error = assert_raises(RuntimeError) do
-      Facet::SQLiteMigrations.run_command(open_db, ["redo"], failing_redo)
+      Facet::Migrations.run_command(open_db, ["redo"], failing_redo)
     end
     assert_includes error.message, "001_posts:"
     assert_equal %w[1], applied_versions
