@@ -52,7 +52,7 @@ cp "$ruby" "$FACET_RUBY_PREFIX/bin/gem" "$prefix/libexec/ruby/bin/"
 cp -R "$FACET_RUBY_PREFIX/lib/ruby" "$prefix/libexec/ruby/lib/"
 cp -R "$FACET_WASI_SDK" "$prefix/libexec/wasi-sdk"
 cp -R "$FACET_NOTICES/." "$prefix/licenses/"
-cp "$root/docs/distribution-notices.md" "$prefix/licenses/README.md"
+cp "$root/docs/internals/distribution-notices.md" "$prefix/licenses/README.md"
 
 ruby="$prefix/libexec/ruby/bin/ruby"
 gem_dir="$prefix/libexec/gems"
@@ -69,7 +69,7 @@ for gem in $gems $quality_gems; do
   GEM_HOME="$gem_dir" GEM_PATH="$gem_dir" "$FACET_RUBY_PREFIX/bin/ruby" "$FACET_RUBY_PREFIX/bin/gem" install \
     --local --no-document --ignore-dependencies "$FACET_GEM_CACHE/$gem.gem"
   case "$gem" in
-    nokolexbor-*) cp "$root/docs/nokolexbor-notice.txt" "$prefix/licenses/$gem.txt" ;;
+    nokolexbor-*) cp "$root/docs/internals/nokolexbor-notice.txt" "$prefix/licenses/$gem.txt" ;;
     *)
       notices=$(find "$gem_dir/gems/$gem" -maxdepth 1 -type f \( -iname "*license*" -o -iname "copying*" -o -iname "notice*" \))
       [ -n "$notices" ] || { echo "Missing gem license: $gem" >&2; exit 1; }

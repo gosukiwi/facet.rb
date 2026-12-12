@@ -1,0 +1,47 @@
+# Architecture
+
+## Build and compilation
+
+`facet build` calls [Facet::Build](../../framework/build.rb), which uses the modules in [framework/build/](../../framework/build/) to generate an app entry point, compile the native executable with Spinel, and compile browser components to Wasm.
+
+Apps declare Facet and other Spinel dependencies in their own `spin.toml`. Both release and dev builds resolve native dependencies with `spin flags`. Native Ruby code can `require "facet"` to load the runtime, including `Response`, `Request`, and `Facet::FormData`. Browser entry points load `facet/browser` and use the resolved Ruby include paths for WASI. The build copies browser assets and compiles the C host adapter from the app's declared Facet runtime.
+
+When SQLite's static archive is configured or bundled, native server and operation test builds pass its search path to Spinel before package search paths. Browser builds use the Ruby include paths alone.
+
+### Development builds
+
+`facet dev [port]` uses Spinel's incremental native compilation at optimization level zero. Each running dev session has its own temporary compiler cache. For browser components, Spinel still generates C so changes to imported Ruby code are included. Facet.rb reuses the linked WASM when the C, header, host adapter, build recipe, runtime archive, and package objects match. The cache keeps the latest successful link for each component. Restart the dev server after replacing the toolchain. `facet build` uses Spinel's release defaults.
+
+## Route compiler and validation
+
+[The route compiler](../../framework/build/routes.rb) discovers routes (`page.rbx`, `layout.rbx`, `route.rb`) in `app/`:
+
+- Each page's `render(request)` and each handler method take one `Request`. Facet passes page HTML and the same request to each enclosing `render(content, request)`, from the innermost layout to the root.
+- A named module in `route.rb` can declare a literal `SETTINGS` hash with or without handler methods. Each directory applies settings independently to pages and handlers in that directory and its descendants, using the nearest declaration. Invalid declarations fail the build.
+- Route middleware (`middleware` and `skip_middleware` in `SETTINGS`) removes inherited names first, then appends local declarations. The build validates all route modules, including settings-only directories, and emits direct calls to their public methods. Middleware runs from root to child, in declaration order within each directory, only for matched routes after request validation.
+- Build-time route link checking scans compiled server RBX and non-hidden Ruby files under the app root (including `vendor/`, skipping `test/`, `node_modules/`, `build/`, and symlinked Ruby files) to validate `Facet.path` and `<Link>` patterns and `params:` keys.
+
+See [Routing and HTTP](../guide/routing.md) for the consumer-facing routing rules.
+
+## RBX compiler and browser bridge
+
+- [rbx.rb](../../framework/rbx.rb) lowers RBX tags to Ruby (for example, `<PostForm />` becomes `PostForm.render`). HTML text and attribute values are escaped. Literal `require_relative` paths are resolved from the source view, and imported RBX files are compiled as needed.
+- RBX compilation produces server source and an optional browser component descriptor. The descriptor carries the generated Ruby path, component name, and render owner directly to the WASM entry generator.
+- The [event object](../../framework/browser/event.rb) wraps browser DOM events and adapter emissions.
+- The [browser bridge](../../framework/browser/runtime.js) loads one Wasm instance per component type in the document, manages per-instance Ruby state, compares rendered HTML with the previous render (skipping patching when identical, or updating via `morphdom`), coordinates focus refs, enhanced forms, and `GET`/`POST` component request slots.
+
+## HTTP server and worker model
+
+[http.rb](../../framework/http.rb) serves routes and built assets over HTTP/1.1. Its [connection loop](../../framework/http_server.rb) waits for sockets concurrently and preserves request order on each connection. During local development, requests run in a single process with one operations object.
+
+In production, the compiled executable supervises separate worker processes. The supervisor accepts TCP connections and hands each socket once to the next worker in rotation that can receive it through its private Unix socket. The worker reads and writes HTTP directly on that connection. Each worker has two handler slots by default, and the app initializes a separate operations object for each slot. A slot runs one handler at a time; a disconnect leaves its slot occupied until the handler finishes.
+
+Each worker bounds its own queue of complete requests and returns HTTP 503 on overflow or expiry. The supervisor divides the configured queue budget among the workers at startup. Since a keep-alive connection stays with one worker, that worker can fill its queue while others have room. On `SIGTERM` or `Ctrl-C`, the supervisor closes the listener and gives active handlers a deadline to finish.
+
+Workers default to `SPINEL_WORKERS=1`. Scheduler-aware I/O can yield to another handler slot while waiting. A blocking native call can occupy the runtime thread. Set `SPINEL_WORKERS` to tune the runtime threads per process.
+
+## Embedded SQLite migrations
+
+For SQLite, the native entry point embeds the ordered `.up.sql` and `.down.sql` SQL from the app's root `migrations/` directory and dispatches `migrate` before HTTP startup, supporting `up`, `down`, `redo`, and `status` in the compiled release. The application database factory receives the directory containing the release executable and command arguments (development builds pass the app's stable `build/` directory).
+
+The SQLite runner uses an immediate transaction for each migration step, reads migration history under the write lock, commits the SQL and version record together, and uses SQLite's authorizer to block transaction control, savepoints, and attaching or detaching databases during migration SQL.

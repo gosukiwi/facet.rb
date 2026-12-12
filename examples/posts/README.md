@@ -4,7 +4,7 @@ This publishing app demonstrates Facet.rb as a consumer. Guests can read and sea
 
 ## Run locally
 
-Install the [Facet CLI and pinned Spinel toolchain](../../README.md#install-the-cli). When using the framework source checkout, follow the [checkout setup](../../docs/distribution.md#develop-from-a-checkout) and put its `bin/` on your path.
+Install the [Facet CLI and pinned Spinel toolchain](../../docs/guide/getting-started.md). When using the framework source checkout, follow the [checkout setup](../../docs/internals/development.md) and put its `bin/` on your path.
 
 Unless stated otherwise, run commands in this README from the posts app directory. In the repository, that is `examples/posts/`, whose manifest already points to the local framework. If you copy the app elsewhere, omit `build/`, change the `facet` dependency path in `spin.toml` to the output of `facet runtime-path`, and run `spin lock`.
 
@@ -67,7 +67,7 @@ podman run --rm -d --name facet-posts-worker --platform linux/amd64 \
 
 Pass shared app settings with `-e` to both processes. Only the HTTP server
 needs `FACET_ORIGIN` and a published port. Stop the worker with
-`podman stop --time 25 facet-posts-worker`. See the [jobs guide](../../docs/jobs.md)
+`podman stop --time 25 facet-posts-worker`. See the [jobs guide](../../docs/guide/jobs.md)
 and [release settings](#run-the-release-locally) for configuration and lifecycle details.
 
 ## App structure
@@ -138,7 +138,7 @@ SHA-256 digest and a 14-day expiry. The example serves plain HTTP on loopback.
 The app stores Facet sessions in SQLite or PostgreSQL. Routes use
 `request.session` for author identity and rotate the token on sign-in. Apply
 migration 004 before deploying the updated app. It preserves existing sessions.
-See the [session API and store contract](../../docs/framework.md#sessions).
+See the [session API and store contract](../../docs/guide/sessions-and-security.md#sessions).
 
 ### Welcome email
 
@@ -181,7 +181,7 @@ attempt uses the same Message-ID. A relay can accept a message just before a
 connection failure, so a retry can still send a duplicate.
 
 Drain queued welcome jobs before changing the application to disable mail.
-See the [jobs guide](../../docs/jobs.md) and [mail guide](../../docs/mail.md)
+See the [jobs guide](../../docs/guide/jobs.md) and [mail guide](../../docs/guide/mail.md)
 for worker lifecycle and relay details.
 
 ## Drafts and published posts
@@ -218,7 +218,7 @@ test registers an author, creates a draft, and checks access as both the
 author and a guest. Facet builds and starts the HTTP server with a disposable
 SQLite database for the route test.
 The component tests check the initial title and character count, then use
-browser input to verify independent field counts and component instances. See [component tests](../../README.md#component-tests) to set up
+browser input to verify independent field counts and component instances. See [component tests](../../docs/guide/testing-and-deploy.md#component-tests) to set up
 the browser driver.
 
 ## Lint and format Ruby
@@ -258,7 +258,7 @@ bundle exec ruby -I../../framework -Itest -e 'Dir["test/*_test.rb"].sort.each { 
 The HTTP test starts the compiled server against a fresh temporary database
 and drives the account and post forms without JavaScript. To also check inline
 validation and focus in a browser, set up a browser driver as described in
-[component tests](../../README.md#component-tests), then run:
+[component tests](../../docs/guide/testing-and-deploy.md#component-tests), then run:
 
 ```sh
 FACET_BROWSER=chrome FACET_WEBDRIVER=/path/to/chromedriver \
