@@ -79,8 +79,8 @@ module Facet
     def compile(workspace, candidate, version)
       # Load build tooling afresh so edits to the compiler apply on the next save.
       program = 'Facet::Build.new(ARGV[0]).run(ARGV[1], dev_version: ARGV[2], cache: ARGV[3])'
-      return true if system(RbConfig.ruby, '-r', File.join(__dir__, 'build'), '-e', program, @app, candidate, version,
-                            File.join(workspace, 'cache'))
+      return true if system(@env.to_h, RbConfig.ruby, '-r', File.join(__dir__, 'build'), '-e', program, @app,
+                            candidate, version, File.join(workspace, 'cache'))
 
       FileUtils.rm_rf(candidate)
       warn 'Build failed. Watching for changes.'

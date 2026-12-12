@@ -113,7 +113,7 @@ module Facet
     def browser_driver
       return @driver if @driver
 
-      driver = TestWebDriver.new(@workspace)
+      driver = TestWebDriver.new(@workspace, @env)
       @driver = driver.start
     ensure
       driver&.close unless @driver
