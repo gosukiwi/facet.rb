@@ -1,0 +1,101 @@
+<main>
+  <section class="hero">
+    <div class="hero-inner">
+      <div>
+        <div class="badge"><strong>Facet.rb</strong> Native Spinel + Ruby Wasm</div>
+        <h1>Native Ruby servers. <span class="grad">Wasm</span> components.</h1>
+        <p class="lead">
+          Spinel compiles your Facet app into a standalone native HTTP server. Pages arrive as server-rendered HTML, and interactive components run Ruby in the browser through WebAssembly.
+        </p>
+        <div class="btns">
+          <a class="btn-primary" href="<%= base_path %>/guide/getting-started/">Get Started</a>
+          <a class="btn-ghost" href="<%= base_path %>/guide/">Read the Guides</a>
+        </div>
+      </div>
+      <div class="terminal">
+        <div class="term-bar">
+          <div class="term-dots">
+            <span class="term-dot"></span>
+            <span class="term-dot"></span>
+            <span class="term-dot"></span>
+          </div>
+          <span class="term-title">terminal</span>
+        </div>
+<pre><span class="term-dim">$</span> curl -fsSL https://raw.githubusercontent.com/gosukiwi/facet.rb/main/install.sh | bash
+<span class="term-dim">$</span> facet new my-app &amp;&amp; cd my-app
+<span class="term-dim">$</span> facet dev
+<span class="term-accent">Building</span> native server (Spinel)...
+<span class="term-accent">Compiling</span> client.rbx -&gt; Wasm...
+Listening on http://127.0.0.1:3000</pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="home-section">
+    <div class="section-head">
+      <h2>One language from server binary to browser DOM</h2>
+      <p>Server views render initial HTML; <code>.client.rbx</code> components hydrate in WebAssembly with isolated Ruby state.</p>
+    </div>
+    <div class="showcase-grid">
+      <div class="code-panel">
+        <div class="code-panel-head">app/posts/page.rbx — Server HTML</div>
+<pre class="highlight"><code><span class="k">module</span> <span class="nc">PostsPage</span>
+  <span class="k">def self</span><span class="nf">.render</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
+    <span class="n">posts</span> <span class="o">=</span> <span class="n">request</span><span class="p">.</span><span class="nf">operations</span><span class="p">.</span><span class="nf">list_published</span>
+    <span class="nt">&lt;section&gt;</span>
+      <span class="nt">&lt;h1&gt;</span>Posts<span class="nt">&lt;/h1&gt;</span>
+      <span class="nt">&lt;PostSearch</span> <span class="na">initial=</span><span class="p">{</span><span class="n">posts</span><span class="p">}</span> <span class="nt">/&gt;</span>
+    <span class="nt">&lt;/section&gt;</span>
+  <span class="k">end</span>
+<span class="k">end</span></code></pre>
+      </div>
+      <div class="code-panel">
+        <div class="code-panel-head">components/post_search.client.rbx — Browser Wasm</div>
+<pre class="highlight"><code><span class="k">class</span> <span class="nc">PostSearch</span>
+  <span class="k">def</span> <span class="nf">initialize</span><span class="p">(</span><span class="ss">value: </span><span class="s2">""</span><span class="p">)</span> <span class="o">=</span> <span class="vi">@q</span> <span class="o">=</span> <span class="n">value</span>
+  <span class="k">def</span> <span class="nf">search</span><span class="p">(</span><span class="n">e</span><span class="p">)</span> <span class="o">=</span> <span class="vi">@q</span> <span class="o">=</span> <span class="n">e</span><span class="p">.</span><span class="nf">value</span>
+
+  <span class="k">def</span> <span class="nf">render</span>
+    <span class="nt">&lt;div&gt;</span>
+      <span class="nt">&lt;input</span> <span class="na">value=</span><span class="p">{</span><span class="vi">@q</span><span class="p">}</span> <span class="na">on_input=</span><span class="p">{</span><span class="ss">:search</span><span class="p">}</span> <span class="nt">/&gt;</span>
+      <span class="nt">&lt;output&gt;</span>Query: <span class="p">{</span><span class="vi">@q</span><span class="p">}</span><span class="nt">&lt;/output&gt;</span>
+    <span class="nt">&lt;/div&gt;</span>
+  <span class="k">end</span>
+<span class="k">end</span></code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="home-section" style="padding-top:8px;">
+    <div class="section-head">
+      <h2>Everything you need to ship</h2>
+      <p>Batteries included for full-stack Ruby applications, compiled into a single deployment directory.</p>
+    </div>
+    <div class="features">
+      <a class="feat" href="<%= base_path %>/guide/routing/">
+        <h3>File-Based Routing</h3>
+        <p>Pages, layouts, route handlers, build-checked <code>Facet.path</code> &amp; <code>&lt;Link&gt;</code>, regex constraints, and inherited middleware.</p>
+      </a>
+      <a class="feat" href="<%= base_path %>/guide/views-and-browser/">
+        <h3>RBX &amp; CSS Modules</h3>
+        <p>Escaped Ruby markup templates, scoped <code>.module.css</code> powered by Lightning CSS, and JS adapters with pinned packages.</p>
+      </a>
+      <a class="feat" href="<%= base_path %>/guide/data-and-migrations/">
+        <h3>SQLite &amp; PostgreSQL</h3>
+        <p>Transactional SQL migrations embedded into the release, <code>FACET_DATABASE</code> config, and TLS-verified PostgreSQL.</p>
+      </a>
+      <a class="feat" href="<%= base_path %>/guide/sessions-and-security/">
+        <h3>Sessions &amp; Rate Limits</h3>
+        <p>Durable token-rotated sessions, destination-scoped flash notices, origin validation, and atomic rate limiting.</p>
+      </a>
+      <a class="feat" href="<%= base_path %>/guide/jobs/">
+        <h3>Cache, Jobs &amp; Mail</h3>
+        <p>In-memory or SQL cache, database-backed job workers with lease recovery, RBX HTML mail, and JSON reporting.</p>
+      </a>
+      <a class="feat" href="<%= base_path %>/guide/testing-and-deploy/">
+        <h3>Real Browser Tests</h3>
+        <p>Run operation, HTTP route, and Safari/Chrome WebDriver component tests with <code>facet test</code>.</p>
+      </a>
+    </div>
+  </section>
+</main>
