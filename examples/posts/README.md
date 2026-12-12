@@ -335,16 +335,18 @@ and start the server again.
 
 ### PostgreSQL
 
-For PostgreSQL, run `facet migrate` from the app source directory. This local
-example starts a disposable Podman container with its database port bound to
-loopback and a throwaway password.
+PostgreSQL uses the same embedded migration workflow as SQLite: run
+`facet build && facet migrate` from the app source directory, or
+`./build/server migrate` (or `podman run --rm ... facet-posts migrate`) in a
+deployed release or container. This local example starts a disposable Podman
+container with its database port bound to loopback and a throwaway password.
 
 ```sh
 podman run -d --name facet-posts-pg -p 127.0.0.1:5433:5432 \
   -e POSTGRES_PASSWORD=localtest -e POSTGRES_DB=facet_posts postgres:17
 until podman exec facet-posts-pg pg_isready -U postgres; do sleep 1; done
 export FACET_DATABASE="postgresql://postgres:localtest@127.0.0.1:5433/facet_posts?sslmode=disable"
-facet migrate
+facet build && facet migrate
 FACET_ENV=production ./build/server
 ```
 
@@ -359,8 +361,9 @@ select the public origin.
 PostgreSQL connections default to TLS `verify-full` in both development and
 production. Set `sslrootcert=/path/to/ca.crt` in the database URL to trust a
 CA. The only supported `sslmode` values are `verify-full` and `disable`; the
-local container example explicitly disables TLS. Use `facet migrate` from the
-app source directory for PostgreSQL migrations.
+local container example explicitly disables TLS. Run `facet build && facet migrate`
+from the app source directory, or `./build/server migrate` in a deployed release
+or container, for PostgreSQL migrations.
 
 Run the same HTTP workflow against each backend. The PostgreSQL tests use the
 pg gem in the test process. They create and remove a separate database per

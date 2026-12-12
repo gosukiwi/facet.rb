@@ -23,7 +23,7 @@ Run `facet` commands from the app directory (or use `bundle exec facet` when run
 In a deployed release, `./build/server` also supports:
 
 - `./build/server`: Start the HTTP supervisor and workers.
-- `./build/server migrate [up | down [n] | redo [n] | status]`: Run embedded SQLite migrations.
+- `./build/server migrate [up | down [n] | redo [n] | status]`: Run embedded migrations.
 - `./build/server worker`: Run the background job worker process.
 - `./build/server jobs list [--failed]`: Print recent completed (or terminally failed) jobs as JSON.
 - `./build/server jobs prune`: Delete old completed job rows according to retention settings.

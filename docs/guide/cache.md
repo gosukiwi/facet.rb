@@ -62,10 +62,10 @@ The command infers the database engine from `FACET_DATABASE` (PostgreSQL for
 `postgresql://` or `postgres://`, otherwise SQLite), chooses the next migration
 version, and generates `migrations/NNN_facet_cache.up.sql` and
 `migrations/NNN_facet_cache.down.sql` for that engine. It is safe to run again.
-Build and migrate as usual before starting the app. SQLite migrations are
-included in the release; run `facet migrate` from the app or
-`./build/server migrate` from the deployed release. For PostgreSQL, run
-`facet migrate` from the source app with the database URL in `FACET_DATABASE`.
+Build and migrate as usual before starting the app. Migrations for both
+SQLite and PostgreSQL are embedded in the compiled release: run
+`facet build && facet migrate` from the source app, or `./build/server migrate`
+(or `docker run --rm ... my-app migrate`) from the deployed release or container.
 If the cache uses a separate database, apply only the matching generated cache
 migration there with your chosen migration tooling; do not apply the primary
 app's schema to that database.

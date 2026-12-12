@@ -43,8 +43,11 @@ Each worker bounds its own queue of complete requests and returns HTTP 503 on ov
 
 Workers default to `SPINEL_WORKERS=1`. Scheduler-aware I/O can yield to another handler slot while waiting. A blocking native call can occupy the runtime thread. Set `SPINEL_WORKERS` to tune the runtime threads per process.
 
-## Embedded SQLite migrations
+## Embedded migrations
 
-For SQLite, the native entry point embeds the ordered `.up.sql` and `.down.sql` SQL from the app's root `migrations/` directory and dispatches `migrate` before HTTP startup, supporting `up`, `down`, `redo`, and `status` in the compiled release. The application database factory receives the directory containing the release executable and command arguments (development builds pass the app's stable `build/` directory).
+For both SQLite and PostgreSQL, [BuildServerEntry](../../framework/build/server_entry.rb) embeds the ordered `.up.sql` and optional `.down.sql` SQL from the app's root `migrations/` directory into the native entry point and dispatches `migrate` before HTTP startup, supporting `up`, `down`, `redo`, and `status` in the compiled release (`facet migrate` delegates to `./build/server migrate`). The application database factory receives the directory containing the release executable and command arguments (development builds pass the app's stable `build/` directory).
 
-The SQLite runner uses an immediate transaction for each migration step, reads migration history under the write lock, commits the SQL and version record together, and uses SQLite's authorizer to block transaction control, savepoints, and attaching or detaching databases during migration SQL.
+[Facet::Migrations](../../framework/facet/migrations.rb) routes `Facet::Postgres` connections to [Facet::PostgresMigrations](../../framework/facet/postgres_migrations.rb) and SQLite connections to [Facet::SQLiteMigrations](../../framework/facet/sqlite_migrations.rb), sharing command parsing, target selection, and status formatting through [Facet::MigrationRunner](../../framework/facet/migration_runner.rb). Both engines commit each migration step and its `facet_schema_migrations` record together:
+
+- The SQLite runner uses an immediate transaction for each migration step, reads migration history under the write lock, and uses SQLite's authorizer to block transaction control, savepoints, and attaching or detaching databases during migration SQL.
+- The PostgreSQL runner serializes migrations with an advisory lock and executes each migration step in a transaction inside a `DO` block to forbid migration-level `COMMIT` and `ROLLBACK`.

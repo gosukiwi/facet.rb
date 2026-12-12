@@ -44,11 +44,11 @@ When running Facet from an MRI tool with `PGSERVICE` set, unset it and supply th
 
 ## Migrations
 
-Put SQL migrations in `migrations/` using `NNN_name.up.sql` and optional `NNN_name.down.sql` pairs, such as `001_create_posts.up.sql` and `001_create_posts.down.sql`. Each app targets a single database engine. `facet build` checks the names and embeds the SQL in numeric order. Use a unique version number for each migration, including when numbers have different amounts of zero padding.
+Put SQL migrations in `migrations/` using `NNN_name.up.sql` and optional `NNN_name.down.sql` pairs, such as `001_create_posts.up.sql` and `001_create_posts.down.sql`. Each app targets a single database engine. `facet build` checks the names and embeds the SQL into `build/server` in numeric order. Use a unique version number for each migration, including when numbers have different amounts of zero padding.
 
-Run `facet migrate [up | down [steps] | redo [steps] | status]` from the app directory (`up` is the default; `down` and `redo` default to 1 step). `status` lists each migration's version, name, applied state, and whether a `.down.sql` file is present.
+Build before migrating whenever you add or edit migrations, then run `facet migrate [up | down [steps] | redo [steps] | status]` from the app directory (`up` is the default; `down` and `redo` default to 1 step). `status` lists each migration's version, name, applied state, and whether a `.down.sql` file is present.
 
-- **PostgreSQL**: Set a `postgresql://` or `postgres://` URL in `FACET_DATABASE` and run `facet migrate` from the source app directory.
-- **SQLite**: `facet migrate` delegates to `./build/server migrate`. On a deployed SQLite release, run `./build/server migrate [up | down [steps] | redo [steps] | status]` with the app's database configuration before starting the server.
+- **From source (SQLite and PostgreSQL)**: Configure `FACET_DATABASE` (or `FACET_ENV_FILE`) and run `facet build && facet migrate`. `facet migrate` delegates to `./build/server migrate`.
+- **Deployed releases and containers (SQLite and PostgreSQL)**: Run `./build/server migrate [up | down [steps] | redo [steps] | status]` (or `docker run --rm ... my-app migrate`) with the app's database configuration before starting the server.
 
-Each migration and its version record commit together. After repairing a failed migration, rebuild and run the command again. The SQLite runner uses an immediate transaction for each migration step, reads migration history under the write lock, and uses SQLite's authorizer to block transaction control, savepoints, and attaching or detaching databases during migration SQL.
+Each migration and its version record commit together in `facet_schema_migrations`. After repairing a failed migration, rebuild (`facet build`) and run the command again. The SQLite runner uses an immediate transaction for each migration step, reads migration history under the write lock, and uses SQLite's authorizer to block transaction control, savepoints, and attaching or detaching databases during migration SQL. The PostgreSQL runner serializes migrations with an advisory lock and executes each migration step in a transaction inside a `DO` block to forbid migration-level `COMMIT` and `ROLLBACK`.
