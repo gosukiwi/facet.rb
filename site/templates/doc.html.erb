@@ -1,0 +1,54 @@
+<div class="docs-shell">
+  <aside class="sidebar" id="docs-sidebar">
+    <% sidebar_groups.each do |group| %>
+      <div class="sidebar-group">
+        <div class="sidebar-title"><%= h(group[:title]) %></div>
+        <ul class="sidebar-list">
+          <% group[:items].each do |item| %>
+            <li>
+              <a href="<%= base_path %><%= item[:url] %>" class="<%= item[:slug] == current_slug ? 'active' : '' %>">
+                <%= h(item[:title]) %>
+              </a>
+            </li>
+          <% end %>
+        </ul>
+      </div>
+    <% end %>
+  </aside>
+
+  <main class="doc-main">
+    <article class="doc-article">
+      <%= content_html %>
+    </article>
+
+    <% if prev_page || next_page %>
+      <nav class="pager" aria-label="Pagination">
+        <% if prev_page %>
+          <a class="pager-card prev" href="<%= base_path %><%= prev_page[:url] %>">
+            <span class="pager-label">← Previous</span>
+            <span class="pager-title"><%= h(prev_page[:title]) %></span>
+          </a>
+        <% end %>
+        <% if next_page %>
+          <a class="pager-card next" href="<%= base_path %><%= next_page[:url] %>">
+            <span class="pager-label">Next →</span>
+            <span class="pager-title"><%= h(next_page[:title]) %></span>
+          </a>
+        <% end %>
+      </nav>
+    <% end %>
+  </main>
+
+  <aside class="toc" aria-label="On this page">
+    <% unless toc.empty? %>
+      <div class="toc-title">On this page</div>
+      <ul class="toc-list">
+        <% toc.each do |heading| %>
+          <li class="toc-h<%= heading[:level] %>">
+            <a href="#<%= h(heading[:id]) %>"><%= h(heading[:text]) %></a>
+          </li>
+        <% end %>
+      </ul>
+    <% end %>
+  </aside>
+</div>
