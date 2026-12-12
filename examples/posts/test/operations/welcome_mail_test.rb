@@ -4,17 +4,19 @@ require 'facet/sqlite'
 require_relative '../../repositories/accounts'
 require_relative '../../operations/accounts'
 require 'facet/mail'
+require 'facet/application'
 
 test "welcome mail uses the current author email and the job's message id" do
   database = Facet::SQLite.open(':memory:')
   database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.sql', __dir__)))
   repository = AccountsRepository.new(database)
-  signup = AccountOperations.new(repository).signup('old@example.org', 'correct horse')
+  accounts = AccountOperations.new(repository: repository, jobs: nil, mailer: nil)
+  signup = accounts.signup('old@example.org', 'correct horse')
   assert_equal '', signup.error
   database.execute('UPDATE authors SET email = $1 WHERE id = $2', ['current@example.org', signup.author_id])
   delivery = Facet::Mail::MemoryDelivery.new
-  operation = AccountOperations.new(repository,
-                                    mailer: Facet::Mail::Mailer.new(from: 'posts@example.org', delivery: delivery))
+  mailer = Facet::Mail::Mailer.new(from: 'posts@example.org', delivery: delivery)
+  operation = AccountOperations.new(repository: repository, jobs: nil, mailer: mailer)
 
   operation.send_welcome_mail(signup.author_id, '<welcome.42@example.org>')
 
@@ -35,8 +37,8 @@ test 'welcome mail for a missing author fails without delivering mail' do
   database = Facet::SQLite.open(':memory:')
   database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.sql', __dir__)))
   delivery = Facet::Mail::MemoryDelivery.new
-  operation = AccountOperations.new(AccountsRepository.new(database),
-                                    mailer: Facet::Mail::Mailer.new(from: 'posts@example.org', delivery: delivery))
+  mailer = Facet::Mail::Mailer.new(from: 'posts@example.org', delivery: delivery)
+  operation = AccountOperations.new(repository: AccountsRepository.new(database), jobs: nil, mailer: mailer)
 
   error = nil
   begin

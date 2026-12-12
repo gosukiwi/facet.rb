@@ -9,6 +9,7 @@ abort 'Could not locate the Facet runtime' unless status.success?
 $LOAD_PATH.unshift(runtime.strip)
 require 'facet/environment'
 Facet::Environment.load_file
+ENV['FACET_ENV'] = 'test'
 require_relative '../application'
 
 app = File.expand_path('..', __dir__)

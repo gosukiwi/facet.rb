@@ -20,7 +20,7 @@ class AccountOperations
     email.strip.downcase
   end
 
-  def initialize(repository, jobs: nil, mailer: nil)
+  def initialize(repository:, jobs:, mailer:)
     @repository = repository
     @jobs = jobs
     @mailer = mailer
@@ -46,8 +46,7 @@ class AccountOperations
     email = @repository.email_for(author_id)
     raise KeyError, 'No author for welcome mail' unless email
 
-    @mailer.deliver(to: email, subject: 'Welcome to Posts',
-                    text: 'Welcome to Posts! Your author account is ready.',
+    @mailer.deliver(to: email, subject: 'Welcome to Posts', text: 'Welcome to Posts! Your author account is ready.',
                     html: WelcomeMail.render.markup, message_id: message_id)
   end
 

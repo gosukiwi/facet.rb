@@ -20,7 +20,7 @@ class PostsEnvironmentTest < Minitest::Test
   private
 
   def open_configured_database(path)
-    environment = Facet::Environment.new({ 'FACET_DATABASE' => path, 'POSTS_SQLITE_SYNCHRONOUS' => 'NORMAL' })
-    Facet::Database.from_env(environment: environment, sqlite_synchronous_key: 'POSTS_SQLITE_SYNCHRONOUS')
+    environment = Facet::Environment.new({ 'FACET_DATABASE' => path, 'FACET_SQLITE_SYNCHRONOUS' => 'NORMAL' })
+    Facet::Database.from_env(environment: environment)
   end
 end

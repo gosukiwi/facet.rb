@@ -189,7 +189,7 @@ class StarterCLITest < Minitest::Test
     Dir.mktmpdir do |parent|
       runtime = File.join(parent, 'runtime')
       FileUtils.cp_r(File.expand_path('../framework', __dir__), runtime)
-      pin = File.join(runtime, 'build_toolchain.rb')
+      pin = File.join(runtime, 'build', 'toolchain.rb')
       source = File.read(pin).sub(/SPINEL_RELEASE = '[^']+'/,
                                   "SPINEL_RELEASE = '2099.01.01'")
       source = source.sub(/SPINEL_SOURCE_SHA256 = '[^']+'/,

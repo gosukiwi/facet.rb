@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative 'route_paths'
+require_relative '../route_paths'
 
 # Emits the method that dispatches matched routes and the generated fallback views.
 class BuildRouteDispatch

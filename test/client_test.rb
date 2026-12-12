@@ -3,7 +3,7 @@ require "json"
 require "open3"
 require "tmpdir"
 require_relative "../framework/rbx"
-require_relative "../framework/build_client"
+require_relative "../framework/build/client"
 require_relative "../framework/browser/client_request"
 
 class ClientTest < Minitest::Test

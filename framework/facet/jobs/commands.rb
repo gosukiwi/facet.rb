@@ -5,14 +5,14 @@ require_relative 'worker'
 module Facet
   # Runs and manages application jobs stored in the configured database.
   module Jobs
-    def self.run_command(argv, database_for, handlers_for, operations_for, reporting_for = nil)
+    def self.run_command(argv, database_for, handlers_for, operations_for, reporting_for = nil, retention: nil) # rubocop:disable Metrics/ParameterLists
       if argv.first == 'worker'
         return run_worker(argv.drop(1), database_for, handlers_for, operations_for, reporting_for)
       end
 
       case argv[1]
       when 'list' then list_command(argv, database_for)
-      when 'prune' then prune(database_for.call(argv.drop(2)))
+      when 'prune' then prune(database_for.call(argv.drop(2)), retention)
       else abort 'Usage: server jobs list [--failed] or server jobs prune'
       end
     end
@@ -85,12 +85,22 @@ module Facet
       puts JSON.generate(summaries)
     end
 
-    def self.prune(database)
-      success_retention = (seconds('FACET_JOBS_SUCCESS_RETENTION_SECONDS', '86400') * 1_000).ceil
-      failure_retention = (seconds('FACET_JOBS_FAILURE_RETENTION_SECONDS', '604800') * 1_000).ceil
+    def self.prune(database, retention)
+      retention ||= {}
+      success_retention = retention_ms(retention.fetch(:succeeded, 86_400))
+      failure_retention = retention_ms(retention.fetch(:failed, 604_800))
       pruned = prune_batches(Store.new(database), Jobs.now, success_retention, failure_retention)
       puts JSON.generate({ 'pruned' => pruned })
     end
+
+    def self.retention_ms(seconds)
+      unless seconds.is_a?(Integer) && seconds.positive? && seconds <= 9_000_000_000_000_000
+        raise ArgumentError, 'job retention must be a positive integer in seconds'
+      end
+
+      seconds * 1_000
+    end
+    private_class_method :retention_ms
 
     def self.prune_batches(store, now, success_retention, failure_retention)
       pruned = 0

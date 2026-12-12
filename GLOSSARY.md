@@ -26,6 +26,7 @@
 | JavaScript adapter | An app-owned integration that lets a client component use a JavaScript library for part of its interface. |
 | JavaScript pin | An app's association between an import name and an exact version of a browser JavaScript dependency. |
 | Element ref | A name for an HTML element within one mounted instance of a **client component**. |
+| Services | The dependencies assembled for an operations object: its database connection and optional jobs, cache, and mailer. |
 | Operations | The app-defined object returned by `Application.operations` and passed into pages and handlers. The app chooses its structure. |
 | Background job | A request to run an app operation independently of an HTTP request, at or after its scheduled time. |
 | Background worker | A process that runs available **background jobs**. |

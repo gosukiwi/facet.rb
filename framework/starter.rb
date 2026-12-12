@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
-require_relative 'build_toolchain'
+require_relative 'build/toolchain'
 require_relative 'starter_setup'
 
 module Facet

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative 'route_paths'
+require_relative '../route_paths'
 require_relative 'route_constraint_pattern'
 
 class RouteFile

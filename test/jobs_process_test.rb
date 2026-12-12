@@ -59,8 +59,7 @@ class JobsProcessTest < Minitest::Test
     @env = {
       "FACET_ENV" => nil, "FACET_WORKER" => nil, "SPINEL_WORKERS" => "1",
       "FACET_JOBS_POLL_SECONDS" => "0.02", "FACET_JOBS_LEASE_SECONDS" => "0.6",
-      "FACET_JOBS_RENEW_SECONDS" => "0.12", "FACET_JOBS_SUCCESS_RETENTION_SECONDS" => nil,
-      "FACET_JOBS_FAILURE_RETENTION_SECONDS" => nil, "FACET_TEST_REPORTING_LEVEL" => nil,
+      "FACET_JOBS_RENEW_SECONDS" => "0.12", "FACET_TEST_REPORTING_LEVEL" => nil,
       "FACET_TEST_WORKER_FAILURE" => nil, "FACET_TEST_REPORTER_FAILURE" => nil
     }
     @children = {}
@@ -209,7 +208,8 @@ class JobsProcessTest < Minitest::Test
     assert_equal [["removed", "Job handler is not registered"]], failed.map { |job| job.values_at("name", "last_error") }
     refute list.any? { |job| job.key?("arguments_json") }
     assert_empty @query.call("SELECT id FROM facet_jobs WHERE arguments_json IS NOT NULL")
-    @query.call("UPDATE facet_jobs SET finished_at = 0 WHERE status = 'succeeded'")
+    finished_at = (Time.now.to_f * 1_000).to_i - 7_200_000
+    @query.call("UPDATE facet_jobs SET finished_at = #{finished_at} WHERE status = 'succeeded'")
     assert_equal({"pruned" => 6}, JSON.parse(command("./build/server", "jobs", "prune")))
     assert_equal ["removed"], JSON.parse(command("./build/server", "jobs", "list")).map { |job| job.fetch("name") }
   end

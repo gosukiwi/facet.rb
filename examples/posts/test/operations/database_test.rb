@@ -5,10 +5,9 @@ require 'facet/database'
 
 def open_posts_database(path)
   values = { 'FACET_DATABASE' => path }
-  synchronous = ENV['POSTS_SQLITE_SYNCHRONOUS']
-  values['POSTS_SQLITE_SYNCHRONOUS'] = synchronous if synchronous
-  Facet::Database.from_env(environment: Facet::Environment.new(values),
-                           sqlite_synchronous_key: 'POSTS_SQLITE_SYNCHRONOUS')
+  synchronous = ENV['FACET_SQLITE_SYNCHRONOUS']
+  values['FACET_SQLITE_SYNCHRONOUS'] = synchronous if synchronous
+  Facet::Database.from_env(environment: Facet::Environment.new(values))
 end
 
 if ARGV.first == '--open-sqlite'
@@ -26,7 +25,7 @@ if ARGV.first == '--open-sqlite'
 end
 
 test 'configures SQLite connections using the runtime engine version' do
-  ENV.delete('POSTS_SQLITE_SYNCHRONOUS')
+  ENV.delete('FACET_SQLITE_SYNCHRONOUS')
   Dir.mktmpdir('posts-sqlite') do |directory|
     database = open_posts_database(File.join(directory, 'posts.sqlite3'))
     wal_supported = SQLite3.libversion >= 3_051_003
@@ -44,12 +43,12 @@ end
 test 'allows NORMAL durability and rejects unsupported SQLite settings' do
   Dir.mktmpdir('posts-sqlite') do |directory|
     path = File.join(directory, 'posts.sqlite3')
-    ENV['POSTS_SQLITE_SYNCHRONOUS'] = 'NORMAL'
+    ENV['FACET_SQLITE_SYNCHRONOUS'] = 'NORMAL'
     database = open_posts_database(path)
     assert_equal 1, database.get_first_value('PRAGMA synchronous') if SQLite3.libversion >= 3_051_003
     database.close
 
-    ENV['POSTS_SQLITE_SYNCHRONOUS'] = 'OFF'
+    ENV['FACET_SQLITE_SYNCHRONOUS'] = 'OFF'
     message = begin
       extra_database = open_posts_database(path)
       extra_database.close
@@ -62,7 +61,7 @@ test 'allows NORMAL durability and rejects unsupported SQLite settings' do
 end
 
 test 'keeps in-memory SQLite databases in memory journal mode' do
-  ENV.delete('POSTS_SQLITE_SYNCHRONOUS')
+  ENV.delete('FACET_SQLITE_SYNCHRONOUS')
   database = open_posts_database(':memory:')
   assert_equal 'memory', database.get_first_value('PRAGMA journal_mode')
 ensure

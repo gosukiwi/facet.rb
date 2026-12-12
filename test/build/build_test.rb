@@ -1,5 +1,5 @@
 require "minitest/autorun"
-require_relative "../framework/build"
+require_relative "../../framework/build"
 
 class BuildTest < Minitest::Test
   def test_build_uses_the_external_apps_declared_packages
@@ -15,12 +15,11 @@ class BuildTest < Minitest::Test
         facet = { path = "../facet runtime" }
         greetings = { path = "../greetings" }
       TOML
-      write(root, "facet runtime/spin.toml", "[package]\nname = \"facet\"\n")
-      %w[facet/application.rb facet/environment.rb request.rb response.rb form_data.rb session.rb flash.rb http_request.rb].each do |source|
-        write(root, "facet runtime/#{source}", File.read(File.expand_path("../framework/#{source}", __dir__)))
-      end
+      runtime = File.join(root, "facet runtime")
+      FileUtils.cp_r(File.expand_path("../../framework", __dir__), runtime)
       write(root, "facet runtime/facet.rb", <<~RUBY)
         require_relative "facet/application"
+        require_relative "facet/base_path"
         require_relative "request"
         require_relative "http_request"
         require_relative "response"
@@ -76,7 +75,8 @@ class BuildTest < Minitest::Test
       Facet::Build.new(app).run
 
       executable = File.join(app, "build/server")
-      output, status = Open3.capture2e([executable, executable])
+      environment = {"FACET_DATABASE" => nil, "FACET_ENV_FILE" => nil}
+      output, status = Open3.capture2e(environment, [executable, executable])
       assert status.success?, output
       assert_equal "Facet package: hello from an app dependency\n", output
     end
@@ -114,7 +114,7 @@ class BuildTest < Minitest::Test
       toolchain = Facet::BuildToolchain.new(root, {"SPINEL_DIR" => root, "WASI_SDK" => root})
       cache = File.join(root, "cache")
       build = Facet::BuildBrowser.new(toolchain, root, [], cache: cache)
-      host = File.expand_path("../framework/browser/host.c", __dir__)
+      host = File.expand_path("../../framework/browser/host.c", __dir__)
       generated_c = "first"
       links = 0
       link_fails = false
@@ -160,7 +160,7 @@ class BuildTest < Minitest::Test
     skip "Set SPINEL_DIR and WASI_SDK to run the pinned build test" unless ENV["SPINEL_DIR"] && ENV["WASI_SDK"]
 
     Dir.mktmpdir do |app|
-      framework = File.expand_path("../framework", __dir__)
+      framework = File.expand_path("../../framework", __dir__)
       write(app, "spin.toml", <<~TOML)
         [package]
         name = "browser-fixture"
@@ -398,9 +398,9 @@ class BuildTest < Minitest::Test
 
   def test_publication_keeps_a_complete_browser_build_after_rename_failure_or_sigterm
     Dir.mktmpdir do |root|
-      FileUtils.cp_r(File.expand_path("../framework", __dir__), root)
+      FileUtils.cp_r(File.expand_path("../../framework", __dir__), root)
       runtime = File.join(root, "declared runtime")
-      FileUtils.cp_r(File.expand_path("../framework", __dir__), runtime)
+      FileUtils.cp_r(File.expand_path("../../framework", __dir__), runtime)
       write_stub_spin(File.join(root, "app"), File.join(root, "toolchain"), "--strict-require -I #{runtime} --link -L/vendor --link native.o")
       write(root, "libexec/sqlite/libsqlite3.a", "")
       write(runtime, "browser/vendor/wasi/index.js", "shim")

@@ -11,15 +11,16 @@ end
 module Facet
   # Selects and opens the app database from the environment.
   module Database
-    def self.from_env(environment: Facet::Environment.new, sqlite_synchronous_key: 'FACET_SQLITE_SYNCHRONOUS')
-      path = environment['FACET_DATABASE']
+    def self.from_env(environment: Facet::Environment.new, sqlite_synchronous: 'FULL',
+                      fallback_path: nil)
+      path = environment['FACET_DATABASE'] || fallback_path
       return nil if path.nil?
       raise 'FACET_DATABASE must name a database' if path.empty?
 
       return open_postgres(path) if path.start_with?('postgres://', 'postgresql://')
       raise ArgumentError, 'Unsupported FACET_DATABASE URL scheme' if path.match?(%r{\A[A-Za-z][A-Za-z0-9+.-]*://})
 
-      open_sqlite(path, environment.fetch(sqlite_synchronous_key, 'FULL'))
+      open_sqlite(path, environment.fetch('FACET_SQLITE_SYNCHRONOUS', sqlite_synchronous))
     end
 
     def self.open_postgres(path)

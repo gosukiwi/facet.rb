@@ -78,6 +78,24 @@ class EnvironmentFileTest < Minitest::Test
     end
   end
 
+  def test_host_migrate_passes_selected_database_to_older_servers
+    Dir.mktmpdir do |directory|
+      File.write(File.join(directory, ".env"), "FACET_DATABASE=selected.sqlite\n")
+      FileUtils.mkdir_p(File.join(directory, "build"))
+      child = File.join(directory, "build", "server")
+      File.write(child, "#!/usr/bin/env ruby\nputs ARGV.inspect\n")
+      File.chmod(0o755, child)
+      env = {"FACET_ENV_FILE" => ".env", "FACET_DATABASE" => nil}
+      command = File.expand_path("../bin/facet", __dir__)
+      output, status = Open3.capture2e(env, command, "migrate", "ignored.sqlite", chdir: directory)
+      assert status.success?, output
+      assert_equal %Q{["migrate", "selected.sqlite"]\n}, output
+      output, status = Open3.capture2e(env, command, "migrate", chdir: directory)
+      assert status.success?, output
+      assert_equal %Q{["migrate"]\n}, output
+    end
+  end
+
   def test_host_migrate_selects_postgresql_from_file
     Dir.mktmpdir do |directory|
       Dir.mkdir(File.join(directory, "migrations"))
@@ -89,7 +107,7 @@ class EnvironmentFileTest < Minitest::Test
         module Facet::PostgresMigrate
           def self.run(url, _migrations); puts url; end
         end
-        Facet::Migrate.run(Dir.pwd, [])
+        Facet::Migrate.run(Dir.pwd, ["ignored.sqlite3"])
       RUBY
       env = {"FACET_ENV_FILE" => ".env", "FACET_DATABASE" => nil}
       output, status = Open3.capture2e(env, RbConfig.ruby, "-I", FRAMEWORK, "-e", script, chdir: directory)

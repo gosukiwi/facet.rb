@@ -8,7 +8,7 @@ require 'tmpdir'
 module Facet
   # Resolves the pinned Spinel tools, package flags, and SQLite link inputs.
   class BuildToolchain
-    ROOT = File.expand_path('..', __dir__)
+    ROOT = File.expand_path('../..', __dir__)
     SPINEL_RELEASE = '2026.11.29'
     SPINEL_SOURCE_SHA256 = 'f596b6ffeac0dc0bca79830288774e0faa8102af7b8bb9723055ecb3c0647f8f'
     SPINEL_COMMIT = '355f03cb3c2b2fa2ce345dce8986419a0e8b815d'

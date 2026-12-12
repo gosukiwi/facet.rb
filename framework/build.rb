@@ -2,10 +2,10 @@
 
 require 'fileutils'
 require 'tmpdir'
-require_relative 'build_routes'
-require_relative 'build_toolchain'
-require_relative 'build_browser'
-require_relative 'build_publication'
+require_relative 'build/routes'
+require_relative 'build/toolchain'
+require_relative 'build/browser'
+require_relative 'build/publication'
 
 module Facet
   # Generates and compiles an app’s native server and browser assets.

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative 'build_views'
+require_relative 'build/views'
 require_relative 'facet'
 require_relative 'test_assertions'
 

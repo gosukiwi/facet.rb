@@ -9,6 +9,7 @@ Application = Facet::Application.new(
     JobsTestDatabase.open(build, args)
   },
   jobs: {"deliver" => ->(operations, args) { operations.deliver(args) }},
+  job_retention: {succeeded: 3600, failed: 7 * 24 * 3600},
   operations: ->(services) { DeliveryOperations.new(services.database, services.jobs) },
   reporting: -> {
     raise "private-reporting-startup" if ENV["FACET_TEST_WORKER_FAILURE"] == "reporting"

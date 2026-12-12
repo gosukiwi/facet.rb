@@ -22,6 +22,8 @@ Open [Posts](http://127.0.0.1:3000/posts). Use `facet dev 4000` to choose anothe
 Start with a fresh database. Older prototype posts have no author IDs. Edit `.env`
 to choose a different database, or export `FACET_DATABASE` to override it.
 Use the same `FACET_ENV_FILE` in terminals running the server and worker.
+For migrations, `FACET_DATABASE` takes precedence over an explicit database
+argument for both SQLite and PostgreSQL; the argument is used when it is unset.
 
 Login accepts five POST attempts per normalized email address in a 60-second
 window, including successful attempts. Email addresses are trimmed and folded
@@ -143,52 +145,33 @@ The app reads database and mail settings through `Facet::Environment` and the
 Facet mail factory. Values are read when needed, so database-only commands do
 not require mail configuration. Ruby callers can supply another hash-like source.
 
-Mail delivery is disabled when `POSTS_MAIL_MODE` is unset or `off`. In
-`preview` or `smtp` mode, signing up
-creates the account and queues a welcome email in the same database
-transaction. Signup can complete while the mail worker is offline. These
-modes require a bare ASCII address that Facet Mail accepts for new accounts.
-Existing authors can still sign in with their registered addresses. The app
-creates its mailer on the first delivery attempt.
+Posts selects the mail mode in `application.rb`. Development writes previews,
+production sends through SMTP, and tests disable delivery. With mail enabled,
+signing up creates the account and queues a welcome email in the same
+transaction. The worker can deliver it after signup completes.
 
-To preview mail locally, create a directory and configure the web process from
-the posts app directory:
+For local previews, create `tmp/welcome-mail`, set `FACET_DATABASE`, and
+run `facet migrate`. Start the server and, in a second terminal, run
+`./build/server worker` with the same database. Create an account and open
+the resulting `.eml` file. The default sender is `posts@example.org`.
+Set `FACET_MAIL_FROM` or `FACET_MAIL_PREVIEW_DIR` to override either default.
 
-```sh
-mkdir -p -m 700 "$PWD/tmp/welcome-mail"
-export FACET_DATABASE="$PWD/tmp/posts.sqlite3"
-export POSTS_MAIL_MODE=preview
-```
+The posts migrations include the jobs table for SQLite and PostgreSQL.
+Other Facet apps can add it with `facet schema install jobs`.
 
-Run `facet migrate` and start `./build/server` in the first terminal. In the
-worker terminal, set `FACET_DATABASE` and `POSTS_MAIL_MODE` as above, and
-configure delivery before starting the worker:
-
-```sh
-export POSTS_MAIL_FROM=posts@example.org
-export POSTS_MAIL_PREVIEW_DIR="$PWD/tmp/welcome-mail"
-./build/server worker
-```
-
-Create an account. Open the resulting `.eml` file in a mail client to view the
-plain-text and HTML versions. The posts migrations already include the jobs table for SQLite and
-PostgreSQL. Other Facet apps can add that table with `facet schema install jobs`.
-
-For relay delivery, set `POSTS_MAIL_MODE=smtp`, keep `POSTS_MAIL_FROM`,
-and provide the SMTP settings in the worker environment. The web process needs
-only `POSTS_MAIL_MODE=smtp`.
+In production, provide the SMTP settings in the worker environment.
 
 | Setting | Value |
 | --- | --- |
-| `POSTS_SMTP_HOST` | Required relay hostname. |
-| `POSTS_SMTP_MODE` | `starttls` by default. Use `implicit_tls` for a relay that starts with TLS. `plain` is for a literal loopback address in development or test and requires credentials and the CA setting to be unset. |
-| `POSTS_SMTP_PORT` | Optional port override. The defaults are 587 for `starttls`, 465 for `implicit_tls`, and 25 for `plain`. |
-| `POSTS_SMTP_USERNAME` and `POSTS_SMTP_PASSWORD` | Set both if the relay requires authentication. The app uses SMTP AUTH PLAIN over TLS. |
-| `POSTS_SMTP_CA_FILE` | Optional PEM bundle for a private CA. Facet verifies the relay's hostname and certificate and uses the system trust store by default. |
+| `SMTP_HOST` | Required relay hostname. |
+| `SMTP_MODE` | `starttls` by default. Use `implicit_tls` for a relay that starts with TLS. `plain` is for a literal loopback address in development or test and requires credentials and the CA setting to be unset. |
+| `SMTP_PORT` | Optional port override. The defaults are 587 for `starttls`, 465 for `implicit_tls`, and 25 for `plain`. |
+| `SMTP_USERNAME` and `SMTP_PASSWORD` | Set both if the relay requires authentication. The app uses SMTP AUTH PLAIN over TLS. |
+| `SMTP_CA_FILE` | Optional PEM bundle for a private CA. Facet verifies the relay's hostname and certificate and uses the system trust store by default. |
 
 In production, start the worker with `FACET_ENV=production ./build/server worker`.
 Give the HTTP server and worker the same `FACET_DATABASE` and
-`POSTS_MAIL_MODE` mode. Only the worker needs sender and delivery settings. They are validated when the
+`FACET_ENV` profile. Only the worker needs sender and delivery settings. They are validated when the
 worker first attempts delivery, rather than at startup.
 Inspect completed jobs with `./build/server jobs list` and terminal failures with
 `./build/server jobs list --failed` against that database.
@@ -196,10 +179,7 @@ The worker retries failed deliveries after 10, 20, 40, and 80 seconds. Every
 attempt uses the same Message-ID. A relay can accept a message just before a
 connection failure, so a retry can still send a duplicate.
 
-Stop the worker before switching the server to `POSTS_MAIL_MODE=off`.
-Leave it stopped while delivery is disabled. Any queued welcome jobs remain
-in the database and can be delivered when the worker runs with delivery enabled
-again.
+Drain queued welcome jobs before changing the application to disable mail.
 See the [jobs guide](../../docs/jobs.md) and [mail guide](../../docs/mail.md)
 for worker lifecycle and relay details.
 
@@ -337,8 +317,8 @@ readers run while a writer is active. Writers still take turns. SQLite
 starts an automatic checkpoint at 1,000 WAL pages.
 See [SQLite's WAL documentation](https://sqlite.org/wal.html).
 
-WAL connections default to `POSTS_SQLITE_SYNCHRONOUS=FULL`. Set
-`POSTS_SQLITE_SYNCHRONOUS=NORMAL` in the environment for both commands if
+WAL connections default to `FACET_SQLITE_SYNCHRONOUS=FULL`. Set
+`FACET_SQLITE_SYNCHRONOUS=NORMAL` in the environment for both commands if
 your durability requirements allow losing recent commits after a power loss.
 The app accepts the two uppercase values.
 See [SQLite's synchronous settings](https://sqlite.org/pragma.html#pragma_synchronous).

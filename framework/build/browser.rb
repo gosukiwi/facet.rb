@@ -3,7 +3,7 @@
 require 'digest'
 require 'fileutils'
 require 'tempfile'
-require_relative 'build_client'
+require_relative 'client'
 
 module Facet
   # Compiles the Ruby client components into WASI binaries and publishes their assets.

@@ -4,6 +4,7 @@ AllCops:
   Include:
     - 'framework/**/*.rb'
   Exclude:
-    - '**/build/**/*'
+    - 'build/**/*'
+    - 'examples/**/build/**/*'
     - '**/vendor/**/*'
     - '**/node_modules/**/*'

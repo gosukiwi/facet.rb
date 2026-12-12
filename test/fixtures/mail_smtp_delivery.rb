@@ -66,12 +66,11 @@ end
 
 begin
   if ENV["SMTP_TEST_FROM_ENV"] == "factory"
-    settings = {"APP_MAIL_MODE" => "smtp", "APP_MAIL_FROM" => "sender@example.test",
-                "RELAY_HOST" => ENV["SMTP_TEST_HOST"], "RELAY_PORT" => ENV["SMTP_TEST_PORT"],
-                "RELAY_MODE" => ENV["SMTP_TEST_MODE"], "RELAY_CA_FILE" => ENV["SMTP_TEST_CA"],
-                "RELAY_USERNAME" => "fixture-user", "RELAY_PASSWORD" => "fixture-password"}
-    mailer = Facet::Mail.from_env(environment: Facet::Environment.new(settings),
-                                 prefix: "APP_MAIL_", smtp_prefix: "RELAY_")
+    settings = {"SMTP_HOST" => ENV["SMTP_TEST_HOST"], "SMTP_PORT" => ENV["SMTP_TEST_PORT"],
+                "SMTP_MODE" => ENV["SMTP_TEST_MODE"], "SMTP_CA_FILE" => ENV["SMTP_TEST_CA"],
+                "SMTP_USERNAME" => "fixture-user", "SMTP_PASSWORD" => "fixture-password"}
+    mailer = Facet::Mail.configure(mode: :smtp, from: "sender@example.test",
+                                 environment: Facet::Environment.new(settings))
     message = mailer.deliver(to: message.to, subject: message.subject, text: message.text,
                              html: message.html, message_id: message.message_id)
   else

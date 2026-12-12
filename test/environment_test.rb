@@ -16,13 +16,13 @@ class EnvironmentTest < Minitest::Test
     assert_raises(KeyError) { environment.fetch("MISSING") }
   end
 
-  def test_mail_factory_reads_mode_now_and_delivery_settings_lazily
+  def test_mail_factory_reads_delivery_settings_lazily
     Dir.mktmpdir do |directory|
-      values = {"APP_MAIL_MODE" => "preview"}
+      values = {}
       environment = Facet::Environment.new(values)
-      mailer = Facet::Mail.from_env(environment: environment, prefix: "APP_MAIL_")
-      values["APP_MAIL_FROM"] = "sender@example.org"
-      values["APP_MAIL_PREVIEW_DIR"] = directory
+      mailer = Facet::Mail.configure(mode: :preview, from: "default@example.org", environment: environment)
+      values["FACET_MAIL_FROM"] = "sender@example.org"
+      values["FACET_MAIL_PREVIEW_DIR"] = directory
       path = mailer.deliver(to: "reader@example.org", subject: "Hello", text: "Welcome")
       assert_includes File.read(path), "From: sender@example.org"
     end
@@ -30,13 +30,9 @@ class EnvironmentTest < Minitest::Test
   def test_mail_mode_and_lazy_delivery_validation
     values = {}
     environment = Facet::Environment.new(values)
-    assert_nil Facet::Mail.from_env(environment: environment)
-    values["FACET_MAIL_MODE"] = "off"
-    assert_nil Facet::Mail.from_env(environment: environment)
-    values["FACET_MAIL_MODE"] = "other"
-    assert_raises(ArgumentError) { Facet::Mail.from_env(environment: environment) }
-    values["FACET_MAIL_MODE"] = "preview"
-    mailer = Facet::Mail.from_env(environment: environment)
+    assert_nil Facet::Mail.configure(mode: :off, environment: environment)
+    assert_raises(ArgumentError) { Facet::Mail.configure(mode: :other, environment: environment) }
+    mailer = Facet::Mail.configure(mode: :preview, environment: environment)
     values["FACET_MAIL_FROM"] = "Invalid <sender@example.org>"
     error = assert_raises(ArgumentError) { mailer.deliver(to: "reader@example.org", subject: "Hello", text: "Hi") }
     assert_equal "FACET_MAIL_FROM must be a bare ASCII email address", error.message

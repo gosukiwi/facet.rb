@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-require_relative 'route_paths'
-require_relative 'build_route_middleware'
+require_relative '../route_paths'
+require_relative 'route_middleware'
 require_relative 'route_settings'
 
 # Builds the ordered route cases and attaches each route's generated response.
