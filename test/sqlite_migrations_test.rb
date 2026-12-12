@@ -326,4 +326,25 @@ class SQLiteMigrationsTest < Minitest::Test
     assert_equal ["up1"], events
     assert_equal [], applied_versions
   end
+
+  def test_redo_rolls_back_atomically_when_up_fails
+    migrations = [
+      ["1", "001_posts", "CREATE TABLE posts (id INT, title TEXT); INSERT INTO posts VALUES (1, 'hello');", "DROP TABLE posts;"]
+    ]
+    Facet::SQLiteMigrations.run_command(open_db, ["up"], migrations)
+
+    failing_redo = [
+      ["1", "001_posts", "CREATE TABLE posts (id INT); INSERT INTO missing_table VALUES (1);", "DROP TABLE posts;"]
+    ]
+    error = assert_raises(RuntimeError) do
+      Facet::SQLiteMigrations.run_command(open_db, ["redo"], failing_redo)
+    end
+    assert_includes error.message, "001_posts:"
+    assert_equal %w[1], applied_versions
+
+    db = open_db
+    rows = db.execute("SELECT id, title FROM posts")
+    db.close
+    assert_equal [[1, "hello"]], rows
+  end
 end

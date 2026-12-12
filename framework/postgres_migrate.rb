@@ -13,10 +13,20 @@ module Facet
     class Engine
       def initialize(db)
         @db = db
+        @batch_transaction = nil
+      end
+
+      def in_batch_transaction
+        @db.transaction do |transaction|
+          @batch_transaction = transaction
+          yield
+        ensure
+          @batch_transaction = nil
+        end
       end
 
       def applied_versions
-        @db.transaction do |transaction|
+        with_transaction do |transaction|
           prepare_schema_table(transaction)
           transaction.exec('SELECT version FROM facet_schema_migrations').column_values(0)
         end
@@ -24,7 +34,7 @@ module Facet
 
       def apply_entry(entry)
         version = entry[:version]
-        @db.transaction do |transaction|
+        with_transaction do |transaction|
           prepare_schema_table(transaction)
           next unless version_missing?(transaction, version)
 
@@ -37,7 +47,7 @@ module Facet
 
       def revert_entry(entry)
         version = entry[:version]
-        @db.transaction do |transaction|
+        with_transaction do |transaction|
           prepare_schema_table(transaction)
           next if version_missing?(transaction, version)
 
@@ -49,6 +59,12 @@ module Facet
       end
 
       private
+
+      def with_transaction(&block)
+        return yield(@batch_transaction) if @batch_transaction
+
+        @db.transaction(&block)
+      end
 
       def prepare_schema_table(transaction)
         transaction.exec("SELECT pg_advisory_xact_lock(#{ADVISORY_LOCK_ID})")
@@ -69,14 +85,24 @@ module Facet
 
     def self.run(url, migrations, command: :up, steps: nil, out: $stdout)
       db = PostgresDriver.connect(PostgresConfig.parse(url))
-      begin
+      with_advisory_lock(db) do
         entries = migrations.map do |entry|
           { version: entry[:version].to_s, name: entry[:name], up: entry[:up_path], down: entry[:down_path] }
         end
         MigrationRunner.run(entries, command: command, steps: steps, out: out, engine: Engine.new(db))
+      end
+    ensure
+      db&.close
+    end
+
+    def self.with_advisory_lock(db)
+      db.exec("SELECT pg_advisory_lock(#{ADVISORY_LOCK_ID})")
+      begin
+        yield
       ensure
-        db.close
+        db.exec("SELECT pg_advisory_unlock(#{ADVISORY_LOCK_ID})")
       end
     end
+    private_class_method :with_advisory_lock
   end
 end

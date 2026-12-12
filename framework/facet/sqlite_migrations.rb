@@ -12,6 +12,7 @@ module Facet
     class Engine
       def initialize(db)
         @db = db
+        @batch_tx = false
       end
 
       def applied_versions
@@ -21,14 +22,23 @@ module Facet
         end
       end
 
+      def in_batch_transaction
+        SQLiteMigrations.with_transaction(@db) do
+          @batch_tx = true
+          yield
+        ensure
+          @batch_tx = false
+        end
+      end
+
       def apply_entry(entry)
-        SQLiteMigrations.apply(@db, entry[:version], entry[:up])
+        SQLiteMigrations.apply(@db, entry[:version], entry[:up], in_transaction: @batch_tx)
       rescue StandardError => e
         raise "#{entry[:name]}: #{e.message}"
       end
 
       def revert_entry(entry)
-        SQLiteMigrations.revert(@db, entry[:version], entry[:down])
+        SQLiteMigrations.revert(@db, entry[:version], entry[:down], in_transaction: @batch_tx)
       rescue StandardError => e
         raise "#{entry[:name]}: #{e.message}"
       end
@@ -57,27 +67,33 @@ module Facet
       MigrationRunner.parse_command(args)
     end
 
-    def self.apply(db, version, sql)
+    def self.with_transaction(db, in_transaction: false)
+      return yield if in_transaction
+
       db.transaction(:immediate)
-      db.execute(SCHEMA_MIGRATIONS_SQL)
-      if db.execute('SELECT 1 FROM facet_schema_migrations WHERE version = ?', [version]).empty?
-        execute_migration(db, sql)
-        db.execute('INSERT INTO facet_schema_migrations (version) VALUES (?)', [version])
-      end
+      yield
       db.commit
     ensure
-      db.rollback if db.transaction_active?
+      db.rollback if !in_transaction && db.transaction_active?
     end
 
-    def self.revert(db, version, sql)
-      db.transaction(:immediate)
-      unless db.execute('SELECT 1 FROM facet_schema_migrations WHERE version = ?', [version]).empty?
-        execute_migration(db, sql)
-        db.execute('DELETE FROM facet_schema_migrations WHERE version = ?', [version])
+    def self.apply(db, version, sql, in_transaction: false)
+      with_transaction(db, in_transaction: in_transaction) do
+        db.execute(SCHEMA_MIGRATIONS_SQL)
+        if db.execute('SELECT 1 FROM facet_schema_migrations WHERE version = ?', [version]).empty?
+          execute_migration(db, sql)
+          db.execute('INSERT INTO facet_schema_migrations (version) VALUES (?)', [version])
+        end
       end
-      db.commit
-    ensure
-      db.rollback if db.transaction_active?
+    end
+
+    def self.revert(db, version, sql, in_transaction: false)
+      with_transaction(db, in_transaction: in_transaction) do
+        unless db.execute('SELECT 1 FROM facet_schema_migrations WHERE version = ?', [version]).empty?
+          execute_migration(db, sql)
+          db.execute('DELETE FROM facet_schema_migrations WHERE version = ?', [version])
+        end
+      end
     end
 
     def self.execute_migration(db, sql)

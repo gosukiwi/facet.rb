@@ -21,6 +21,15 @@ class MigrationRunnerTest < Minitest::Test
       @events << [:revert, entry[:version].to_s, entry[:name], entry[:down]]
       @applied_versions.delete(entry[:version].to_s)
     end
+
+    def in_batch_transaction
+      @events << [:begin_batch]
+      yield
+      @events << [:commit_batch]
+    rescue StandardError
+      @events << [:rollback_batch]
+      raise
+    end
   end
 
   def sample_entries
@@ -54,13 +63,19 @@ class MigrationRunnerTest < Minitest::Test
     out = StringIO.new
 
     Facet::MigrationRunner.run(entries, command: :down, steps: nil, out: out, engine: engine)
-    assert_equal [[:revert, "10", "010_create_tags", "down10"]], engine.events
+    assert_equal [
+      [:begin_batch],
+      [:revert, "10", "010_create_tags", "down10"],
+      [:commit_batch]
+    ], engine.events
 
     engine.events.clear
     Facet::MigrationRunner.run(entries, command: :down, steps: 2, out: out, engine: engine)
     assert_equal [
+      [:begin_batch],
       [:revert, "2", "002_create_comments", "down2"],
-      [:revert, "1", "001_create_posts", "down1"]
+      [:revert, "1", "001_create_posts", "down1"],
+      [:commit_batch]
     ], engine.events
   end
 
@@ -76,10 +91,12 @@ class MigrationRunnerTest < Minitest::Test
     Facet::MigrationRunner.run(entries, command: :redo, steps: 2, out: out, engine: engine)
 
     assert_equal [
+      [:begin_batch],
       [:revert, "2", "002_comments", "down2"],
       [:revert, "1", "001_posts", "down1"],
       [:apply, "1", "001_posts", "up1"],
-      [:apply, "2", "002_comments", "up2"]
+      [:apply, "2", "002_comments", "up2"],
+      [:commit_batch]
     ], engine.events
   end
 

@@ -23,8 +23,8 @@ module Facet
     def self.run(entries, command:, steps:, out:, engine:)
       case command
       when :up then apply_up(entries, engine)
-      when :down then revert_down(entries, engine, steps)
-      when :redo then redo_steps(entries, engine, steps)
+      when :down then with_batch_transaction(engine) { revert_down(entries, engine, steps) }
+      when :redo then with_batch_transaction(engine) { redo_steps(entries, engine, steps) }
       when :status then print_status(entries, engine, out)
       else raise ArgumentError, "Unknown migrate command: #{command.inspect}"
       end
@@ -50,6 +50,13 @@ module Facet
 
       sorted.map { |entry| status_line(entry, applied_set) } + missing_status_lines(applied_set, known_set)
     end
+
+    def self.with_batch_transaction(engine, &block)
+      return engine.in_batch_transaction(&block) if engine.respond_to?(:in_batch_transaction)
+
+      yield
+    end
+    private_class_method :with_batch_transaction
 
     def self.apply_up(entries, engine)
       entries.sort_by { |entry| entry[:version].to_i }.each { |entry| engine.apply_entry(entry) }
