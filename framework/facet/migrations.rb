@@ -19,8 +19,6 @@ module Facet
       else
         SQLiteMigrations.run_command(connection, args, migrations, out: out)
       end
-    ensure
-      db.close if connection.nil? && !db.respond_to?(:call) && db.respond_to?(:close)
     end
   end
 end
