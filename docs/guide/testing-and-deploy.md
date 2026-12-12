@@ -26,6 +26,23 @@ Run `facet build` to produce the native server and browser assets in the app's i
 
 Run `FACET_ENV=production ./build/server` with the app's production configuration to start the supervisor and its four workers, each with two handler slots. Set `SPINEL_WORKERS` to tune the runtime threads per process (defaults to `1`). See the [posts demo](../../examples/posts/README.md#run-the-release-locally) for an example of production settings.
 
+### Container deployment
+
+To build and ship an app as a Linux container without installing Spinel locally, use a two-stage Dockerfile based on `ghcr.io/gosukiwi/facet-builder:2026.11.29`:
+
+1. Build stage: Run `facet build` inside `ghcr.io/gosukiwi/facet-builder:2026.11.29`, which pre-bundles Portable Ruby, WASI SDK, Spinel, and static SQLite.
+2. Runtime stage: Copy `build/server` and `build/assets/` into a slim Linux image with `ca-certificates` and `libssl3t64`, set `FACET_ENV=production`, `FACET_BIND=0.0.0.0`, and `FACET_PORT=3000`, and use `ENTRYPOINT ["/app/server"]`.
+
+Run database migrations, the web server, and optional background workers from that same image:
+
+```sh
+docker run --rm -v app-data:/data my-app migrate
+docker run -d -v app-data:/data -p 3000:3000 -e FACET_ORIGIN=https://example.com my-app
+docker run -d -v app-data:/data my-app worker
+```
+
+Stop the server with a grace period (for example, `docker stop --time 25`) so active requests finish before `SIGTERM` exits. See [examples/posts/Dockerfile](../../examples/posts/Dockerfile) and [Run in a container](../../examples/posts/README.md#run-in-a-container) for a complete example with Podman.
+
 ## Mounted deployments
 
 Set `FACET_BASE_PATH` to `/` (the default) or to a slash-separated path such as `/my-app` when serving the app below a URL prefix. Segments may contain ASCII letters, digits, `_`, `~`, `.`, and `-`, except a segment cannot be `.` or `..`. A non-root value has no trailing slash. The same build can run at the root or under a prefix by changing this setting. Configure the proxy to send the original request path unchanged; Facet validates requests before stripping the mount prefix for route lookup.
