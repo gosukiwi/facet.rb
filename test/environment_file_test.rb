@@ -99,21 +99,16 @@ class EnvironmentFileTest < Minitest::Test
 
   def test_host_migrate_selects_postgresql_from_file
     Dir.mktmpdir do |directory|
-      Dir.mkdir(File.join(directory, "migrations"))
-      File.write(File.join(directory, "migrations", "001_create.up.sql"), "SELECT 1;")
       File.write(File.join(directory, ".env"), "FACET_DATABASE=postgresql://db.example/test\n")
-      script = <<~RUBY
-        require "migrate"
-        require "postgres_migrate"
-        module Facet::PostgresMigrate
-          def self.run(url, _migrations, command: :up, steps: nil, out: $stdout, env: nil); puts url; end
-        end
-        Facet::Migrate.run(Dir.pwd, [])
-      RUBY
+      FileUtils.mkdir_p(File.join(directory, "build"))
+      child = File.join(directory, "build", "server")
+      File.write(child, "#!/usr/bin/env ruby\nputs [ENV['FACET_DATABASE'], ENV.key?('FACET_ENV_FILE'), ARGV].inspect\n")
+      File.chmod(0o755, child)
       env = {"FACET_ENV_FILE" => ".env", "FACET_DATABASE" => nil}
-      output, status = Open3.capture2e(env, RbConfig.ruby, "-I", FRAMEWORK, "-e", script, chdir: directory)
+      command = File.expand_path("../bin/facet", __dir__)
+      output, status = Open3.capture2e(env, command, "migrate", chdir: directory)
       assert status.success?, output
-      assert_equal "postgresql://db.example/test\n", output
+      assert_equal %Q{["postgresql://db.example/test", false, ["migrate"]]\n}, output
     end
   end
 
