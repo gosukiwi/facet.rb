@@ -177,7 +177,7 @@ class MigrationsTest < Minitest::Test
     pg_env = {"FACET_DATABASE" => "postgresql://invalid.invalid/test", "FACET_ENV_FILE" => nil}
     output, status = Open3.capture2e(pg_env, File.join(@app, "build/server"), "migrate", "ignored.sqlite3", chdir: @app)
     refute status.success?
-    assert_includes output, "PostgreSQL migrations require facet migrate from the source app"
+    assert_includes output, "Cannot open the configured PostgreSQL database"
     env = {"FACET_DATABASE" => "selected.sqlite3", "FACET_ENV_FILE" => nil}
     output, status = Open3.capture2e(env, File.join(@app, "build/server"), "migrate", "ignored.sqlite3", chdir: @app)
     assert status.success?, output

@@ -272,7 +272,7 @@ class SQLiteMigrationsTest < Minitest::Test
     server_rb = File.read(File.join(build, "server.rb"))
 
     assert_includes server_rb, "args = ARGV.drop(1)"
-    assert_includes server_rb, "Facet::SQLiteMigrations.run_command(-> { Application.migration_database(Facet::BUILD_DIR, args) }, args, ["
+    assert_includes server_rb, "Facet::Migrations.run_command(-> { Application.migration_database(Facet::BUILD_DIR, args) }, args, ["
     refute_includes server_rb, "parse_command"
     assert_includes server_rb, '["1", "001_create_posts", "CREATE TABLE posts (id INT);", "DROP TABLE posts;"]'
     assert_includes server_rb, '["2", "002_seed", "INSERT INTO posts VALUES (1);", nil]'
@@ -287,9 +287,9 @@ class SQLiteMigrationsTest < Minitest::Test
     BuildRoutes.new(app, build).run
     server_rb = File.read(File.join(build, "server.rb"))
 
-    assert_includes server_rb, 'require "facet/sqlite_migrations"'
-    assert_includes server_rb, "Facet::SQLiteMigrations.parse_command(ARGV.drop(1))"
-    refute_includes server_rb, "SQLiteMigrations.run_command"
+    assert_includes server_rb, 'require "facet/migrations"'
+    assert_includes server_rb, "Facet::Migrations.parse_command(ARGV.drop(1))"
+    refute_includes server_rb, "Migrations.run_command"
     refute_includes server_rb, "Application.migration_database(Facet::BUILD_DIR, ARGV.drop(1))"
 
     assert_equal [:status, nil], Facet::SQLiteMigrations.parse_command(["status"])

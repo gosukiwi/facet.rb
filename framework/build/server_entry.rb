@@ -56,11 +56,11 @@ class BuildServerEntry
 
   RUBY
   MIGRATIONS = <<~'RUBY'
-    require "facet/sqlite_migrations"
+    require "facet/migrations"
 
     if command == :migrate
       args = ARGV.drop(1)
-      Facet::SQLiteMigrations.run_command(-> { Application.migration_database(%<operations_build>s, args) }, args, [
+      Facet::Migrations.run_command(-> { Application.migration_database(%<operations_build>s, args) }, args, [
     %<entries>s
       ])
       exit
@@ -68,10 +68,10 @@ class BuildServerEntry
 
   RUBY
   EMPTY_MIGRATIONS = <<~'RUBY'
-    require "facet/sqlite_migrations"
+    require "facet/migrations"
 
     if command == :migrate
-      Facet::SQLiteMigrations.parse_command(ARGV.drop(1))
+      Facet::Migrations.parse_command(ARGV.drop(1))
       exit
     end
 

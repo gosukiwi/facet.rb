@@ -63,7 +63,6 @@ module Facet
 
     def migration_database(build, args)
       selected = @env['FACET_DATABASE']
-      reject_native_postgres(selected || args.first)
       if @database
         return @database.call(build, selected.nil? || args.empty? ? args : [selected] + args.drop(1))
       end
@@ -90,12 +89,6 @@ module Facet
     end
 
     private
-
-    def reject_native_postgres(location)
-      return unless location&.start_with?('postgres://', 'postgresql://')
-
-      raise 'PostgreSQL migrations require facet migrate from the source app'
-    end
 
     def services(build, args)
       connection = database(build, args)
