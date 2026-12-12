@@ -61,10 +61,11 @@ module Facet
         raise "#{entry[:name]}: PostgreSQL migration failed (#{e.result&.error_field(PG::PG_DIAG_SQLSTATE)})"
       end
 
-      def with_transaction(&block)
+      def with_transaction
         return yield if @batch_tx
 
-        @db.transaction(&block)
+        # Spinel raises LocalJumpError when forwarding &block to @db.transaction.
+        @db.transaction { yield } # rubocop:disable Style/ExplicitBlockArgument
       end
 
       def prepare_schema_table
