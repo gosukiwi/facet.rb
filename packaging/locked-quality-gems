@@ -1,9 +1,11 @@
 #!/usr/bin/env ruby
-require "bundler"
+# frozen_string_literal: true
+
+require 'bundler'
 
 # Print the locked RuboCop dependency closure as gem archive basenames.
 specs = Bundler::LockfileParser.new(File.read(ARGV.fetch(0))).specs.group_by(&:name)
-pending = ["rubocop"]
+pending = ['rubocop']
 seen = {}
 until pending.empty?
   name = pending.shift

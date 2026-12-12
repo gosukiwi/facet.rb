@@ -82,7 +82,7 @@ module Facet
     def git_environment
       Environment.keys.grep(/\AGIT_/)
                  .reject { |key| %w[GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM].include?(key) }
-         .to_h { |key| [key, nil] }
+                 .to_h { |key| [key, nil] }
     end
 
     def run_git(*args)

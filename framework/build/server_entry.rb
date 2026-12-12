@@ -107,15 +107,17 @@ class BuildServerEntry
     migrations = Facet::Migrate.files(@root)
     return EMPTY_MIGRATIONS if migrations.empty?
 
-    entries = migrations.map do |entry|
-      fields = [
-        entry[:version].to_s,
-        entry[:name],
-        File.read(entry[:up_path]),
-        entry[:down_path] ? File.read(entry[:down_path]) : nil
-      ]
-      "      [#{fields.map { |value| value.nil? ? 'nil' : value.dump }.join(', ')}],"
-    end
+    entries = migrations.map { |entry| format_migration_entry(entry) }
     format(MIGRATIONS, operations_build: @operations_build, entries: entries.join("\n"))
+  end
+
+  def format_migration_entry(entry)
+    fields = [
+      entry[:version].to_s,
+      entry[:name],
+      File.read(entry[:up_path]),
+      entry[:down_path] ? File.read(entry[:down_path]) : nil
+    ]
+    "      [#{fields.map { |value| value.nil? ? 'nil' : value.dump }.join(', ')}],"
   end
 end
