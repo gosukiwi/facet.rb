@@ -8,7 +8,7 @@ require_relative 'client'
 module Facet
   # Compiles the Ruby client components into WASI binaries and publishes their assets.
   class BuildBrowser
-    EXPORTS = %w[mount value request focus update unmount].map { |name| "FacetClient.#{name}" }.join(',').freeze
+    EXPORTS = %w[mount value request focus js update unmount].map { |name| "FacetClient.#{name}" }.join(',').freeze
     EMULATION = %w[SIGNAL PROCESS_CLOCKS GETPID MMAN].map { |flag| "-D_WASI_EMULATED_#{flag}" }.freeze
     LINK_LIBRARIES = %w[signal process-clocks getpid mman].map { |flag| "-lwasi-emulated-#{flag}" }.freeze
 
@@ -109,7 +109,8 @@ module Facet
     end
 
     def copy_runtime_scripts(browser)
-      scripts = %w[enhanced_form.mjs component_request.mjs focus_ref.mjs javascript_adapters.mjs native_event.mjs]
+      scripts = %w[enhanced_form.mjs component_request.mjs focus_ref.mjs javascript_adapters.mjs native_event.mjs
+                   js_interop.mjs]
       scripts.each { |script| FileUtils.cp(File.join(browser, script), @assets) }
       FileUtils.cp(File.join(browser, 'runtime.js'), File.join(@assets, 'facet.js'))
     end

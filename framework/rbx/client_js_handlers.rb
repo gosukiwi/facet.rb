@@ -1,0 +1,75 @@
+# frozen_string_literal: true
+
+class RBX
+  # Validates JavaScript interop callback symbols in client component methods.
+  module ClientJsHandlers
+    CALLBACK_KEYS = %w[on_result on_error].freeze
+
+    def self.dispatchable_parameters?(method)
+      parameters = method.parameters
+      return true unless parameters
+      return false unless parameters.posts.empty? && parameters.keywords.empty?
+      return false if parameters.keyword_rest || parameters.rest || parameters.block
+
+      parameters.requireds.size + parameters.optionals.size <= 1
+    end
+
+    private
+
+    def validate_js_handlers(methods)
+      methods.each_value do |method|
+        each_node(method) { |node| validate_js_call(node, methods) if node.is_a?(Prism::CallNode) }
+      end
+    end
+
+    def validate_js_call(node, methods)
+      validate_js_callback_call(node, methods) if js_callback_call?(node)
+      keyword_hashes(node).each { |hash| validate_keyword_callbacks(hash, methods) }
+    end
+
+    def keyword_hashes(node)
+      args = node.arguments&.arguments
+      return [] unless args
+
+      args.grep(Prism::KeywordHashNode)
+    end
+
+    def validate_keyword_callbacks(hash, methods)
+      hash.elements.each do |option|
+        next unless callback_option?(option)
+
+        validate_js_target(option.value, methods, option.key.unescaped)
+      end
+    end
+
+    def callback_option?(option)
+      option.is_a?(Prism::AssocNode) &&
+        option.key.is_a?(Prism::SymbolNode) &&
+        CALLBACK_KEYS.include?(option.key.unescaped) &&
+        option.value.is_a?(Prism::SymbolNode)
+    end
+
+    def js_callback_call?(node)
+      return false unless node.name == :callback
+
+      receiver = node.receiver
+      receiver.is_a?(Prism::CallNode) && receiver.name == :js && receiver.arguments.nil? &&
+        (receiver.receiver.nil? || receiver.receiver.is_a?(Prism::SelfNode))
+    end
+
+    def validate_js_callback_call(node, methods)
+      first = node.arguments&.arguments&.first
+      validate_js_target(first, methods, 'js.callback') if first.is_a?(Prism::SymbolNode)
+    end
+
+    def validate_js_target(symbol_node, methods, source)
+      sym = symbol_node.unescaped.to_sym
+      raise "#{@path}:#{symbol_node.location.start_line}: unknown #{source} handler #{sym}" unless methods.key?(sym)
+      return if ClientJsHandlers.dispatchable_parameters?(methods.fetch(sym))
+
+      raise "#{@path}:#{symbol_node.location.start_line}: " \
+            "#{source} handler #{sym} must accept 0 or 1 positional parameter"
+    end
+  end
+  private_constant :ClientJsHandlers
+end

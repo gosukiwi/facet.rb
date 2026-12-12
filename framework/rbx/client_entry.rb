@@ -37,6 +37,7 @@ class RBX
         def facet_attach(props, data)
           @facet_request = FacetClientRequest.new
           @facet_focus = FacetClientFocus.new
+          @facet_js = FacetClientJs.new
           @facet_props = props
           @facet_data = data
         end
@@ -45,12 +46,20 @@ class RBX
           @facet_request
         end
 
+        def js
+          @facet_js
+        end
+
         def ref(name)
-          FacetClientRef.new(@facet_focus, name)
+          FacetClientRef.new(@facet_focus, @facet_js, name)
         end
 
         def facet_focus
           @facet_focus.take_command
+        end
+
+        def facet_js
+          @facet_js.take_command
         end
 
         def facet_dispatch(handler, event)
@@ -96,12 +105,23 @@ class RBX
     end
 
     def browser_dispatch(methods, handlers)
-      calls = handlers.uniq.map do |handler|
+      calls = dispatch_handler_names(methods, handlers).map do |handler|
         parameters = methods.fetch(handler.to_sym).parameters&.compact_child_nodes || []
         argument = parameters.empty? ? '' : 'event'
         "    when #{handler.dump} then #{handler}(#{argument})"
       end
       "case handler\n#{calls.join("\n")}\n    end" unless calls.empty?
+    end
+
+    def dispatch_handler_names(methods, handlers)
+      extra = methods.filter_map { |name, method| name.to_s if dispatchable_method?(name, method) }
+      (handlers.map(&:to_s) + extra).uniq
+    end
+
+    def dispatchable_method?(name, method)
+      return false if %i[initialize render mounted unmounted].include?(name)
+
+      ClientJsHandlers.dispatchable_parameters?(method)
     end
   end
   private_constant :ClientEntry

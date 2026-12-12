@@ -492,6 +492,145 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_js_interop_commands_and_callbacks_compile_and_dispatch_per_instance
+    source = <<~'RBX'
+      class Interop
+        def initialize
+          @status = "idle"
+          @handler = :dynamic_done
+        end
+
+        def mounted
+          mod = js.import("chart.js")
+          mod.call("init", ref(:canvas), js.callback(:on_tick))
+          js.call("navigator.clipboard.writeText", "hello", on_result: :copied, on_error: :failed)
+          ref(:canvas).call("focus", on_result: @handler)
+        end
+
+        def copied
+          @status = "copied"
+        end
+
+        def failed(error)
+          @status = "error: #{error}"
+        end
+
+        def on_tick(value)
+          @status = "tick: #{value}"
+        end
+
+        def dynamic_done(result)
+          @status = "dynamic: #{result}"
+        end
+
+        def render
+          <div><canvas ref={:canvas}></canvas><output>{@status}</output></div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "interop.client.rbx").compile(client: "interop", browser_output: File.join(directory, "interop.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":null}')
+        commands = JSON.parse(FacetClient.js(handle))
+        drained = FacetClient.js(handle)
+        after_copied = JSON.parse(FacetClient.update(handle, JSON.generate({"kind" => "js", "handler" => "copied"})))
+        after_error = JSON.parse(FacetClient.update(handle, JSON.generate({"kind" => "js", "handler" => "failed", "value" => "denied"})))
+        after_tick = JSON.parse(FacetClient.update(handle, JSON.generate({"kind" => "js", "handler" => "on_tick", "value" => 42})))
+        after_dynamic = JSON.parse(FacetClient.update(handle, JSON.generate({"kind" => "js", "handler" => "dynamic_done", "value" => "ok"})))
+        puts JSON.generate([commands, drained, after_copied["markup"], after_error["markup"], after_tick["markup"], after_dynamic["markup"]])
+      RUBY
+      commands, drained, after_copied, after_error, after_tick, after_dynamic = result
+      assert_equal 4, commands.length
+      assert_equal "import", commands[0]["op"]
+      assert_equal "call_target", commands[1]["op"]
+      assert_equal [{ "__facet_ref" => "canvas" }, { "__facet_js_cb" => "on_tick" }], commands[1]["args"]
+      assert_equal "call", commands[2]["op"]
+      assert_equal "copied", commands[2]["on_result"]
+      assert_equal "failed", commands[2]["on_error"]
+      assert_equal "call_target", commands[3]["op"]
+      assert_equal "dynamic_done", commands[3]["on_result"]
+      assert_equal "", drained
+      assert_includes after_copied, "<output>copied</output>"
+      assert_includes after_error, "<output>error: denied</output>"
+      assert_includes after_tick, "<output>tick: 42</output>"
+      assert_includes after_dynamic, "<output>dynamic: ok</output>"
+    end
+  end
+
+  def test_js_interop_delivers_object_handle_for_facet_js_ref
+    source = <<~'RBX'
+      class InteropHandle
+        def initialize
+          @is_handle = false
+        end
+
+        def on_event(obj)
+          @is_handle = obj.is_a?(FacetClientJsObject)
+          obj.call("preventDefault")
+          obj.dispose
+        end
+
+        def render
+          <output>{@is_handle}</output>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "interop_handle.client.rbx").compile(client: "interop_handle", browser_output: File.join(directory, "interop_handle.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":null}')
+        updated = JSON.parse(FacetClient.update(handle, JSON.generate({"kind" => "js", "handler" => "on_event", "value" => {"__facet_js_ref" => -1}})))
+        commands = JSON.parse(FacetClient.js(handle))
+        puts JSON.generate([updated["markup"], commands])
+      RUBY
+      markup, commands = result
+      assert_includes markup, ">true</output>"
+      assert_equal [
+        { "op" => "call_target", "target" => { "__facet_js_ref" => -1 }, "method" => "preventDefault", "args" => [], "id" => 1 },
+        { "op" => "dispose", "target" => -1 }
+      ], commands
+    end
+  end
+
+  def test_js_interop_rejects_unknown_or_invalid_callback_symbols
+    [
+      'js.call("foo", on_result: :missing)',
+      'js.call("foo", on_error: :missing)',
+      'self.js.callback(:missing)',
+      'js.callback(:missing)',
+      'js.call("foo", on_result: :too_many)',
+      'js.call("foo", on_error: :req_kw)',
+      'js.call("foo", on_result: :rest_args)',
+      'js.call("foo", on_result: :opt_kw)',
+      'js.call("foo", on_result: :kw_rest)',
+      'js.call("foo", on_result: :with_block)',
+      'js.callback(:too_many)'
+    ].each do |call|
+      source = <<~RBX
+        class BadInterop
+          def too_many(a, b); end
+          def req_kw(key:); end
+          def rest_args(*args); end
+          def opt_kw(debug: false); end
+          def kw_rest(**opts); end
+          def with_block(&blk); end
+          def mounted
+            #{call}
+          end
+          def render
+            <p>ok</p>
+          end
+        end
+      RBX
+      Dir.mktmpdir do |directory|
+        assert_raises(RuntimeError, call) do
+          RBX.new(source, "bad_interop.client.rbx").compile(client: "bad_interop", browser_output: File.join(directory, "bad_interop.rb"))
+        end
+      end
+    end
+  end
+
   private
 
   def run_client(descriptor, script)

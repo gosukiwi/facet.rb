@@ -139,3 +139,30 @@ facet js unpin markdown-it
 Choose a published, self-contained ESM file relative to the package root. Supply an exact npm version or a quoted range. `pin` creates or replaces the entry. `update` resolves the recorded version or range and downloads the same module path. Commit `config/javascript.json` with the app. It records each requested version or range, its exact resolution, the jsDelivr URL, and the module's SHA-384 integrity hash.
 
 Place `<JavaScriptImportMap />` in the layout's `<head>` before loading `Facet.asset_path("facet.js")` or any other module scripts. Component browser tests receive the same import map before the bridge loads. In a JavaScript adapter, load the package by name with `import("markdown-it")`. The browser fetches the module when the import runs. Builds and tests read the recorded pins. Only `pin` and `update` contact jsDelivr from the CLI.
+
+## JS interop
+
+Client components can invoke browser or imported JavaScript modules, hold handles to JavaScript objects, and receive results or callbacks in Ruby.
+
+- **Calling global functions**:
+  ```ruby
+  js.call("navigator.clipboard.writeText", text, on_result: :copied, on_error: :failed)
+  ```
+- **Importing modules and creating handles**:
+  ```ruby
+  clipboard = js.import("/assets/helper.js")
+  writer = js.new("ClipboardItem", text)
+  ```
+  Pipelined `FacetClientJsObject` handles support `.call`, `.get`, `.set`, and `.dispose`.
+- **Element refs**:
+  ```ruby
+  ref(:name).call("focus")
+  ref(:name).get("value")
+  ref(:name).set("value", "new")
+  ```
+- **Callbacks**:
+  Use `on_result:` and `on_error:` with 0-or-1-arg Ruby methods.
+  Use `js.callback(:handler)` for cached wrapper identities suitable for `addEventListener` / `removeEventListener`, receiving `FacetClientJsObject` handles for JavaScript objects.
+- **Note on events**:
+  RBX template `on_*` events still use `FacetEvent` for synchronous `value` and `prevent_default`.
+

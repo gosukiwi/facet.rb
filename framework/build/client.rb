@@ -36,6 +36,11 @@ module Facet
           INSTANCES.fetch(handle).facet_focus
         end
 
+        #: (Integer) -> String
+        def self.js(handle)
+          INSTANCES.fetch(handle).facet_js
+        end
+
         #: (Integer, String) -> String
         def self.update(handle, text)
           instance = INSTANCES.fetch(handle)
@@ -45,6 +50,14 @@ module Facet
             response = FacetFormResponse.new(payload.fetch("status").to_i, payload.fetch("body"))
             instance.facet_dispatch(handler, response)
             return JSON.generate({"markup" => instance.facet_html, "location" => response.location})
+          end
+          if payload["kind"] == "js"
+            value = payload["value"]
+            if value.is_a?(Hash) && value.key?("__facet_js_ref") && value.size == 1
+              value = FacetClientJsObject.new(instance.js, value.fetch("__facet_js_ref"))
+            end
+            instance.facet_dispatch(handler, value)
+            return JSON.generate({"markup" => instance.facet_html})
           end
           event = FacetEvent.new(payload)
           instance.facet_dispatch(handler, event)

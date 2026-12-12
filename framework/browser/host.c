@@ -47,6 +47,11 @@ const char *focus(int handle) {
   return display(sp_FacetClient_s_focus(handle));
 }
 
+__attribute__((export_name("js")))
+const char *js(int handle) {
+  return display(sp_FacetClient_s_js(handle));
+}
+
 __attribute__((export_name("update")))
 const char *update(int handle, int length) {
   if (length < 0 || length > (int)sizeof(input)) {
