@@ -2,14 +2,16 @@
 
 require_relative 'build/views'
 require_relative 'facet'
+require_relative 'facet/environment'
 require_relative 'test_assertions'
 
 module Facet
   # Builds and runs app component tests against a real browser.
   class TestComponents
-    def initialize(app, workspace)
+    def initialize(app, workspace, env: Environment.new)
       @app = app
       @workspace = workspace
+      @env = env
       @built = []
       @views = BuildViews.new(app, workspace)
     end
@@ -104,7 +106,7 @@ module Facet
       pending = components - @built
       return if pending.empty?
 
-      Build.new(@app).build_browser(@workspace, pending)
+      Build.new(@app, @env).build_browser(@workspace, pending)
       @built = components
     end
 

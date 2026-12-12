@@ -37,7 +37,7 @@ module Facet
     private
 
     def install
-      Environment.load_file
+      Environment.load_file(@env)
       dialect = @env.postgres? ? 'postgresql' : 'sqlite'
       directory = File.join(@app, 'migrations')
       prefix = migration_prefix(directory)

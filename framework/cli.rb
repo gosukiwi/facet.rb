@@ -58,9 +58,9 @@ module Facet
       Build.new(Dir.pwd, env).run
     end
 
-    def self.test(path = nil, env: Environment.new) # rubocop:disable Lint/UnusedMethodArgument
+    def self.test(path = nil, env: Environment.new)
       require_relative 'app_test'
-      exit 1 unless AppTest.new(Dir.pwd).run(path)
+      exit 1 unless AppTest.new(Dir.pwd, env: env).run(path)
     end
 
     def self.dev(port = 3000, env: Environment.new)

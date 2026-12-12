@@ -171,4 +171,24 @@ class SchemaInstallUnitTest < Minitest::Test
       end
     end
   end
+
+  def test_loads_facet_env_file_into_injected_environment_without_mutating_global_env
+    Dir.mktmpdir("facet schema injected env file ") do |app|
+      env_file = File.join(app, ".env")
+      File.write(env_file, "FACET_DATABASE=postgresql://localhost/from_injected_env\n")
+      with_runtime do
+        with_env("FACET_DATABASE" => nil, "FACET_ENV_FILE" => nil) do
+          env = Facet::Environment.new({"FACET_ENV_FILE" => env_file, "SPINEL_DIR" => FRAMEWORK})
+          capture_io { Facet::SchemaInstall.new(app, :jobs, env: env).run }
+          up = File.join(app, "migrations/001_background_jobs.up.sql")
+          down = File.join(app, "migrations/001_background_jobs.down.sql")
+
+          assert_equal File.read(File.join(FRAMEWORK, "facet/jobs/schema/postgresql.up.sql")), File.read(up)
+          assert_equal File.read(File.join(FRAMEWORK, "facet/jobs/schema/postgresql.down.sql")), File.read(down)
+          assert_equal "postgresql://localhost/from_injected_env", env["FACET_DATABASE"]
+          assert_nil ENV["FACET_DATABASE"]
+        end
+      end
+    end
+  end
 end

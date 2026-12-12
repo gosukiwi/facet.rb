@@ -2,6 +2,7 @@
 
 require 'timeout'
 require_relative 'build'
+require_relative 'facet/environment'
 
 module Facet
   # Starts an isolated native server for app route tests.
@@ -9,17 +10,19 @@ module Facet
     START_TIMEOUT = 10
     STOP_TIMEOUT = 1
 
-    def initialize(app, workspace)
+    def initialize(app, workspace, env: Environment.new)
       @app = app
+      @workspace = workspace
+      @env = env
       @build = File.join(workspace, 'build')
       @database = File.join(workspace, 'app.sqlite3')
       @log = File.join(workspace, 'server.log')
     end
 
     def run
-      Build.new(@app).run(@build)
-      env = { 'FACET_ENV' => 'test', 'FACET_DATABASE' => @database, 'FACET_BASE_PATH' => '/',
-              'FACET_BIND' => nil, 'FACET_PORT' => nil, 'FACET_ORIGIN' => nil }
+      Build.new(@app, @env).run(@build)
+      env = @env.to_h.merge('FACET_ENV' => 'test', 'FACET_DATABASE' => @database, 'FACET_BASE_PATH' => '/',
+                            'FACET_BIND' => nil, 'FACET_PORT' => nil, 'FACET_ORIGIN' => nil)
       executable = File.join(@build, 'server')
       raise 'Test database migration failed' unless system(env, executable, 'migrate', chdir: @app)
 

@@ -11,13 +11,13 @@ module Facet
 
     def self.run(app, args, env: Environment.new)
       command, steps = parse_command(args)
-      Environment.load_file
+      Environment.load_file(env)
       return run_postgres(app, command, steps, env: env) if env.postgres?
 
       executable = File.join(app, 'build', 'server')
       raise 'Run facet build before facet migrate' unless File.executable?(executable)
 
-      exec({ 'FACET_ENV_FILE' => nil }, executable, 'migrate', *args)
+      exec(env.to_h.merge('FACET_ENV_FILE' => nil), executable, 'migrate', *args)
     end
 
     def self.run_postgres(app, command, steps, env: Environment.new)

@@ -14,6 +14,10 @@ module Facet
       @source[key]
     end
 
+    def []=(key, value)
+      @source[key] = value
+    end
+
     def fetch(key, default = MISSING, &fallback)
       return @source.fetch(key, &fallback) if default.equal?(MISSING)
 
