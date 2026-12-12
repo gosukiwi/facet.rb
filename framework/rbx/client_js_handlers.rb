@@ -64,12 +64,10 @@ class RBX
 
     def valid_js_handler_parameters?(parameters)
       return true unless parameters
-      return false if parameters.keywords.any? { |kw| kw.is_a?(Prism::RequiredKeywordParameterNode) }
+      return false if parameters.keywords.any? || parameters.keyword_rest || parameters.block || parameters.rest
+      return false unless parameters.posts.empty?
 
-      required_positional = parameters.requireds.size + parameters.posts.size
-      return required_positional <= 1 if parameters.rest
-
-      required_positional + parameters.optionals.size <= 1
+      parameters.requireds.size + parameters.optionals.size <= 1
     end
   end
   private_constant :ClientJsHandlers

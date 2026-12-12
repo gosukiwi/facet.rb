@@ -167,6 +167,11 @@ class ClientJsTest < Minitest::Test
     legacy_ref.focus
     assert_equal 'email', @focus.take_command
 
+    nil_ref = FacetClientRef.new(@focus, @js, nil)
+    assert_equal({ '__facet_ref' => '' }, nil_ref.to_facet_js_arg)
+    nil_ref.focus
+    assert_equal '', @focus.take_command
+
     ref = FacetClientRef.new(@focus, @js, :input)
     ref.focus
     assert_equal 'input', @focus.take_command

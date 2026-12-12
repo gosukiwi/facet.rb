@@ -19,9 +19,12 @@ end
 
 # Identifies a named element in a mounted browser component.
 class FacetClientRef
-  def initialize(focus, client_js_or_name, name = nil)
+  UNSET = Object.new.freeze
+  private_constant :UNSET
+
+  def initialize(focus, client_js_or_name, name = UNSET)
     @focus = focus
-    if name.nil?
+    if name.equal?(UNSET)
       @js = nil
       @name = client_js_or_name.to_s
     else

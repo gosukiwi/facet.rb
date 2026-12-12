@@ -601,12 +601,20 @@ class ClientTest < Minitest::Test
       'js.callback(:missing)',
       'js.call("foo", on_result: :too_many)',
       'js.call("foo", on_error: :req_kw)',
+      'js.call("foo", on_result: :rest_args)',
+      'js.call("foo", on_result: :opt_kw)',
+      'js.call("foo", on_result: :kw_rest)',
+      'js.call("foo", on_result: :with_block)',
       'js.callback(:too_many)'
     ].each do |call|
       source = <<~RBX
         class BadInterop
           def too_many(a, b); end
           def req_kw(key:); end
+          def rest_args(*args); end
+          def opt_kw(debug: false); end
+          def kw_rest(**opts); end
+          def with_block(&blk); end
           def mounted
             #{call}
           end
