@@ -19,9 +19,9 @@ module Facet
                               end
     end.freeze
 
-    def self.connect(config)
+    def self.connect(config, env: Environment.new)
       # libpq has no connection option that disables looking up an ambient service.
-      if Environment.key?('PGSERVICE')
+      if env.key?('PGSERVICE')
         raise PostgresConfig::AmbientServiceError, 'Unset PGSERVICE to use a Facet PostgreSQL URL', cause: nil
       end
 

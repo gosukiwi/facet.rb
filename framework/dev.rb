@@ -12,12 +12,13 @@ require_relative 'dev_server'
 module Facet
   # Runs the development server and rebuilds when app source changes.
   class Dev
-    def initialize(app, port)
+    def initialize(app, port, env: Environment.new)
       @app = File.realpath(app)
       @javascript_config = File.join(@app, JavaScriptPins::PATH)
       @port = Integer(port)
       raise ArgumentError, 'port must be between 1 and 65535' unless (1..65_535).cover?(@port)
 
+      @env = env
       @server = DevServer.new(@port)
     end
 
@@ -87,7 +88,7 @@ module Facet
     end
 
     def candidate_base_path(candidate)
-      environment = Environment.to_h
+      environment = @env.to_h
       Environment.load_file(environment)
       BasePath.parse(environment.fetch('FACET_BASE_PATH', '/'))
     rescue ArgumentError, EncodingError, SystemCallError => e

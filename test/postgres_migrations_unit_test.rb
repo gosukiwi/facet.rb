@@ -120,7 +120,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
       parsed_urls << url
       [:parsed, url]
     end
-    Facet::PostgresDriver.define_singleton_method(:connect) do |config|
+    Facet::PostgresDriver.define_singleton_method(:connect) do |config, env: nil|
       connected_configs << config
       fake_db
     end

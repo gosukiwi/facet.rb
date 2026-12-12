@@ -57,11 +57,11 @@ module HTTP
   class ProductionPool
     attr_reader :reader, :connection_limit
 
-    def initialize(build, operations_slots)
+    def initialize(build, operations_slots, env: Facet::Environment.new)
       @capacity = operations_slots.size
-      @queue_limit = Facet::Environment.fetch('FACET_LOCAL_QUEUE_LIMIT').to_i
+      @queue_limit = env.fetch('FACET_LOCAL_QUEUE_LIMIT').to_i
       @connection_limit = 128 + @capacity + @queue_limit
-      @queue_timeout = Facet::Environment.fetch('FACET_QUEUE_TIMEOUT', '2').to_i
+      @queue_timeout = env.fetch('FACET_QUEUE_TIMEOUT', '2').to_i
       initialize_queues
       @threads = operations_slots.map { |operations| start_slot(build, operations) }
     end
@@ -166,12 +166,12 @@ module HTTP
 
   # Receives connections and runs HTTP handlers in a worker process.
   class ProductionWorker
-    def self.run(build, operations_slots)
+    def self.run(build, operations_slots, env: Facet::Environment.new)
       control = UNIXSocket.for_fd(SocketHandoff::FD)
       control.close_on_exec = true
-      pool = ProductionPool.new(build, operations_slots)
+      pool = ProductionPool.new(build, operations_slots, env: env)
       configure_control(control, pool)
-      Server.new(control, Facet::Environment.fetch('FACET_ORIGIN'), nil, pool).run
+      Server.new(control, env.fetch('FACET_ORIGIN'), nil, pool).run
       pool.close
     ensure
       control.close if control && !control.closed?

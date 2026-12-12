@@ -106,7 +106,7 @@ class EnvironmentFileTest < Minitest::Test
         require "migrate"
         require "postgres_migrate"
         module Facet::PostgresMigrate
-          def self.run(url, _migrations, command: :up, steps: nil, out: $stdout); puts url; end
+          def self.run(url, _migrations, command: :up, steps: nil, out: $stdout, env: nil); puts url; end
         end
         Facet::Migrate.run(Dir.pwd, [])
       RUBY
@@ -118,28 +118,18 @@ class EnvironmentFileTest < Minitest::Test
   end
 
   def test_database_and_postgres_predicate
-    assert_nil Facet::Environment.database({})
-    assert_nil Facet::Environment.database({"FACET_DATABASE" => nil})
-    assert_equal "", Facet::Environment.database({"FACET_DATABASE" => ""})
-    assert_equal "db/app.sqlite3", Facet::Environment.database({"FACET_DATABASE" => "db/app.sqlite3"})
-    assert_equal "postgres://localhost/app", Facet::Environment.database({"FACET_DATABASE" => "postgres://localhost/app"})
+    assert_nil Facet::Environment.new({}).database
+    assert_nil Facet::Environment.new({"FACET_DATABASE" => nil}).database
+    assert_equal "", Facet::Environment.new({"FACET_DATABASE" => ""}).database
+    assert_equal "db/app.sqlite3", Facet::Environment.new({"FACET_DATABASE" => "db/app.sqlite3"}).database
+    assert_equal "postgres://localhost/app", Facet::Environment.new({"FACET_DATABASE" => "postgres://localhost/app"}).database
 
-    refute Facet::Environment.postgres?({})
-    refute Facet::Environment.postgres?({"FACET_DATABASE" => nil})
-    refute Facet::Environment.postgres?({"FACET_DATABASE" => ""})
-    refute Facet::Environment.postgres?({"FACET_DATABASE" => "db/app.sqlite3"})
-    assert Facet::Environment.postgres?({"FACET_DATABASE" => "postgres://localhost/app"})
-    assert Facet::Environment.postgres?({"FACET_DATABASE" => "postgresql://localhost/app"})
-
-    had_key = ENV.key?("FACET_DATABASE")
-    saved = ENV["FACET_DATABASE"]
-    begin
-      ENV["FACET_DATABASE"] = "postgresql://env.example/db"
-      assert_equal "postgresql://env.example/db", Facet::Environment.database
-      assert_equal true, Facet::Environment.postgres?
-    ensure
-      had_key ? ENV["FACET_DATABASE"] = saved : ENV.delete("FACET_DATABASE")
-    end
+    refute Facet::Environment.new({}).postgres?
+    refute Facet::Environment.new({"FACET_DATABASE" => nil}).postgres?
+    refute Facet::Environment.new({"FACET_DATABASE" => ""}).postgres?
+    refute Facet::Environment.new({"FACET_DATABASE" => "db/app.sqlite3"}).postgres?
+    assert Facet::Environment.new({"FACET_DATABASE" => "postgres://localhost/app"}).postgres?
+    assert Facet::Environment.new({"FACET_DATABASE" => "postgresql://localhost/app"}).postgres?
   end
 
   def test_instance_methods_delegate_to_source
@@ -159,39 +149,17 @@ class EnvironmentFileTest < Minitest::Test
     assert_equal false, env.key?("MISSING")
 
     assert_equal ["bar", nil, nil], env.values_at("FOO", "BAZ", "MISSING")
+    assert_equal %w[FOO BAZ], env.keys
+    assert_equal source, env.to_h
 
     assert_equal "bar", env.delete("FOO")
     assert_nil env.delete("MISSING")
     assert_equal false, env.key?("FOO")
   end
 
-  def test_class_methods_delegate_to_env
-    keys = %w[FACET_TEST_ENV_A FACET_TEST_ENV_B]
-    saved = keys.each_with_object({}) { |k, h| h[k] = [ENV.key?(k), ENV[k]] }
-    begin
-      ENV["FACET_TEST_ENV_A"] = "alpha"
-      ENV["FACET_TEST_ENV_B"] = "beta"
-
-      assert_equal "alpha", Facet::Environment["FACET_TEST_ENV_A"]
-      assert_nil Facet::Environment["FACET_TEST_ENV_MISSING"]
-
-      assert_equal "alpha", Facet::Environment.fetch("FACET_TEST_ENV_A")
-      assert_equal "fallback", Facet::Environment.fetch("FACET_TEST_ENV_MISSING", "fallback")
-      assert_equal "block:FACET_TEST_ENV_MISSING", Facet::Environment.fetch("FACET_TEST_ENV_MISSING") { |k| "block:#{k}" }
-      assert_raises(KeyError) { Facet::Environment.fetch("FACET_TEST_ENV_MISSING") }
-
-      assert_equal true, Facet::Environment.key?("FACET_TEST_ENV_A")
-      assert_equal false, Facet::Environment.key?("FACET_TEST_ENV_MISSING")
-
-      assert_equal ["alpha", "beta", nil], Facet::Environment.values_at("FACET_TEST_ENV_A", "FACET_TEST_ENV_B", "FACET_TEST_ENV_MISSING")
-
-      assert_equal "alpha", Facet::Environment.delete("FACET_TEST_ENV_A")
-      assert_nil Facet::Environment.delete("FACET_TEST_ENV_MISSING")
-      assert_equal false, ENV.key?("FACET_TEST_ENV_A")
-    ensure
-      saved.each do |k, (had, val)|
-        had ? ENV[k] = val : ENV.delete(k)
-      end
+  def test_class_does_not_expose_global_env_proxies
+    %i[[] fetch key? delete values_at keys to_h database postgres?].each do |method_name|
+      refute_respond_to Facet::Environment, method_name
     end
   end
 

@@ -83,8 +83,8 @@ module Facet
     end
     private_constant :Engine
 
-    def self.run(url, migrations, command: :up, steps: nil, out: $stdout)
-      db = PostgresDriver.connect(PostgresConfig.parse(url))
+    def self.run(url, migrations, command: :up, steps: nil, out: $stdout, env: Environment.new) # rubocop:disable Metrics/ParameterLists
+      db = PostgresDriver.connect(PostgresConfig.parse(url), env: env)
       with_advisory_lock(db) do
         entries = migrations.map do |entry|
           { version: entry[:version].to_s, name: entry[:name], up: entry[:up_path], down: entry[:down_path] }

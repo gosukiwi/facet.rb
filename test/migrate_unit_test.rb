@@ -183,7 +183,7 @@ class MigrateUnitTest < Minitest::Test
         require "migrate"
         require "postgres_migrate"
         module Facet::PostgresMigrate
-          def self.run(url, migrations, command: :up, steps: nil, out: $stdout)
+          def self.run(url, migrations, command: :up, steps: nil, out: $stdout, env: nil)
             puts JSON.generate({url: url, migrations: migrations, command: command, steps: steps})
           end
         end
@@ -215,7 +215,7 @@ class MigrateUnitTest < Minitest::Test
         require "migrate"
         require "postgres_migrate"
         module Facet::PostgresMigrate
-          def self.run(url, migrations, command: :up, steps: nil, out: $stdout)
+          def self.run(url, migrations, command: :up, steps: nil, out: $stdout, env: nil)
             puts JSON.generate({url: url, migrations: migrations, command: command, steps: steps})
           end
         end
@@ -240,6 +240,41 @@ class MigrateUnitTest < Minitest::Test
       up_output, up_status = Open3.capture2e(env, RbConfig.ruby, "-I", framework, "-e", up_script, chdir: app)
       refute up_status.success?
       assert_includes up_output, "No SQL migrations in #{File.join(File.realpath(app), "migrations")}"
+    end
+  end
+
+  def test_run_uses_injected_environment_without_mutating_global_env
+    Dir.mktmpdir do |app|
+      require_relative "../framework/postgres_migrate"
+      had_db = ENV.key?("FACET_DATABASE")
+      saved_db = ENV["FACET_DATABASE"]
+      had_pgservice = ENV.key?("PGSERVICE")
+      saved_pgservice = ENV["PGSERVICE"]
+
+      ENV.delete("FACET_DATABASE")
+      ENV["PGSERVICE"] = "ambient"
+
+      env_source = {"FACET_DATABASE" => "postgresql://injected.example/db", "PGSERVICE" => "injected_service"}
+      env = Facet::Environment.new(env_source)
+      captured = nil
+      original_pg_run = Facet::PostgresMigrate.method(:run)
+      Facet::PostgresMigrate.define_singleton_method(:run) do |url, migrations, command: :up, steps: nil, out: $stdout, env: nil|
+        captured = {url: url, migrations: migrations, command: command, steps: steps, env: env}
+      end
+
+      begin
+        Facet::Migrate.run(app, ["status"], env: env)
+      ensure
+        Facet::PostgresMigrate.define_singleton_method(:run, original_pg_run)
+        had_db ? ENV["FACET_DATABASE"] = saved_db : ENV.delete("FACET_DATABASE")
+        had_pgservice ? ENV["PGSERVICE"] = saved_pgservice : ENV.delete("PGSERVICE")
+      end
+
+      assert_equal "postgresql://injected.example/db", captured[:url]
+      assert_equal :status, captured[:command]
+      assert_same env, captured[:env]
+      refute env.key?("PGSERVICE")
+      assert_equal "ambient", ENV["PGSERVICE"] unless had_pgservice == false && saved_pgservice.nil?
     end
   end
 end

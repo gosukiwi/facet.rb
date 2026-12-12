@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'facet/environment'
+
 module Facet
   # Dispatches commands issued through the Facet executable.
   module CLI
@@ -22,12 +24,12 @@ module Facet
     }.freeze
     private_constant :COMMANDS
 
-    def self.run(argv)
+    def self.run(argv, env: Environment.new)
       command, *args = argv
       handler, arity = COMMANDS.fetch(command) { abort USAGE }
       abort USAGE unless arity.cover?(args.size)
 
-      send(handler, *args)
+      send(handler, *args, env: env)
     rescue LoadError => e
       raise unless e.path == 'pg'
 
@@ -36,47 +38,47 @@ module Facet
       abort e.message
     end
 
-    def self.new_app(name = nil)
+    def self.new_app(name = nil, env: Environment.new) # rubocop:disable Lint/UnusedMethodArgument
       require_relative 'starter'
       Starter.new(Dir.pwd).create(name)
     end
 
-    def self.start
+    def self.start(env: Environment.new)
       require_relative 'starter_setup'
-      StarterSetup.new(Dir.pwd, $stdout).run
+      StarterSetup.new(Dir.pwd, $stdout, env: env).run
     end
 
-    def self.migrate(*args)
+    def self.migrate(*args, env: Environment.new)
       require_relative 'migrate'
-      Migrate.run(Dir.pwd, args)
+      Migrate.run(Dir.pwd, args, env: env)
     end
 
-    def self.build
+    def self.build(env: Environment.new)
       require_relative 'build'
-      Build.new(Dir.pwd).run
+      Build.new(Dir.pwd, env).run
     end
 
-    def self.test(path = nil)
+    def self.test(path = nil, env: Environment.new) # rubocop:disable Lint/UnusedMethodArgument
       require_relative 'app_test'
       exit 1 unless AppTest.new(Dir.pwd).run(path)
     end
 
-    def self.dev(port = 3000)
+    def self.dev(port = 3000, env: Environment.new)
       require_relative 'dev'
-      dev = Dev.new(Dir.pwd, port)
+      dev = Dev.new(Dir.pwd, port, env: env)
       %w[INT TERM].each { |signal| Signal.trap(signal) { dev.shutdown } }
       dev.run
     end
 
-    def self.runtime_path
+    def self.runtime_path(env: Environment.new) # rubocop:disable Lint/UnusedMethodArgument
       puts __dir__
     end
 
-    def self.help
+    def self.help(env: Environment.new) # rubocop:disable Lint/UnusedMethodArgument
       puts USAGE
     end
 
-    def self.install_schema(action, name)
+    def self.install_schema(action, name, env: Environment.new)
       abort USAGE unless action == 'install'
 
       schemas = { 'sessions' => :sessions, 'rate-limits' => :rate_limits, 'jobs' => :jobs, 'cache' => :cache }
@@ -84,40 +86,40 @@ module Facet
         abort "Unknown schema #{name.inspect}; choose sessions, rate-limits, jobs, or cache"
       end
       require_relative 'schema_install'
-      SchemaInstall.new(Dir.pwd, schema).run
+      SchemaInstall.new(Dir.pwd, schema, env: env).run
     end
 
-    def self.javascript(*args)
+    def self.javascript(*args, env: Environment.new)
       case args
       in ['pin', package, requested, '--path', path]
-        puts "Pinned #{package} at #{javascript_pins.pin(package, requested, path).fetch('version')}"
-      in ['update', package] then puts "Updated #{package} to #{javascript_pins.update(package).fetch('version')}"
+        puts "Pinned #{package} at #{javascript_pins(env: env).pin(package, requested, path).fetch('version')}"
+      in ['update', package]
+        puts "Updated #{package} to #{javascript_pins(env: env).update(package).fetch('version')}"
       in ['unpin', package]
-        javascript_pins.unpin(package)
+        javascript_pins(env: env).unpin(package)
         puts "Unpinned #{package}"
-      else
-        abort USAGE
+      else abort USAGE
       end
     end
 
-    def self.javascript_pins
+    def self.javascript_pins(env: Environment.new)
       require_relative 'javascript_pins'
-      JavaScriptPins.new(Dir.pwd)
+      JavaScriptPins.new(Dir.pwd, env: env)
     end
 
-    def self.lint(*paths)
-      quality(paths, layout: false, correct: false)
+    def self.lint(*paths, env: Environment.new)
+      quality(paths, layout: false, correct: false, env: env)
     end
 
-    def self.format(*paths)
+    def self.format(*paths, env: Environment.new)
       check = paths.first == '--check'
       paths.shift if check
-      quality(paths, layout: true, correct: !check)
+      quality(paths, layout: true, correct: !check, env: env)
     end
 
-    def self.quality(paths, layout:, correct:)
+    def self.quality(paths, layout:, correct:, env: Environment.new)
       require_relative 'cli_quality'
-      CLIQuality.run(paths, layout: layout, correct: correct)
+      CLIQuality.run(paths, layout: layout, correct: correct, env: env)
     end
     private_class_method :new_app, :start, :migrate, :build, :test, :dev, :runtime_path, :help, :install_schema,
                          :javascript, :javascript_pins, :lint, :format, :quality

@@ -6,12 +6,13 @@ class BuildServerEntry
     require "facet"
     require "facet/environment"
     Facet::Environment.load_file
+    env = Facet::Environment.new
     command = case ARGV.first
               when "migrate" then :migrate
               when "worker", "jobs" then :jobs
               else :http
               end
-    Facet::BasePath.configure if command == :http
+    Facet::BasePath.configure(env.fetch("FACET_BASE_PATH", "/")) if command == :http
 
     module Facet
       EXECUTABLE = %<executable>s
@@ -22,16 +23,16 @@ class BuildServerEntry
 
   STARTUP = <<~'RUBY'
 
-    if Facet::Environment["FACET_ENV"] == "production"
+    if env["FACET_ENV"] == "production"
       %<release_required>s
-      if Facet::Environment["FACET_WORKER"] == "1"
+      if env["FACET_WORKER"] == "1"
         Facet::Reporting.configure(reporting.call) if defined?(Facet::Reporting)
-        operations_slots = Array.new(Facet::Environment.fetch("FACET_HANDLERS_PER_WORKER").to_i) do
+        operations_slots = Array.new(env.fetch("FACET_HANDLERS_PER_WORKER").to_i) do
           Application.handler_slot(%<operations_build>s, ARGV.drop(1))
         end
-        HTTP::ProductionWorker.run(Facet::BUILD_DIR, operations_slots)
+        HTTP::ProductionWorker.run(Facet::BUILD_DIR, operations_slots, env: env)
       else
-        HTTP::Production.new(Facet::EXECUTABLE, ARGV).run
+        HTTP::Production.new(Facet::EXECUTABLE, ARGV, env: env).run
       end
     else
       Facet::Reporting.configure(reporting.call) if defined?(Facet::Reporting)
@@ -47,7 +48,7 @@ class BuildServerEntry
         database = ->(args) { Application.database(%<operations_build>s, args) }
         handlers = -> { Application.jobs }
         operations = ->(args) { Application.operations(%<operations_build>s, args) }
-        Facet::Jobs.run_command(ARGV, database, handlers, operations, reporting, retention: Application.job_retention)
+        Facet::Jobs.run_command(ARGV, database, handlers, operations, reporting, retention: Application.job_retention, env: env)
         exit
       end
       abort 'Job commands require an application jobs registry and require "facet/jobs" in the application.'
@@ -112,12 +113,8 @@ class BuildServerEntry
   end
 
   def format_migration_entry(entry)
-    fields = [
-      entry[:version].to_s,
-      entry[:name],
-      File.read(entry[:up_path]),
-      entry[:down_path] ? File.read(entry[:down_path]) : nil
-    ]
+    fields = [entry[:version].to_s, entry[:name], File.read(entry[:up_path]),
+              entry[:down_path] ? File.read(entry[:down_path]) : nil]
     "      [#{fields.map { |value| value.nil? ? 'nil' : value.dump }.join(', ')}],"
   end
 end

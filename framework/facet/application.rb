@@ -38,7 +38,8 @@ module Facet
 
     # rubocop:disable Metrics/MethodLength, Metrics/ParameterLists
     def initialize(operations:, database: nil, jobs: nil, session: nil, reporting: nil, rate_limit_store: nil,
-                   sqlite_synchronous: 'FULL', cache: nil, mail: nil, mailer: nil, job_retention: nil)
+                   sqlite_synchronous: 'FULL', cache: nil, mail: nil, mailer: nil, job_retention: nil,
+                   env: Facet::Environment.new)
       @database = database
       @sqlite_synchronous = sqlite_synchronous
       @jobs = jobs
@@ -50,23 +51,24 @@ module Facet
       @cache = cache == :memory ? Facet::Cache::MemoryStore.new : cache
       @mail = mail
       @mailer = mailer
+      @env = env
     end
     # rubocop:enable Metrics/MethodLength, Metrics/ParameterLists
 
     def database(build, args)
       return @database.call(build, args) if @database
 
-      Facet::Database.from_env(sqlite_synchronous: @sqlite_synchronous)
+      Facet::Database.from_env(environment: @env, sqlite_synchronous: @sqlite_synchronous)
     end
 
     def migration_database(build, args)
-      selected = Facet::Environment['FACET_DATABASE']
+      selected = @env['FACET_DATABASE']
       reject_native_postgres(selected || args.first)
       if @database
         return @database.call(build, selected.nil? || args.empty? ? args : [selected] + args.drop(1))
       end
 
-      Facet::Database.from_env(sqlite_synchronous: @sqlite_synchronous, fallback_path: args.first)
+      Facet::Database.from_env(environment: @env, sqlite_synchronous: @sqlite_synchronous, fallback_path: args.first)
     end
 
     def jobs_configured?
