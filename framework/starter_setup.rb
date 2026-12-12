@@ -3,6 +3,8 @@
 require 'fileutils'
 require 'open3'
 
+require_relative 'facet/environment'
+
 module Facet
   # Configures a starter app's local Git hooks and runtime.
   class StarterSetup
@@ -78,7 +80,8 @@ module Facet
     end
 
     def git_environment
-      ENV.keys.grep(/\AGIT_/).reject { |key| %w[GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM].include?(key) }
+      Environment.keys.grep(/\AGIT_/)
+                 .reject { |key| %w[GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM].include?(key) }
          .to_h { |key| [key, nil] }
     end
 

@@ -28,7 +28,7 @@ class PostSearchTest < Minitest::Test
   end
 
   def migrate(db)
-    Dir.glob('../migrations/*.sql', base: __dir__).sort.each do |path|
+    Dir.glob('../migrations/*.up.sql', base: __dir__).sort.each do |path|
       db.execute_batch2(File.read(File.expand_path(path, __dir__)))
     end
   end

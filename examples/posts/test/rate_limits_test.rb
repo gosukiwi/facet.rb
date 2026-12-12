@@ -89,8 +89,7 @@ module RateLimitTestHelpers
   end
 
   def migrate_rate_limits(db)
-    dialect = ENV['FACET_TEST_PG_URL'] ? 'postgresql/' : ''
-    File.read(File.expand_path("../migrations/#{dialect}006_rate_limits.sql", __dir__)).split(';').each do |sql|
+    File.read(File.expand_path('../migrations/006_rate_limits.up.sql', __dir__)).split(';').each do |sql|
       db.execute(sql) unless sql.strip.empty?
     end
   end

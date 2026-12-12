@@ -22,11 +22,11 @@ class BuildServerEntry
 
   STARTUP = <<~'RUBY'
 
-    if ENV["FACET_ENV"] == "production"
+    if Facet::Environment["FACET_ENV"] == "production"
       %<release_required>s
-      if ENV["FACET_WORKER"] == "1"
+      if Facet::Environment["FACET_WORKER"] == "1"
         Facet::Reporting.configure(reporting.call) if defined?(Facet::Reporting)
-        operations_slots = Array.new(ENV.fetch("FACET_HANDLERS_PER_WORKER").to_i) do
+        operations_slots = Array.new(Facet::Environment.fetch("FACET_HANDLERS_PER_WORKER").to_i) do
           Application.handler_slot(%<operations_build>s, ARGV.drop(1))
         end
         HTTP::ProductionWorker.run(Facet::BUILD_DIR, operations_slots)
@@ -58,9 +58,19 @@ class BuildServerEntry
     require "facet/sqlite_migrations"
 
     if command == :migrate
-      Facet::SQLiteMigrations.run(Application.migration_database(%<operations_build>s, ARGV.drop(1)), [
+      args = ARGV.drop(1)
+      Facet::SQLiteMigrations.run_command(-> { Application.migration_database(%<operations_build>s, args) }, args, [
     %<entries>s
       ])
+      exit
+    end
+
+  RUBY
+  EMPTY_MIGRATIONS = <<~'RUBY'
+    require "facet/sqlite_migrations"
+
+    if command == :migrate
+      Facet::SQLiteMigrations.parse_command(ARGV.drop(1))
       exit
     end
 
@@ -95,11 +105,16 @@ class BuildServerEntry
 
   def migration_entry
     migrations = Facet::Migrate.files(@root)
-    return "\nexit if command == :migrate\n\n" if migrations.empty?
+    return EMPTY_MIGRATIONS if migrations.empty?
 
-    entries = migrations.map do |version, path|
-      fields = [version.to_s, File.basename(path), File.read(path)]
-      "      [#{fields.map(&:dump).join(', ')}],"
+    entries = migrations.map do |entry|
+      fields = [
+        entry[:version].to_s,
+        entry[:name],
+        File.read(entry[:up_path]),
+        entry[:down_path] ? File.read(entry[:down_path]) : nil
+      ]
+      "      [#{fields.map { |value| value.nil? ? 'nil' : value.dump }.join(', ')}],"
     end
     format(MIGRATIONS, operations_build: @operations_build, entries: entries.join("\n"))
   end

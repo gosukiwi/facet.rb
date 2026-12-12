@@ -3,6 +3,7 @@
 require_relative 'socket_handoff'
 require_relative 'production_processes'
 require_relative 'production_distribution'
+require_relative 'facet/environment'
 
 module HTTP
   # Supervises worker processes and hands off accepted connections.
@@ -12,7 +13,7 @@ module HTTP
     def self.executable_path(program)
       return File.realpath(program) if program.include?('/')
 
-      path = ENV.fetch('PATH', '')
+      path = Facet::Environment.fetch('PATH', '')
       directories = path.empty? ? ['.'] : path.split(':', -1)
       directories.each do |directory|
         candidate = File.join(directory.empty? ? '.' : directory, program)
@@ -22,8 +23,8 @@ module HTTP
     end
 
     def initialize(executable, args)
-      @origin = ENV.fetch('FACET_ORIGIN')
-      @bind = ENV.fetch('FACET_BIND')
+      @origin = Facet::Environment.fetch('FACET_ORIGIN')
+      @bind = Facet::Environment.fetch('FACET_BIND')
       validate_addresses
       @port = setting('FACET_PORT', '3000')
       @worker_count = setting('FACET_WORKERS', '4')
@@ -66,7 +67,7 @@ module HTTP
 
     def setting(name, default, min = 1)
       max = 65_535
-      text = ENV.fetch(name, default)
+      text = Facet::Environment.fetch(name, default)
       return text.to_i if text.match?(/\A[0-9]{1,5}\z/) && text.to_i.between?(min, max)
 
       raise "#{name} must be between #{min} and #{max}"
@@ -96,7 +97,7 @@ module HTTP
         'FACET_ORIGIN' => @origin,
         'FACET_QUEUE_TIMEOUT' => setting('FACET_QUEUE_TIMEOUT', '2').to_s,
         'FACET_HANDLERS_PER_WORKER' => setting('FACET_HANDLERS_PER_WORKER', '2').to_s,
-        'SPINEL_WORKERS' => ENV.fetch('SPINEL_WORKERS', '1')
+        'SPINEL_WORKERS' => Facet::Environment.fetch('SPINEL_WORKERS', '1')
       }
     end
   end

@@ -3,6 +3,7 @@
 require 'fileutils'
 require 'tempfile'
 require_relative 'build'
+require_relative 'facet/environment'
 require_relative 'migrate'
 
 module Facet
@@ -35,29 +36,29 @@ module Facet
     private
 
     def install
+      Environment.load_file
+      dialect = Environment.postgres? ? 'postgresql' : 'sqlite'
       directory = File.join(@app, 'migrations')
-      overrides = File.join(directory, 'postgresql')
-      name = migration_name(directory, overrides)
-      targets = [File.join(directory, name), File.join(overrides, name)]
-      contents = schema_contents
-      publish(targets, contents, overrides)
+      prefix = migration_prefix(directory)
+      targets = %w[up down].map { |direction| File.join(directory, "#{prefix}.#{direction}.sql") }
+      publish(targets, schema_contents(dialect), directory)
       targets.each { |path| puts path.delete_prefix("#{@app}/") }
       puts @schema[:next]
     end
 
-    def migration_name(directory, overrides)
-      bases = matching_migrations(directory, '[0-9]*')
-      existing_overrides = matching_migrations(overrides, '*')
-      (bases + existing_overrides).each { |path| check_migration(path) }
-      migrations = Migrate.files(@app)
-      check_names(bases, existing_overrides)
-      return File.basename(bases.first) unless bases.empty?
+    def migration_prefix(directory)
+      bases_up = matching_migrations(directory, 'up')
+      bases_down = matching_migrations(directory, 'down')
+      (bases_up + bases_down).each { |path| check_migration(path) }
+      check_names(bases_up, bases_down)
+      return File.basename(bases_up.first, '.up.sql') unless bases_up.empty?
 
-      format("%03d_#{@schema[:name]}.sql", (migrations.last&.first || 0) + 1)
+      migrations = Migrate.files(@app)
+      format("%03d_#{@schema[:name]}", (migrations.last&.dig(:version) || 0) + 1)
     end
 
-    def matching_migrations(directory, prefix)
-      Dir.glob("#{prefix}_#{@schema[:name]}.sql", base: directory).map { |name| File.join(directory, name) }
+    def matching_migrations(directory, direction)
+      Dir.glob("[0-9]*_#{@schema[:name]}.#{direction}.sql", base: directory).map { |name| File.join(directory, name) }
     end
 
     def check_migration(path)
@@ -67,21 +68,25 @@ module Facet
       raise "#{@schema[:label]} migration is empty: #{path}; repair or remove it before installing"
     end
 
-    def check_names(bases, overrides)
-      return if bases.size <= 1 && overrides.size <= 1 && matching_override?(bases.first, overrides.first)
+    def check_names(bases_up, bases_down)
+      if bases_up.size <= 1 && bases_down.size <= 1 &&
+         (bases_up.any? || bases_down.empty?) &&
+         matching_down?(bases_up.first, bases_down)
+        return
+      end
 
-      raise "Conflicting #{@schema[:label].downcase} migrations; reconcile migrations and " \
-            "migrations/postgresql before running facet schema install #{@schema[:command]}"
+      raise "Conflicting #{@schema[:label].downcase} migrations; reconcile migrations before running " \
+            "facet schema install #{@schema[:command]}"
     end
 
-    def matching_override?(base, override)
-      !override || (base && File.basename(base) == File.basename(override))
+    def matching_down?(base_up, bases_down)
+      base_up.nil? || bases_down.all? { |path| File.basename(path, '.down.sql') == File.basename(base_up, '.up.sql') }
     end
 
-    def schema_contents
+    def schema_contents(dialect)
       runtime = Build.new(@app).facet_runtime
-      templates = %w[sqlite postgresql].map do |dialect|
-        File.join(runtime, "facet/#{@schema[:path]}/schema/#{dialect}.sql")
+      templates = %w[up down].map do |direction|
+        File.join(runtime, "facet/#{@schema[:path]}/schema/#{dialect}.#{direction}.sql")
       end
       missing = templates.reject { |path| File.file?(path) }
       unless missing.empty?
@@ -91,9 +96,9 @@ module Facet
       templates.map { |path| File.binread(path) }
     end
 
-    def publish(targets, contents, overrides)
+    def publish(targets, contents, directory)
       created = []
-      FileUtils.mkdir_p(overrides)
+      FileUtils.mkdir_p(directory)
       targets.zip(contents).each { |path, content| write_new(path, content, created) unless File.exist?(path) }
       complete = true
     ensure

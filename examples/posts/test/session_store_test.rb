@@ -11,10 +11,10 @@ require_relative '../application'
 class SessionStoreTest < Minitest::Test
   def setup
     @db = SQLite3::Database.new(':memory:')
-    @db.execute_batch(File.read(File.expand_path('../migrations/002_accounts.sql', __dir__)))
+    @db.execute_batch(File.read(File.expand_path('../migrations/002_accounts.up.sql', __dir__)))
     @db.execute("INSERT INTO authors (id, email, salt, password_hash) VALUES (1, 'a', 's', 'p')")
     @db.execute("INSERT INTO sessions VALUES ('old', 1, 100)")
-    @db.execute_batch(File.read(File.expand_path('../migrations/004_sessions.sql', __dir__)))
+    @db.execute_batch(File.read(File.expand_path('../migrations/004_sessions.up.sql', __dir__)))
     @store = Facet::Session::SQLStore.new(@db)
   end
 

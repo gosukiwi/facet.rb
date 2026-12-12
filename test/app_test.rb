@@ -328,7 +328,7 @@ class AppTest < Minitest::Test
           db
         }, operations: ->(services) { services.database })
       RUBY
-      write(app, "migrations/001_create_messages.sql", <<~SQL)
+      write(app, "migrations/001_create_messages.up.sql", <<~SQL)
         CREATE TABLE messages (body TEXT);
         INSERT INTO messages (body) VALUES ('Fixture ' || (SELECT user_version FROM pragma_user_version));
       SQL

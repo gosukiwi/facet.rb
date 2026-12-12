@@ -8,7 +8,7 @@ class BuiltinSQLStoresTest < Minitest::Test
   def setup
     @db = SQLite3::Database.new(':memory:')
     %w[session rate_limit].each do |feature|
-      @db.execute_batch(File.read(File.expand_path("../framework/facet/#{feature}/schema/sqlite.sql", __dir__)))
+      @db.execute_batch(File.read(File.expand_path("../framework/facet/#{feature}/schema/sqlite.up.sql", __dir__)))
     end
   end
 
@@ -61,7 +61,7 @@ class BuiltinPostgresSQLStoresTest < Minitest::Test
       db = Facet::Postgres.open(url)
       begin
         %w[session rate_limit cache].each do |feature|
-          File.read(File.expand_path("../framework/facet/#{feature}/schema/postgresql.sql", __dir__)).split(';').each do |sql|
+          File.read(File.expand_path("../framework/facet/#{feature}/schema/postgresql.up.sql", __dir__)).split(';').each do |sql|
             db.execute(sql) unless sql.strip.empty?
           end
         end

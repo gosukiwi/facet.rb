@@ -6,13 +6,14 @@ require_relative 'build/routes'
 require_relative 'build/toolchain'
 require_relative 'build/browser'
 require_relative 'build/publication'
+require_relative 'facet/environment'
 
 module Facet
   # Generates and compiles an app’s native server and browser assets.
   class Build
     VERSION = BuildToolchain::VERSION
 
-    def initialize(app, env = ENV)
+    def initialize(app, env = Facet::Environment.new)
       @app = File.realpath(app)
       @toolchain = BuildToolchain.new(@app, env)
     end

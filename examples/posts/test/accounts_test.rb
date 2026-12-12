@@ -8,7 +8,7 @@ require_relative '../application'
 class AccountsTest < Minitest::Test
   def setup
     @database = SQLite3::Database.new(':memory:')
-    @database.execute_batch(File.read(File.expand_path('../migrations/002_accounts.sql', __dir__)))
+    @database.execute_batch(File.read(File.expand_path('../migrations/002_accounts.up.sql', __dir__)))
     @accounts = AccountOperations.new(repository: AccountsRepository.new(@database), jobs: nil, mailer: nil)
   end
 

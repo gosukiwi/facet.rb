@@ -5,7 +5,7 @@ module Facet
   module CLI
     USAGE = <<~USAGE
       Usage: facet new [app-name] | facet start
-             facet migrate [database] | facet build | facet dev [port] | facet test [path] | facet runtime-path
+             facet migrate [up | down [steps] | redo [steps] | status] | facet build | facet dev [port] | facet test [path] | facet runtime-path
              facet lint [paths...] | facet format [--check] [paths...]
              facet schema install NAME (sessions | rate-limits | jobs | cache)
              facet js pin PACKAGE VERSION --path PATH
@@ -15,7 +15,7 @@ module Facet
 
     COMMANDS = {
       'new' => [:new_app, 0..1], 'start' => [:start, 0..0],
-      'migrate' => [:migrate, 0..1], 'build' => [:build, 0..0], 'test' => [:test, 0..1], 'dev' => [:dev, 0..1],
+      'migrate' => [:migrate, 0..2], 'build' => [:build, 0..0], 'test' => [:test, 0..1], 'dev' => [:dev, 0..1],
       'runtime-path' => [:runtime_path, 0..0], '--help' => [:help, 0..0], '-h' => [:help, 0..0],
       'schema' => [:install_schema, 2..2], 'js' => [:javascript, 2..4],
       'lint' => [:lint, 0..], 'format' => [:format, 0..]

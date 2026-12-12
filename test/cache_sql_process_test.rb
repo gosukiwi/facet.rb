@@ -36,7 +36,7 @@ class CacheSQLProcessTest < Minitest::Test
       pruning = nil
       begin
         pruner = Facet::Postgres.open(url)
-        File.read(File.join(FRAMEWORK, "facet/cache/schema/postgresql.sql")).split(";").each do |sql|
+        File.read(File.join(FRAMEWORK, "facet/cache/schema/postgresql.up.sql")).split(";").each do |sql|
           writer.execute(sql) unless sql.strip.empty?
         end
         writer.execute("INSERT INTO facet_cache_entries VALUES ('key', '1', 0)")
@@ -108,7 +108,7 @@ class CacheSQLProcessTest < Minitest::Test
     env = {
       "FACET_CACHE_DIALECT" => dialect,
       "FACET_DATABASE" => location,
-      "FACET_CACHE_SCHEMA" => File.join(FRAMEWORK, "facet/cache/schema/#{dialect}.sql")
+      "FACET_CACHE_SCHEMA" => File.join(FRAMEWORK, "facet/cache/schema/#{dialect}.up.sql")
     }
     %w[write read].each do |phase|
       output, status = Open3.capture2e(env, executable, phase)

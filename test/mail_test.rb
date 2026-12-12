@@ -3,6 +3,7 @@ require 'time'
 require 'tmpdir'
 $LOAD_PATH.unshift(File.expand_path('../framework', __dir__))
 require 'facet/mail'
+require 'facet/mail/smtp'
 
 class MailTest < Minitest::Test
   def test_mailer_delivers_an_arbitrary_message
@@ -163,6 +164,30 @@ class MailTest < Minitest::Test
         assert_equal ['existing.eml'], Dir.children(directory)
         assert_equal 'keep me', File.binread(existing)
       end
+    end
+  end
+
+  def test_smtp_delivery_from_env_uses_injected_env_for_plain_environment_check
+    original_facet_env = ENV["FACET_ENV"]
+
+    ENV["FACET_ENV"] = "test"
+    error = assert_raises(ArgumentError) do
+      Facet::Mail::SMTPDelivery.from_env(
+        env: Facet::Environment.new({ "SMTP_HOST" => "127.0.0.1", "SMTP_MODE" => "plain", "FACET_ENV" => "production" })
+      )
+    end
+    assert_equal "Plain SMTP is available only in development and test", error.message
+
+    ENV["FACET_ENV"] = "production"
+    delivery = Facet::Mail::SMTPDelivery.from_env(
+      env: Facet::Environment.new({ "SMTP_HOST" => "127.0.0.1", "SMTP_MODE" => "plain", "FACET_ENV" => "test" })
+    )
+    assert_instance_of Facet::Mail::SMTPDelivery, delivery
+  ensure
+    if original_facet_env.nil?
+      ENV.delete("FACET_ENV")
+    else
+      ENV["FACET_ENV"] = original_facet_env
     end
   end
 

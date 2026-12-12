@@ -2,6 +2,7 @@
 
 require 'net/smtp'
 require 'openssl'
+require_relative '../environment'
 require_relative '../mail'
 require_relative 'smtp_settings'
 
@@ -22,12 +23,12 @@ module Facet
 
     # Delivers messages through an SMTP server.
     class SMTPDelivery
-      def self.from_env(prefix: 'SMTP_', env: ENV)
+      def self.from_env(prefix: 'SMTP_', env: Facet::Environment.new)
         port = env["#{prefix}PORT"]
         new(host: env.fetch("#{prefix}HOST"), port: port && Integer(port, 10),
             mode: env.fetch("#{prefix}MODE", 'starttls').to_sym,
             username: env["#{prefix}USERNAME"], password: env["#{prefix}PASSWORD"],
-            ca_file: env["#{prefix}CA_FILE"])
+            ca_file: env["#{prefix}CA_FILE"], env: env)
       end
 
       def initialize(host:, port: nil, mode: :starttls, **options)

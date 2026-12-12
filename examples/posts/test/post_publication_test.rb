@@ -9,10 +9,10 @@ class PostPublicationTest < Minitest::Test
   def setup
     @database = SQLite3::Database.new(':memory:')
     @database.execute('PRAGMA foreign_keys = ON')
-    @database.execute_batch2(migration('001_create_posts.sql'))
+    @database.execute_batch2(migration('001_create_posts.up.sql'))
     @database.execute('CREATE TABLE authors (id INTEGER PRIMARY KEY)')
     @database.execute('INSERT INTO authors VALUES (1), (2)')
-    @database.execute_batch2(migration('003_post_publication.sql'))
+    @database.execute_batch2(migration('003_post_publication.up.sql'))
     @posts = PostOperations.new(PostsRepository.new(@database))
   end
 

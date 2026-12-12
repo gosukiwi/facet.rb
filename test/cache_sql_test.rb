@@ -3,7 +3,7 @@ require "sqlite3"
 require_relative "../framework/facet/cache/sql"
 
 class CacheSQLTest < Minitest::Test
-  SCHEMA = File.expand_path("../framework/facet/cache/schema/sqlite.sql", __dir__)
+  SCHEMA = File.expand_path("../framework/facet/cache/schema/sqlite.up.sql", __dir__)
 
   def setup
     @database = SQLite3::Database.new(":memory:")

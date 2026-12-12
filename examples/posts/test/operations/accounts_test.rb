@@ -9,8 +9,8 @@ require 'facet/application'
 
 test 'signup enqueues a welcome job with the new author and a unique message id' do
   database = Facet::SQLite.open(':memory:')
-  database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.sql', __dir__)))
-  database.execute_batch(File.read(File.expand_path('../../migrations/005_background_jobs.sql', __dir__)))
+  database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.up.sql', __dir__)))
+  database.execute_batch(File.read(File.expand_path('../../migrations/005_background_jobs.up.sql', __dir__)))
   queue = Facet::Jobs::Queue.new(database, { 'authors.welcome' => Object.new })
   mailer = Facet::Mail::Mailer.new(from: 'posts@example.org', delivery: Facet::Mail::MemoryDelivery.new)
   accounts = AccountOperations.new(repository: AccountsRepository.new(database), jobs: queue, mailer: mailer)
@@ -37,7 +37,7 @@ end
 
 test 'signup rolls back the author when enqueue fails' do
   database = Facet::SQLite.open(':memory:')
-  database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.sql', __dir__)))
+  database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.up.sql', __dir__)))
   queue = Facet::Jobs::Queue.new(database, { 'authors.welcome' => Object.new })
   mailer = Facet::Mail::Mailer.new(from: 'posts@example.org', delivery: Facet::Mail::MemoryDelivery.new)
   accounts = AccountOperations.new(repository: AccountsRepository.new(database), jobs: queue, mailer: mailer)
@@ -55,8 +55,8 @@ end
 
 test 'signup rejects addresses that cannot receive welcome mail before writing' do
   database = Facet::SQLite.open(':memory:')
-  database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.sql', __dir__)))
-  database.execute_batch(File.read(File.expand_path('../../migrations/005_background_jobs.sql', __dir__)))
+  database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.up.sql', __dir__)))
+  database.execute_batch(File.read(File.expand_path('../../migrations/005_background_jobs.up.sql', __dir__)))
   queue = Facet::Jobs::Queue.new(database, { 'authors.welcome' => Object.new })
   mailer = Facet::Mail::Mailer.new(from: 'posts@example.org', delivery: Facet::Mail::MemoryDelivery.new)
   accounts = AccountOperations.new(repository: AccountsRepository.new(database), jobs: queue, mailer: mailer)
@@ -72,8 +72,8 @@ end
 
 test 'signup keeps its address format when welcome mail is disabled' do
   database = Facet::SQLite.open(':memory:')
-  database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.sql', __dir__)))
-  database.execute_batch(File.read(File.expand_path('../../migrations/005_background_jobs.sql', __dir__)))
+  database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.up.sql', __dir__)))
+  database.execute_batch(File.read(File.expand_path('../../migrations/005_background_jobs.up.sql', __dir__)))
   queue = Facet::Jobs::Queue.new(database, { 'authors.welcome' => Object.new })
   accounts = AccountOperations.new(repository: AccountsRepository.new(database), jobs: queue, mailer: nil)
   emails = ['a..b@example.org', 'café@example.org']

@@ -1,45 +1,71 @@
 # frozen_string_literal: true
 
 require_relative 'facet/environment'
+require_relative 'facet/migration_runner'
 
 module Facet
   # Selects an app database and applies its pending schema migrations.
   module Migrate
+    FILENAME_PATTERN = /\A(\d+)_([\w-]+)\.(up|down)\.sql\z/
+    STEP_PATTERN = MigrationRunner::STEP_PATTERN
+
     def self.run(app, args)
+      command, steps = parse_command(args)
       Environment.load_file
-      database = ENV['FACET_DATABASE'] || args.first
-      return migrate_postgres(database, app) if database&.start_with?('postgresql://', 'postgres://')
+      if Environment.postgres?
+        require_relative 'postgres_migrate'
+        migrations = files(app)
+        raise "No SQL migrations in #{File.join(app, 'migrations')}" if migrations.empty? && command == :up
+
+        # This CLI process uses the database URL instead of libpq service files.
+        Environment.delete('PGSERVICE')
+        return PostgresMigrate.run(Environment.database, migrations, command: command, steps: steps)
+      end
 
       executable = File.join(app, 'build', 'server')
       raise 'Run facet build before facet migrate' unless File.executable?(executable)
 
-      forwarded = ENV['FACET_DATABASE'] && !args.empty? ? [ENV['FACET_DATABASE']] + args.drop(1) : args
-      exec({ 'FACET_ENV_FILE' => nil }, executable, 'migrate', *forwarded)
+      exec({ 'FACET_ENV_FILE' => nil }, executable, 'migrate', *args)
     end
 
-    def self.migrate_postgres(database, app)
-      require_relative 'postgres_migrate'
-      migrations = files(app)
-      raise "No SQL migrations in #{File.join(app, 'migrations')}" if migrations.empty?
-
-      # This CLI process uses the database URL instead of libpq service files.
-      ENV.delete('PGSERVICE')
-      PostgresMigrate.run(database, migrations)
+    def self.parse_command(args)
+      MigrationRunner.parse_command(args)
     end
-    private_class_method :migrate_postgres
 
     def self.files(app)
       directory = File.join(app, 'migrations')
-      files = Dir.glob('*.sql', base: directory).map do |name|
-        match = /\A(\d+)_[\w-]+\.sql\z/.match(name)
-        raise "Invalid migration filename #{name}; expected NUMBER_name.sql" unless match
+      return [] unless Dir.exist?(directory)
 
-        [match[1].to_i, File.join(directory, name)]
+      ups = {}
+      downs = {}
+
+      Dir.glob('*.sql', base: directory).sort.each do |filename|
+        match = FILENAME_PATTERN.match(filename)
+        raise "Invalid migration filename #{filename}; expected NUMBER_name.up.sql or NUMBER_name.down.sql" unless match
+
+        version = match[1].to_i
+        name = "#{match[1]}_#{match[2]}"
+        path = File.join(directory, filename)
+
+        if match[3] == 'up'
+          raise "Duplicate migration version #{version}" if ups.key?(version)
+
+          ups[version] = { version: version, name: name, up_path: path, down_path: nil }
+        else
+          raise "Duplicate down migration version #{version}" if downs.key?(version)
+
+          downs[version] = { filename: filename, name: name, path: path }
+        end
       end
-      duplicates = files.group_by(&:first).find { |_version, entries| entries.size > 1 }
-      raise "Duplicate migration version #{duplicates.first}" if duplicates
 
-      files.sort_by(&:first)
+      downs.each do |version, down|
+        up = ups[version]
+        raise "Orphan down migration #{down[:filename]}; missing matching .up.sql" unless up && up[:name] == down[:name]
+
+        up[:down_path] = down[:path]
+      end
+
+      ups.values.sort_by { |entry| entry[:version] }
     end
   end
 end
