@@ -14,7 +14,7 @@ PostLink.render(post: post)
 
 Assigning a Ruby variable on the server leaves already delivered HTML alone. A variable stored on a module or class can survive a request and be visible to another request in the same process. Stateless server views are a convention today; put durable data behind repositories or sessions.
 
-RBX escapes interpolated text and attribute values. It preserves whitespace inside `<pre>` and escapes Ruby expressions there as it does in ordinary HTML. The bodies of `<script>` and `<style>` are literal source—for example, `<script>if (ready) { boot(); }</script>` keeps the JavaScript braces. Pass dynamic values through escaped HTML attributes and read them from JavaScript.
+RBX escapes interpolated text and attribute values. It preserves whitespace inside `<pre>` and escapes Ruby expressions there as it does in ordinary HTML. The bodies of `<script>` and `<style>` are literal source. For example, `<script>if (ready) { boot(); }</script>` keeps the JavaScript braces. Pass dynamic values through escaped HTML attributes and read them from JavaScript.
 
 ## Stylesheets and CSS Modules
 
@@ -70,7 +70,7 @@ A declared handler can change instance variables directly. The browser calls `re
 
 ### Element refs and focus
 
-Use `ref={:title}` on a native HTML element in a client component, then call `ref(:title).focus` from `mounted`, an event handler, or a response handler. The name must be a literal simple Ruby symbol. Focus runs after the component's next render and DOM update, including when the markup did not change. Multiple focus requests in one update keep only the last. The component can target its root or its own descendants; elements inside nested components belong to those components. A missing, ambiguous, detached, or non-focusable target is ignored, and the request is discarded rather than retried on a later render. Each mounted instance has its own requests.
+Use `ref={:title}` on a native HTML element in a client component, then call `ref(:title).focus` from `mounted`, an event handler, or a response handler. The name must be a literal simple Ruby symbol. Focus runs after the component's next render and DOM update, including when the markup did not change. Multiple focus requests in one update keep only the last. The component can target its root or its own descendants; elements inside nested components belong to those components. A missing, ambiguous, detached, or non-focusable target is ignored, and the request is discarded rather than retried on a later render. Each mounted instance has its own requests. To call other methods or read and write properties on an element ref, use [JS interop](#js-interop).
 
 ### Console logging
 
@@ -102,11 +102,91 @@ Each mounted instance has independent request slots for `GET` and `POST`. Pass a
 
 Call `request.cancel(method: :get, slot: :search)` or use `method: :post` to cancel one slot; omit `slot:` to cancel the unnamed slot. Cancellation also discards work queued in the current turn. Unmounting cancels all requests and prevents their callbacks. Aborting a `POST` cannot roll back a write the server has already received. Use initial server props for data already present in the page.
 
-## JavaScript adapters and pinned packages
+## Browser JavaScript packages
 
-### JavaScript adapters
+Run these commands from the app directory to manage a browser dependency:
 
-A client component can give a JavaScript library ownership of an HTML container's descendants. Declare the adapter with a literal name that starts with a lowercase letter and contains only lowercase letters, digits, and underscores:
+```sh
+facet js pin markdown-it '^15.0.0' --path dist/browser/markdown-it.esm.min.mjs
+facet js update markdown-it
+facet js unpin markdown-it
+```
+
+Choose a published, self-contained ESM file relative to the package root. Supply an exact npm version or a quoted range. `pin` creates or replaces the entry. `update` resolves the recorded version or range and downloads the same module path. Commit `config/javascript.json` with the app. It records each requested version or range, its exact resolution, the jsDelivr URL, and the module's SHA-384 integrity hash.
+
+Place `<JavaScriptImportMap />` in the layout's `<head>` before loading `Facet.asset_path("facet.js")` or any other module scripts. Component browser tests receive the same import map before the bridge loads. Once pinned, you can load the package by name with `js.import("markdown-it")` in [JS interop](#js-interop) or `import("markdown-it")` in a [JavaScript adapter](#javascript-adapters). The browser fetches the module when the import runs. Builds and tests read the recorded pins. Only `pin` and `update` contact jsDelivr from the CLI.
+
+## JS interop
+
+Use JS interop when a client component needs to call browser APIs, import ES modules, instantiate JavaScript classes, or run methods and read properties on an element ref. Keep RBX `on_*` attributes for native element events that need synchronous `event.value` or `event.prevent_default`, and keep `request` for same-origin JSON HTTP calls with slot cancellation.
+
+All `js` and `ref` interop commands run in order after the browser finishes patching the DOM. Results and errors return asynchronously through `on_result:` and `on_error:` callbacks, which can name any instance method on the component that takes zero or one positional argument.
+
+### Global calls, imports, and handles
+
+Call global functions by dotted path with `js.call`, import ES modules with `js.import`, and construct classes with `js.new`:
+
+```ruby
+def copy_text
+  js.call("navigator.clipboard.writeText", @text, on_result: :copied, on_error: :copy_failed)
+end
+
+def mounted
+  mod = js.import("markdown-it")
+  @renderer = mod.new("default")
+  @renderer.call("render", @source, on_result: :rendered)
+end
+
+def unmounted
+  @renderer&.dispose
+end
+```
+
+When you omit `on_result:`, `js.import`, `js.new`, `js.call`, and handle `.call` or `.get` calls return a pipelined `FacetClientJsObject` handle immediately. You can chain further `.call`, `.new`, `.get`, `.set`, and `.dispose` calls on that handle within the same turn, and the browser executes each step in sequence. Unmounting the component clears all remaining handles automatically.
+
+### Element ref calls and properties
+
+Pass `ref(:name)` as an argument to any `js` call to resolve it to the component's live `HTMLElement`, or invoke `.call`, `.get`, and `.set` directly on `ref(:name)`:
+
+```ruby
+def measure_panel
+  ref(:panel).set("scrollTop", 0)
+  ref(:panel).call("getBoundingClientRect", on_result: :measured, on_error: :measure_failed)
+end
+
+def measured(rect)
+  @panel_width = rect["width"]
+end
+```
+
+If a target element is missing, detached, or ambiguous, or if a handle was already disposed, the browser delivers the error message string to `on_error:` when provided, or logs a warning and skips the operation.
+
+### Passing Ruby callbacks to JavaScript
+
+Pass `js.callback(:handler)` as an argument when a JavaScript API expects a callback function, such as `window.addEventListener` or `IntersectionObserver`:
+
+```ruby
+def mounted
+  js.call("window.addEventListener", "resize", js.callback(:window_resized))
+end
+
+def window_resized(event)
+  event.get("type", on_result: :recorded_type)
+  event.dispose
+end
+
+def unmounted
+  js.call("window.removeEventListener", "resize", js.callback(:window_resized))
+end
+```
+
+The browser caches one wrapper function per component and handler name, so `removeEventListener` receives the same function reference. When JavaScript invokes the callback, JS objects arrive as `FacetClientJsObject` handles and primitive values arrive directly. Call `.dispose` on short-lived event handles in long-lived components to release them before unmount. Unmounting the component suppresses any further callback deliveries.
+
+## JavaScript adapters
+
+Use a JavaScript adapter as a last resort when a third-party library needs to own and mutate a DOM container's descendants across renders without `morphdom` patching inside it. For calling browser APIs or driving a library through method calls, prefer [JS interop](#js-interop).
+
+Declare the adapter on an HTML element with a literal name that starts with a lowercase letter and contains only lowercase letters, digits, and underscores:
 
 ```ruby
 def render
@@ -125,44 +205,4 @@ Export a `mount(container, options, emit)` function that initializes the contain
 Call `emit("copied", { copied: true })` to deliver a JSON payload to a handler declared on that same container. Bindings on an adapter container listen for adapter emissions. Native event bindings belong on other elements. Use a hyphenated JavaScript event name for an underscored RBX binding, such as `emit("item-picked", payload)` with `on_item_picked={:picked}`.
 
 Facet destroys the adapter when the container disappears, the adapter name changes, or the owning component unmounts. Use the container passed to `mount` to scope DOM changes to that adapter instance.
-
-### Browser JavaScript packages
-
-Run these commands from the app directory to manage a browser dependency:
-
-```sh
-facet js pin markdown-it '^15.0.0' --path dist/browser/markdown-it.esm.min.mjs
-facet js update markdown-it
-facet js unpin markdown-it
-```
-
-Choose a published, self-contained ESM file relative to the package root. Supply an exact npm version or a quoted range. `pin` creates or replaces the entry. `update` resolves the recorded version or range and downloads the same module path. Commit `config/javascript.json` with the app. It records each requested version or range, its exact resolution, the jsDelivr URL, and the module's SHA-384 integrity hash.
-
-Place `<JavaScriptImportMap />` in the layout's `<head>` before loading `Facet.asset_path("facet.js")` or any other module scripts. Component browser tests receive the same import map before the bridge loads. In a JavaScript adapter, load the package by name with `import("markdown-it")`. The browser fetches the module when the import runs. Builds and tests read the recorded pins. Only `pin` and `update` contact jsDelivr from the CLI.
-
-## JS interop
-
-Client components can invoke browser or imported JavaScript modules, hold handles to JavaScript objects, and receive results or callbacks in Ruby.
-
-- **Calling global functions**:
-  ```ruby
-  js.call("navigator.clipboard.writeText", text, on_result: :copied, on_error: :failed)
-  ```
-- **Importing modules and creating handles**:
-  ```ruby
-  clipboard = js.import("/assets/helper.js")
-  writer = js.new("ClipboardItem", text)
-  ```
-  Pipelined `FacetClientJsObject` handles support `.call`, `.get`, `.set`, and `.dispose`.
-- **Element refs**:
-  ```ruby
-  ref(:name).call("focus")
-  ref(:name).get("value")
-  ref(:name).set("value", "new")
-  ```
-- **Callbacks**:
-  Use `on_result:` and `on_error:` with 0-or-1-arg Ruby methods.
-  Use `js.callback(:handler)` for cached wrapper identities suitable for `addEventListener` / `removeEventListener`, receiving `FacetClientJsObject` handles for JavaScript objects.
-- **Note on events**:
-  RBX template `on_*` events still use `FacetEvent` for synchronous `value` and `prevent_default`.
 
