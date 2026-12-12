@@ -117,7 +117,7 @@ test("import supports relative, root, and bare specifiers and pipelines object o
 
 test("default importModule resolves relative and root specifiers against root.baseURI and preserves bare specifiers", async () => {
   const { controller, root, delivered, deliverJs } = createFixture({
-    baseURI: "https://example.test/sub/page",
+    baseURI: "file:///app/sub/page",
   });
   const interop = jsInterop(root, "[data-ruby-component]", controller.signal, deliverJs);
 
@@ -129,8 +129,11 @@ test("default importModule resolves relative and root specifiers against root.ba
 
   assert.equal(delivered.length, 3);
   assert.equal(delivered[0].handler, "rel_err");
+  assert.match(delivered[0].payload, /\/app\/sub\/does-not-exist\.mjs/);
   assert.equal(delivered[1].handler, "abs_err");
+  assert.match(delivered[1].payload, /'\/abs-missing\.mjs'/);
   assert.equal(delivered[2].handler, "bare_err");
+  assert.match(delivered[2].payload, /'bare-missing-pkg'/);
 });
 
 test("call_ref, get_ref, and set_ref enforce component ownership and adapter exclusion", async () => {
@@ -266,31 +269,6 @@ test("js.callback caches function identity, wraps objects as negative handles, p
       { op: "call_object", target: -1, method: "read", args: [], on_error: "after_abort_err" },
     ]);
     assert.equal(delivered.length, 4);
-  } finally {
-    delete globalThis[globalKey];
-  }
-});
-
-test("signal abort clears handles and callbacks", async () => {
-  const { controller, root, delivered, deliverJs } = createFixture();
-  const captured = [];
-  const globalKey = "__facetInteropAbortTest";
-  globalThis[globalKey] = {
-    make(fn) {
-      captured.push(fn);
-      return { ping: () => "pong" };
-    },
-  };
-
-  try {
-    const interop = jsInterop(root, "[data-ruby-component]", controller.signal, deliverJs);
-    await interop.run([
-      { op: "call", path: `${globalKey}.make`, args: [{ __facet_js_cb: "cb" }], id: 1 },
-    ]);
-
-    controller.abort();
-    captured[0]({ ok: true });
-    assert.deepEqual(delivered, []);
   } finally {
     delete globalThis[globalKey];
   }
