@@ -119,13 +119,9 @@ class RBX
     end
 
     def dispatchable_method?(name, method)
-      return false if %i[render mounted unmounted].include?(name)
+      return false if %i[initialize render mounted unmounted].include?(name)
 
-      parameters = method.parameters
-      return true unless parameters
-      return false if parameters.keywords.any? || parameters.keyword_rest || parameters.block || parameters.rest
-
-      parameters.requireds.size + parameters.optionals.size + parameters.posts.size <= 1
+      ClientJsHandlers.dispatchable_parameters?(method)
     end
   end
   private_constant :ClientEntry

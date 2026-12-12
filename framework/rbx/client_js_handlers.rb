@@ -5,6 +5,15 @@ class RBX
   module ClientJsHandlers
     CALLBACK_KEYS = %w[on_result on_error].freeze
 
+    def self.dispatchable_parameters?(method)
+      parameters = method.parameters
+      return true unless parameters
+      return false unless parameters.posts.empty? && parameters.keywords.empty?
+      return false if parameters.keyword_rest || parameters.rest || parameters.block
+
+      parameters.requireds.size + parameters.optionals.size <= 1
+    end
+
     private
 
     def validate_js_handlers(methods)
@@ -56,18 +65,10 @@ class RBX
     def validate_js_target(symbol_node, methods, source)
       sym = symbol_node.unescaped.to_sym
       raise "#{@path}:#{symbol_node.location.start_line}: unknown #{source} handler #{sym}" unless methods.key?(sym)
-      return if valid_js_handler_parameters?(methods.fetch(sym).parameters)
+      return if ClientJsHandlers.dispatchable_parameters?(methods.fetch(sym))
 
       raise "#{@path}:#{symbol_node.location.start_line}: " \
             "#{source} handler #{sym} must accept 0 or 1 positional parameter"
-    end
-
-    def valid_js_handler_parameters?(parameters)
-      return true unless parameters
-      return false if parameters.keywords.any? || parameters.keyword_rest || parameters.block || parameters.rest
-      return false unless parameters.posts.empty?
-
-      parameters.requireds.size + parameters.optionals.size <= 1
     end
   end
   private_constant :ClientJsHandlers

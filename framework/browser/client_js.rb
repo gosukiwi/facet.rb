@@ -43,12 +43,8 @@ class FacetClientJs
     commands.empty? ? +'' : "[#{commands.join(',')}]"
   end
 
-  def enqueue_object_op(operation, target_id, fields = {}, **options)
-    enqueue({ 'op' => operation, 'target' => target_id }.merge(fields), **options)
-  end
-
-  def enqueue_ref_op(operation, ref_name, fields = {}, **options)
-    enqueue({ 'op' => operation, 'ref' => ref_name }.merge(fields), **options)
+  def enqueue_target_op(operation, target, fields = {}, **options)
+    enqueue({ 'op' => operation, 'target' => target }.merge(fields), **options)
   end
 
   def encode_args(args)
@@ -84,25 +80,51 @@ class FacetClientJs
   end
 end
 
-# Handle to a JavaScript object or pipelined result in a mounted component.
-class FacetClientJsObject
-  def initialize(client_js, object_id)
-    @js = client_js
-    @id = object_id
-  end
-
+# Shared JS interop target operations for JS object handles and element refs.
+module FacetClientJsTarget
   def call(method, *args, on_result: nil, on_error: nil)
-    @js.enqueue_object_op(
-      'call_object',
-      @id,
+    @js.enqueue_target_op(
+      'call_target',
+      to_facet_js_arg,
       { 'method' => method.to_s, 'args' => @js.encode_args(args) },
       on_result: on_result,
       on_error: on_error
     )
   end
 
+  def get(prop, on_result: nil, on_error: nil)
+    @js.enqueue_target_op(
+      'get_target',
+      to_facet_js_arg,
+      { 'prop' => prop.to_s },
+      on_result: on_result,
+      on_error: on_error
+    )
+  end
+
+  def set(prop, value, on_result: nil, on_error: nil)
+    @js.enqueue_target_op(
+      'set_target',
+      to_facet_js_arg,
+      { 'prop' => prop.to_s, 'value' => @js.encode_arg(value) },
+      on_result: on_result,
+      on_error: on_error,
+      allocate_handle: false
+    )
+  end
+end
+
+# Handle to a JavaScript object or pipelined result in a mounted component.
+class FacetClientJsObject
+  include FacetClientJsTarget
+
+  def initialize(client_js, object_id)
+    @js = client_js
+    @id = object_id
+  end
+
   def new(method, *args, on_result: nil, on_error: nil)
-    @js.enqueue_object_op(
+    @js.enqueue_target_op(
       'new_object',
       @id,
       { 'method' => method.to_s, 'args' => @js.encode_args(args) },
@@ -111,29 +133,8 @@ class FacetClientJsObject
     )
   end
 
-  def get(prop, on_result: nil, on_error: nil)
-    @js.enqueue_object_op(
-      'get_object',
-      @id,
-      { 'prop' => prop.to_s },
-      on_result: on_result,
-      on_error: on_error
-    )
-  end
-
-  def set(prop, value, on_result: nil, on_error: nil)
-    @js.enqueue_object_op(
-      'set_object',
-      @id,
-      { 'prop' => prop.to_s, 'value' => @js.encode_arg(value) },
-      on_result: on_result,
-      on_error: on_error,
-      allocate_handle: false
-    )
-  end
-
   def dispose
-    @js.enqueue_object_op('dispose', @id, allocate_handle: false)
+    @js.enqueue_target_op('dispose', @id, allocate_handle: false)
   end
 
   def to_facet_js_arg

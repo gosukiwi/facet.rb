@@ -95,14 +95,14 @@ test("import supports relative, root, and bare specifiers and pipelines object o
     { op: "import", path: "./mod.mjs", id: 1 },
     { op: "import", path: "/vendor/lib.mjs", id: 2 },
     { op: "import", path: "chart.js", id: 3 },
-    { op: "call_object", target: 1, method: "create", args: ["alpha"], id: 4 },
-    { op: "get_object", target: 4, prop: "name", on_result: "got_name" },
-    { op: "set_object", target: 4, prop: "name", value: "beta" },
-    { op: "call_object", target: 4, method: "rename", args: ["gamma"], on_result: "renamed" },
+    { op: "call_target", target: { __facet_js_ref: 1 }, method: "create", args: ["alpha"], id: 4 },
+    { op: "get_target", target: { __facet_js_ref: 4 }, prop: "name", on_result: "got_name" },
+    { op: "set_target", target: { __facet_js_ref: 4 }, prop: "name", value: "beta" },
+    { op: "call_target", target: { __facet_js_ref: 4 }, method: "rename", args: ["gamma"], on_result: "renamed" },
     { op: "new_object", target: 3, method: "Widget", args: ["spark"], id: 5 },
-    { op: "call_object", target: 5, method: "describe", args: ["ok"], on_result: "described" },
+    { op: "call_target", target: { __facet_js_ref: 5 }, method: "describe", args: ["ok"], on_result: "described" },
     { op: "dispose", target: 4 },
-    { op: "get_object", target: 4, prop: "name", on_error: "disposed_err" },
+    { op: "get_target", target: { __facet_js_ref: 4 }, prop: "name", on_error: "disposed_err" },
   ]);
 
   assert.deepEqual(importedSpecifiers, ["./mod.mjs", "/vendor/lib.mjs", "chart.js"]);
@@ -136,7 +136,7 @@ test("default importModule resolves relative and root specifiers against root.ba
   assert.match(delivered[2].payload, /'bare-missing-pkg'/);
 });
 
-test("call_ref, get_ref, and set_ref enforce component ownership and adapter exclusion", async () => {
+test("call_target, get_target, and set_target on __facet_ref enforce component ownership and adapter exclusion", async () => {
   const { controller, root, makeNode, delivered, deliverJs } = createFixture();
   const foreign = makeNode("box", {
     owner: {},
@@ -158,9 +158,9 @@ test("call_ref, get_ref, and set_ref enforce component ownership and adapter exc
 
   const interop = jsInterop(root, "[data-ruby-component]", controller.signal, deliverJs);
   await interop.run([
-    { op: "get_ref", ref: "box", prop: "value", on_result: "got" },
-    { op: "set_ref", ref: "box", prop: "value", value: "updated" },
-    { op: "call_ref", ref: "box", method: "ping", args: ["done"], on_result: "called" },
+    { op: "get_target", target: { __facet_ref: "box" }, prop: "value", on_result: "got" },
+    { op: "set_target", target: { __facet_ref: "box" }, prop: "value", value: "updated" },
+    { op: "call_target", target: { __facet_ref: "box" }, method: "ping", args: ["done"], on_result: "called" },
   ]);
 
   assert.deepEqual(delivered, [
@@ -171,7 +171,7 @@ test("call_ref, get_ref, and set_ref enforce component ownership and adapter exc
   assert.equal(adapted.value, "adapted");
 });
 
-test("on_result normalizes undefined to null and on_error receives error messages", async () => {
+test("on_result passes raw result to deliverJs and on_error receives error messages", async () => {
   const { controller, root, delivered, deliverJs } = createFixture();
   const globalKey = "__facetInteropResultTest";
   globalThis[globalKey] = {
@@ -191,9 +191,35 @@ test("on_result normalizes undefined to null and on_error receives error message
     ]);
 
     assert.deepEqual(delivered, [
-      { handler: "on_nothing", payload: null },
+      { handler: "on_nothing", payload: undefined },
       { handler: "on_boom", payload: "kaboom" },
     ]);
+  } finally {
+    delete globalThis[globalKey];
+  }
+});
+
+test("deliverJs throwing during on_result does not trigger on_error", async () => {
+  const { controller, root } = createFixture();
+  const calls = [];
+  const globalKey = "__facetInteropOnResultThrow";
+  globalThis[globalKey] = {
+    ok() {
+      return "done";
+    },
+  };
+
+  try {
+    const interop = jsInterop(root, "[data-ruby-component]", controller.signal, (handler, payload) => {
+      calls.push({ handler, payload });
+      if (handler === "on_ok") throw new TypeError("Do not know how to serialize a BigInt");
+    });
+
+    await assert.rejects(
+      () => interop.run([{ op: "call", path: `${globalKey}.ok`, args: [], on_result: "on_ok", on_error: "on_err" }]),
+      /serialize a BigInt/
+    );
+    assert.deepEqual(calls, [{ handler: "on_ok", payload: "done" }]);
   } finally {
     delete globalThis[globalKey];
   }
@@ -211,8 +237,8 @@ test("missing ref or disposed handle without on_error warns and skips without th
   try {
     const interop = jsInterop(root, "[data-ruby-component]", controller.signal, deliverJs);
     await interop.run([
-      { op: "get_ref", ref: "missing", prop: "value" },
-      { op: "get_object", target: 999, prop: "value" },
+      { op: "get_target", target: { __facet_ref: "missing" }, prop: "value" },
+      { op: "get_target", target: { __facet_js_ref: 999 }, prop: "value" },
     ]);
 
     assert.equal(warnings.length, 2);
@@ -253,11 +279,11 @@ test("js.callback caches function identity, wraps objects as negative handles, p
     assert.deepEqual(delivered, [
       { handler: "on_tick", payload: { __facet_js_ref: -1 } },
       { handler: "on_tick", payload: "plain" },
-      { handler: "on_tick", payload: null },
+      { handler: "on_tick", payload: undefined },
     ]);
 
     await interop.run([
-      { op: "call_object", target: -1, method: "read", args: [], on_result: "read_cb_obj" },
+      { op: "call_target", target: { __facet_js_ref: -1 }, method: "read", args: [], on_result: "read_cb_obj" },
     ]);
     assert.deepEqual(delivered[3], { handler: "read_cb_obj", payload: 42 });
 
@@ -266,7 +292,7 @@ test("js.callback caches function identity, wraps objects as negative handles, p
     assert.equal(delivered.length, 4);
 
     await interop.run([
-      { op: "call_object", target: -1, method: "read", args: [], on_error: "after_abort_err" },
+      { op: "call_target", target: { __facet_js_ref: -1 }, method: "read", args: [], on_error: "after_abort_err" },
     ]);
     assert.equal(delivered.length, 4);
   } finally {
@@ -311,7 +337,7 @@ test("new constructs global class, resolveArg recurses nested refs/handles, and 
         args: [{ el: { __facet_ref: "panel" }, nested: [{ value: { __facet_js_ref: 1 } }] }],
         id: 2,
       },
-      { op: "call_object", target: 2, method: "summary", args: [], on_result: "r2" },
+      { op: "call_target", target: { __facet_js_ref: 2 }, method: "summary", args: [], on_result: "r2" },
     ]);
 
     await Promise.all([p1, p2]);

@@ -128,7 +128,7 @@ function mountEvents(root, signal) {
   function deliverJs(handler, value) {
     if (signal.aborted || !root.isConnected) return;
     const { ruby } = connection;
-    const payload = JSON.stringify({ kind: "js", handler, value });
+    const payload = JSON.stringify({ kind: "js", handler, value: value === undefined ? null : value });
     if (encoder.encode(payload).length > ruby.input_capacity()) {
       console.error(`JS interop payload for ${handler} exceeds input capacity`);
       return;

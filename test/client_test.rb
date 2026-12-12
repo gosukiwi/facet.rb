@@ -543,12 +543,12 @@ class ClientTest < Minitest::Test
       commands, drained, after_copied, after_error, after_tick, after_dynamic = result
       assert_equal 4, commands.length
       assert_equal "import", commands[0]["op"]
-      assert_equal "call_object", commands[1]["op"]
+      assert_equal "call_target", commands[1]["op"]
       assert_equal [{ "__facet_ref" => "canvas" }, { "__facet_js_cb" => "on_tick" }], commands[1]["args"]
       assert_equal "call", commands[2]["op"]
       assert_equal "copied", commands[2]["on_result"]
       assert_equal "failed", commands[2]["on_error"]
-      assert_equal "call_ref", commands[3]["op"]
+      assert_equal "call_target", commands[3]["op"]
       assert_equal "dynamic_done", commands[3]["on_result"]
       assert_equal "", drained
       assert_includes after_copied, "<output>copied</output>"
@@ -587,7 +587,7 @@ class ClientTest < Minitest::Test
       markup, commands = result
       assert_includes markup, ">true</output>"
       assert_equal [
-        { "op" => "call_object", "target" => -1, "method" => "preventDefault", "args" => [], "id" => 1 },
+        { "op" => "call_target", "target" => { "__facet_js_ref" => -1 }, "method" => "preventDefault", "args" => [], "id" => 1 },
         { "op" => "dispose", "target" => -1 }
       ], commands
     end

@@ -93,9 +93,9 @@ class ClientJsTest < Minitest::Test
       [
         { 'op' => 'import', 'path' => 'chart.js', 'id' => 1 },
         { 'op' => 'new_object', 'target' => 1, 'method' => 'Chart', 'args' => ['ctx', { 'type' => 'bar' }], 'id' => 2 },
-        { 'op' => 'get_object', 'target' => 2, 'prop' => 'title', 'id' => 3 },
-        { 'op' => 'call_object', 'target' => 2, 'method' => 'update', 'args' => ['none'], 'id' => 4 },
-        { 'op' => 'set_object', 'target' => 2, 'prop' => 'width', 'value' => 640, 'on_result' => 'resized', 'on_error' => 'resize_failed' },
+        { 'op' => 'get_target', 'target' => { '__facet_js_ref' => 2 }, 'prop' => 'title', 'id' => 3 },
+        { 'op' => 'call_target', 'target' => { '__facet_js_ref' => 2 }, 'method' => 'update', 'args' => ['none'], 'id' => 4 },
+        { 'op' => 'set_target', 'target' => { '__facet_js_ref' => 2 }, 'prop' => 'width', 'value' => 640, 'on_result' => 'resized', 'on_error' => 'resize_failed' },
         { 'op' => 'dispose', 'target' => 2 }
       ],
       JSON.parse(@js.take_command)
@@ -112,9 +112,9 @@ class ClientJsTest < Minitest::Test
     assert_equal(
       [
         { 'op' => 'import', 'path' => 'lib', 'id' => 1 },
-        { 'op' => 'call_object', 'target' => 1, 'method' => 'run', 'args' => [1], 'on_result' => 'ran' },
+        { 'op' => 'call_target', 'target' => { '__facet_js_ref' => 1 }, 'method' => 'run', 'args' => [1], 'on_result' => 'ran' },
         { 'op' => 'new_object', 'target' => 1, 'method' => 'Widget', 'args' => [], 'on_result' => 'built', 'on_error' => 'build_err' },
-        { 'op' => 'get_object', 'target' => 1, 'prop' => 'version', 'on_result' => 'got_ver' }
+        { 'op' => 'get_target', 'target' => { '__facet_js_ref' => 1 }, 'prop' => 'version', 'on_result' => 'got_ver' }
       ],
       JSON.parse(@js.take_command)
     )
@@ -149,8 +149,8 @@ class ClientJsTest < Minitest::Test
           'id' => 2
         },
         {
-          'op' => 'set_object',
-          'target' => 1,
+          'op' => 'set_target',
+          'target' => { '__facet_js_ref' => 1 },
           'prop' => 'handler',
           'value' => {
             'callback' => { '__facet_js_cb' => 'on_point_click' },
@@ -163,8 +163,8 @@ class ClientJsTest < Minitest::Test
   end
 
   def test_client_ref_focus_and_js_interop
-    legacy_ref = FacetClientRef.new(@focus, :email)
-    legacy_ref.focus
+    email_ref = FacetClientRef.new(@focus, @js, :email)
+    email_ref.focus
     assert_equal 'email', @focus.take_command
 
     nil_ref = FacetClientRef.new(@focus, @js, nil)
@@ -186,11 +186,11 @@ class ClientJsTest < Minitest::Test
     assert_instance_of FacetClientJsObject, val
     assert_equal(
       [
-        { 'op' => 'call_ref', 'ref' => 'input', 'method' => 'getBoundingClientRect', 'args' => [], 'id' => 1 },
-        { 'op' => 'get_ref', 'ref' => 'input', 'prop' => 'value', 'id' => 2 },
-        { 'op' => 'set_ref', 'ref' => 'input', 'prop' => 'value', 'value' => 'updated', 'on_result' => 'after_set' },
-        { 'op' => 'call_ref', 'ref' => 'input', 'method' => 'scrollIntoView', 'args' => [{ 'behavior' => 'smooth' }], 'on_result' => 'scrolled', 'on_error' => 'scroll_err' },
-        { 'op' => 'get_ref', 'ref' => 'input', 'prop' => 'selectionStart', 'on_result' => 'got_start' }
+        { 'op' => 'call_target', 'target' => { '__facet_ref' => 'input' }, 'method' => 'getBoundingClientRect', 'args' => [], 'id' => 1 },
+        { 'op' => 'get_target', 'target' => { '__facet_ref' => 'input' }, 'prop' => 'value', 'id' => 2 },
+        { 'op' => 'set_target', 'target' => { '__facet_ref' => 'input' }, 'prop' => 'value', 'value' => 'updated', 'on_result' => 'after_set' },
+        { 'op' => 'call_target', 'target' => { '__facet_ref' => 'input' }, 'method' => 'scrollIntoView', 'args' => [{ 'behavior' => 'smooth' }], 'on_result' => 'scrolled', 'on_error' => 'scroll_err' },
+        { 'op' => 'get_target', 'target' => { '__facet_ref' => 'input' }, 'prop' => 'selectionStart', 'on_result' => 'got_start' }
       ],
       JSON.parse(@js.take_command)
     )

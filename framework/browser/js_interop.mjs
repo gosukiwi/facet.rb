@@ -1,4 +1,4 @@
-import { insideAdapter } from "./javascript_adapters.mjs";
+import { findRef } from "./focus_ref.mjs";
 
 class InteropSoftError extends Error {}
 
@@ -22,15 +22,11 @@ export function jsInterop(root, componentSelector, signal, deliverJs, { importMo
   }
 
   function resolveRef(name) {
-    const candidates = [root, ...root.querySelectorAll("[data-ruby-ref]")].filter(
-      (node) => node.getAttribute("data-ruby-ref") === name &&
-        node.closest(componentSelector) === root &&
-        !insideAdapter(node)
-    );
-    if (candidates.length !== 1) {
+    const target = findRef(root, name, componentSelector);
+    if (!target) {
       throw new InteropSoftError(`Missing or ambiguous ref: ${name}`);
     }
-    return candidates[0];
+    return target;
   }
 
   function resolveHandle(id) {
@@ -69,7 +65,7 @@ export function jsInterop(root, componentSelector, signal, deliverJs, { importMo
         handles.set(id, first);
         deliverJs(handler, { __facet_js_ref: id });
       } else {
-        deliverJs(handler, first === undefined ? null : first);
+        deliverJs(handler, first);
       }
     };
     callbacks.set(handler, fn);
@@ -106,34 +102,21 @@ export function jsInterop(root, componentSelector, signal, deliverJs, { importMo
         const { value: Ctor } = resolveGlobal(cmd.path);
         return new Ctor(...resolveArgs(cmd.args));
       }
-      case "call_object": {
-        const target = resolveHandle(cmd.target);
+      case "call_target": {
+        const target = resolveArg(cmd.target);
         return await target[cmd.method](...resolveArgs(cmd.args));
       }
       case "new_object": {
         const target = resolveHandle(cmd.target);
         return new target[cmd.method](...resolveArgs(cmd.args));
       }
-      case "get_object": {
-        const target = resolveHandle(cmd.target);
+      case "get_target": {
+        const target = resolveArg(cmd.target);
         return target[cmd.prop];
       }
-      case "set_object": {
-        const target = resolveHandle(cmd.target);
+      case "set_target": {
+        const target = resolveArg(cmd.target);
         target[cmd.prop] = resolveArg(cmd.value);
-        return undefined;
-      }
-      case "call_ref": {
-        const el = resolveRef(cmd.ref);
-        return await el[cmd.method](...resolveArgs(cmd.args));
-      }
-      case "get_ref": {
-        const el = resolveRef(cmd.ref);
-        return el[cmd.prop];
-      }
-      case "set_ref": {
-        const el = resolveRef(cmd.ref);
-        el[cmd.prop] = resolveArg(cmd.value);
         return undefined;
       }
       case "dispose":
@@ -147,11 +130,13 @@ export function jsInterop(root, componentSelector, signal, deliverJs, { importMo
   async function executeBatch(commands) {
     for (const cmd of commands) {
       if (!active()) return;
+      let result;
+      let succeeded = false;
       try {
-        const result = await executeCommand(cmd);
+        result = await executeCommand(cmd);
         if (!active()) return;
         if (cmd.id != null) handles.set(cmd.id, result);
-        if (cmd.on_result) deliverJs(cmd.on_result, result === undefined ? null : result);
+        succeeded = true;
       } catch (error) {
         if (!active()) return;
         if (cmd.on_error) {
@@ -161,6 +146,9 @@ export function jsInterop(root, componentSelector, signal, deliverJs, { importMo
         } else {
           console.error(error);
         }
+      }
+      if (succeeded && cmd.on_result) {
+        deliverJs(cmd.on_result, result);
       }
     }
   }
