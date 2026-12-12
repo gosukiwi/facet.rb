@@ -80,21 +80,38 @@ class PostgresMigrationsUnitTest < Minitest::Test
 
   class FakePGConnection
     attr_reader :applied_versions, :executed_sql, :closed, :transaction_status
+    attr_accessor :error_on_do
 
     def initialize(applied_versions: [])
       @applied_versions = applied_versions.map(&:to_s)
       @executed_sql = []
       @closed = false
       @transaction_status = PG::PQTRANS_IDLE
+      @tx_snapshot = nil
+      @error_on_do = nil
     end
 
     def exec(sql)
       @executed_sql << sql
       case sql
       when "BEGIN"
+        @tx_snapshot = @applied_versions.dup
         @transaction_status = PG::PQTRANS_INTRANS
-      when "COMMIT", "ROLLBACK"
+      when "COMMIT"
+        @tx_snapshot = nil
         @transaction_status = PG::PQTRANS_IDLE
+      when "ROLLBACK"
+        @applied_versions = @tx_snapshot if @tx_snapshot
+        @tx_snapshot = nil
+        @transaction_status = PG::PQTRANS_IDLE
+      else
+        if sql.start_with?("DO ")
+          err = @error_on_do.respond_to?(:call) ? @error_on_do.call(sql) : @error_on_do
+          if err
+            @transaction_status = PG::PQTRANS_INERROR if @transaction_status == PG::PQTRANS_INTRANS
+            raise err
+          end
+        end
       end
       FakePGResult.new
     end
@@ -361,18 +378,67 @@ class PostgresMigrationsUnitTest < Minitest::Test
   end
 
   def test_runs_against_facet_postgres_instance
-    pg_conn = FakePGConnection.new(applied_versions: [])
-    db = Facet::Postgres.new(pg_conn)
     migrations = [
-      ["1", "001_create_posts", "CREATE TABLE posts (id INT);", "DROP TABLE posts;"]
+      ["1", "001_create_posts", "CREATE TABLE posts (id INT);", "DROP TABLE posts;"],
+      ["2", "002_create_tags", "CREATE TABLE tags (id INT);", "DROP TABLE tags;"]
     ]
 
-    Facet::PostgresMigrations.run_command(db, ["up"], migrations)
-
+    pg_conn = FakePGConnection.new(applied_versions: [])
+    Facet::PostgresMigrations.run_command(Facet::Postgres.new(pg_conn), ["up"], migrations)
     assert pg_conn.closed
-    assert_equal %w[1], pg_conn.applied_versions
+    assert_equal %w[1 2], pg_conn.applied_versions
     assert_equal "SELECT pg_advisory_lock(92165821)", pg_conn.executed_sql.first
     assert_equal "SELECT pg_advisory_unlock(92165821)", pg_conn.executed_sql.last
     assert_includes pg_conn.executed_sql, "DO 'BEGIN\nCREATE TABLE posts (id INT);\nEND'"
+    assert_includes pg_conn.executed_sql, "DO 'BEGIN\nCREATE TABLE tags (id INT);\nEND'"
+
+    status_conn = FakePGConnection.new(applied_versions: %w[1])
+    out = StringIO.new
+    Facet::PostgresMigrations.run_command(Facet::Postgres.new(status_conn), ["status"], migrations, out: out)
+    assert status_conn.closed
+    assert_equal "1\t001_create_posts\tapplied\n2\t002_create_tags\tpending\n", out.string
+
+    redo_conn = FakePGConnection.new(applied_versions: %w[1 2])
+    Facet::PostgresMigrations.run_command(Facet::Postgres.new(redo_conn), ["redo"], migrations)
+    assert redo_conn.closed
+    assert_equal %w[1 2], redo_conn.applied_versions
+    redo_dos = redo_conn.executed_sql.select { |entry| entry.is_a?(String) && entry.start_with?("DO ") }
+    assert_equal [
+      "DO 'BEGIN\nDROP TABLE tags;\nEND'",
+      "DO 'BEGIN\nCREATE TABLE tags (id INT);\nEND'"
+    ], redo_dos
+
+    down_conn = FakePGConnection.new(applied_versions: %w[1 2])
+    Facet::PostgresMigrations.run_command(Facet::Postgres.new(down_conn), ["down"], migrations)
+    assert down_conn.closed
+    assert_equal %w[1], down_conn.applied_versions
+    assert_includes down_conn.executed_sql, "DO 'BEGIN\nDROP TABLE tags;\nEND'"
+  end
+
+  def test_facet_postgres_wraps_pg_error_and_rolls_back_transaction
+    migrations = [
+      ["1", "001_create_posts", "CREATE TABLE posts (id INT);", "DROP TABLE posts;"]
+    ]
+    pg_error = PG::Error.new("division by zero")
+    fake_result = Struct.new(:sqlstate) do
+      def error_field(field)
+        field == PG::PG_DIAG_SQLSTATE ? sqlstate : nil
+      end
+    end.new("22012")
+    pg_error.define_singleton_method(:result) { fake_result }
+
+    pg_conn = FakePGConnection.new(applied_versions: %w[1])
+    pg_conn.error_on_do = ->(sql) { pg_error if sql.include?("CREATE TABLE posts") }
+
+    err = assert_raises(RuntimeError) do
+      Facet::PostgresMigrations.run_command(Facet::Postgres.new(pg_conn), ["redo"], migrations)
+    end
+
+    assert_equal "001_create_posts: PostgreSQL migration failed (22012)", err.message
+    assert_equal %w[1], pg_conn.applied_versions
+    assert_equal PG::PQTRANS_IDLE, pg_conn.transaction_status
+    assert_includes pg_conn.executed_sql, "ROLLBACK"
+    assert_equal "SELECT pg_advisory_unlock(92165821)", pg_conn.executed_sql.last
+    assert pg_conn.closed
   end
 end
