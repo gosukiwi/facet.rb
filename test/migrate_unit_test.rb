@@ -1,0 +1,245 @@
+require "minitest/autorun"
+require "tmpdir"
+require "open3"
+require "fileutils"
+require "rbconfig"
+require "json"
+
+require_relative "../framework/migrate"
+
+class MigrateUnitTest < Minitest::Test
+  CLI = File.expand_path("../bin/facet", __dir__)
+
+  def test_files_returns_empty_when_migrations_directory_missing
+    Dir.mktmpdir do |app|
+      assert_equal [], Facet::Migrate.files(app)
+    end
+  end
+
+  def test_files_discovers_up_and_optional_down_sorted_by_version
+    Dir.mktmpdir do |app|
+      dir = File.join(app, "migrations")
+      Dir.mkdir(dir)
+      File.write(File.join(dir, "010_add_slug.up.sql"), "ALTER TABLE posts ADD COLUMN slug TEXT;")
+      File.write(File.join(dir, "002_create_comments.up.sql"), "CREATE TABLE comments (id INT);")
+      File.write(File.join(dir, "002_create_comments.down.sql"), "DROP TABLE comments;")
+      File.write(File.join(dir, "001_create-posts.up.sql"), "CREATE TABLE posts (id INT);")
+
+      expected = [
+        {
+          version: 1,
+          name: "001_create-posts",
+          up_path: File.join(dir, "001_create-posts.up.sql"),
+          down_path: nil
+        },
+        {
+          version: 2,
+          name: "002_create_comments",
+          up_path: File.join(dir, "002_create_comments.up.sql"),
+          down_path: File.join(dir, "002_create_comments.down.sql")
+        },
+        {
+          version: 10,
+          name: "010_add_slug",
+          up_path: File.join(dir, "010_add_slug.up.sql"),
+          down_path: nil
+        }
+      ]
+
+      assert_equal expected, Facet::Migrate.files(app)
+    end
+  end
+
+  def test_files_rejects_invalid_sql_filename
+    Dir.mktmpdir do |app|
+      dir = File.join(app, "migrations")
+      Dir.mkdir(dir)
+      File.write(File.join(dir, "001_create_posts.sql"), "CREATE TABLE posts (id INT);")
+
+      error = assert_raises(RuntimeError) { Facet::Migrate.files(app) }
+      assert_equal "Invalid migration filename 001_create_posts.sql; expected NUMBER_name.up.sql or NUMBER_name.down.sql",
+        error.message
+    end
+  end
+
+  def test_files_rejects_duplicate_up_versions
+    Dir.mktmpdir do |app|
+      dir = File.join(app, "migrations")
+      Dir.mkdir(dir)
+      File.write(File.join(dir, "001_a.up.sql"), "SELECT 1;")
+      File.write(File.join(dir, "001_b.up.sql"), "SELECT 2;")
+
+      error = assert_raises(RuntimeError) { Facet::Migrate.files(app) }
+      assert_equal "Duplicate migration version 1", error.message
+    end
+  end
+
+  def test_files_rejects_duplicate_down_versions
+    Dir.mktmpdir do |app|
+      dir = File.join(app, "migrations")
+      Dir.mkdir(dir)
+      File.write(File.join(dir, "001_a.up.sql"), "SELECT 1;")
+      File.write(File.join(dir, "001_a.down.sql"), "SELECT 2;")
+      File.write(File.join(dir, "001_b.down.sql"), "SELECT 3;")
+
+      error = assert_raises(RuntimeError) { Facet::Migrate.files(app) }
+      assert_equal "Duplicate down migration version 1", error.message
+    end
+  end
+
+  def test_files_rejects_orphan_down_without_up
+    Dir.mktmpdir do |app|
+      dir = File.join(app, "migrations")
+      Dir.mkdir(dir)
+      File.write(File.join(dir, "001_a.down.sql"), "DROP TABLE a;")
+
+      error = assert_raises(RuntimeError) { Facet::Migrate.files(app) }
+      assert_equal "Orphan down migration 001_a.down.sql; missing matching .up.sql", error.message
+    end
+  end
+
+  def test_files_rejects_orphan_down_with_mismatched_name
+    Dir.mktmpdir do |app|
+      dir = File.join(app, "migrations")
+      Dir.mkdir(dir)
+      File.write(File.join(dir, "001_a.up.sql"), "CREATE TABLE a (id INT);")
+      File.write(File.join(dir, "001_b.down.sql"), "DROP TABLE b;")
+
+      error = assert_raises(RuntimeError) { Facet::Migrate.files(app) }
+      assert_equal "Orphan down migration 001_b.down.sql; missing matching .up.sql", error.message
+    end
+  end
+
+  def test_parse_command_valid_forms
+    assert_equal [:up, nil], Facet::Migrate.parse_command([])
+    assert_equal [:up, nil], Facet::Migrate.parse_command(["up"])
+    assert_equal [:down, 1], Facet::Migrate.parse_command(["down"])
+    assert_equal [:down, 3], Facet::Migrate.parse_command(["down", "3"])
+    assert_equal [:redo, 1], Facet::Migrate.parse_command(["redo"])
+    assert_equal [:redo, 2], Facet::Migrate.parse_command(["redo", "2"])
+    assert_equal [:status, nil], Facet::Migrate.parse_command(["status"])
+  end
+
+  def test_parse_command_rejects_invalid_step_counts
+    %w[0 -1 abc 01 1.5].each do |raw_steps|
+      error = assert_raises(RuntimeError) { Facet::Migrate.parse_command(["down", raw_steps]) }
+      assert_equal "Invalid step count #{raw_steps}; expected a positive integer", error.message
+
+      error = assert_raises(RuntimeError) { Facet::Migrate.parse_command(["redo", raw_steps]) }
+      assert_equal "Invalid step count #{raw_steps}; expected a positive integer", error.message
+    end
+  end
+
+  def test_parse_command_rejects_invalid_commands
+    [
+      ["up", "1"],
+      ["status", "1"],
+      ["down", "1", "2"],
+      ["postgres://localhost/db"],
+      ["unknown"]
+    ].each do |args|
+      error = assert_raises(RuntimeError) { Facet::Migrate.parse_command(args) }
+      assert_equal "Invalid migrate command; expected: facet migrate [up | down [steps] | redo [steps] | status]",
+        error.message
+    end
+  end
+
+  def test_cli_help_shows_new_migrate_usage
+    output, status = Open3.capture2e(CLI, "--help")
+    assert status.success?, output
+    assert_includes output, "facet migrate [up | down [steps] | redo [steps] | status]"
+    refute_includes output, "facet migrate [database]"
+  end
+
+  def test_cli_forwards_two_migrate_args_to_server_and_validates_steps
+    Dir.mktmpdir do |app|
+      FileUtils.mkdir_p(File.join(app, "build"))
+      server = File.join(app, "build", "server")
+      File.write(server, "#!/usr/bin/env ruby\nputs ARGV.join(' ')\n")
+      File.chmod(0o755, server)
+
+      env = {"FACET_ENV_FILE" => nil, "FACET_DATABASE" => nil}
+      output, status = Open3.capture2e(env, CLI, "migrate", "down", "2", chdir: app)
+      assert status.success?, output
+      assert_equal "migrate down 2\n", output
+
+      output, status = Open3.capture2e(env, CLI, "migrate", "down", "0", chdir: app)
+      refute status.success?
+      assert_includes output, "Invalid step count 0; expected a positive integer"
+    end
+  end
+
+  def test_run_passes_migration_entries_and_command_to_postgres_migrate
+    Dir.mktmpdir do |app|
+      dir = File.join(app, "migrations")
+      Dir.mkdir(dir)
+      up_path = File.join(dir, "001_create_posts.up.sql")
+      down_path = File.join(dir, "001_create_posts.down.sql")
+      File.write(up_path, "CREATE TABLE posts (id INT);")
+      File.write(down_path, "DROP TABLE posts;")
+
+      script = <<~RUBY
+        require "json"
+        require "migrate"
+        require "postgres_migrate"
+        module Facet::PostgresMigrate
+          def self.run(url, migrations, command: :up, steps: nil, out: $stdout)
+            puts JSON.generate({url: url, migrations: migrations, command: command, steps: steps})
+          end
+        end
+        Facet::Migrate.run(Dir.pwd, ["down", "2"])
+      RUBY
+
+      env = {"FACET_ENV_FILE" => nil, "FACET_DATABASE" => "postgresql://db.example/test"}
+      framework = File.expand_path("../framework", __dir__)
+      output, status = Open3.capture2e(env, RbConfig.ruby, "-I", framework, "-e", script, chdir: app)
+      assert status.success?, output
+
+      parsed = JSON.parse(output)
+      assert_equal "postgresql://db.example/test", parsed["url"]
+      assert_equal "down", parsed["command"]
+      assert_equal 2, parsed["steps"]
+      assert_equal [{
+        "version" => 1,
+        "name" => "001_create_posts",
+        "up_path" => File.realpath(up_path),
+        "down_path" => File.realpath(down_path)
+      }], parsed["migrations"]
+    end
+  end
+
+  def test_run_with_empty_migrations_passes_empty_array_for_status_and_down_but_raises_for_up
+    Dir.mktmpdir do |app|
+      script = <<~RUBY
+        require "json"
+        require "migrate"
+        require "postgres_migrate"
+        module Facet::PostgresMigrate
+          def self.run(url, migrations, command: :up, steps: nil, out: $stdout)
+            puts JSON.generate({url: url, migrations: migrations, command: command, steps: steps})
+          end
+        end
+        Facet::Migrate.run(Dir.pwd, ["status"])
+        Facet::Migrate.run(Dir.pwd, ["down"])
+      RUBY
+
+      env = {"FACET_ENV_FILE" => nil, "FACET_DATABASE" => "postgresql://db.example/test"}
+      framework = File.expand_path("../framework", __dir__)
+      output, status = Open3.capture2e(env, RbConfig.ruby, "-I", framework, "-e", script, chdir: app)
+      assert status.success?, output
+
+      lines = output.lines.map { |line| JSON.parse(line) }
+      assert_equal 2, lines.length
+      assert_equal({"url" => "postgresql://db.example/test", "migrations" => [], "command" => "status", "steps" => nil}, lines[0])
+      assert_equal({"url" => "postgresql://db.example/test", "migrations" => [], "command" => "down", "steps" => 1}, lines[1])
+
+      up_script = <<~RUBY
+        require "migrate"
+        Facet::Migrate.run(Dir.pwd, ["up"])
+      RUBY
+      up_output, up_status = Open3.capture2e(env, RbConfig.ruby, "-I", framework, "-e", up_script, chdir: app)
+      refute up_status.success?
+      assert_includes up_output, "No SQL migrations in #{File.join(File.realpath(app), "migrations")}"
+    end
+  end
+end

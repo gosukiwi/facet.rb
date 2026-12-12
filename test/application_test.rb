@@ -77,8 +77,8 @@ class ApplicationTest < Minitest::Test
     app = Facet::Application.new(database: ->(*) { connection }, operations: ->(services) { services },
       session: 60, rate_limit_store: :sql)
     slot = app.handler_slot("build", [])
-    connection.execute_batch(File.read(File.expand_path("../framework/facet/session/schema/sqlite.sql", __dir__)))
-    connection.execute_batch(File.read(File.expand_path("../framework/facet/rate_limit/schema/sqlite.sql", __dir__)))
+    connection.execute_batch(File.read(File.expand_path("../framework/facet/session/schema/sqlite.up.sql", __dir__)))
+    connection.execute_batch(File.read(File.expand_path("../framework/facet/rate_limit/schema/sqlite.up.sql", __dir__)))
     assert_equal 60, slot.session_config.lifetime_seconds
     slot.session_config.store.replace(nil, "token", {"user" => 3}, Time.now.to_i + 60)
     assert_equal({"user" => 3}, slot.session_config.store.load("token")["data"])
@@ -101,7 +101,7 @@ class ApplicationTest < Minitest::Test
     ENV["FACET_DATABASE"] = ":memory:"
     app = Facet::Application.new(cache: :sql, operations: ->(services) { services })
     services = app.handler_slot("build", []).operations
-    services.database.execute_batch(File.read(File.expand_path("../framework/facet/cache/schema/sqlite.sql", __dir__)))
+    services.database.execute_batch(File.read(File.expand_path("../framework/facet/cache/schema/sqlite.up.sql", __dir__)))
     assert services.cache.write("key", {"value" => 1}, expires_in: 60)
     assert_equal({"value" => 1}, services.cache.read("key"))
     assert_equal 1, services.database.get_first_value("SELECT count(*) FROM facet_cache_entries")

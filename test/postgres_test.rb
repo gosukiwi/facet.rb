@@ -127,10 +127,14 @@ class PostgresTest < Minitest::Test
       Dir.mktmpdir("facet-pg-migrate") do |app|
         Dir.mkdir(File.join(app, "migrations"))
         # Force the migration transaction to roll back after startup.
-        File.write(File.join(app, "migrations/99999999999999999_tls_probe.sql"), "SELECT 1 / 0;")
+        File.write(File.join(app, "migrations/99999999999999999_tls_probe.up.sql"), "SELECT 1 / 0;")
         command = [File.expand_path("../bin/facet", __dir__), "migrate"]
-        cli_env = { "PGSERVICE" => "facet-missing-service", "PGSERVICEFILE" => File.join(app, "missing.conf") }
-        output, status = Open3.capture2e(cli_env, *command, env.fetch("FACET_TEST_PG_PEM_URL"), chdir: app)
+        cli_env = {
+          "PGSERVICE" => "facet-missing-service",
+          "PGSERVICEFILE" => File.join(app, "missing.conf"),
+          "FACET_DATABASE" => env.fetch("FACET_TEST_PG_PEM_URL")
+        }
+        output, status = Open3.capture2e(cli_env, *command, chdir: app)
         refute status.success?, output
         assert_includes output, "PostgreSQL migration failed (22012)"
 

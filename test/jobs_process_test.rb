@@ -58,6 +58,7 @@ class JobsProcessTest < Minitest::Test
   def with_app(backend)
     @env = {
       "FACET_ENV" => nil, "FACET_WORKER" => nil, "SPINEL_WORKERS" => "1",
+      "FACET_DATABASE" => (backend == "postgresql" ? "postgresql://placeholder" : nil),
       "FACET_JOBS_POLL_SECONDS" => "0.02", "FACET_JOBS_LEASE_SECONDS" => "0.6",
       "FACET_JOBS_RENEW_SECONDS" => "0.12", "FACET_TEST_REPORTING_LEVEL" => nil,
       "FACET_TEST_WORKER_FAILURE" => nil, "FACET_TEST_REPORTER_FAILURE" => nil
@@ -76,10 +77,14 @@ class JobsProcessTest < Minitest::Test
         facet = { path = #{File.join(ROOT, "framework").dump} }
       TOML
       migrations = File.join(@app, "migrations")
-      FileUtils.mkdir_p(File.join(migrations, "postgresql"))
-      File.write(File.join(migrations, "001_test_tables.sql"), <<~SQL)
+      FileUtils.mkdir_p(migrations)
+      File.write(File.join(migrations, "001_test_tables.up.sql"), <<~SQL)
         CREATE TABLE requests (name TEXT PRIMARY KEY);
         CREATE TABLE deliveries (name TEXT, data TEXT);
+      SQL
+      File.write(File.join(migrations, "001_test_tables.down.sql"), <<~SQL)
+        DROP TABLE IF EXISTS deliveries;
+        DROP TABLE IF EXISTS requests;
       SQL
       command(File.join(ROOT, "bin/facet"), "schema", "install", "jobs")
       Facet::Build.new(@app).run

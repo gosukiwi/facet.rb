@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'facet/environment'
+
 module Facet
   # Runs RuboCop in Facet's read-only or layout-only modes.
   module CLIQuality
@@ -9,7 +11,7 @@ module Facet
       end
       abort 'Paths must not start with -; use ./ for such paths' if paths.any? { |path| path.start_with?('-') }
 
-      ENV.delete('RUBOCOP_OPTS')
+      Environment.delete('RUBOCOP_OPTS')
       require 'rubocop'
       options = ['--force-exclusion']
       options.concat(['--only', 'Layout']) if layout

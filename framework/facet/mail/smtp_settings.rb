@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
+require_relative '../environment'
+
 module Facet
   module Mail
     # Validates and snapshots the settings used to open SMTP connections.
     class SMTPSettings
       PORTS = { starttls: 587, implicit_tls: 465, plain: 25 }.freeze
-      OPTIONS = %i[username password auth ca_file open_timeout read_timeout].freeze
+      OPTIONS = %i[username password auth ca_file open_timeout read_timeout env].freeze
       private_constant :PORTS, :OPTIONS
 
       attr_reader :host, :port, :mode, :username, :password, :auth, :ca_file, :open_timeout, :read_timeout
@@ -18,10 +20,11 @@ module Facet
         assign_credentials(options)
         assign_timeouts(options)
         assign_ca_file(options[:ca_file])
+        @env = options.fetch(:env, Facet::Environment.new)
       end
 
       def check_plain_environment
-        return unless @mode == :plain && ![nil, 'development', 'test'].include?(ENV['FACET_ENV'])
+        return unless @mode == :plain && ![nil, 'development', 'test'].include?(@env['FACET_ENV'])
 
         raise ArgumentError, 'Plain SMTP is available only in development and test'
       end

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'facet/environment'
+
 module Facet
   # Downloads pin data over HTTPS and verifies the JavaScript response type.
   module JavaScriptPinFetch
@@ -33,7 +35,7 @@ module Facet
 
     def fallback_ca_file
       # A relocatable Ruby may outlive OpenSSL's compiled-in certificate path.
-      return unless ENV.values_at('SSL_CERT_FILE', 'SSL_CERT_DIR').all?(&:nil?)
+      return unless Environment.values_at('SSL_CERT_FILE', 'SSL_CERT_DIR').all?(&:nil?)
       return if File.file?(OpenSSL::X509::DEFAULT_CERT_FILE)
 
       %w[/etc/ssl/cert.pem /etc/ssl/certs/ca-certificates.crt].find { |path| File.file?(path) }

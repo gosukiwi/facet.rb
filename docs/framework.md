@@ -229,22 +229,36 @@ The driver retries a busy statement and sleeps through Spinel between attempts.
 A second request slot can run during that sleep. SQLite still allows one writer
 at a time, and a request reports the database error if its lock wait expires.
 
-## SQLite migrations
+## Migrations
 
-The native entry point embeds the ordered SQL from the app's root
-`migrations/` directory and dispatches `migrate` before HTTP startup.
-`FACET_DATABASE` takes precedence over the optional migration argument, including
-when loaded from the configured environment file; the argument is a fallback
-when the variable is unset. This applies to SQLite and PostgreSQL. PostgreSQL
-migrations run through `facet migrate` from the source app. Custom factories
-receive the build directory and migration arguments, with the selected environment
-value replacing the first argument when an argument is present; an empty
-argument list stays empty.
+Put SQL migrations in `migrations/` as `NNN_name.up.sql` and optional
+`NNN_name.down.sql` pairs. Each app targets a single database engine. Both
+`facet migrate [up | down [steps] | redo [steps] | status]` and the compiled
+release `./build/server migrate [up | down [steps] | redo [steps] | status]`
+default to `up`, with `down` and `redo` defaulting to 1 step. `status` lists
+each migration's version, name, applied state, and whether a `.down.sql` file
+is present.
 
-The runner uses an immediate transaction for each migration. It reads
-migration history under the write lock, and commits the SQL and the version
-record together. It uses SQLite's authorizer to block transaction control,
-savepoints, and attaching or detaching databases during migration SQL.
+`facet migrate` reads `FACET_DATABASE` (loading `FACET_ENV_FILE` first if set).
+When `FACET_DATABASE` starts with `postgresql://` or `postgres://`, the CLI runs
+PostgreSQL migrations directly from the app's `migrations/` directory.
+Otherwise, it delegates to `./build/server migrate` for SQLite.
+
+For SQLite, the native entry point embeds the ordered `.up.sql` and `.down.sql`
+SQL from the app's root `migrations/` directory and dispatches `migrate` before
+HTTP startup, supporting all four subcommands (`up`, `down`, `redo`, and
+`status`) in the compiled release. The application database factory receives the
+directory containing the release executable and command arguments. Development
+builds pass the app's stable `build/` directory and serve assets from the active
+build. The factory opens a fresh SQLite connection using the app's database
+selection and connection setup. PostgreSQL apps can omit the factory and use
+`facet migrate` with a PostgreSQL URL in `FACET_DATABASE` from the app
+directory.
+
+The SQLite runner uses an immediate transaction for each migration step. It
+reads migration history under the write lock, and commits the SQL and the
+version record together. It uses SQLite's authorizer to block transaction
+control, savepoints, and attaching or detaching databases during migration SQL.
 
 ## Stylesheets
 

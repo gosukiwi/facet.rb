@@ -41,6 +41,6 @@
 | **Session store** | The app-supplied backend that persists **Sessions**. |
 | Flash notice | A single session message shown once at its exact destination after a successful render. |
 | Browser session | An HTTP client with its own cookies in a route test. |
-| Migration | An app-owned, numbered SQL file. The compiled release includes its SQLite migrations and commits each version with its SQL. |
+| Migration | An app-owned, numbered SQL pair (`NNN_name.up.sql` and optional `NNN_name.down.sql`) for the app's database engine. The compiled release includes SQLite migrations and commits each version with its SQL. |
 
 See the [framework README](README.md) for setup and usage.

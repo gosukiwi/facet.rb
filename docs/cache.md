@@ -52,21 +52,20 @@ individual reads, writes, and deletes.
 ## SQL store
 
 The SQL store shares entries and invalidation between processes using the same
-SQLite or PostgreSQL database. Install its SQLite migration and PostgreSQL
-override from the app directory:
+SQLite or PostgreSQL database. Install its migration from the app directory:
 
 ```sh
 facet schema install cache
 ```
 
-The command chooses the next migration version and generates
-`migrations/NNN_facet_cache.sql` and the matching file in
-`migrations/postgresql/`. It is safe to run again. Build and migrate as usual
-before starting the app. SQLite migrations are included in the release; run
-`facet migrate` from the app or `./build/server migrate` from the deployed
-release. For PostgreSQL, run `facet migrate` from the source app with the
-database URL in `FACET_DATABASE` or as the command's database argument.
-For either dialect, the environment variable takes precedence over the argument.
+The command infers the database engine from `FACET_DATABASE` (PostgreSQL for
+`postgresql://` or `postgres://`, otherwise SQLite), chooses the next migration
+version, and generates `migrations/NNN_facet_cache.up.sql` and
+`migrations/NNN_facet_cache.down.sql` for that engine. It is safe to run again.
+Build and migrate as usual before starting the app. SQLite migrations are
+included in the release; run `facet migrate` from the app or
+`./build/server migrate` from the deployed release. For PostgreSQL, run
+`facet migrate` from the source app with the database URL in `FACET_DATABASE`.
 If the cache uses a separate database, apply only the matching generated cache
 migration there with your chosen migration tooling; do not apply the primary
 app's schema to that database.

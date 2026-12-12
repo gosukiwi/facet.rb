@@ -25,7 +25,7 @@ class JobsStoreTest < Minitest::Test
     @directory = Dir.mktmpdir("facet-jobs")
     @path = File.join(@directory, "jobs.sqlite3")
     @database = SQLite3::Database.new(@path)
-    @database.execute_batch(File.read(File.expand_path("../framework/facet/jobs/schema/sqlite.sql", __dir__)))
+    @database.execute_batch(File.read(File.expand_path("../framework/facet/jobs/schema/sqlite.up.sql", __dir__)))
     @store = Facet::Jobs::Store.new(@database)
   end
 

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative 'environment'
 require_relative 'database'
 require_relative 'cache'
 require_relative 'cache/sql'
@@ -59,7 +60,7 @@ module Facet
     end
 
     def migration_database(build, args)
-      selected = ENV['FACET_DATABASE']
+      selected = Facet::Environment['FACET_DATABASE']
       reject_native_postgres(selected || args.first)
       if @database
         return @database.call(build, selected.nil? || args.empty? ? args : [selected] + args.drop(1))

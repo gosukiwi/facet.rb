@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative '../environment'
 require_relative 'worker'
 
 module Facet
@@ -25,7 +26,7 @@ module Facet
     private_class_method :list_command
 
     def self.seconds(key, default_value)
-      value = Float(ENV.fetch(key, default_value))
+      value = Float(Environment.fetch(key, default_value))
       raise ArgumentError if !value.finite? || value <= 0 || value > 9_000_000_000_000_000
 
       value

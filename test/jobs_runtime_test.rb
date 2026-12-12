@@ -27,7 +27,7 @@ class JobsRuntimeTest < Minitest::Test
   def setup
     @directory = Dir.mktmpdir("facet-jobs-runtime")
     @database = SQLite3::Database.new(File.join(@directory, "jobs.sqlite3"))
-    @database.execute_batch(File.read(File.expand_path("../framework/facet/jobs/schema/sqlite.sql", __dir__)))
+    @database.execute_batch(File.read(File.expand_path("../framework/facet/jobs/schema/sqlite.up.sql", __dir__)))
   end
 
   def teardown
@@ -454,15 +454,14 @@ class JobsRuntimeTest < Minitest::Test
     require_relative "../framework/build/routes"
     FileUtils.mkdir_p(File.join(@directory, "build"))
     FileUtils.mkdir_p(File.join(@directory, "migrations"))
-    File.write(File.join(@directory, "migrations", "001_init.sql"), "SELECT 1;")
+    File.write(File.join(@directory, "migrations", "001_init.up.sql"), "SELECT 1;")
     File.write(File.join(@directory, "application.rb"), <<~APP)
       Application = Facet::Application.new(database: ->(*) { raise "database opened" }, operations: ->(*) {})
     APP
     BuildRoutes.new(@directory).run
     command = [RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), File.join(@directory, "build", "server.rb")]
-    [{"FACET_DATABASE" => "postgresql://example/db"}, {"FACET_DATABASE" => nil}].each_with_index do |env, i|
-      args = i.zero? ? ["ignored.sqlite"] : ["postgres://example/db"]
-      output, status = Open3.capture2e(env, *command, "migrate", *args)
+    [{"FACET_DATABASE" => "postgresql://example/db"}, {"FACET_DATABASE" => "postgres://example/db"}].each do |env|
+      output, status = Open3.capture2e(env, *command, "migrate")
       refute status.success?
       assert_includes output, "PostgreSQL migrations require facet migrate from the source app"
       refute_includes output, "database opened"
@@ -488,7 +487,7 @@ class JobsRuntimeTest < Minitest::Test
     require_relative "../framework/build/routes"
     FileUtils.mkdir_p(File.join(@directory, "build"))
     FileUtils.mkdir_p(File.join(@directory, "migrations"))
-    File.write(File.join(@directory, "migrations", "001_init.sql"), "SELECT 1;")
+    File.write(File.join(@directory, "migrations", "001_init.up.sql"), "SELECT 1;")
     File.write(File.join(@directory, "application.rb"), <<~APP)
       require "facet/jobs"
       Application = Facet::Application.new(jobs: {}, database: ->(_build, _args) { nil },

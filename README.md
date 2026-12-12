@@ -48,7 +48,7 @@ The app declares the Facet runtime in `spin.toml` and commits its resolved depen
 ```sh
 spin lock          # after changing the manifest
 facet build        # compile the release
-facet migrate      # apply the release's SQLite migrations
+facet migrate      # apply pending database migrations
 facet dev          # serve on 127.0.0.1:3000 and rebuild on edits
 facet test         # run the app tests
 ```
@@ -251,16 +251,20 @@ See the [mail guide](docs/mail.md).
 
 ## Migrations
 
-Put SQLite migrations in `migrations/` with names such as
-`001_create_posts.sql`. `facet build` checks the names and embeds the SQL
-in numeric order. Use a unique version number for each file, including when
-numbers have different amounts of zero padding.
+Put migrations in `migrations/` using `NNN_name.up.sql` and optional
+`NNN_name.down.sql` pairs, such as `001_create_posts.up.sql` and
+`001_create_posts.down.sql`. Each app targets a single database engine.
+`facet build` checks the names and embeds the SQL in numeric order. Use a unique
+version number for each migration, including when numbers have different amounts
+of zero padding.
 
-Run `facet migrate [database]` from the app directory to apply the migrations
-in the existing build. On a deployed release, run `./build/server migrate`
-with the app's database configuration before starting the server. Each
-migration and its version record commit together. After repairing a failed
-migration, rebuild and run the command again.
+Run `facet migrate [up | down [steps] | redo [steps] | status]` from the app
+directory (`up` is the default; `down` and `redo` default to 1 step). On a
+deployed SQLite release, run
+`./build/server migrate [up | down [steps] | redo [steps] | status]` with the
+app's database configuration before starting the server. Each migration and its
+version record commit together. After repairing a failed migration, rebuild and
+run the command again.
 
 Applications open fresh connections from `FACET_DATABASE` by default. Use a
 SQLite path or a PostgreSQL URL. An unset value leaves the database unconfigured;
@@ -268,11 +272,8 @@ an empty value is an error. An app can instead supply a `database:` callable
 receiving `build, args`. The posts example uses the default; see its
 [local setup](examples/posts/README.md#run-locally).
 
-For either dialect, `FACET_DATABASE`, including a value loaded from
-`FACET_ENV_FILE`, takes precedence over the migration command's optional database
-argument. The argument is used when the variable is unset. PostgreSQL migrations
-run through `facet migrate` from the source app directory. A same-named file
-under `migrations/postgresql/` supplies PostgreSQL-specific SQL.
+For PostgreSQL, set a `postgresql://` or `postgres://` URL in `FACET_DATABASE`
+and run `facet migrate` from the source app directory.
 
 Open connections with `Facet::Postgres.open(url)` (require `facet/postgres`) or
 `Facet::SQLite.open(path)` (require `facet/sqlite`). Repositories can share

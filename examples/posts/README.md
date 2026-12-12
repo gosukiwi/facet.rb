@@ -91,7 +91,8 @@ examples/posts/
     post_form.client.rbx            # Form submission and inline validation
     post_link.rbx
   config/javascript.json            # JavaScript pins for browser adapters
-  migrations/001_create_posts.sql   # Create the posts table
+  migrations/001_create_posts.up.sql  # Create the posts table
+  migrations/001_create_posts.down.sql # Roll back the posts table
   models/post.shared.rb             # Plain Ruby data for server and browser use
   operations/posts.rb
   repositories/posts.rb
@@ -366,8 +367,6 @@ test and need a role with CREATEDB.
 bundle exec ruby test/posts_http_test.rb
 FACET_TEST_PG_URL="postgresql://postgres:localtest@127.0.0.1:5433/postgres?sslmode=disable" \
   bundle exec ruby test/posts_http_test.rb
-FACET_TEST_PG_URL="postgresql://postgres:localtest@127.0.0.1:5433/postgres?sslmode=disable" \
-  bundle exec ruby -I../../framework test/postgres_migrations_test.rb
 ```
 
 When finished with the disposable test container, run `podman rm -f facet-posts-pg`.

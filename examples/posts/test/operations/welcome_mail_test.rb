@@ -8,7 +8,7 @@ require 'facet/application'
 
 test "welcome mail uses the current author email and the job's message id" do
   database = Facet::SQLite.open(':memory:')
-  database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.sql', __dir__)))
+  database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.up.sql', __dir__)))
   repository = AccountsRepository.new(database)
   accounts = AccountOperations.new(repository: repository, jobs: nil, mailer: nil)
   signup = accounts.signup('old@example.org', 'correct horse')
@@ -35,7 +35,7 @@ end
 
 test 'welcome mail for a missing author fails without delivering mail' do
   database = Facet::SQLite.open(':memory:')
-  database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.sql', __dir__)))
+  database.execute_batch(File.read(File.expand_path('../../migrations/002_accounts.up.sql', __dir__)))
   delivery = Facet::Mail::MemoryDelivery.new
   mailer = Facet::Mail::Mailer.new(from: 'posts@example.org', delivery: delivery)
   operation = AccountOperations.new(repository: AccountsRepository.new(database), jobs: nil, mailer: mailer)

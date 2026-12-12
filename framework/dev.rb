@@ -87,7 +87,7 @@ module Facet
     end
 
     def candidate_base_path(candidate)
-      environment = ENV.to_h
+      environment = Environment.to_h
       Environment.load_file(environment)
       BasePath.parse(environment.fetch('FACET_BASE_PATH', '/'))
     rescue ArgumentError, EncodingError, SystemCallError => e

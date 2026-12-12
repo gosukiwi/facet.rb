@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'facet/environment'
+
 module HTTP
   # Tracks a single request while the worker queues and runs it.
   class ProductionJob
@@ -57,9 +59,9 @@ module HTTP
 
     def initialize(build, operations_slots)
       @capacity = operations_slots.size
-      @queue_limit = ENV.fetch('FACET_LOCAL_QUEUE_LIMIT').to_i
+      @queue_limit = Facet::Environment.fetch('FACET_LOCAL_QUEUE_LIMIT').to_i
       @connection_limit = 128 + @capacity + @queue_limit
-      @queue_timeout = ENV.fetch('FACET_QUEUE_TIMEOUT', '2').to_i
+      @queue_timeout = Facet::Environment.fetch('FACET_QUEUE_TIMEOUT', '2').to_i
       initialize_queues
       @threads = operations_slots.map { |operations| start_slot(build, operations) }
     end
@@ -169,7 +171,7 @@ module HTTP
       control.close_on_exec = true
       pool = ProductionPool.new(build, operations_slots)
       configure_control(control, pool)
-      Server.new(control, ENV.fetch('FACET_ORIGIN'), nil, pool).run
+      Server.new(control, Facet::Environment.fetch('FACET_ORIGIN'), nil, pool).run
       pool.close
     ensure
       control.close if control && !control.closed?

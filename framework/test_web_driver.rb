@@ -4,13 +4,14 @@ require 'json'
 require 'net/http'
 require 'socket'
 require 'timeout'
+require_relative 'facet/environment'
 
 module Facet
   # Starts a local WebDriver process for app component tests.
   class TestWebDriver
     ELEMENT = 'element-6066-11e4-a52e-4f735466cecf'
 
-    def initialize(workspace, env = ENV)
+    def initialize(workspace, env = Facet::Environment.new)
       @browser = env.fetch('FACET_BROWSER', 'safari')
       raise 'FACET_BROWSER must be safari or chrome' unless %w[safari chrome].include?(@browser)
 

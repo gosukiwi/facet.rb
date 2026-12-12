@@ -6,9 +6,12 @@ the job when it becomes available, even if the HTTP server has restarted.
 
 ## Set up the app
 
-Install the SQLite migration and its PostgreSQL override using the app's
-resolved Facet package. The command chooses the next migration version and is
-safe to run again.
+Install the jobs migration using the app's resolved Facet package. The command
+infers the database engine from `FACET_DATABASE` (PostgreSQL for
+`postgresql://` or `postgres://`, otherwise SQLite), chooses the next migration
+version, and generates `migrations/NNN_background_jobs.up.sql` and
+`migrations/NNN_background_jobs.down.sql` for that engine. It is safe to run
+again.
 
 ```sh
 facet schema install jobs
@@ -17,8 +20,7 @@ facet schema install jobs
 Build and migrate before starting the server or worker. For SQLite, run
 `facet migrate` from the app or `./build/server migrate` from the deployed
 release. For PostgreSQL, run `facet migrate` from the source app with the
-PostgreSQL URL in `FACET_DATABASE` or as the command's database argument.
-For either dialect, the environment variable takes precedence over the argument.
+PostgreSQL URL in `FACET_DATABASE`.
 
 Define the registry in `application.rb`. Each name is a stable string and each
 lambda receives the app's operations and a hash of arguments. The lambda
