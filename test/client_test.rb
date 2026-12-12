@@ -558,6 +558,41 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_js_interop_delivers_object_handle_for_facet_js_ref
+    source = <<~'RBX'
+      class InteropHandle
+        def initialize
+          @is_handle = false
+        end
+
+        def on_event(obj)
+          @is_handle = obj.is_a?(FacetClientJsObject)
+          obj.call("preventDefault")
+          obj.dispose
+        end
+
+        def render
+          <output>{@is_handle}</output>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "interop_handle.client.rbx").compile(client: "interop_handle", browser_output: File.join(directory, "interop_handle.rb"))
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount('{"value":null}')
+        updated = JSON.parse(FacetClient.update(handle, JSON.generate({"kind" => "js", "handler" => "on_event", "value" => {"__facet_js_ref" => -1}})))
+        commands = JSON.parse(FacetClient.js(handle))
+        puts JSON.generate([updated["markup"], commands])
+      RUBY
+      markup, commands = result
+      assert_includes markup, ">true</output>"
+      assert_equal [
+        { "op" => "call_object", "target" => -1, "method" => "preventDefault", "args" => [], "id" => 1 },
+        { "op" => "dispose", "target" => -1 }
+      ], commands
+    end
+  end
+
   def test_js_interop_rejects_unknown_or_invalid_callback_symbols
     [
       'js.call("foo", on_result: :missing)',

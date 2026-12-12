@@ -3,6 +3,7 @@ import { componentRequest, commitRequests, launchCommands } from "./component_re
 import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript_adapters.mjs";
 import { dispatchNativeEvent, effectQueue, scheduleTurn } from "./native_event.mjs";
 import { commitWithFocus } from "./focus_ref.mjs";
+import { jsInterop } from "./js_interop.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
@@ -69,19 +70,28 @@ function mountEvents(root, signal) {
     start: handler => turn(JSON.stringify({ handler, type: "request-start" })), deliver,
   });
   const adapters = javascriptAdapters(root, componentSelector, signal, dispatchPayload);
+  const interop = jsInterop(root, componentSelector, signal, deliverJs);
   const enqueue = effectQueue(() => !signal.aborted && root.isConnected);
 
   function drainCommands() {
     const { ruby, handle } = connection;
-    return readOutput(ruby, ruby.request(handle));
+    return {
+      request: readOutput(ruby, ruby.request(handle)),
+      js: readOutput(ruby, ruby.js(handle)),
+    };
   }
 
   function prepareCommands(commands) {
-    return commands ? JSON.parse(commands).map(prepareRequest).filter(Boolean) : [];
+    return {
+      request: commands.request ? JSON.parse(commands.request).map(prepareRequest).filter(Boolean) : [],
+      js: commands.js ? JSON.parse(commands.js) : [],
+    };
   }
 
   function runRequestedCommands() {
-    launchCommands(prepareCommands(drainCommands()));
+    const commands = prepareCommands(drainCommands());
+    launchCommands(commands.request);
+    interop.run(commands.js);
   }
 
   function turn(payload, event = null) {
@@ -97,7 +107,8 @@ function mountEvents(root, signal) {
       drainCommands,
       enqueue,
       apply: (result, focus, commands) => {
-        commitRequests(() => commitWithFocus(root, signal, () => focus, () => patch(result.markup, morphdom)), commands);
+        commitRequests(() => commitWithFocus(root, signal, () => focus, () => patch(result.markup, morphdom)), commands.request);
+        interop.run(commands.js);
         if (result.destination && result.destination.origin === location.origin) location.assign(result.destination);
       },
       prepare: prepareCommands,
@@ -110,6 +121,17 @@ function mountEvents(root, signal) {
     let payload = JSON.stringify({ kind: "response", handler, status, body });
     if (encoder.encode(payload).length > ruby.input_capacity()) {
       payload = JSON.stringify({ kind: "response", handler, status: 0, body: null });
+    }
+    turn(payload);
+  }
+
+  function deliverJs(handler, value) {
+    if (signal.aborted || !root.isConnected) return;
+    const { ruby } = connection;
+    const payload = JSON.stringify({ kind: "js", handler, value });
+    if (encoder.encode(payload).length > ruby.input_capacity()) {
+      console.error(`JS interop payload for ${handler} exceeds input capacity`);
+      return;
     }
     turn(payload);
   }

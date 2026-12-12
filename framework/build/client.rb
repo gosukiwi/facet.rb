@@ -52,7 +52,11 @@ module Facet
             return JSON.generate({"markup" => instance.facet_html, "location" => response.location})
           end
           if payload["kind"] == "js"
-            instance.facet_dispatch(handler, payload["value"])
+            value = payload["value"]
+            if value.is_a?(Hash) && value.key?("__facet_js_ref") && value.size == 1
+              value = FacetClientJsObject.new(instance.js, value.fetch("__facet_js_ref"))
+            end
+            instance.facet_dispatch(handler, value)
             return JSON.generate({"markup" => instance.facet_html})
           end
           event = FacetEvent.new(payload)
