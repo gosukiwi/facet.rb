@@ -144,16 +144,17 @@ class ApplicationTest < Minitest::Test
     ENV["FACET_DATABASE"] = previous
   end
 
-  def test_migration_database_uses_environment_before_argument
+  def test_migration_database_returns_nil_without_environment_database
     previous = ENV["FACET_DATABASE"]
     ENV["FACET_DATABASE"] = ":memory:"
     app = Facet::Application.new(operations: ->(services) { services })
-    db = app.migration_database("build", ["unused.sqlite3"])
+    db = app.migration_database("build", ["status"])
+    assert_instance_of SQLite3::Database, db
     assert_equal "", db.execute("PRAGMA database_list").first[2]
     db.close
+    db = nil
     ENV.delete("FACET_DATABASE")
-    db = app.migration_database("build", [":memory:"])
-    assert_instance_of SQLite3::Database, db
+    assert_nil app.migration_database("build", ["status"])
   ensure
     db&.close rescue nil
     ENV["FACET_DATABASE"] = previous

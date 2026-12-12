@@ -179,13 +179,13 @@ class MigrationsTest < Minitest::Test
     refute status.success?
     assert_includes output, "Cannot open the configured PostgreSQL database"
     env = {"FACET_DATABASE" => "selected.sqlite3", "FACET_ENV_FILE" => nil}
-    output, status = Open3.capture2e(env, File.join(@app, "build/server"), "migrate", "ignored.sqlite3", chdir: @app)
+    output, status = Open3.capture2e(env, File.join(@app, "build/server"), "migrate", chdir: @app)
     assert status.success?, output
-    refute File.exist?(File.join(@app, "ignored.sqlite3"))
     assert File.exist?(File.join(@app, "selected.sqlite3"))
-    output, status = Open3.capture2e(env.merge("FACET_DATABASE" => nil), COMMAND, "migrate", "fallback.sqlite3", chdir: @app)
-    assert status.success?, output
-    assert File.exist?(File.join(@app, "fallback.sqlite3"))
+    output, status = Open3.capture2e(env.merge("FACET_DATABASE" => nil), COMMAND, "migrate", "status", chdir: @app)
+    refute status.success?
+    assert_includes output, "SQL migrations require a database connection"
+    refute File.exist?(File.join(@app, "status"))
   end
 
   def test_environment_database_overrides_explicit_argument_in_external_app
@@ -193,12 +193,9 @@ class MigrationsTest < Minitest::Test
     build
     File.write(File.join(@app, ".env"), "FACET_DATABASE=file.sqlite3\n")
     env = {"FACET_DATABASE" => "configured.sqlite3", "FACET_ENV_FILE" => ".env"}
-    _output, error, status = Open3.capture3(env, COMMAND, "migrate", "explicit database.sqlite3", chdir: @app)
-    assert status.success?, error
-    assert File.exist?(File.join(@app, "configured.sqlite3"))
-    refute File.exist?(File.join(@app, "explicit database.sqlite3"))
     _output, error, status = Open3.capture3(env, COMMAND, "migrate", chdir: @app)
     assert status.success?, error
+    assert File.exist?(File.join(@app, "configured.sqlite3"))
     refute File.exist?(File.join(@app, "file.sqlite3"))
     _output, error, status = Open3.capture3(env.merge("FACET_DATABASE" => nil), COMMAND, "migrate", chdir: @app)
     assert status.success?, error

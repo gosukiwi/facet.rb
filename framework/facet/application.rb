@@ -67,7 +67,7 @@ module Facet
         return @database.call(build, selected.nil? || args.empty? ? args : [selected] + args.drop(1))
       end
 
-      Facet::Database.from_env(environment: @env, sqlite_synchronous: @sqlite_synchronous, fallback_path: args.first)
+      Facet::Database.from_env(environment: @env, sqlite_synchronous: @sqlite_synchronous)
     end
 
     def jobs_configured?
