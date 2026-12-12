@@ -1,6 +1,8 @@
 # Facet.rb
 
-Facet.rb is a prototype web framework for Ruby. Spinel compiles a Facet app into a native HTTP server. Pages arrive as HTML, and interactive components run Ruby in the browser through WebAssembly.
+Facet.rb is a web framework for Ruby compiled ahead of time with Spinel. Your app compiles to a native HTTP server binary, pages render HTML on the server, and interactive components compile to WebAssembly to run Ruby in the browser.
+
+Read the documentation at [gosukiwi.github.io/facet.rb](https://gosukiwi.github.io/facet.rb/).
 
 ## Quick start
 
@@ -13,11 +15,56 @@ cd my-app
 facet dev
 ```
 
-See [Getting started](docs/guide/getting-started.md) for platform requirements, specific release versions, and Spinel/database setup.
+See [Getting started](docs/guide/getting-started.md) for platform requirements, release versions, and Spinel or database setup.
+
+## Example
+
+Server views (`app/page.rbx`) render HTML on the server and pass initial props to browser components:
+
+```ruby
+require_relative "../components/counter.client.rbx"
+
+module HomePage
+  def self.render(_request)
+    <html>
+      <body>
+        <h1>Hello from Facet.rb</h1>
+        <Counter value={0} />
+      </body>
+    </html>
+  end
+end
+```
+
+Client components (`components/counter.client.rbx`) compile to WebAssembly, hold per-instance Ruby state in the browser, patch the DOM on updates, and can call browser APIs with `js.call`:
+
+```ruby
+class Counter
+  def initialize(start = 0)
+    @count = start
+  end
+
+  def increment
+    @count += 1
+  end
+
+  def copy
+    js.call("navigator.clipboard.writeText", @count.to_s)
+  end
+
+  def render
+    <div>
+      <button on_click={:increment}>Count: {@count}</button>
+      <button on_click={:copy}>Copy</button>
+    </div>
+  end
+end
+```
 
 ## Documentation
 
-- **Using Facet.rb (App Developers)**: [Consumer Guide](docs/guide/README.md)
-- **Building Facet.rb (Contributors)**: [Framework Internals](docs/internals/README.md)
-- **Example App**: [Posts Example](examples/posts/README.md)
-- **Terminology**: [Framework Glossary](GLOSSARY.md)
+- [Documentation site](https://gosukiwi.github.io/facet.rb/): Rendered guides and reference.
+- [Consumer guide](docs/guide/README.md): Building apps with Facet.rb.
+- [Framework internals](docs/internals/README.md): Contributing to Facet.rb.
+- [Posts example](examples/posts/README.md): Complete example application.
+- [Framework glossary](GLOSSARY.md): Terminology used across Facet.rb.
