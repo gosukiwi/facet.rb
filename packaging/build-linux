@@ -11,18 +11,33 @@ fetch() {
   printf '%s  %s\n' "$sha" "$file" | sha256sum --check
 }
 
+case "$(uname -m)" in
+  x86_64)
+    ruby_sha=bf2a9bf102694d40084ed436b06a1566dded60a519f4d1879c90c81046e11081
+    wasi_arch=x86_64-linux
+    wasi_sha=b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4
+    gem_platform=x86_64-linux
+    ;;
+  aarch64|arm64)
+    ruby_sha=c9b75dd6bd9578921f3ce739dacae8866698c3399c0f83574a5d5fadda2aab2d
+    wasi_arch=arm64-linux
+    wasi_sha=f7e243dff54d60bcc576e94d6166b69f410f2500ae4a9ceef34315be10e77971
+    gem_platform=aarch64-linux
+    ;;
+  *) echo "Unsupported Linux architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+
 registry=https://ghcr.io/v2/homebrew/core/portable-ruby
-ruby_sha=bf2a9bf102694d40084ed436b06a1566dded60a519f4d1879c90c81046e11081
 token=$(curl -fsSL --retry 3 'https://ghcr.io/token?scope=repository:homebrew/core/portable-ruby:pull' |
   node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0)).token)')
 fetch "$registry/blobs/sha256:$ruby_sha" ruby.tar.gz "$ruby_sha" -H "Authorization: Bearer $token"
-fetch https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
-  wasi.tar.gz b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4
+fetch "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-$wasi_arch.tar.gz" \
+  wasi.tar.gz "$wasi_sha"
 tar -xzf ruby.tar.gz
 mkdir wasi gems
 tar -xzf wasi.tar.gz --strip-components=1 -C wasi
 quality_gems=$("$inputs/portable-ruby/4.0.7/bin/ruby" --disable-gems /source/packaging/locked-quality-gems /source/Gemfile.lock)
-for gem in nokolexbor-0.8.0-x86_64-linux pg-1.7.0-x86_64-linux $quality_gems; do
+for gem in "nokolexbor-0.8.0-$gem_platform" "pg-1.7.0-$gem_platform" $quality_gems; do
   curl -fsSL --retry 3 "https://rubygems.org/downloads/$gem.gem" -o "gems/$gem.gem"
 done
 
@@ -42,6 +57,6 @@ FACET_GEM_CACHE="$inputs/gems" FACET_NOTICES="$inputs/notices" FACET_PACKAGE_DIR
 FACET_NODE=/usr/local/bin/node FACET_NPM=/usr/local/lib/node_modules/npm/bin/npm-cli.js /source/bin/package-facet
 
 version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' /source/framework/spin.toml)
-archive="facet-$version-x86_64-linux"
+archive="facet-$version-$gem_platform"
 tar -xzf "/output/$archive.tar.gz"
 "$inputs/$archive/bin/facet" --help >/dev/null

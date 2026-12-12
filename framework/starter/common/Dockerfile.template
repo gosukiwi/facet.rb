@@ -1,4 +1,4 @@
-FROM --platform=linux/amd64 docker.io/library/ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS ubuntu
+FROM docker.io/library/ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS ubuntu
 FROM ubuntu AS build
 RUN apt-get update && apt-get install -y --no-install-recommends \
     binutils ca-certificates curl gcc git libc6-dev libcrypt-dev libsqlite3-dev libssl-dev make pkg-config unzip xz-utils \
@@ -7,8 +7,16 @@ ENV PATH="/opt/facet/bin:/opt/facet/libexec/ruby/bin:${PATH}" \
     SPINEL_DIR=/opt/spinel WASI_SDK=/opt/facet/libexec/wasi-sdk
 WORKDIR /source
 COPY . .
-ARG FACET_ARCHIVE_URL=https://github.com/gosukiwi/facet.rb/releases/download/v{{FACET_VERSION}}/facet-{{FACET_VERSION}}-x86_64-linux.tar.gz
+ARG FACET_ARCHIVE_URL=
 RUN set -eu; \
+    if [ -z "$FACET_ARCHIVE_URL" ]; then \
+      case "$(uname -m)" in \
+        x86_64) arch=x86_64-linux ;; \
+        aarch64|arm64) arch=aarch64-linux ;; \
+        *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;; \
+      esac; \
+      FACET_ARCHIVE_URL="https://github.com/gosukiwi/facet.rb/releases/download/v{{FACET_VERSION}}/facet-{{FACET_VERSION}}-$arch.tar.gz"; \
+    fi; \
     curl -fsSL "$FACET_ARCHIVE_URL" -o /tmp/facet.tar.gz; \
     curl -fsSL "${FACET_ARCHIVE_URL}.sha256" -o /tmp/facet.sha256; \
     expected=$(cat /tmp/facet.sha256); \

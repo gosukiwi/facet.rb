@@ -112,7 +112,8 @@ class CSSModules
     case RUBY_PLATFORM
     when /\Aarm64-darwin/ then 'darwin-arm64'
     when /\Ax86_64-linux/ then 'linux-x64-gnu'
-    else raise 'CSS modules require Apple Silicon macOS or Linux x86_64'
+    when /\A(?:aarch64|arm64)-linux/ then 'linux-arm64-gnu'
+    else raise 'CSS modules require Apple Silicon macOS or Linux x86_64/arm64'
     end
   end
 

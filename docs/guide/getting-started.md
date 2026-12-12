@@ -2,7 +2,7 @@
 
 ## Install the CLI and Spinel
 
-Facet releases support Apple Silicon macOS and Linux x86_64 with glibc 2.39 or newer. Once a public release is available, install the current version with:
+Facet releases support Apple Silicon macOS and Linux (x86_64 and ARM64/aarch64) with glibc 2.39 or newer. Once a public release is available, install the current version with:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/gosukiwi/facet.rb/main/install.sh | bash
@@ -12,7 +12,7 @@ Append `-s -- 0.1.0` to `bash` to install a specific release. The installer puts
 
 To compile an app, install a native C toolchain and [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29) with its WASI runtime. Put both `spinel` and `spin` on your `PATH`.
 
-The Linux x86_64 CLI includes a static SQLite 3.54.1 archive. Native builds that use SQLite link it into the executable. See [local checkout development](../internals/development.md) for the source-build override.
+The Linux CLI includes a static SQLite 3.54.1 archive. Native builds that use SQLite link it into the executable. See [local checkout development](../internals/development.md) for the source-build override.
 
 ## Create an app
 

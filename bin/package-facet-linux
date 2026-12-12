@@ -8,8 +8,15 @@ mkdir -p "$output"
 output=$(cd "$output" && pwd)
 notices=$(cd "$FACET_NOTICES" && pwd)
 
-image=$(podman build --quiet --platform linux/amd64 --tag facet-package-linux \
+platform=${FACET_LINUX_PLATFORM:-linux/amd64}
+case "$platform" in
+  linux/amd64) tag_arch=amd64 ;;
+  linux/arm64) tag_arch=arm64 ;;
+  *) echo "Unsupported FACET_LINUX_PLATFORM: $platform" >&2; exit 1 ;;
+esac
+
+image=$(podman build --quiet --platform "$platform" --tag "facet-package-linux-$tag_arch" \
   --file "$root/packaging/linux.Containerfile" "$root/packaging")
-podman run --rm --platform linux/amd64 \
+podman run --rm --platform "$platform" \
   --volume "$root:/source:ro" --volume "$notices:/notices:ro" --volume "$output:/output" \
   "$image" /source/packaging/build-linux
