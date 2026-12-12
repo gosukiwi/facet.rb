@@ -28,7 +28,10 @@ See [Routing and HTTP](../guide/routing.md) for the consumer-facing routing rule
 - [rbx.rb](../../framework/rbx.rb) lowers RBX tags to Ruby (for example, `<PostForm />` becomes `PostForm.render`). HTML text and attribute values are escaped. Literal `require_relative` paths are resolved from the source view, and imported RBX files are compiled as needed.
 - RBX compilation produces server source and an optional browser component descriptor. The descriptor carries the generated Ruby path, component name, and render owner directly to the WASM entry generator.
 - The [event object](../../framework/browser/event.rb) wraps browser DOM events and adapter emissions.
-- The [browser bridge](../../framework/browser/runtime.js) loads one Wasm instance per component type in the document, manages per-instance Ruby state, compares rendered HTML with the previous render (skipping patching when identical, or updating via `morphdom`), coordinates focus refs, enhanced forms, and `GET`/`POST` component request slots.
+- The [browser bridge](../../framework/browser/runtime.js) loads one Wasm instance per component type in the document, manages per-instance Ruby state, compares rendered HTML with the previous render (skipping patching when identical, or updating via `morphdom`), coordinates focus refs, enhanced forms, `GET`/`POST` component request slots, and `runtime.js` draining `ruby.js(handle)` after `morphdom` `patch()`.
+- [client_js.rb](../../framework/browser/client_js.rb) implements `FacetClientJs`, `FacetClientJsObject`, and `FacetClientJsCallback`.
+- [client_js_handlers.rb](../../framework/browser/client_js_handlers.rb) handles build-time literal `on_result:` / `on_error:` / `js.callback` validation and 0/1-arg dispatch.
+- [js_interop.mjs](../../framework/browser/js_interop.mjs) provides the JavaScript interop routines for global lookup, imports, and handle management.
 
 ## HTTP server and worker model
 
