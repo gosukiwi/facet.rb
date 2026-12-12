@@ -1,7 +1,7 @@
 # Nested editor browser regression
 
 From this directory, with the pinned Spinel and WASI toolchain configured as in
-[the project README](../../../README.md), run:
+[checkout setup](../../../docs/internals/development.md), run:
 
 ```sh
 ../../../bin/facet build
@@ -16,7 +16,7 @@ put matching ChromeDriver on PATH and run:
 FACET_BROWSER=chrome ruby verify.rb http://127.0.0.1:3000
 ```
 
-See the [component test documentation](../../../README.md#component-tests) for
+See the [component test documentation](../../../docs/guide/testing-and-deploy.md#component-tests) for
 driver overrides. The check types into the nested editor, checks the parent
 re-render preserves its state and selection, then checks changed props create a
 fresh child.

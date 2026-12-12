@@ -43,4 +43,4 @@
 | Browser session | An HTTP client with its own cookies in a route test. |
 | Migration | An app-owned, numbered SQL pair (`NNN_name.up.sql` and optional `NNN_name.down.sql`) for the app's database engine. The compiled release includes SQLite migrations and commits each version with its SQL. |
 
-See the [framework README](README.md) for setup and usage.
+See the [consumer guide](docs/guide/README.md) for app usage and [framework internals](docs/internals/README.md) for contributor documentation.

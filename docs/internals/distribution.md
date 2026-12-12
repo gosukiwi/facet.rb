@@ -89,32 +89,4 @@ without GitHub credentials.
 
 ## Develop from a checkout
 
-Install CRuby 3.4+, the development gems, and the browser assets.
-
-```sh
-bundle install
-npm ci
-export PATH="$PWD/bin:$PATH"
-```
-
-Use the pinned installed Spinel with `spin` and `spinel` on `PATH`, or set
-`SPINEL_DIR` to the root of a built Spinel checkout. To use a checkout, run
-`make deps`, `make`, and `make wasm-rt` there. Export `WASI_SDK` with the
-absolute path to the SDK. Run the same commands from the app directory with
-`bundle exec facet`, for example `bundle exec facet build` followed by
-`bundle exec facet migrate`.
-The posts example in the checkout already declares the local runtime.
-
-On Linux x86_64, a source checkout can build the same archive with a C
-compiler, `ar`, `curl`, `sha256sum`, and `unzip`.
-
-```sh
-packaging/build-sqlite "$PWD/build/sqlite"
-export FACET_SQLITE_LIBDIR="$PWD/build/sqlite"
-```
-
-`FACET_SQLITE_LIBDIR` takes precedence over the packaged archive. Point it at a
-directory containing a target-compatible `libsqlite3.a`. Facet gives the
-native linker a temporary search directory containing only that archive.
-Without an override or packaged archive, Spinel uses its normal SQLite
-library resolution, including on macOS.
+See [Development and testing](development.md) for setting up a framework checkout, `SPINEL_DIR`, `WASI_SDK`, and `FACET_SQLITE_LIBDIR`.
