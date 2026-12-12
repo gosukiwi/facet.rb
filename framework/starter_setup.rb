@@ -10,9 +10,10 @@ module Facet
   class StarterSetup
     RUNTIME = File.realpath(__dir__)
 
-    def initialize(directory, output)
+    def initialize(directory, output, env: Environment.new)
       @directory = directory
       @output = output
+      @env = env
     end
 
     def run(fresh: false)
@@ -80,9 +81,9 @@ module Facet
     end
 
     def git_environment
-      Environment.keys.grep(/\AGIT_/)
-                 .reject { |key| %w[GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM].include?(key) }
-                 .to_h { |key| [key, nil] }
+      @env.keys.grep(/\AGIT_/)
+          .reject { |key| %w[GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_NOSYSTEM].include?(key) }
+          .to_h { |key| [key, nil] }
     end
 
     def run_git(*args)

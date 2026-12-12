@@ -17,15 +17,15 @@ module Facet
       return nil if path.nil?
       raise 'FACET_DATABASE must name a database' if path.empty?
 
-      return open_postgres(path) if path.start_with?('postgres://', 'postgresql://')
+      return open_postgres(path, environment) if path.start_with?('postgres://', 'postgresql://')
       raise ArgumentError, 'Unsupported FACET_DATABASE URL scheme' if path.match?(%r{\A[A-Za-z][A-Za-z0-9+.-]*://})
 
       open_sqlite(path, environment.fetch('FACET_SQLITE_SYNCHRONOUS', sqlite_synchronous))
     end
 
-    def self.open_postgres(path)
+    def self.open_postgres(path, environment = Facet::Environment.new)
       require 'facet/postgres' unless RUBY_ENGINE == 'spinel'
-      Facet::Postgres.open(path)
+      Facet::Postgres.open(path, env: environment)
     end
     private_class_method :open_postgres
 

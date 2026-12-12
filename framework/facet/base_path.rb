@@ -13,7 +13,7 @@ module Facet
       value
     end
 
-    def self.configure(value = Environment.fetch('FACET_BASE_PATH', '/'))
+    def self.configure(value = Environment.new.fetch('FACET_BASE_PATH', '/'))
       @current = parse(value).dup.freeze
     end
 

@@ -20,9 +20,10 @@ module Facet
                next: 'Next: facet build, facet migrate' }
     }.freeze
 
-    def initialize(app, schema)
+    def initialize(app, schema, env: Environment.new)
       @app = File.realpath(app)
       @schema = SCHEMAS.fetch(schema)
+      @env = env
     end
 
     def run
@@ -36,8 +37,8 @@ module Facet
     private
 
     def install
-      Environment.load_file
-      dialect = Environment.postgres? ? 'postgresql' : 'sqlite'
+      Environment.load_file(@env)
+      dialect = @env.postgres? ? 'postgresql' : 'sqlite'
       directory = File.join(@app, 'migrations')
       prefix = migration_prefix(directory)
       targets = %w[up down].map { |direction| File.join(directory, "#{prefix}.#{direction}.sql") }
@@ -69,11 +70,8 @@ module Facet
     end
 
     def check_names(bases_up, bases_down)
-      if bases_up.size <= 1 && bases_down.size <= 1 &&
-         (bases_up.any? || bases_down.empty?) &&
-         matching_down?(bases_up.first, bases_down)
-        return
-      end
+      return if bases_up.size <= 1 && bases_down.size <= 1 &&
+                (bases_up.any? || bases_down.empty?) && matching_down?(bases_up.first, bases_down)
 
       raise "Conflicting #{@schema[:label].downcase} migrations; reconcile migrations before running " \
             "facet schema install #{@schema[:command]}"
@@ -84,7 +82,7 @@ module Facet
     end
 
     def schema_contents(dialect)
-      runtime = Build.new(@app).facet_runtime
+      runtime = Build.new(@app, @env).facet_runtime
       templates = %w[up down].map do |direction|
         File.join(runtime, "facet/#{@schema[:path]}/schema/#{dialect}.#{direction}.sql")
       end

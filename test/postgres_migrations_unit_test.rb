@@ -40,7 +40,11 @@ class PostgresMigrationsUnitTest < Minitest::Test
 
     def transaction
       @transaction_count += 1
+      snapshot = @applied_versions.dup
       yield self
+    rescue StandardError
+      @applied_versions = snapshot
+      raise
     end
 
     def exec(sql)
@@ -49,7 +53,8 @@ class PostgresMigrationsUnitTest < Minitest::Test
       when /\ASELECT version FROM facet_schema_migrations\z/
         FakeResult.new(@applied_versions.map { |v| {"version" => v} })
       when /\ADO /
-        raise @error_on_do if @error_on_do
+        err = @error_on_do.respond_to?(:call) ? @error_on_do.call(sql) : @error_on_do
+        raise err if err
 
         FakeResult.new
       else
@@ -115,7 +120,7 @@ class PostgresMigrationsUnitTest < Minitest::Test
       parsed_urls << url
       [:parsed, url]
     end
-    Facet::PostgresDriver.define_singleton_method(:connect) do |config|
+    Facet::PostgresDriver.define_singleton_method(:connect) do |config, env: nil|
       connected_configs << config
       fake_db
     end
@@ -306,5 +311,57 @@ class PostgresMigrationsUnitTest < Minitest::Test
     end
     assert_equal "001_create_posts: PostgreSQL migration failed (42601)", err_down.message
     assert fake_db_down.closed
+  end
+
+  def test_redo_runs_in_single_transaction_and_rolls_back_atomically_when_up_fails
+    migrations = [
+      write_migration("001_events", "up1;", "down1;")
+    ]
+    pg_error = PG::Error.new("boom")
+    fake_result = Struct.new(:sqlstate) do
+      def error_field(field)
+        field == PG::PG_DIAG_SQLSTATE ? sqlstate : nil
+      end
+    end.new("42000")
+    pg_error.define_singleton_method(:result) { fake_result }
+
+    fake_db = FakeConnection.new(applied_versions: %w[1])
+    fake_db.error_on_do = ->(sql) { pg_error if sql.include?("up1;") }
+
+    err = assert_raises(RuntimeError) do
+      with_fake_connection(fake_db) do
+        Facet::PostgresMigrate.run("postgres://user@localhost/app_test", migrations, command: :redo, steps: 1)
+      end
+    end
+    assert_equal "001_events: PostgreSQL migration failed (42000)", err.message
+    assert_equal 1, fake_db.transaction_count
+    assert_equal %w[1], fake_db.applied_versions
+    assert fake_db.closed
+  end
+
+  def test_advisory_lock_acquired_and_released_even_when_migration_raises
+    migrations = [
+      write_migration("001_create_posts", "BAD SQL;", "DROP TABLE posts;")
+    ]
+    pg_error = PG::Error.new("syntax error")
+    fake_result = Struct.new(:sqlstate) do
+      def error_field(field)
+        field == PG::PG_DIAG_SQLSTATE ? sqlstate : nil
+      end
+    end.new("42601")
+    pg_error.define_singleton_method(:result) { fake_result }
+
+    fake_db = FakeConnection.new(applied_versions: [])
+    fake_db.error_on_do = pg_error
+
+    assert_raises(RuntimeError) do
+      with_fake_connection(fake_db) do
+        Facet::PostgresMigrate.run("postgres://user@localhost/app_test", migrations, command: :up)
+      end
+    end
+
+    assert_equal "SELECT pg_advisory_lock(92165821)", fake_db.executed_sql.first
+    assert_equal "SELECT pg_advisory_unlock(92165821)", fake_db.executed_sql.last
+    assert fake_db.closed
   end
 end

@@ -11,10 +11,10 @@ end
 module Facet
   # Executes PostgreSQL queries and transactions through the active Ruby driver.
   class Postgres
-    def self.open(url)
+    def self.open(url, env: Environment.new)
       config = PostgresConfig.parse(url)
       begin
-        new(PostgresDriver.connect(config))
+        new(PostgresDriver.connect(config, env: env))
       rescue PostgresConfig::AmbientServiceError
         raise
       rescue StandardError

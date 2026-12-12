@@ -9,12 +9,12 @@ module Facet
 
     extend self
 
-    def get(url)
+    def get(url, env: Environment.new)
       require 'net/http'
       require 'openssl'
 
       uri = URI(url)
-      options = request_options
+      options = request_options(env)
       response = Net::HTTP.start(uri.host, uri.port, **options) do |http|
         http.get(uri.request_uri)
       end
@@ -26,16 +26,16 @@ module Facet
 
     private
 
-    def request_options
+    def request_options(env)
       options = { use_ssl: true, open_timeout: 10, read_timeout: 15 }
-      ca_file = fallback_ca_file
+      ca_file = fallback_ca_file(env)
       options[:ca_file] = ca_file if ca_file
       options
     end
 
-    def fallback_ca_file
+    def fallback_ca_file(env)
       # A relocatable Ruby may outlive OpenSSL's compiled-in certificate path.
-      return unless Environment.values_at('SSL_CERT_FILE', 'SSL_CERT_DIR').all?(&:nil?)
+      return unless env.values_at('SSL_CERT_FILE', 'SSL_CERT_DIR').all?(&:nil?)
       return if File.file?(OpenSSL::X509::DEFAULT_CERT_FILE)
 
       %w[/etc/ssl/cert.pem /etc/ssl/certs/ca-certificates.crt].find { |path| File.file?(path) }

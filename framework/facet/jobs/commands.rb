@@ -6,9 +6,10 @@ require_relative 'worker'
 module Facet
   # Runs and manages application jobs stored in the configured database.
   module Jobs
-    def self.run_command(argv, database_for, handlers_for, operations_for, reporting_for = nil, retention: nil) # rubocop:disable Metrics/ParameterLists
+    def self.run_command(argv, database_for, handlers_for, operations_for, reporting_for = nil, retention: nil, # rubocop:disable Metrics/ParameterLists
+                         env: Environment.new)
       if argv.first == 'worker'
-        return run_worker(argv.drop(1), database_for, handlers_for, operations_for, reporting_for)
+        return run_worker(argv.drop(1), database_for, handlers_for, operations_for, reporting_for, env: env)
       end
 
       case argv[1]
@@ -25,8 +26,8 @@ module Facet
     end
     private_class_method :list_command
 
-    def self.seconds(key, default_value)
-      value = Float(Environment.fetch(key, default_value))
+    def self.seconds(key, default_value, env: Environment.new)
+      value = Float(env.fetch(key, default_value))
       raise ArgumentError if !value.finite? || value <= 0 || value > 9_000_000_000_000_000
 
       value
@@ -34,11 +35,11 @@ module Facet
       abort "#{key} must be a positive number of seconds"
     end
 
-    def self.run_worker(args, database_for, handlers_for, operations_for, reporting_for)
+    def self.run_worker(args, database_for, handlers_for, operations_for, reporting_for, env: Environment.new) # rubocop:disable Metrics/ParameterLists
       phase = 'startup'
       Reporting.configure(reporting_for.call) if reporting_for
       reporting = Reporting.config
-      worker = build_worker(args, database_for, handlers_for, operations_for)
+      worker = build_worker(args, database_for, handlers_for, operations_for, env: env)
       trap_signals(worker)
       phase = 'run'
       worker.run
@@ -47,20 +48,20 @@ module Facet
       exit 1
     end
 
-    def self.build_worker(args, database_for, handlers_for, operations_for)
+    def self.build_worker(args, database_for, handlers_for, operations_for, env: Environment.new)
       database = database_for.call(args)
       abort 'SQL jobs require a database connection' unless database
 
       handlers = handlers_for.call
       operations = operations_for.call(args)
-      Worker.new(Store.new(database), handlers, operations, worker_timing)
+      Worker.new(Store.new(database), handlers, operations, worker_timing(env: env))
     end
     private_class_method :build_worker
 
-    def self.worker_timing
-      poll = seconds('FACET_JOBS_POLL_SECONDS', '1')
-      lease = seconds('FACET_JOBS_LEASE_SECONDS', '60')
-      renewal = seconds('FACET_JOBS_RENEW_SECONDS', '15')
+    def self.worker_timing(env: Environment.new)
+      poll = seconds('FACET_JOBS_POLL_SECONDS', '1', env: env)
+      lease = seconds('FACET_JOBS_LEASE_SECONDS', '60', env: env)
+      renewal = seconds('FACET_JOBS_RENEW_SECONDS', '15', env: env)
       abort 'FACET_JOBS_RENEW_SECONDS must be less than FACET_JOBS_LEASE_SECONDS' if renewal >= lease
 
       { poll_seconds: poll, lease_seconds: lease, renew_seconds: renewal }

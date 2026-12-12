@@ -5,6 +5,7 @@ require 'fileutils'
 require 'json'
 require 'tempfile'
 require 'uri'
+require_relative 'facet/environment'
 require_relative 'javascript_pin_specification'
 require_relative 'javascript_pin_fetch'
 
@@ -16,10 +17,10 @@ module Facet
     PATH = 'config/javascript.json'
     INTEGRITY = %r{\Asha384-[A-Za-z0-9+/]{64}\z}
 
-    def initialize(app, fetch: JavaScriptPinFetch.method(:get))
+    def initialize(app, fetch: nil, env: Environment.new)
       @app = app
       @path = File.join(app, PATH)
-      @fetch = fetch
+      @fetch = fetch || ->(url) { JavaScriptPinFetch.get(url, env: env) }
     end
 
     def pin(package, requested, path)

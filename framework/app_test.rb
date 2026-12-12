@@ -2,14 +2,16 @@
 
 require 'pathname'
 require 'tmpdir'
+require_relative 'facet/environment'
 
 module Facet
   # Runs an app’s native operations, HTTP route, and browser component tests.
   class AppTest
     TEST_DIRECTORIES = %w[operations routes components].freeze
 
-    def initialize(app)
+    def initialize(app, env: Environment.new)
       @app = File.realpath(app)
+      @env = env
     end
 
     def run(path = nil)
@@ -48,7 +50,7 @@ module Facet
 
     def run_operations(files, workspace)
       require_relative 'build'
-      build = Build.new(@app)
+      build = Build.new(@app, @env)
       mail = mail_imports(workspace)
       files.map { |file| run_operation(build, file, workspace, mail) }.all?
     end
@@ -66,7 +68,7 @@ module Facet
       imports = operation_imports(file, workspace)
       File.write(entry, "#{(mail_imports + imports + ['exit 1 unless FacetTest.success?']).join("\n")}\n")
       build.compile_operation_test(entry, executable)
-      system({ 'FACET_ENV' => 'test', 'FACET_DATABASE' => nil }, [executable, executable], chdir: @app)
+      system(@env.to_h.merge('FACET_ENV' => 'test', 'FACET_DATABASE' => nil), [executable, executable], chdir: @app)
     end
 
     def operation_imports(file, workspace)
@@ -79,14 +81,14 @@ module Facet
     def run_components(files, workspace)
       require_relative 'test_components'
 
-      TestComponents.new(@app, workspace).run(files)
+      TestComponents.new(@app, workspace, env: @env).run(files)
     end
 
     def run_routes(files, workspace)
       require_relative 'test_server'
       require_relative 'test_routes'
 
-      TestServer.new(@app, workspace).run do |origin|
+      TestServer.new(@app, workspace, env: @env).run do |origin|
         TestRoutes.new(origin).run(files)
       end
     end

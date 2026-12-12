@@ -29,7 +29,10 @@ class PostgresMigratePolicyTest < Minitest::Test
     captured = nil
     PG.define_singleton_method(:connect) do |**options|
       captured = options
-      Object.new.tap { |db| def db.close; end }
+      Object.new.tap do |db|
+        def db.exec(_sql); end
+        def db.close; end
+      end
     end
     Facet::PostgresMigrate.run(url, [])
     captured

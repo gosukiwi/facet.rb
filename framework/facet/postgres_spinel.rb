@@ -7,7 +7,7 @@ require 'openssl'
 module Facet
   # Adapts the installed PostgreSQL client to the framework database interface.
   module PostgresDriver
-    def self.connect(config)
+    def self.connect(config, env: nil) # rubocop:disable Lint/UnusedMethodArgument
       transport = open_transport(config)
       connected = false
       nonce = PgRand.sp_crypto_random_b64url(18)

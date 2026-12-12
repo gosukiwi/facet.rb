@@ -183,7 +183,7 @@ class MigrateUnitTest < Minitest::Test
         require "migrate"
         require "postgres_migrate"
         module Facet::PostgresMigrate
-          def self.run(url, migrations, command: :up, steps: nil, out: $stdout)
+          def self.run(url, migrations, command: :up, steps: nil, out: $stdout, env: nil)
             puts JSON.generate({url: url, migrations: migrations, command: command, steps: steps})
           end
         end
@@ -215,7 +215,7 @@ class MigrateUnitTest < Minitest::Test
         require "migrate"
         require "postgres_migrate"
         module Facet::PostgresMigrate
-          def self.run(url, migrations, command: :up, steps: nil, out: $stdout)
+          def self.run(url, migrations, command: :up, steps: nil, out: $stdout, env: nil)
             puts JSON.generate({url: url, migrations: migrations, command: command, steps: steps})
           end
         end
@@ -240,6 +240,107 @@ class MigrateUnitTest < Minitest::Test
       up_output, up_status = Open3.capture2e(env, RbConfig.ruby, "-I", framework, "-e", up_script, chdir: app)
       refute up_status.success?
       assert_includes up_output, "No SQL migrations in #{File.join(File.realpath(app), "migrations")}"
+    end
+  end
+
+  def test_run_uses_injected_environment_without_mutating_global_env
+    Dir.mktmpdir do |app|
+      require_relative "../framework/postgres_migrate"
+      had_db = ENV.key?("FACET_DATABASE")
+      saved_db = ENV["FACET_DATABASE"]
+      had_pgservice = ENV.key?("PGSERVICE")
+      saved_pgservice = ENV["PGSERVICE"]
+
+      ENV.delete("FACET_DATABASE")
+      ENV["PGSERVICE"] = "ambient"
+
+      env_source = {"FACET_DATABASE" => "postgresql://injected.example/db", "PGSERVICE" => "injected_service"}
+      env = Facet::Environment.new(env_source)
+      captured = nil
+      original_pg_run = Facet::PostgresMigrate.method(:run)
+      Facet::PostgresMigrate.define_singleton_method(:run) do |url, migrations, command: :up, steps: nil, out: $stdout, env: nil|
+        captured = {url: url, migrations: migrations, command: command, steps: steps, env: env}
+      end
+
+      begin
+        Facet::Migrate.run(app, ["status"], env: env)
+        assert_equal "ambient", ENV["PGSERVICE"]
+      ensure
+        Facet::PostgresMigrate.define_singleton_method(:run, original_pg_run)
+        had_db ? ENV["FACET_DATABASE"] = saved_db : ENV.delete("FACET_DATABASE")
+        had_pgservice ? ENV["PGSERVICE"] = saved_pgservice : ENV.delete("PGSERVICE")
+      end
+
+      assert_equal "postgresql://injected.example/db", captured[:url]
+      assert_equal :status, captured[:command]
+      assert_same env, captured[:env]
+      refute env.key?("PGSERVICE")
+    end
+  end
+
+  def test_run_loads_facet_env_file_into_injected_environment_without_mutating_global_env
+    Dir.mktmpdir do |app|
+      require_relative "../framework/postgres_migrate"
+      env_file = File.join(app, ".env")
+      File.write(env_file, "FACET_DATABASE=postgresql://from_env_file.example/db\n")
+
+      had_db = ENV.key?("FACET_DATABASE")
+      saved_db = ENV["FACET_DATABASE"]
+      had_env_file = ENV.key?("FACET_ENV_FILE")
+      saved_env_file = ENV["FACET_ENV_FILE"]
+      ENV.delete("FACET_DATABASE")
+      ENV.delete("FACET_ENV_FILE")
+
+      env = Facet::Environment.new({"FACET_ENV_FILE" => env_file})
+      captured = nil
+      original_pg_run = Facet::PostgresMigrate.method(:run)
+      Facet::PostgresMigrate.define_singleton_method(:run) do |url, migrations, command: :up, steps: nil, out: $stdout, env: nil|
+        captured = {url: url, migrations: migrations, command: command, steps: steps, env: env}
+      end
+
+      begin
+        Facet::Migrate.run(app, ["status"], env: env)
+        assert_nil ENV["FACET_DATABASE"]
+        assert_nil ENV["FACET_ENV_FILE"]
+      ensure
+        Facet::PostgresMigrate.define_singleton_method(:run, original_pg_run)
+        had_db ? ENV["FACET_DATABASE"] = saved_db : ENV.delete("FACET_DATABASE")
+        had_env_file ? ENV["FACET_ENV_FILE"] = saved_env_file : ENV.delete("FACET_ENV_FILE")
+      end
+
+      assert_equal "postgresql://from_env_file.example/db", captured[:url]
+      assert_equal "postgresql://from_env_file.example/db", env["FACET_DATABASE"]
+      assert_same env, captured[:env]
+    end
+  end
+
+  def test_run_sqlite_forwards_injected_env_and_clears_facet_env_file
+    Dir.mktmpdir do |app|
+      FileUtils.mkdir_p(File.join(app, "build"))
+      server = File.join(app, "build", "server")
+      File.write(server, <<~RUBY)
+        #!/usr/bin/env ruby
+        require "json"
+        puts JSON.generate({"db" => ENV["FACET_DATABASE"], "env_file_set" => ENV.key?("FACET_ENV_FILE")})
+      RUBY
+      File.chmod(0o755, server)
+
+      env_file = File.join(app, ".env")
+      File.write(env_file, "FACET_DATABASE=db/from_env_file.sqlite3\n")
+
+      script = <<~RUBY
+        require "migrate"
+        env = Facet::Environment.new({"FACET_ENV_FILE" => #{env_file.dump}})
+        Facet::Migrate.run(Dir.pwd, ["up"], env: env)
+      RUBY
+
+      framework = File.expand_path("../framework", __dir__)
+      output, status = Open3.capture2e(
+        {"FACET_ENV_FILE" => nil, "FACET_DATABASE" => nil},
+        RbConfig.ruby, "-I", framework, "-e", script, chdir: app
+      )
+      assert status.success?, output
+      assert_equal({"db" => "db/from_env_file.sqlite3", "env_file_set" => false}, JSON.parse(output))
     end
   end
 end

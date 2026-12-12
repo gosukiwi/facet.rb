@@ -34,7 +34,7 @@ class TestServerTest < Minitest::Test
       fake_builder = Object.new
       fake_builder.define_singleton_method(:run) { |_target| }
       original_new = Facet::Build.method(:new)
-      Facet::Build.define_singleton_method(:new) { |_app| fake_builder }
+      Facet::Build.define_singleton_method(:new) { |_app, _env = nil| fake_builder }
 
       begin
         Facet::TestServer.new(app, workspace).run do |origin|

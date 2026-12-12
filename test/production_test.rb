@@ -8,6 +8,32 @@ require_relative "../framework/production"
 class ProductionTest < Minitest::Test
   HOST = "127.0.0.1"
 
+  def test_production_reads_injected_environment_without_global_env
+    Dir.mktmpdir("facet-production-env") do |directory|
+      bin_dir = File.join(directory, "bin")
+      FileUtils.mkdir_p(bin_dir)
+      executable = File.join(bin_dir, "facet-server")
+      File.write(executable, "#!/bin/sh\n")
+      File.chmod(0o755, executable)
+
+      env = Facet::Environment.new({
+        "PATH" => bin_dir,
+        "FACET_ORIGIN" => "https://example.test:8443",
+        "FACET_BIND" => "127.0.0.1",
+        "FACET_PORT" => "4000",
+        "FACET_WORKERS" => "2",
+        "SPINEL_WORKERS" => "3"
+      })
+      assert_equal File.realpath(executable), HTTP::Production.executable_path("facet-server", env: env)
+
+      production = HTTP::Production.new(executable, [], env: env)
+      assert_equal "https://example.test:8443", production.instance_variable_get(:@origin)
+      assert_equal "127.0.0.1", production.instance_variable_get(:@bind)
+      assert_equal 4000, production.instance_variable_get(:@port)
+      assert_equal 2, production.instance_variable_get(:@worker_count)
+    end
+  end
+
   def test_compiled_request_reporting_in_development_and_production
     skip "Set SPINEL_DIR for the compiled reporting test" unless ENV["SPINEL_DIR"]
 
