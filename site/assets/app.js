@@ -39,7 +39,11 @@
       try {
         await navigator.clipboard.writeText(code);
         btn.textContent = "Copied";
-        setTimeout(() => (btn.textContent = "Copy"), 1500);
+        btn.classList.add("copied");
+        setTimeout(() => {
+          btn.textContent = "Copy";
+          btn.classList.remove("copied");
+        }, 1500);
       } catch (_) {}
     });
     pre.appendChild(btn);
