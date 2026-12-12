@@ -148,6 +148,20 @@ class PostgresTest < Minitest::Test
     end
   end
 
+  def test_execute_batch_delegates_to_connection_exec_and_returns_nil
+    require_relative "../framework/facet/postgres"
+    executed = []
+    connection = Object.new
+    connection.define_singleton_method(:exec) do |sql|
+      executed << sql
+      :pg_result
+    end
+
+    db = Facet::Postgres.new(connection)
+    assert_nil db.execute_batch("DO $$ BEGIN NULL; END $$;")
+    assert_equal ["DO $$ BEGIN NULL; END $$;"], executed
+  end
+
   private
 
   def with_ca_file_formats

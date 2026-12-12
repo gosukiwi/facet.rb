@@ -39,6 +39,11 @@ module Facet
       rows
     end
 
+    def execute_batch(sql)
+      @connection.exec(sql)
+      nil
+    end
+
     def transaction
       begin_transaction
       begin
