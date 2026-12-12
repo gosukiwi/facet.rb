@@ -5,6 +5,7 @@
   },
   "optionalDependencies": {
     "lightningcss-cli-darwin-arm64": "1.33.0",
+    "lightningcss-cli-linux-arm64-gnu": "1.33.0",
     "lightningcss-cli-linux-x64-gnu": "1.33.0"
   }
 }

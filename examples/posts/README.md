@@ -34,19 +34,22 @@ upgraded release so migration `006` creates the shared rate-limit table.
 
 ## Run in a container
 
-From the repository root, build the Linux amd64 image from source. It contains
-the compiled server, assets, and a compatible runtime. A native amd64 builder
-is recommended for this deployment target. Apple Silicon requires amd64
-emulation, and a cold source build can take substantially longer.
+From the repository root, build the Linux arm64 image using the pinned
+`ghcr.io/gosukiwi/facet-builder` image (which pre-bundles Portable Ruby,
+WASI SDK, Spinel, and static SQLite). It produces the compiled server, browser
+assets, and runtime without rebuilding Spinel from source.
 
 ```sh
-podman build --platform linux/amd64 -f examples/posts/Dockerfile -t facet-posts .
+podman build --platform linux/arm64 -f examples/posts/Dockerfile -t facet-posts .
 podman volume create facet-posts-data
-podman run --rm --platform linux/amd64 -v facet-posts-data:/data:U facet-posts migrate
-podman run --rm -d --name facet-posts --platform linux/amd64 \
+podman run --rm --platform linux/arm64 -v facet-posts-data:/data:U facet-posts migrate
+podman run --rm -d --name facet-posts --platform linux/arm64 \
   -v facet-posts-data:/data:U -p 127.0.0.1:3000:3000 \
   -e FACET_ORIGIN=http://127.0.0.1:3000 facet-posts
 ```
+
+To test against a locally built builder image (built from
+`packaging/builder.Dockerfile`), pass `--build-arg FACET_BUILDER_IMAGE=facet-builder:arm64-local`.
 
 Open [Posts](http://127.0.0.1:3000/posts) or check
 [health](http://127.0.0.1:3000/health). The named volume persists the SQLite
@@ -61,7 +64,7 @@ To run the app's optional job worker as a separate process, use the same image,
 volume, and applicable app settings as the server:
 
 ```sh
-podman run --rm -d --name facet-posts-worker --platform linux/amd64 \
+podman run --rm -d --name facet-posts-worker --platform linux/arm64 \
   -v facet-posts-data:/data:U facet-posts worker
 ```
 

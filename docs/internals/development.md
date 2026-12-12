@@ -10,14 +10,14 @@ npm ci
 export PATH="$PWD/bin:$PATH"
 ```
 
-`npm ci` installs the native Lightning CSS compiler on Apple Silicon macOS and x86-64 Linux (used by CSS Modules tests) and browser test dependencies.
+`npm ci` installs the native Lightning CSS compiler on Apple Silicon macOS and Linux (x86-64 and ARM64) (used by CSS Modules tests) and browser test dependencies.
 
 Run `git config --local core.hooksPath .githooks` once per clone to enable the pre-push hook. It runs `facet format --check` and `facet lint` for the framework and posts app, leaving files untouched and stopping the push if any check fails.
 
 ### Toolchain and database overrides
 
 - **Spinel**: Use the pinned installed Spinel with `spin` and `spinel` on `PATH`, or set `SPINEL_DIR` to the root of a built Spinel checkout (`make deps`, `make`, and `make wasm-rt`). Export `WASI_SDK` with the absolute path to the SDK to check WASM reuse and invalidation with the pinned toolchain.
-- **SQLite (Linux x86_64)**: A source checkout can build the static SQLite archive with a C compiler, `ar`, `curl`, `sha256sum`, and `unzip`:
+- **SQLite (Linux)**: A source checkout can build the static SQLite archive with a C compiler, `ar`, `curl`, `sha256sum`, and `unzip`:
 
   ```sh
   packaging/build-sqlite "$PWD/build/sqlite"

@@ -23,7 +23,13 @@ case "$(uname -s):$(uname -m)" in
     css_package=lightningcss-cli-linux-x64-gnu
     gems="nokolexbor-0.8.0-x86_64-linux pg-1.7.0-x86_64-linux"
     ;;
-  *) echo "Package on Apple Silicon macOS or Linux x86_64" >&2; exit 1 ;;
+  Linux:aarch64|Linux:arm64)
+    : "${FACET_SQLITE_LIBDIR:?Set FACET_SQLITE_LIBDIR to the directory produced by packaging/build-sqlite}"
+    platform=aarch64-linux
+    css_package=lightningcss-cli-linux-arm64-gnu
+    gems="nokolexbor-0.8.0-aarch64-linux pg-1.7.0-aarch64-linux"
+    ;;
+  *) echo "Package on Apple Silicon macOS or Linux x86_64/arm64" >&2; exit 1 ;;
 esac
 "$ruby" --disable-gems -e 'abort "Expected portable Ruby 4.0.7 for #{ARGV.first}" unless RUBY_VERSION == "4.0.7" && RUBY_PLATFORM.start_with?(ARGV.first)' "$platform"
 [ "$(head -n 1 "$FACET_WASI_SDK/VERSION")" = "34.0" ] || { echo "Expected WASI SDK 34.0" >&2; exit 1; }
@@ -43,7 +49,7 @@ prefix="$stage/$name"
 mkdir -p "$prefix/bin" "$prefix/libexec/ruby/bin" "$prefix/libexec/ruby/lib" "$prefix/licenses" "$stage/npm"
 cp "$root/bin/facet" "$prefix/bin/"
 cp -R "$root/framework" "$prefix/"
-if [ "$platform" = x86_64-linux ]; then
+if [ "$platform" = x86_64-linux ] || [ "$platform" = aarch64-linux ]; then
   mkdir -p "$prefix/libexec/sqlite"
   cp "$FACET_SQLITE_LIBDIR/libsqlite3.a" "$prefix/libexec/sqlite/"
 fi

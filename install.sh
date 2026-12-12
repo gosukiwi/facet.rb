@@ -8,6 +8,7 @@ install_facet() (
   case "$(uname -s):$(uname -m)" in
     Darwin:arm64) platform=arm64-darwin ;;
     Linux:x86_64) platform=x86_64-linux ;;
+    Linux:aarch64|Linux:arm64) platform=aarch64-linux ;;
     *) die "unsupported platform $(uname -s) $(uname -m)" ;;
   esac
 

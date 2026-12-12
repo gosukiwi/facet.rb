@@ -36,10 +36,11 @@ stage=$(mktemp -d "$root/build/.release.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 export FACET_PACKAGE_DIR="$stage"
 bin/package-facet
-bin/package-facet-linux
+FACET_LINUX_PLATFORM=linux/amd64 bin/package-facet-linux
+FACET_LINUX_PLATFORM=linux/arm64 bin/package-facet-linux
 
 assets=()
-for platform in arm64-darwin x86_64-linux; do
+for platform in arm64-darwin x86_64-linux aarch64-linux; do
   name="facet-$version-$platform"
   archive="$stage/$name.tar.gz"
   shasum -a 256 "$archive" | awk '{print $1}' > "$archive.sha256"

@@ -54,19 +54,21 @@ into an isolated directory, and uses
 location. If an app declares the runtime by an absolute path, update its
 `spin.toml` and run `spin lock` after moving that runtime.
 
-## Linux x86_64
+## Linux (x86_64 and aarch64)
 
 Run the same packager in a Linux container from macOS or Linux. Use a running
 Podman machine on macOS and the same `FACET_NOTICES` directory as above.
 
 ```sh
 FACET_NOTICES=/absolute/path/to/upstream-notices bin/package-facet-linux
+FACET_NOTICES=/absolute/path/to/upstream-notices FACET_LINUX_PLATFORM=linux/arm64 bin/package-facet-linux
 ```
 
-This writes `build/facet-0.1.0-x86_64-linux.tar.gz`. The Linux archive targets
-glibc 2.39 or newer, as used by Ubuntu 24.04. When building on Apple Silicon,
-the Podman machine needs x86_64 emulation enabled. A native Linux x86_64 machine
-can run the same recipe.
+This writes `build/facet-0.1.0-x86_64-linux.tar.gz` and
+`build/facet-0.1.0-aarch64-linux.tar.gz`. The Linux archives target
+glibc 2.39 or newer, as used by Ubuntu 24.04. When building `linux/amd64` on
+Apple Silicon, the Podman machine needs x86_64 emulation enabled. A native Linux
+machine of the matching architecture can run the same recipe.
 
 The Linux recipe downloads SQLite 3.54.1, checks its SHA-256, and builds a
 position-independent static archive with serialized threading support and
@@ -78,14 +80,28 @@ that use SQLite link the archive into their executable.
 
 With the macOS build inputs configured as above and Podman running, run
 `bin/publish 0.1.0` from an Apple Silicon Mac. Use the version in
-`framework/spin.toml`. The script builds both archives and their SHA-256
-files into `build/release-v0.1.0/`.
+`framework/spin.toml`. The script builds the `arm64-darwin`, `x86_64-linux`,
+and `aarch64-linux` archives and their SHA-256 files into `build/release-v0.1.0/`.
 
 From a clean checkout of the latest `main` and with the GitHub CLI signed in,
-`bin/publish 0.1.0 --draft` builds and attaches both sets of files to a GitHub
+`bin/publish 0.1.0 --draft` builds and attaches all three sets of files to a GitHub
 draft release for that commit. Publish the draft after testing the archives.
 Once the repository is public, the installer can download the release assets
 without GitHub credentials.
+
+## Reusable builder image (GHCR)
+
+[packaging/builder.Dockerfile](../../packaging/builder.Dockerfile) builds a
+standalone Linux builder image containing Ubuntu 24.04 build dependencies,
+Node.js, Portable Ruby 4.0.7, WASI SDK 34.0, precompiled Spinel 2026.11.29
+(native and `wasm-rt`), and static SQLite 3.54.1 without any application or
+framework checkout layers.
+
+[.github/workflows/builder.yml](../../.github/workflows/builder.yml) builds and
+smoke-tests the `linux/arm64` builder image on `ubuntu-24.04-arm` (including
+compiling and serving `examples/posts`) before publishing it to
+`ghcr.io/gosukiwi/facet-builder` on `builder-v*` tags or manual
+`workflow_dispatch`. Package visibility is managed in GitHub Packages settings.
 
 ## Develop from a checkout
 
