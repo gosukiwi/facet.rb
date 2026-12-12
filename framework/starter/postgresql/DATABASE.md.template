@@ -10,7 +10,7 @@ podman run -d --name {{APP_NAME}}-pg --network {{APP_NAME}}-net \
   -e POSTGRES_DB=facet_app postgres:17
 until podman exec {{APP_NAME}}-pg pg_isready -U postgres; do sleep 1; done
 export FACET_DATABASE='postgresql://postgres:localtest@127.0.0.1:5433/facet_app?sslmode=disable'
-facet migrate
+facet build && facet migrate
 facet dev
 ```
 
@@ -19,12 +19,14 @@ production database, use a trusted TLS connection and provide `FACET_DATABASE`
 to the app. PostgreSQL defaults to TLS `verify-full`. Configure `sslrootcert`
 when needed.
 
-To run the app image, first build it as described in the [README](README.md).
-Run `facet migrate` from the source app against the target database before
-starting the image. The container reaches the example database on their shared
-network using its container name:
+To run the app image, first build it as described in the [README](README.md),
+then run migrations and start the server from that image. The container reaches
+the example database on their shared network using its container name:
 
 ```sh
+podman run --rm --platform linux/amd64 --network {{APP_NAME}}-net \
+  -e 'FACET_DATABASE=postgresql://postgres:localtest@{{APP_NAME}}-pg:5432/facet_app?sslmode=disable' \
+  {{APP_NAME}} migrate
 podman run --rm -d --name {{APP_NAME}} --platform linux/amd64 --network {{APP_NAME}}-net \
   -p 127.0.0.1:3000:3000 -e FACET_ORIGIN=http://127.0.0.1:3000 \
   -e 'FACET_DATABASE=postgresql://postgres:localtest@{{APP_NAME}}-pg:5432/facet_app?sslmode=disable' {{APP_NAME}}

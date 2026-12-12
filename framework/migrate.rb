@@ -4,35 +4,18 @@ require_relative 'facet/environment'
 require_relative 'facet/migration_runner'
 
 module Facet
-  # Selects an app database and applies its pending schema migrations.
+  # Discovers migrations/ files and delegates app migrations to build/server migrate.
   module Migrate
     FILENAME_PATTERN = /\A(\d+)_([\w-]+)\.(up|down)\.sql\z/
-    STEP_PATTERN = MigrationRunner::STEP_PATTERN
 
     def self.run(app, args, env: Environment.new)
-      command, steps = parse_command(args)
+      MigrationRunner.parse_command(args)
       Environment.load_file(env)
-      return run_postgres(app, command, steps, env: env) if env.postgres?
 
       executable = File.join(app, 'build', 'server')
       raise 'Run facet build before facet migrate' unless File.executable?(executable)
 
       exec(env.to_h.merge('FACET_ENV_FILE' => nil), executable, 'migrate', *args)
-    end
-
-    def self.run_postgres(app, command, steps, env: Environment.new)
-      require_relative 'postgres_migrate'
-      migrations = files(app)
-      raise "No SQL migrations in #{File.join(app, 'migrations')}" if migrations.empty? && command == :up
-
-      # This CLI process uses the database URL instead of libpq service files.
-      env.delete('PGSERVICE')
-      PostgresMigrate.run(env.database, migrations, command: command, steps: steps, env: env)
-    end
-    private_class_method :run_postgres
-
-    def self.parse_command(args)
-      MigrationRunner.parse_command(args)
     end
 
     def self.files(app)

@@ -17,10 +17,10 @@ again.
 facet schema install jobs
 ```
 
-Build and migrate before starting the server or worker. For SQLite, run
-`facet migrate` from the app or `./build/server migrate` from the deployed
-release. For PostgreSQL, run `facet migrate` from the source app with the
-PostgreSQL URL in `FACET_DATABASE`.
+Build and migrate before starting the server or worker. For both SQLite and
+PostgreSQL, run `facet build && facet migrate` from the source app, or
+`./build/server migrate` (or `docker run --rm ... my-app migrate`) from the
+deployed release or container.
 
 Define the registry in `application.rb`. Each name is a stable string and each
 lambda receives the app's operations and a hash of arguments. The lambda

@@ -336,7 +336,7 @@ class PostsHTTPCommandTest < PostsHTTPTest
   def test_sql_commands_report_missing_database
     skip 'Build the posts app first' unless File.executable?(SERVER)
     env = { 'FACET_DATABASE' => nil, 'FACET_ENV_FILE' => nil }
-    { ['migrate'] => 'SQLite migrations require a database connection',
+    { ['migrate'] => 'SQL migrations require a database connection',
       ['worker'] => 'SQL jobs require a database connection',
       %w[jobs list] => 'SQL jobs require a database connection',
       %w[jobs prune] => 'SQL jobs require a database connection' }.each do |arguments, message|
@@ -351,8 +351,7 @@ class PostsHTTPCommandTest < PostsHTTPTest
     with_database do |database|
       env = { 'FACET_ENV' => 'development', 'FACET_DATABASE' => database, 'FACET_MAIL_FROM' => nil,
               'FACET_MAIL_PREVIEW_DIR' => nil }
-      migrate = ENV['FACET_TEST_PG_URL'] ? 'facet' : SERVER
-      assert_command_succeeds(env, migrate, 'migrate')
+      assert_command_succeeds(env, SERVER, 'migrate')
       output = assert_command_succeeds(env, SERVER, 'jobs', 'list')
       assert_equal [], JSON.parse(output)
     end

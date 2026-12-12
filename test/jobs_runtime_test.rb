@@ -450,21 +450,21 @@ class JobsRuntimeTest < Minitest::Test
     end
   end
 
-  def test_native_migration_rejects_postgresql_before_opening_connection
+  def test_native_migration_invokes_database_factory_for_postgresql
     require_relative "../framework/build/routes"
     FileUtils.mkdir_p(File.join(@directory, "build"))
     FileUtils.mkdir_p(File.join(@directory, "migrations"))
     File.write(File.join(@directory, "migrations", "001_init.up.sql"), "SELECT 1;")
     File.write(File.join(@directory, "application.rb"), <<~APP)
-      Application = Facet::Application.new(database: ->(*) { raise "database opened" }, operations: ->(*) {})
+      Application = Facet::Application.new(database: ->(*) { raise "database factory invoked" }, operations: ->(*) {})
     APP
     BuildRoutes.new(@directory).run
     command = [RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), File.join(@directory, "build", "server.rb")]
     [{"FACET_DATABASE" => "postgresql://example/db"}, {"FACET_DATABASE" => "postgres://example/db"}].each do |env|
       output, status = Open3.capture2e(env, *command, "migrate")
       refute status.success?
-      assert_includes output, "PostgreSQL migrations require facet migrate from the source app"
-      refute_includes output, "database opened"
+      assert_includes output, "database factory invoked"
+      refute_includes output, "PostgreSQL migrations require facet migrate from the source app"
     end
   end
 
@@ -495,7 +495,7 @@ class JobsRuntimeTest < Minitest::Test
     APP
     BuildRoutes.new(@directory).run
     command = [RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), File.join(@directory, "build", "server.rb")]
-    { ["migrate"] => "SQLite migrations require a database connection",
+    { ["migrate"] => "SQL migrations require a database connection",
       ["worker"] => "SQL jobs require a database connection",
       ["jobs", "list"] => "SQL jobs require a database connection",
       ["jobs", "prune"] => "SQL jobs require a database connection" }.each do |arguments, message|

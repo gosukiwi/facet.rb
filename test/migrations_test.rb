@@ -175,17 +175,17 @@ class MigrationsTest < Minitest::Test
     write_migration("1_create_posts", "CREATE TABLE posts (title TEXT);")
     build
     pg_env = {"FACET_DATABASE" => "postgresql://invalid.invalid/test", "FACET_ENV_FILE" => nil}
-    output, status = Open3.capture2e(pg_env, File.join(@app, "build/server"), "migrate", "ignored.sqlite3", chdir: @app)
+    output, status = Open3.capture2e(pg_env, File.join(@app, "build/server"), "migrate", chdir: @app)
     refute status.success?
-    assert_includes output, "PostgreSQL migrations require facet migrate from the source app"
+    assert_includes output, "Cannot open the configured PostgreSQL database"
     env = {"FACET_DATABASE" => "selected.sqlite3", "FACET_ENV_FILE" => nil}
-    output, status = Open3.capture2e(env, File.join(@app, "build/server"), "migrate", "ignored.sqlite3", chdir: @app)
+    output, status = Open3.capture2e(env, File.join(@app, "build/server"), "migrate", chdir: @app)
     assert status.success?, output
-    refute File.exist?(File.join(@app, "ignored.sqlite3"))
     assert File.exist?(File.join(@app, "selected.sqlite3"))
-    output, status = Open3.capture2e(env.merge("FACET_DATABASE" => nil), COMMAND, "migrate", "fallback.sqlite3", chdir: @app)
-    assert status.success?, output
-    assert File.exist?(File.join(@app, "fallback.sqlite3"))
+    output, status = Open3.capture2e(env.merge("FACET_DATABASE" => nil), COMMAND, "migrate", "status", chdir: @app)
+    refute status.success?
+    assert_includes output, "SQL migrations require a database connection"
+    refute File.exist?(File.join(@app, "status"))
   end
 
   def test_environment_database_overrides_explicit_argument_in_external_app
@@ -193,12 +193,9 @@ class MigrationsTest < Minitest::Test
     build
     File.write(File.join(@app, ".env"), "FACET_DATABASE=file.sqlite3\n")
     env = {"FACET_DATABASE" => "configured.sqlite3", "FACET_ENV_FILE" => ".env"}
-    _output, error, status = Open3.capture3(env, COMMAND, "migrate", "explicit database.sqlite3", chdir: @app)
-    assert status.success?, error
-    assert File.exist?(File.join(@app, "configured.sqlite3"))
-    refute File.exist?(File.join(@app, "explicit database.sqlite3"))
     _output, error, status = Open3.capture3(env, COMMAND, "migrate", chdir: @app)
     assert status.success?, error
+    assert File.exist?(File.join(@app, "configured.sqlite3"))
     refute File.exist?(File.join(@app, "file.sqlite3"))
     _output, error, status = Open3.capture3(env.merge("FACET_DATABASE" => nil), COMMAND, "migrate", chdir: @app)
     assert status.success?, error
@@ -291,7 +288,7 @@ class MigrationsTest < Minitest::Test
     executable = File.join(@app, "build", "server")
     output, status = Open3.capture2e(executable, "migrate", chdir: @app)
     refute status.success?, output
-    assert_includes output, "SQLite migrations require a database connection"
+    assert_includes output, "SQL migrations require a database connection"
   end
 
   def test_build_rejects_invalid_names_and_duplicate_numeric_versions

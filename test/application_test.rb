@@ -132,16 +132,29 @@ class ApplicationTest < Minitest::Test
     ENV["FACET_DATABASE"] = previous
   end
 
-  def test_migration_database_uses_environment_before_argument
+  def test_migration_database_accepts_postgresql_url_with_custom_factory
+    previous = ENV["FACET_DATABASE"]
+    ["postgresql://user:pass@localhost/app_test", "postgres://user:pass@localhost/app_test"].each do |url|
+      ENV["FACET_DATABASE"] = url
+      app = Facet::Application.new(database: ->(build, args) { [build, args] }, operations: ->(_) {})
+      assert_equal ["build", [url, "extra"]], app.migration_database("build", ["ignored.sqlite", "extra"])
+      assert_equal ["build", []], app.migration_database("build", [])
+    end
+  ensure
+    ENV["FACET_DATABASE"] = previous
+  end
+
+  def test_migration_database_returns_nil_without_environment_database
     previous = ENV["FACET_DATABASE"]
     ENV["FACET_DATABASE"] = ":memory:"
     app = Facet::Application.new(operations: ->(services) { services })
-    db = app.migration_database("build", ["unused.sqlite3"])
+    db = app.migration_database("build", ["status"])
+    assert_instance_of SQLite3::Database, db
     assert_equal "", db.execute("PRAGMA database_list").first[2]
     db.close
+    db = nil
     ENV.delete("FACET_DATABASE")
-    db = app.migration_database("build", [":memory:"])
-    assert_instance_of SQLite3::Database, db
+    assert_nil app.migration_database("build", ["status"])
   ensure
     db&.close rescue nil
     ENV["FACET_DATABASE"] = previous

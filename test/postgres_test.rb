@@ -119,15 +119,34 @@ class PostgresTest < Minitest::Test
   end
 
   def test_cli_migrate_uses_pem_and_ignores_inherited_service
-    skip "Set FACET_TEST_PG_TLS_URL for the PostgreSQL TLS test" unless ENV["FACET_TEST_PG_TLS_URL"]
+    skip "Set FACET_TEST_PG_TLS_URL and SPINEL_DIR for the native PostgreSQL TLS test" unless ENV["FACET_TEST_PG_TLS_URL"] && ENV["SPINEL_DIR"]
 
     with_ca_file_formats do |env|
       skip "Set sslrootcert on FACET_TEST_PG_TLS_URL to test CA formats" if env.empty?
 
       Dir.mktmpdir("facet-pg-migrate") do |app|
+        File.write(File.join(app, "spin.toml"), <<~TOML)
+          [package]
+          name = "facet-postgres-migrate-test"
+          [dependencies]
+          facet = { path = #{FRAMEWORK.dump} }
+        TOML
+        File.write(File.join(app, "application.rb"), <<~RUBY)
+          Application = Facet::Application.new(operations: ->(_services) {})
+        RUBY
+        Dir.mkdir(File.join(app, "app"))
+        File.write(File.join(app, "app/page.rbx"), <<~RBX)
+          module Page
+            def self.render(_request)
+              <div>ok</div>
+            end
+          end
+        RBX
         Dir.mkdir(File.join(app, "migrations"))
         # Force the migration transaction to roll back after startup.
         File.write(File.join(app, "migrations/99999999999999999_tls_probe.up.sql"), "SELECT 1 / 0;")
+        Facet::Build.new(app).run
+
         command = [File.expand_path("../bin/facet", __dir__), "migrate"]
         cli_env = {
           "PGSERVICE" => "facet-missing-service",
@@ -142,10 +161,24 @@ class PostgresTest < Minitest::Test
           cli_env["FACET_DATABASE"] = env.fetch(name)
           output, status = Open3.capture2e(cli_env, *command, chdir: app)
           refute status.success?, output
-          assert_includes output, "PostgreSQL root certificates must be standard PEM"
+          assert_includes output, "Cannot open the configured PostgreSQL database"
         end
       end
     end
+  end
+
+  def test_execute_batch_delegates_to_connection_exec_and_returns_nil
+    require_relative "../framework/facet/postgres"
+    executed = []
+    connection = Object.new
+    connection.define_singleton_method(:exec) do |sql|
+      executed << sql
+      :pg_result
+    end
+
+    db = Facet::Postgres.new(connection)
+    assert_nil db.execute_batch("DO $$ BEGIN NULL; END $$;")
+    assert_equal ["DO $$ BEGIN NULL; END $$;"], executed
   end
 
   private
