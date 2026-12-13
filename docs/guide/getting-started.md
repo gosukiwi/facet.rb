@@ -2,15 +2,15 @@
 
 ## Install the CLI and Spinel
 
-Facet releases support Apple Silicon macOS and Linux (x86_64 and ARM64/aarch64) with glibc 2.39 or newer. Once a public release is available, install the current version with:
+Facet CLI 0.1.0 supports Apple Silicon macOS and Linux (x86_64 and ARM64/aarch64) with glibc 2.39 or newer. Install the current release with:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/gosukiwi/facet.rb/main/install.sh | bash
 ```
 
-Append `-s -- 0.1.0` to `bash` to install a specific release. The installer puts the launcher in `~/.local/bin`. It verifies the release archive and installs Ruby, RuboCop, the PostgreSQL gem, browser libraries, and the cross compiler bundled with it. You can also download a release archive and extract it yourself. See [packaging the CLI](../internals/distribution.md) for source builds, or [local checkout development](../internals/development.md) if working from a framework checkout.
+To pin this release, use `curl -fsSL https://raw.githubusercontent.com/gosukiwi/facet.rb/main/install.sh | bash -s -- 0.1.0`. The installer puts the `facet` launcher in `~/.local/bin`. Add that directory to your `PATH` if it is not already there. It verifies the release archive and installs Ruby, RuboCop, the PostgreSQL gem, browser libraries, and the cross compiler bundled with it. You can also download a release archive and extract it yourself. See [packaging the CLI](../internals/distribution.md) for source builds, or [local checkout development](../internals/development.md) if working from a framework checkout.
 
-To compile an app, install a native C toolchain and [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29) with its WASI runtime. Put both `spinel` and `spin` on your `PATH`.
+Before creating an app, install Git, a native C toolchain, and [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29) with its WASI runtime. Put both `spinel` and `spin` on your `PATH`.
 
 The Linux CLI includes a static SQLite 3.54.1 archive. Native builds that use SQLite link it into the executable. See [local checkout development](../internals/development.md) for the source-build override.
 
@@ -23,7 +23,7 @@ facet new my-app
 cd my-app
 ```
 
-The name is optional: `facet new` prompts for it. Choose SQLite (the default) or PostgreSQL when prompted. Follow the generated `README.md` and `DATABASE.md` for setup. After cloning a starter app, run `facet start` from its root to link the installed runtime and enable its Git hooks.
+The name is optional: `facet new` prompts for it. The starter uses SQLite by default. Choose PostgreSQL when prompted if preferred. Follow the generated `README.md` and `DATABASE.md` for setup. After cloning a starter app, run `facet start` from its root to link the installed runtime and enable its Git hooks. The separate [posts app](../../examples/posts/README.md) is an optional complete example.
 
 The generated `AGENTS.md` lists app conventions and guides by task. After
 `facet new` or `facet start`, open `.facet/runtime/guide/README.md` to browse
