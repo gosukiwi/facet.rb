@@ -28,7 +28,10 @@ module HTML
   end
 
   def self.mail_child(value)
-    value.check_mail! if value.is_a?(Fragment)
+    case value
+    when Fragment then value.check_mail!
+    when Array then value.each { |child| mail_child(child) }
+    end
     value
   end
 

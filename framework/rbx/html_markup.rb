@@ -6,7 +6,7 @@ class RBX
     private
 
     RUBY_KEYWORDS = %w[
-      alias and begin break case class def defined do else elsif end ensure false for if in module
+      alias and begin break case class def do else elsif end ensure false for if in module
       next nil not or redo rescue retry return self super then true undef unless until when while yield
     ].freeze
 

@@ -43,7 +43,7 @@ class RBXTest < Minitest::Test
     fragment = render(<<~'RBX')
       class << self
         def view
-          <div><.HTTPStatus /><.User2FA /><.HTTP2Server /><.Nothing /></div>
+          <div><.HTTPStatus /><.User2FA /><.HTTP2Server /><.Nothing /><.Defined /></div>
         end
 
         private
@@ -52,9 +52,10 @@ class RBXTest < Minitest::Test
         def user2_fa; HTML::Fragment.new("<b>ok</b>"); end
         def http2_server; ["!", nil]; end
         def nothing; nil; end
+        def defined; "defined"; end
       end
     RBX
-    assert_equal "<div>&lt;&amp;<b>ok</b>!</div>", fragment.markup
+    assert_equal "<div>&lt;&amp;<b>ok</b>!defined</div>", fragment.markup
   end
 
   def test_local_component_rejects_invalid_names_and_props

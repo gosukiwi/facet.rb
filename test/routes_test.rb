@@ -601,13 +601,21 @@ class RoutesTest < Minitest::Test
           CachedLocal.render
         end
       end
+      module ArrayMail
+        def self.cached = [[CachedLocal::BOOT]]
+        def self.render
+          parts =
+            <.Cached />
+          parts.first.first
+        end
+      end
     RBX
     page("app/page.rbx", "HomePage", "<p>Home</p>")
     build!
-    program = 'require "facet"; load ARGV.first; [WelcomeMail, SharedMail].each { |mail| begin; mail.render; rescue => e; puts e.message; end }'
+    program = 'require "facet"; load ARGV.first; [WelcomeMail, SharedMail, ArrayMail].each { |mail| begin; mail.render; rescue => e; puts e.message; end }'
     output, status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK, "-e", program, File.join(@root, "build/views/mailers/welcome.rb"))
     assert status.success?, output
-    assert_equal 2, output.scan(%r{shared/cached\.rbx:3:.*script.*not allowed}i).length, output
+    assert_equal 3, output.scan(%r{shared/cached\.rbx:3:.*script.*not allowed}i).length, output
   end
 
   def test_css_modules_scope_classes_per_file_and_use_the_same_class_in_browser_output
