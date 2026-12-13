@@ -101,7 +101,14 @@ module Facet
     def colliding_helpers(cases)
       declarations = cases.transform_values(&:helper_definitions)
       collisions = conflicting_names(declarations.values)
-      declarations.transform_values { |definitions| definitions.keys & collisions }
+      declarations.transform_values { |definitions| outermost_helpers(definitions.keys & collisions) }
+    end
+
+    def outermost_helpers(paths)
+      # Moving an enclosing class isolates its nested constants and preserves inherited lookup.
+      paths.reject do |path|
+        (1...path.length).any? { |depth| paths.include?(path.take(depth)) }
+      end
     end
 
     def conflicting_names(declarations)
@@ -219,6 +226,7 @@ module Facet
         @declared_paths = declared_paths
         @edits = []
         @scopes = []
+        @superclasses = {}
         visit(source.program)
       end
 
@@ -240,13 +248,10 @@ module Facet
         visit_owner(node)
       end
 
-      def visit_singleton_class_node(node)
-        visit(node.expression)
-        visit(node.body)
-      end
-
       def visit_constant_read_node(node)
-        rename(reference_path(node), node.location)
+        path = reference_path(node)
+        inherited = inherited_path(path) if path == [node.name]
+        inherited ? replace(node.location, inherited) : rename(path, node.location)
       end
 
       def visit_constant_path_node(node)
@@ -273,6 +278,18 @@ module Facet
         ConstantPaths.reference_path(node, @scopes, @declared_paths)
       end
 
+      def inherited_path(path)
+        superclass = @superclasses[@scopes.last]
+        return unless superclass
+
+        owner = superclass + path
+        return unless @declared_paths.include?(owner)
+
+        # Conditional imports can prevent Spinel from resolving a constant through a renamed base.
+        renamed = owner.each_index.map { |index| @renames.fetch(owner.take(index + 1), owner[index]) }
+        "::#{renamed.join('::')}" unless renamed == owner
+      end
+
       def apply_edits
         source = File.binread(@source.file)
         @edits.sort_by { |location, _| -location.start_offset }.each do |location, replacement|
@@ -289,6 +306,7 @@ module Facet
       def visit_owner(node, superclass = nil)
         target = node.constant_path
         path = ConstantPaths.declaration_path(target, @scopes, @declared_paths)
+        @superclasses[path] = reference_path(superclass) if superclass
         rename_declaration(target, path)
         visit(superclass)
         visit_nested(node.body, path)

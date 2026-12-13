@@ -94,6 +94,14 @@ class AppTest < Minitest::Test
         end
         class Helper < BrokenBase
         end
+        class InheritedBase
+          class InheritedFixture
+            def label = "broken inherited"
+          end
+        end
+        class InheritedDerived < InheritedBase
+          def label = InheritedFixture.new.label
+        end
         module QualifiedHelpers
           class Fixture < ::BrokenBase
           end
@@ -117,6 +125,7 @@ class AppTest < Minitest::Test
         test "first file uses its helper" do
           assert_equal "broken", helper
           assert_equal "broken", Helper.new.name
+          assert_equal "broken inherited", InheritedDerived.new.label
           assert_equal "broken", QualifiedHelpers::Fixture.new.name
           assert_equal "broken", ExternalHelpers::Fixture.new.name
           assert_equal "broken", ExternalHelpers.first_reopened_fixture.name
@@ -142,6 +151,14 @@ class AppTest < Minitest::Test
           def name = "working"
         end
         class Helper < WorkingBase
+        end
+        class InheritedBase
+          class InheritedFixture
+            def label = "working inherited"
+          end
+        end
+        class InheritedDerived < InheritedBase
+          def label = InheritedFixture.new.label
         end
         class QualifiedHelpers::Fixture < WorkingBase
         end
@@ -176,6 +193,7 @@ class AppTest < Minitest::Test
         test "second file starts fresh and can re-exec" do
           assert_equal 8, helper(4)
           assert_equal "working", ::Helper.new.name
+          assert_equal "working inherited", InheritedDerived.new.label
           assert_equal "working", QualifiedHelpers::Fixture.new.name
           assert_equal "working", ExternalHelpers::Fixture.new.name
           assert_equal "working", ExternalHelpers.second_reopened_fixture.name

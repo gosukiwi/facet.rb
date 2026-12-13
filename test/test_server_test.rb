@@ -48,6 +48,9 @@ class TestServerTest < Minitest::Test
             end
           RUBY
           assert Facet::TestRoutes.new(origin, server).run([route_test])
+          server.with_test_server(env: {"OAUTH_CLIENT_ID" => nil}) do |isolated|
+            assert_equal "default", File.read(isolated.database)
+          end
           %w[first second].each do |value|
             server.with_test_server(env: {"OAUTH_CLIENT_ID" => value, "FACET_DATABASE" => "wrong"}) do |isolated|
               paths << isolated.database
@@ -70,6 +73,32 @@ class TestServerTest < Minitest::Test
         refute_equal paths[0], paths[1]
       ensure
         Facet::Build.define_singleton_method(:new, original_new)
+      end
+    end
+  end
+
+  def test_startup_exit_does_not_signal_a_reaped_process
+    Dir.mktmpdir("facet-test-server-") do |dir|
+      app = File.join(dir, "app")
+      workspace = File.join(dir, "workspace")
+      FileUtils.mkdir_p([app, File.join(workspace, "build")])
+      executable = File.join(workspace, "build/server")
+      File.write(executable, "#!#{RbConfig.ruby}\nexit(ARGV[0] == 'migrate' ? 0 : 1)\n")
+      File.chmod(0o755, executable)
+      builder = Object.new
+      builder.define_singleton_method(:run) { |_target| }
+      original_new = Facet::Build.method(:new)
+      original_kill = Process.method(:kill)
+      signals = []
+      Facet::Build.define_singleton_method(:new) { |*_args| builder }
+      Process.define_singleton_method(:kill) { |*args| signals << args }
+      begin
+        error = assert_raises(RuntimeError) { Facet::TestServer.new(app, workspace).run { flunk } }
+        assert_includes error.message, "Test server exited during startup"
+        assert_empty signals
+      ensure
+        Facet::Build.define_singleton_method(:new, original_new)
+        Process.define_singleton_method(:kill, original_kill)
       end
     end
   end

@@ -11,6 +11,8 @@ module Facet
   class TestServer
     START_TIMEOUT = 10
     STOP_TIMEOUT = 1
+    StartupExited = Class.new(RuntimeError)
+    private_constant :StartupExited
 
     def initialize(app, workspace, env: Environment.new)
       @app = app
@@ -38,7 +40,7 @@ module Facet
       end
     end
 
-    def start(directory, overrides)
+    def start(directory, overrides, &block)
       database = File.join(directory, 'app.sqlite3')
       log = File.join(directory, 'server.log')
       env = server_environment(database, overrides)
@@ -46,18 +48,29 @@ module Facet
       raise 'Test database migration failed' unless system(env, executable, 'migrate', chdir: @app)
 
       pid = Process.spawn(env, executable, '0', database, chdir: @app, out: log, err: %i[child out])
-      yield Server.new(wait_for_origin(pid, log), database)
-    ensure
-      stop(pid) if pid
+      run_process(pid, log, database, &block)
     end
     private :start
 
     private
 
+    def run_process(pid, log, database)
+      begin
+        origin = wait_for_origin(pid, log)
+      rescue StartupExited
+        pid = nil
+        raise
+      end
+      yield Server.new(origin, database)
+    ensure
+      stop(pid) if pid
+    end
+
     def server_environment(database, overrides)
       env = @env.to_h.merge(overrides)
       env['FACET_ENV_FILE'] = File.expand_path(env['FACET_ENV_FILE'], @app) if env['FACET_ENV_FILE']
       Environment.load_file(env)
+      env.merge!(overrides)
       env.merge('FACET_ENV_FILE' => nil, 'FACET_ENV' => 'test', 'FACET_DATABASE' => database,
                 'FACET_BASE_PATH' => '/', 'FACET_BIND' => nil, 'FACET_PORT' => nil, 'FACET_ORIGIN' => nil)
     end
@@ -85,7 +98,7 @@ module Facet
     def ensure_running(pid, log_path)
       return unless Process.waitpid(pid, Process::WNOHANG)
 
-      raise "Test server exited during startup\n#{File.read(log_path)}"
+      raise StartupExited, "Test server exited during startup\n#{File.read(log_path)}"
     end
 
     def terminate(pid)
