@@ -6,11 +6,16 @@ class RBX
     module FacetRuntime
       private
 
-      def builtin_facet_runtime(attributes, closed, _context, _preserve_whitespace)
+      def prepare_facet_runtime
+        "#{@path}:#{line}: FacetRuntime is not allowed in mail views"
+      end
+
+      def builtin_facet_runtime(attributes, closed, diagnostic, _preserve_whitespace)
         error('FacetRuntime is not allowed in mail views') if @mail
         error('FacetRuntime requires a server view') if @client
         error('FacetRuntime must be self-closing with no props') unless closed && attributes.empty?
-        %q{HTML::Fragment.new(Facet::BROWSER_RUNTIME_ENABLED ? "<script type=\"module\" src=\"#{Facet.asset_path('facet.js')}\"></script>" : '')}
+        markup = %q{defined?(Facet::BROWSER_RUNTIME_ENABLED) && Facet::BROWSER_RUNTIME_ENABLED ? "<script type=\"module\" src=\"#{Facet.asset_path('facet.js')}\"></script>" : ''}
+        "HTML::Fragment.new(#{markup}, #{diagnostic.dump})"
       end
     end
   end

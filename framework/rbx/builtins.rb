@@ -17,7 +17,7 @@ class RBX
       'Link' => %i[builtin_link prepare_link],
       'Metadata' => [:builtin_metadata, nil],
       'JavaScriptImportMap' => [:builtin_javascript_import_map, nil],
-      'FacetRuntime' => [:builtin_facet_runtime, nil]
+      'FacetRuntime' => %i[builtin_facet_runtime prepare_facet_runtime]
     }.freeze
     private_constant :REGISTRY
 

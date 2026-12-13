@@ -464,6 +464,28 @@ class AppTest < Minitest::Test
     end
   end
 
+  def test_component_render_supports_facet_runtime_without_a_server_entry
+    with_app do |app|
+      write(app, "layout.rbx", <<~RBX)
+        module RuntimeLayout
+          def self.render
+            <div><FacetRuntime /><p>Content</p></div>
+          end
+        end
+      RBX
+      path = "test/components/layout_test.rb"
+      write(app, path, <<~RUBY)
+        require_component "layout.rbx"
+        test "standalone runtime tag" do
+          assert_equal "<div><p>Content</p></div>", render(RuntimeLayout).html
+        end
+      RUBY
+      output, status = facet_test(app, path)
+      assert status.success?, output
+      assert_includes output, "PASS standalone runtime tag"
+    end
+  end
+
   def test_mount_rejects_server_only_markup_even_with_an_imported_client_component
     fixture = File.join(__dir__, "fixtures/component_render")
     with_app do |app|
