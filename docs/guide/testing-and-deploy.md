@@ -26,7 +26,23 @@ end
 
 All route servers in a run reuse one compiled executable. Each block starts a separate process on a dynamic port with a fresh migrated SQLite database. Use `server.origin` for the base URL and `server.database` for the database path. Each call to `server.browser_session` creates a client with its own cookies. Facet stops the process and removes its temporary files when the block ends, even if it raises.
 
-Environment overrides apply to migration and server startup. Set a key to `nil` to remove it, even when an environment file supplies it. Facet controls `FACET_ENV`, `FACET_DATABASE`, `FACET_BASE_PATH`, `FACET_BIND`, `FACET_PORT`, and `FACET_ORIGIN`.
+Environment overrides apply to migration and server startup. Set a key to `nil` to remove it, even when an environment file supplies it. Facet controls `FACET_ENV`, `FACET_DATABASE`, `FACET_BIND`, and `FACET_PORT` for every test server.
+
+An isolated server can set `FACET_BASE_PATH` and `FACET_ORIGIN` independently. This example uses both for an app with a health check mounted under `/chanchito`.
+
+```ruby
+with_test_server(env: {
+  "FACET_BASE_PATH" => "/chanchito",
+  "FACET_ORIGIN" => "https://budget.example.test"
+}) do |server|
+  response = server.browser_session.get("/chanchito/health")
+  assert_equal 200, response.status
+end
+```
+
+The app can combine `FACET_ORIGIN` with `Facet.path("/auth/google/callback")` to build `https://budget.example.test/chanchito/auth/google/callback`. The client still connects to `server.origin`, a local address such as `http://127.0.0.1:49152`. It sends the exact path you supply, so include the base path. POST requests use the local origin.
+
+All test servers ignore shell and environment-file values for these two settings. If you omit them, the base path defaults to `/` and the public origin is unset. Explicit `nil` removes either variable. The server uses `/` when the base path is unset and validates any supplied base path at startup.
 
 ### Component tests
 

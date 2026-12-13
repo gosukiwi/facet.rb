@@ -16,6 +16,28 @@ test "isolated servers reuse the build and clean up" do
     raise "database survived successful block" if File.exist?(stopped.last[1])
     stopped << [first.origin, first.database]
   end
+  with_test_server(env: {"FACET_BASE_PATH" => "/chanchito", "FACET_ORIGIN" => "https://budget.example.test"}) do |mounted|
+    raise "unexpected local origin" unless mounted.origin.match?(%r{\Ahttp://127\.0\.0\.1:[0-9]+\z})
+    client = mounted.browser_session
+    health = client.get("/chanchito/health")
+    assert_equal 200, health.status
+    assert_equal "https://budget.example.test/chanchito/auth/google/callback", health.body
+    assert_equal 404, client.get("/health").status
+    assert_equal 200, client.post("/chanchito/", form: {"body" => "mounted"}).status
+    assert_equal "default:migrated,mounted", client.get("/chanchito/").body
+  end
+  with_test_server(env: {"FACET_BASE_PATH" => "/chanchito"}) do |mounted|
+    assert_equal "unset/chanchito/auth/google/callback", mounted.browser_session.get("/chanchito/health").body
+  end
+  with_test_server(env: {"FACET_ORIGIN" => "http://budget.example.test"}) do |configured|
+    assert_equal "http://budget.example.test/auth/google/callback", configured.browser_session.get("/health").body
+  end
+  with_test_server do |fresh|
+    assert_equal "default:migrated", fresh.browser_session.get("/").body
+    assert_equal "unset/auth/google/callback", fresh.browser_session.get("/health").body
+  end
+  assert_equal "default:migrated", default.get("/").body
+  assert_equal "unset/auth/google/callback", default.get("/health").body
   failed = nil
   begin
     with_test_server(env: {"OAUTH_CLIENT_ID" => "failure"}) do |server|
