@@ -314,6 +314,21 @@ class AppTest < Minitest::Test
     end
   end
 
+  def test_focused_route_run_reuses_build_for_isolated_servers
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+
+    with_app do |app|
+      fixture = File.join(__dir__, "fixtures/isolated_routes")
+      %w[app application.rb migrations].each { |entry| FileUtils.cp_r(File.join(fixture, entry), app) }
+      write(app, "test/routes/isolated_test.rb", File.read(File.join(fixture, "test/routes/isolated_test.rb.fixture")))
+      write(app, "test/routes/unselected_test.rb", 'raise "unselected route test"')
+      output, status = facet_test(app, "test/routes/isolated_test.rb", env: {"OAUTH_CLIENT_ID" => nil})
+      assert status.success?, output
+      assert_includes output, "PASS isolated servers reuse the build and clean up"
+      assert_equal 1, output.scan(%r{/server\.rb -> .*?/server(?:\s|$)}).length, output
+    end
+  end
+
   def test_runs_both_suites_and_isolates_sessions_and_database
     skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
     require "sqlite3"
@@ -367,14 +382,6 @@ class AppTest < Minitest::Test
         end
       RUBY
       write(app, "test/routes/cookies_test.rb", <<~RUBY)
-        test "starts isolated servers with migrated databases" do
-          with_test_server(env: {"OAUTH_CLIENT_ID" => "fixture"}) do |server|
-            author = server.browser_session
-            assert_equal 303, author.post("/", form: {"email" => "author@example.org"}, accept: :json).status
-            assert_equal "Fixture 77", author.get("/", accept: :json).json.fetch("body")
-          end
-        end
-
         test "keeps cookies per session" do
           author = browser_session
           guest = browser_session

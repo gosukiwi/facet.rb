@@ -1,0 +1,39 @@
+test "isolated servers reuse the build and clean up" do
+  default = browser_session
+  assert_equal "default:migrated", default.get("/").body
+  stopped = []
+  with_test_server(env: {"OAUTH_CLIENT_ID" => "first"}) do |first|
+    assert_equal "first:migrated", first.browser_session.get("/").body
+    first.browser_session.post("/", form: {"body" => "first-only"})
+    with_test_server(env: {"OAUTH_CLIENT_ID" => "second"}) do |second|
+      raise "servers share a port" if first.origin == second.origin
+      raise "servers share a database" if first.database == second.database
+      assert_equal "second:migrated", second.browser_session.get("/").body
+      assert_equal "first:migrated,first-only", first.browser_session.get("/").body
+      assert_equal "default:migrated", default.get("/").body
+      stopped << [second.origin, second.database]
+    end
+    raise "database survived successful block" if File.exist?(stopped.last[1])
+    stopped << [first.origin, first.database]
+  end
+  failed = nil
+  begin
+    with_test_server(env: {"OAUTH_CLIENT_ID" => "failure"}) do |server|
+      failed = [server.origin, server.database]
+      assert_equal "failure:migrated", server.browser_session.get("/").body
+      raise "expected failure"
+    end
+  rescue RuntimeError => error
+    raise unless error.message == "expected failure"
+  end
+  raise "database survived failing block" if File.exist?(failed[1])
+  (stopped + [failed]).each do |origin, database|
+    raise "directory survived" if File.exist?(File.dirname(database))
+    begin
+      Facet::BrowserSession.new(origin).get("/")
+      raise "server survived block"
+    rescue Errno::ECONNREFUSED, Errno::ECONNRESET
+      # The process has stopped.
+    end
+  end
+end
