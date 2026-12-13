@@ -1,5 +1,15 @@
 # Package and release the Facet CLI
 
+## Review public CLI entry points
+
+For every CLI release, review the homepage, repository `README.md`, and
+[Getting started](../guide/getting-started.md) together. Keep the unpinned
+installer command, supported platforms, `~/.local/bin` PATH guidance, native C
+toolchain, Git, and pinned Spinel requirements, and starter commands consistent.
+Getting started should show the current version-pinned installer. State that
+SQLite is the starter default and link the posts app only as an optional,
+separate example. Check these entry points before publishing a release.
+
 The archive preserves the `framework/guide` symlink to `../docs/guide` so
 starter apps can read the same guides through `.facet/runtime/guide` in a
 checkout or an installed release. Keep the guides’ relative links to the

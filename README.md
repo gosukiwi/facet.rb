@@ -6,16 +6,17 @@ Read the documentation at [gosukiwi.github.io/facet.rb](https://gosukiwi.github.
 
 ## Quick start
 
-Install the Facet CLI and [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29) (with `spinel` and `spin` on your `PATH`), then create and run an app:
+The CLI supports Apple Silicon macOS and Linux (x86_64 and ARM64/aarch64, glibc 2.39+). Before creating an app, install Git, a native C toolchain, and [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29). Build Spinel's WASI runtime only for browser components. Put `spinel` and `spin` on your `PATH`. Compilation also requires a UTF-8 locale. The installer puts `facet` in `~/.local/bin`. See [Getting started](docs/guide/getting-started.md) for platform and setup details.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/gosukiwi/facet.rb/main/install.sh | bash
+export PATH="$HOME/.local/bin:$PATH"
 facet new my-app
 cd my-app
 facet dev
 ```
 
-See [Getting started](docs/guide/getting-started.md) for platform requirements, release versions, and Spinel or database setup.
+When `facet new` asks which database to use, press Enter to select SQLite, the default.
 
 ## Example
 
@@ -66,5 +67,5 @@ end
 - [Documentation site](https://gosukiwi.github.io/facet.rb/): Rendered guides and reference.
 - [Consumer guide](docs/guide/README.md): Building apps with Facet.rb.
 - [Framework internals](docs/internals/README.md): Contributing to Facet.rb.
-- [Posts example](examples/posts/README.md): Complete example application.
+- [Posts app](examples/posts/README.md): Separate, optional complete example application.
 - [Framework glossary](GLOSSARY.md): Terminology used across Facet.rb.

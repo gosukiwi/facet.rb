@@ -7,6 +7,9 @@
         <p class="lead">
           Spinel compiles your Facet app into a standalone native HTTP server. Pages arrive as server-rendered HTML, and interactive components run Ruby in the browser through WebAssembly.
         </p>
+        <p class="lead">
+          The CLI supports Apple Silicon macOS and Linux (x86_64 and ARM64/aarch64, glibc 2.39+). Add <code>~/.local/bin</code> to your <code>PATH</code> for the CLI. Before creating an app, install Git, a native C toolchain, and Spinel 2026.11.29. Build its WASI runtime only for browser components. Put <code>spinel</code> and <code>spin</code> on your <code>PATH</code>. Compilation requires a UTF-8 locale. See <a href="<%= base_path %>/guide/getting-started/">platform and setup requirements</a>.
+        </p>
         <div class="btns">
           <a class="btn-primary" href="<%= base_path %>/guide/getting-started/">Get Started</a>
           <a class="btn-ghost" href="<%= base_path %>/guide/">Read the Guides</a>
@@ -22,12 +25,18 @@
           <span class="term-title">terminal</span>
         </div>
 <pre><span class="term-dim">$</span> curl -fsSL https://raw.githubusercontent.com/gosukiwi/facet.rb/main/install.sh | bash
+<span class="term-dim">$</span> export PATH="$HOME/.local/bin:$PATH"
 <span class="term-dim">$</span> facet new my-app &amp;&amp; cd my-app
 <span class="term-dim">$</span> facet dev
-<span class="term-accent">Building</span> native server (Spinel)...
-<span class="term-accent">Compiling</span> client.rbx -&gt; Wasm...
-Listening on http://127.0.0.1:3000</pre>
+Facet.rb at http://127.0.0.1:3000</pre>
       </div>
+    </div>
+  </section>
+
+  <section class="home-section" style="padding-top:8px;">
+    <div class="section-head">
+      <h2>Start with the SQLite app</h2>
+      <p><code>facet new</code> creates a starter app and uses SQLite by default. The <a href="https://github.com/gosukiwi/facet.rb/tree/main/examples/posts">posts app</a> is a separate, optional example.</p>
     </div>
   </section>
 
