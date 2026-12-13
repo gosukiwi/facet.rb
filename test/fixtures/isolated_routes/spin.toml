@@ -1,0 +1,5 @@
+[package]
+name = "isolated-routes-fixture"
+
+[dependencies]
+facet = { path = "../../../framework" }

@@ -1,0 +1,38 @@
+require_relative "../../support/class_paths/namespaces"
+require_relative "../../../operations/external_helpers"
+
+class FirstClassBase
+  def label = "first"
+end
+class ClassHelper < FirstClassBase
+end
+module QualifiedHelpers
+  class Fixture < ::FirstClassBase
+  end
+end
+class ExternalHelpers::Fixture < FirstClassBase
+end
+module ExternalHelpers
+  class ReopenedFixture < ::FirstClassBase
+  end
+  def self.first_label = ReopenedFixture.new.label
+end
+
+module LexicalHelpers
+  class First
+    def label = "first nested"
+  end
+  class Nested::Fixture < First
+  end
+  def self.first_label = Nested::Fixture.new.label
+end
+
+test "class_paths first" do
+  assert_equal "first", ClassHelper.new.label
+  assert_equal "first", QualifiedHelpers::Fixture.new.label
+  assert_equal "first", ExternalHelpers::Fixture.new.label
+  assert_equal "first", ExternalHelpers.first_label
+  assert_equal "application", ExternalHelpers.label
+  assert_equal "first nested", LexicalHelpers::Nested::Fixture.new.label
+  assert_equal "first nested", LexicalHelpers.first_label
+end

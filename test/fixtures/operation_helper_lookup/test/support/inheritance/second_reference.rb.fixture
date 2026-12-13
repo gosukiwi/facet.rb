@@ -1,0 +1,3 @@
+class SecondInheritedSupportDerived < SecondInheritedReferenceBase
+  def label = InheritedFixture.new.label
+end

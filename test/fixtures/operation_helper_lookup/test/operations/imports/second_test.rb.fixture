@@ -1,0 +1,7 @@
+require_relative "../../support/imports/second"
+
+test "support_imports second" do
+  assert_equal 60, ImportedFixture.new.total
+  assert_equal "fixtures", ImportedFixture.new.directory
+  assert_equal File.join(Dir.pwd, "test/support/imports/fixtures/second.rb"), ImportedFixture.new.file
+end

@@ -10,7 +10,8 @@ class MemoryCacheAppTest < Minitest::Test
 
     app = File.expand_path("fixtures/memory_cache", __dir__)
     Dir.mktmpdir("facet-memory-cache") do |workspace|
-      Facet::TestServer.new(app, workspace).run do |origin|
+      Facet::TestServer.new(app, workspace).run do |server|
+        origin = server.origin
         long_uri = URI("#{origin}/value/long")
         short_uri = URI("#{origin}/value/short")
         read = ->(uri) { JSON.parse(Net::HTTP.get(uri)) }

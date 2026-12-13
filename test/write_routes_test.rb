@@ -11,7 +11,8 @@ class WriteRoutesTest < Minitest::Test
 
     app = File.expand_path("fixtures/write_routes", __dir__)
     Dir.mktmpdir("facet-write-routes") do |workspace|
-      Facet::TestServer.new(app, workspace).run do |origin|
+      Facet::TestServer.new(app, workspace).run do |server|
+        origin = server.origin
         host = origin.delete_prefix("http://")
         _, port = host.split(":")
         TCPSocket.open("127.0.0.1", port.to_i) do |socket|

@@ -6,8 +6,27 @@ Put named tests in `*_test.rb` files under `test/operations/`, `test/routes/`, a
 
 All suites use `test("name") { ... }`, `assert_equal(expected, actual)`, and `assert_includes(collection, value)`. An assertion failure names the test and assertion and exits with a failure status.
 
-- **Operation tests** import the code they exercise and run as native Spinel programs without app startup.
+- **Operation tests** import the code they exercise and run without app startup. Facet compiles the selected files into one native Spinel executable and runs each file in its own process. Each process starts with `FACET_ENV=test` and no `FACET_DATABASE`. If a test process fails, Facet reports the file's path, runs the remaining files, and exits with a failure status.
 - **Route tests** run against the compiled app. Each call to `browser_session` gives a client with its own cookies. Use `session.get("/path")` or `session.post("/path", form: {"field" => "value"})` (both accept `accept: :json`) and inspect `status`, `body`, or `json`. Facet sets `FACET_DATABASE` to a temporary SQLite database, runs the compiled server's migration command, and starts the server against that database, removing it after the suite.
+
+If operation tests define separate helper classes or standalone helper modules with the same constant path, Facet gives them generated names in the suite executable. This includes qualified declarations such as `class Helpers::Fixture`, classes nested inside module blocks, and helpers loaded from the app's `test/` directory through literal `require_relative` imports. Refer to helpers directly in tests and support files. Use unique helper names when code looks up classes by name or checks their names at runtime.
+
+### Isolated route servers
+
+Use `with_test_server(env: {...})` when a route scenario needs its own app configuration or database. For example, you can pass the client ID from an OAuth fixture that your app manages.
+
+```ruby
+test "uses a configured client" do
+  with_test_server(env: {"OAUTH_CLIENT_ID" => "test-client"}) do |server|
+    response = server.browser_session.get("/")
+    assert_equal 200, response.status
+  end
+end
+```
+
+All route servers in a run reuse one compiled executable. Each block starts a separate process on a dynamic port with a fresh migrated SQLite database. Use `server.origin` for the base URL and `server.database` for the database path. Each call to `server.browser_session` creates a client with its own cookies. Facet stops the process and removes its temporary files when the block ends, even if it raises.
+
+Environment overrides apply to migration and server startup. Set a key to `nil` to remove it, even when an environment file supplies it. Facet controls `FACET_ENV`, `FACET_DATABASE`, `FACET_BASE_PATH`, `FACET_BIND`, `FACET_PORT`, and `FACET_ORIGIN`.
 
 ### Component tests
 

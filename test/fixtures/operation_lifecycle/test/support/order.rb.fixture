@@ -1,0 +1,2 @@
+ENV["OPERATION_IMPORTS"] = (ENV.fetch("OPERATION_IMPORTS", "0").to_i + 1).to_s
+def order_total = 12

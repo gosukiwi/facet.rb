@@ -143,6 +143,9 @@ An app test that calls an **Operations** method directly in a native Spinel prog
 **Route test**:
 An app test that makes HTTP requests to the compiled app.
 
+**Isolated test server**:
+A block-scoped server process with a fresh migrated database and app configuration for a **Route test**.
+
 **Browser session**:
 An HTTP client with its own cookies in a **Route test**.
 

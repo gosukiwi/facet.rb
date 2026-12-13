@@ -1,0 +1,20 @@
+class InheritedBase
+  class InheritedFixture
+    def label = "first inherited"
+  end
+end
+class FirstInheritedReferenceBase < InheritedBase
+end
+
+require_relative "../../support/inheritance/shared"
+require_relative "../../support/inheritance/first_reference"
+
+class InheritedDerived
+  def first_label = InheritedFixture.new.label
+end
+
+test "inheritance first" do
+  assert_equal "first inherited", InheritedDerived.new.first_label
+  assert_equal "first inherited", SharedInheritedDerived.new.label
+  assert_equal "first inherited", FirstInheritedSupportDerived.new.label
+end

@@ -1,0 +1,7 @@
+class SecondImportedBase
+  def total = 60
+end
+class ImportedFixture < SecondImportedBase
+  def directory = File.basename(__dir__)
+  def file = __FILE__
+end

@@ -1,0 +1,13 @@
+require_relative "../support/order"
+require_relative "../support/order.rb"
+
+def helper = "broken"
+
+test "first file uses its helper" do
+  assert_equal "broken", helper
+  assert_equal 12, order_total
+  assert_equal "1", ENV["OPERATION_IMPORTS"]
+  ENV["OPERATION_LEAK"] = "dirty"
+end
+
+test("reports a failed assertion") { assert_equal 1, 2 }

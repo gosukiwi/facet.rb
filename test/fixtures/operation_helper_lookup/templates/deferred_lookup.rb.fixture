@@ -1,0 +1,25 @@
+module DeferredDefinitions
+  class Helper
+    def self.label = LABEL
+  end
+end
+class DeferredDerived
+  label = -> { Helper.label }
+  define_method(:label) { Helper.label }
+  BEFORE_DEFINED = defined?(Helper)
+  include DeferredDefinitions
+  AFTER = label.call
+  def self.label
+    if defined?(Helper) == "constant"
+      Helper.label
+    else
+      defined?(Helper)
+    end
+  end
+end
+test("deferred_lookup " + LABEL) do
+  assert_equal LABEL, DeferredDerived::AFTER
+  assert_equal nil, DeferredDerived::BEFORE_DEFINED
+  assert_equal LABEL, DeferredDerived.label
+  assert_equal LABEL, DeferredDerived.new.label
+end

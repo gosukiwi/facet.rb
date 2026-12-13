@@ -1,0 +1,30 @@
+class OrderedHelper
+  def self.label = "top " + LABEL
+end
+module OrderedDefinitions
+  class OrderedHelper
+    def self.label = "included " + LABEL
+  end
+end
+class OrderedDerived
+  BEFORE = OrderedHelper.label
+  BEFORE_LAMBDA = (-> { OrderedHelper.label }).call
+  def self.label = OrderedHelper.label
+  label = -> { OrderedHelper.label }
+  define_method(:deferred_label) { OrderedHelper.label }
+  BEFORE_METHOD = new.deferred_label
+  include OrderedDefinitions
+  AFTER = OrderedHelper.label
+  FROM_LAMBDA = label.call
+  def self.before = BEFORE
+  def self.after = AFTER
+end
+test("include_order " + LABEL) do
+  assert_equal "top " + LABEL, OrderedDerived.before
+  assert_equal "top " + LABEL, OrderedDerived::BEFORE_LAMBDA
+  assert_equal "top " + LABEL, OrderedDerived::BEFORE_METHOD
+  assert_equal "included " + LABEL, OrderedDerived.after
+  assert_equal "included " + LABEL, OrderedDerived.label
+  assert_equal "included " + LABEL, OrderedDerived::FROM_LAMBDA
+  assert_equal "included " + LABEL, OrderedDerived.new.deferred_label
+end

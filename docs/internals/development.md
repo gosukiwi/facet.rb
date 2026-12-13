@@ -37,6 +37,18 @@ Run `bundle exec bin/test` (or `bin/test`) for framework tests. The suite uses t
 - Set `FACET_TEST_PG_URL` to enable PostgreSQL integration tests.
 - For compiler or browser changes, also build `examples/posts/` with the pinned Spinel toolchain and check in Safari that initial HTML is correct, each field updates on its own, and typing keeps focus and the caret.
 
+### How app tests reuse builds
+
+Route tests build one executable per run. Isolated servers reuse it with separate temporary databases and processes.
+
+Operation tests also build one executable per run. A generated entry point reads the internal `FACET_OPERATION_TEST_FILE` environment variable and loads the selected test with `require_relative` in a fresh process. Inheriting the selector lets a test re-execute `$PROGRAM_NAME` with its own `ARGV`.
+
+Spinel uses one static class table. Facet follows literal relative imports within `test/` to find conflicting helper declarations. It stages copies of affected files and their importers in the temporary workspace. The copies preserve `__FILE__`, `__dir__`, and `__LINE__`, identify the original path in diagnostics, and redirect imports to staged copies where needed.
+
+Facet treats `class TestHelpers::Fixture` and a class nested inside `module TestHelpers` as the same constant path. Relative declarations use their lexical scopes, including namespaces declared in support files. A leading `::` starts lookup at the root. Facet renames the conflicting helper within its namespace, preserving methods on the enclosing module.
+
+The runner follows statically declared superclasses and literal module inclusions to resolve inherited helpers. When a lookup depends on whether an `include` has run, generated code records its completion on the owner and checks that state when reading the constant. This lets the same callback run before and after the inclusion.
+
 ## Linting and formatting
 
 Run RuboCop checks from the checkout:

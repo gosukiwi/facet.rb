@@ -1,0 +1,3 @@
+module ExternalHelpers
+  def self.label = "application"
+end

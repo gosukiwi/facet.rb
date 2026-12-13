@@ -1,6 +1,7 @@
 require "minitest/autorun"
 require "fileutils"
 require "open3"
+require "shellwords"
 require "tmpdir"
 
 class AppTest < Minitest::Test
@@ -39,6 +40,57 @@ class AppTest < Minitest::Test
       assert_includes output, "assert_equal"
       assert_includes output, "13"
       assert_includes output, "12"
+    end
+  end
+
+  def test_operation_suite_compiles_once_and_runs_each_file_in_isolation
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+
+    with_app do |app|
+      copy_app_fixture(app, "operation_lifecycle")
+      toolchain = File.join(app, "toolchain")
+      compiler = File.realpath(File.join(ENV.fetch("SPINEL_DIR"), "spinel"))
+      FileUtils.mkdir_p(toolchain)
+      spin = File.join(ENV.fetch("SPINEL_DIR"), "spin")
+      spin = File.join(ENV.fetch("SPINEL_DIR"), "bin", "spin") unless File.executable?(spin)
+      File.symlink(File.realpath(spin), File.join(toolchain, "spin"))
+      write(toolchain, "spinel", <<~SH)
+        #!/bin/sh
+        if [ "$1" != "--version" ]; then
+          echo build >> "$OPERATION_BUILDS"
+        fi
+        exec #{Shellwords.escape(compiler)} "$@"
+      SH
+      File.chmod(0o755, File.join(toolchain, "spinel"))
+      builds = File.join(app, "operation-builds")
+      env = {"SPINEL_DIR" => toolchain, "OPERATION_BUILDS" => builds, "OPERATION_IMPORTS" => nil,
+             "OPERATION_LEAK" => nil, "FACET_ENV" => "production", "FACET_DATABASE" => "existing.sqlite3"}
+
+      output, status = facet_test(app, env: env)
+      refute status.success?, output
+      assert_includes output, "PASS first file uses its helper"
+      assert_includes output, "FAIL reports a failed assertion: assert_equal expected 1, received 2"
+      assert_includes output, "PASS second file starts fresh and can re-exec"
+      assert_operator output.index("FAIL reports a failed assertion"), :<, output.index("PASS second file")
+      assert_equal ["build"], File.readlines(builds, chomp: true)
+      assert_includes output, "test/operations/broken_test.rb"
+    end
+  end
+
+  def test_operation_suite_preserves_helper_lookup
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+
+    with_app do |app|
+      copy_app_fixture(app, "operation_helper_lookup", pattern: "{operations,test}/**/*.rb.fixture")
+      templates = %w[inherited_superclass include_order deferred_lookup]
+      templates.each { |name| write_operation_lookup_pair(app, name) }
+
+      output, status = facet_test(app)
+      assert status.success?, output
+      scenarios = %w[class_paths support_imports inheritance] + templates
+      scenarios.product(%w[first second]).each do |scenario, label|
+        assert_includes output, "PASS #{scenario} #{label}"
+      end
     end
   end
 
@@ -314,6 +366,21 @@ class AppTest < Minitest::Test
     end
   end
 
+  def test_focused_route_run_reuses_build_for_isolated_servers
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+
+    with_app do |app|
+      fixture = File.join(__dir__, "fixtures/isolated_routes")
+      %w[app application.rb migrations].each { |entry| FileUtils.cp_r(File.join(fixture, entry), app) }
+      write(app, "test/routes/isolated_test.rb", File.read(File.join(fixture, "test/routes/isolated_test.rb.fixture")))
+      write(app, "test/routes/unselected_test.rb", 'raise "unselected route test"')
+      output, status = facet_test(app, "test/routes/isolated_test.rb", env: {"OAUTH_CLIENT_ID" => nil})
+      assert status.success?, output
+      assert_includes output, "PASS isolated servers reuse the build and clean up"
+      assert_equal 1, output.scan(%r{/server\.rb -> .*?/server(?:\s|$)}).length, output
+    end
+  end
+
   def test_runs_both_suites_and_isolates_sessions_and_database
     skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
     require "sqlite3"
@@ -522,13 +589,25 @@ class AppTest < Minitest::Test
   private
 
   def with_mail_app
-    fixture = File.expand_path("fixtures/mail_views", __dir__)
     with_app do |app|
-      Dir.glob("**/*", base: fixture).each do |relative|
-        source = File.join(fixture, relative)
-        write(app, relative.delete_suffix(".fixture"), File.read(source)) if File.file?(source)
-      end
+      copy_app_fixture(app, "mail_views")
       yield app
+    end
+  end
+
+  def copy_app_fixture(app, name, pattern: "**/*")
+    fixture = File.join(__dir__, "fixtures", name)
+    Dir.glob(pattern, base: fixture).each do |relative|
+      source = File.join(fixture, relative)
+      write(app, relative.delete_suffix(".fixture"), File.read(source)) if File.file?(source)
+    end
+  end
+
+  def write_operation_lookup_pair(app, name)
+    template = File.join(__dir__, "fixtures/operation_helper_lookup/templates", "#{name}.rb.fixture")
+    source = File.read(template)
+    %w[first second].each do |label|
+      write(app, "test/operations/#{name}/#{label}_test.rb", source.gsub("LABEL", label.dump))
     end
   end
 
