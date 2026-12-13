@@ -14,6 +14,8 @@ class StarterCLITest < Minitest::Test
       assert File.directory?(File.join(app, '.git'))
       assert_equal File.realpath(File.join(__dir__, '../framework')), File.realpath(File.join(app, '.facet/runtime'))
       assert_includes File.read(File.join(app, 'spin.toml')), 'name = "my-app"'
+      layout = File.read(File.join(app, 'app/layout.rbx'))
+      assert_match(%r{<JavaScriptImportMap />\s*<FacetRuntime />}, layout)
       assert_equal '.githooks', Open3.capture2('git', 'config', '--local', 'core.hooksPath', chdir: app).first.strip
     end
   end
