@@ -50,6 +50,17 @@ and `assets/global.css` holds global styles. Migrations are in `migrations/`.
 Run `facet lint` to check Ruby and `facet format` to apply formatting. `facet format --check` reports formatting
 without changing files. Run `spin lock` after changing `spin.toml`.
 
+## Writing Facet code
+
+Start with the [Facet guide](https://gosukiwi.github.io/facet.rb/guide/) or
+open `.facet/runtime/guide/README.md` after setup for the offline guide matching
+your installed runtime. See [AGENTS.md](AGENTS.md) for app conventions and a
+list of guides by task.
+
+Follow `app/notes/` for pages and form handlers. For interactive UI, read
+[Views and browser components](https://gosukiwi.github.io/facet.rb/guide/views-and-browser/)
+and follow the WASI setup above before building your first `.client.rbx` component.
+
 ## Build and deploy
 
 Run `facet build` to produce `build/server` and `build/assets`. Build on the
