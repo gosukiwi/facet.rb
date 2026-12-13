@@ -47,202 +47,7 @@ class AppTest < Minitest::Test
     skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
 
     with_app do |app|
-      write(app, "test/support/order.rb", <<~RUBY)
-        ENV["OPERATION_IMPORTS"] = (ENV.fetch("OPERATION_IMPORTS", "0").to_i + 1).to_s
-        def order_total = 12
-      RUBY
-      write(app, "test/support/qualified_helpers.rb", "module QualifiedHelpers; end\n")
-      write(app, "test/support/nested_helpers.rb", "module TestHelpers; module Nested; end; end\n")
-      write(app, "test/support/inherited.rb", <<~RUBY)
-        class InheritedIntermediate < InheritedBase
-        end
-        class InheritedDerived < InheritedIntermediate
-        end
-        class SharedInheritedDerived < InheritedIntermediate
-          def label = InheritedFixture.new.label
-        end
-      RUBY
-      %w[Broken Working].each do |name|
-        write(app, "test/support/#{name.downcase}_inherited.rb", <<~RUBY)
-          class #{name}InheritedReferenceBase < InheritedBase
-          end
-        RUBY
-        write(app, "test/support/#{name.downcase}_inherited_reference.rb", <<~RUBY)
-          class #{name}InheritedSupportDerived < #{name}InheritedReferenceBase
-            def label = InheritedFixture.new.label
-          end
-        RUBY
-      end
-      write(app, "operations/external_helpers.rb", <<~RUBY)
-        module ExternalHelpers
-          def self.label = "application"
-        end
-      RUBY
-      write(app, "test/support/broken_case.rb", <<~RUBY)
-        require_relative "order.rb"
-        require_relative "fixtures/broken_fixture"
-      RUBY
-      write(app, "test/support/working_case.rb", <<~RUBY)
-        require_relative "order.rb"
-        require_relative "fixtures/working_fixture"
-      RUBY
-      write(app, "test/support/fixtures/broken_fixture.rb", <<~RUBY)
-        class BrokenFixtureBase
-          def total = 30
-        end
-        class ImportedFixture < BrokenFixtureBase
-        end
-      RUBY
-      write(app, "test/support/fixtures/working_fixture.rb", <<~RUBY)
-        class WorkingFixtureBase
-          def total = 60
-        end
-        class ImportedFixture < WorkingFixtureBase
-          def directory = File.basename(__dir__)
-        end
-      RUBY
-      write(app, "test/operations/broken_test.rb", <<~RUBY)
-        require_relative "../support/order"
-        require_relative "../support/broken_case"
-        require_relative "../support/qualified_helpers"
-        require_relative "../support/nested_helpers"
-        require_relative "../../operations/external_helpers"
-        def helper = "broken"
-
-        class BrokenBase
-          def name = "broken"
-        end
-        class Helper < BrokenBase
-        end
-        class InheritedBase
-          class InheritedFixture
-            def label = "broken inherited"
-          end
-        end
-        require_relative "../support/inherited"
-        require_relative "../support/broken_inherited"
-        require_relative "../support/broken_inherited_reference"
-        class InheritedDerived
-          def first_label = InheritedFixture.new.label
-        end
-        module QualifiedHelpers
-          class Fixture < ::BrokenBase
-          end
-        end
-        class ExternalHelpers::Fixture < BrokenBase
-        end
-        module ExternalHelpers
-          class ReopenedFixture < ::BrokenBase
-          end
-          def self.first_reopened_fixture = ReopenedFixture.new
-        end
-        module TestHelpers
-          class Broken
-            def name = "broken nested"
-          end
-          class Nested::Fixture < Broken
-          end
-          def self.first_label = Nested::Fixture.new.name
-        end
-
-        test "first file uses its helper" do
-          assert_equal "broken", helper
-          assert_equal "broken", Helper.new.name
-          assert_equal "broken inherited", InheritedDerived.new.first_label
-          assert_equal "broken inherited", SharedInheritedDerived.new.label
-          assert_equal "broken inherited", BrokenInheritedSupportDerived.new.label
-          assert_equal "broken", QualifiedHelpers::Fixture.new.name
-          assert_equal "broken", ExternalHelpers::Fixture.new.name
-          assert_equal "broken", ExternalHelpers.first_reopened_fixture.name
-          assert_equal "application", ExternalHelpers.label
-          assert_equal "broken nested", TestHelpers::Nested::Fixture.new.name
-          assert_equal "broken nested", TestHelpers.first_label
-          assert_equal 30, ImportedFixture.new.total
-          assert_equal 12, order_total
-          assert_equal "1", ENV["OPERATION_IMPORTS"]
-          ENV["OPERATION_LEAK"] = "dirty"
-        end
-        test("reports a failed assertion") { assert_equal 1, 2 }
-      RUBY
-      write(app, "test/operations/nested/working_test.rb", <<~RUBY)
-        require_relative "../../support/order"
-        require_relative "../../support/working_case"
-        require_relative "../../support/qualified_helpers"
-        require_relative "../../support/nested_helpers"
-        require_relative "../../../operations/external_helpers"
-        def helper(value) = value * 2
-
-        class WorkingBase
-          def name = "working"
-        end
-        class Helper < WorkingBase
-        end
-        class InheritedBase
-          class InheritedFixture
-            def label = "working inherited"
-          end
-        end
-        require_relative "../../support/inherited"
-        require_relative "../../support/working_inherited"
-        require_relative "../../support/working_inherited_reference"
-        class InheritedDerived
-          def second_label = InheritedFixture.new.label
-        end
-        class QualifiedHelpers::Fixture < WorkingBase
-        end
-        class ::ExternalHelpers::Fixture < WorkingBase
-        end
-        module ExternalHelpers
-          class ReopenedFixture < ::WorkingBase
-          end
-          def self.second_reopened_fixture = ReopenedFixture.new
-        end
-        module TestHelpers
-          module Nested
-            class Working
-              def name = "working nested"
-            end
-            class Fixture < Working
-            end
-          end
-        end
-        module NestedHelpers
-          class Helper
-            def name = "nested"
-          end
-          def self.name = Helper.new.name
-        end
-
-        if ARGV.first == "--child"
-          puts helper(5)
-          exit 0
-        end
-
-        test "second file starts fresh and can re-exec" do
-          assert_equal 8, helper(4)
-          assert_equal "working", ::Helper.new.name
-          assert_equal "working inherited", InheritedDerived.new.second_label
-          assert_equal "working inherited", SharedInheritedDerived.new.label
-          assert_equal "working inherited", WorkingInheritedSupportDerived.new.label
-          assert_equal "working", QualifiedHelpers::Fixture.new.name
-          assert_equal "working", ExternalHelpers::Fixture.new.name
-          assert_equal "working", ExternalHelpers.second_reopened_fixture.name
-          assert_equal "application", ::ExternalHelpers.label
-          assert_equal "working nested", ::TestHelpers::Nested::Fixture.new.name
-          assert_equal 60, ImportedFixture.new.total
-          assert_equal "fixtures", ImportedFixture.new.directory
-          assert_equal "nested", NestedHelpers.name
-          assert_equal 12, order_total
-          assert_equal "1", ENV["OPERATION_IMPORTS"]
-          assert_equal nil, ENV["OPERATION_LEAK"]
-          assert_equal "test", ENV["FACET_ENV"]
-          assert_equal nil, ENV["FACET_DATABASE"]
-          assert_equal "nested", File.basename(__dir__)
-          assert_equal File.join(Dir.pwd, "test/operations/nested/working_test.rb"), __FILE__
-          assert_equal [], ARGV
-          assert_equal "10\\n", IO.popen([$PROGRAM_NAME, "--child"], &:read)
-        end
-      RUBY
+      copy_app_fixture(app, "operation_lifecycle")
       toolchain = File.join(app, "toolchain")
       compiler = File.realpath(File.join(ENV.fetch("SPINEL_DIR"), "spinel"))
       FileUtils.mkdir_p(toolchain)
@@ -272,87 +77,21 @@ class AppTest < Minitest::Test
     end
   end
 
-  def test_operation_suite_resolves_an_inherited_superclass
-    assert_operation_helper_labels(<<~RUBY)
-      class Base
-        class Middle
-          class Helper
-            def label = LABEL
-          end
-        end
-      end
-      class Derived < Base
-        class Inner < Middle
-          def label = Helper.new.label
-        end
-      end
-      test(LABEL) { assert_equal LABEL, Derived::Inner.new.label }
-    RUBY
-  end
+  def test_operation_suite_preserves_helper_lookup
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
 
-  def test_operation_suite_resolves_a_helper_from_an_included_module
-    assert_operation_helper_labels(<<~RUBY)
-      class Helper
-        def self.label = "top " + LABEL
-      end
-      module Definitions
-        class Helper
-          def self.label = "included " + LABEL
-        end
-      end
-      class Derived
-        BEFORE = Helper.label
-        BEFORE_LAMBDA = (-> { Helper.label }).call
-        def self.label = Helper.label
-        label = -> { Helper.label }
-        define_method(:deferred_label) { Helper.label }
-        BEFORE_METHOD = new.deferred_label
-        include Definitions
-        AFTER = Helper.label
-        FROM_LAMBDA = label.call
-        def self.before = BEFORE
-        def self.after = AFTER
-      end
-      test(LABEL) do
-        assert_equal "top " + LABEL, Derived.before
-        assert_equal "top " + LABEL, Derived::BEFORE_LAMBDA
-        assert_equal "top " + LABEL, Derived::BEFORE_METHOD
-        assert_equal "included " + LABEL, Derived.after
-        assert_equal "included " + LABEL, Derived.label
-        assert_equal "included " + LABEL, Derived::FROM_LAMBDA
-        assert_equal "included " + LABEL, Derived.new.deferred_label
-      end
-    RUBY
-  end
+    with_app do |app|
+      copy_app_fixture(app, "operation_helper_lookup", pattern: "{operations,test}/**/*.rb.fixture")
+      templates = %w[inherited_superclass include_order deferred_lookup]
+      templates.each { |name| write_operation_lookup_pair(app, name) }
 
-  def test_operation_suite_resolves_helpers_in_deferred_blocks
-    assert_operation_helper_labels(<<~RUBY)
-      module Definitions
-        class Helper
-          def self.label = LABEL
-        end
+      output, status = facet_test(app)
+      assert status.success?, output
+      scenarios = %w[class_paths support_imports inheritance] + templates
+      scenarios.product(%w[first second]).each do |scenario, label|
+        assert_includes output, "PASS #{scenario} #{label}"
       end
-      class Derived
-        label = -> { Helper.label }
-        define_method(:label) { Helper.label }
-        BEFORE_DEFINED = defined?(Helper)
-        include Definitions
-        AFTER = label.call
-        def self.label
-          if defined?(Helper) == "constant"
-            Helper.label
-          else
-            defined?(Helper)
-          end
-        end
-      end
-      test(LABEL) do
-        assert_equal LABEL, Derived::AFTER
-        assert_equal nil, Derived::BEFORE_DEFINED
-        assert_equal LABEL, Derived.label
-        assert_equal LABEL, Derived.new.label
-      end
-    RUBY
+    end
   end
 
   def test_cached_shared_script_is_rejected_in_native_mail_render
@@ -850,27 +589,25 @@ class AppTest < Minitest::Test
   private
 
   def with_mail_app
-    fixture = File.expand_path("fixtures/mail_views", __dir__)
     with_app do |app|
-      Dir.glob("**/*", base: fixture).each do |relative|
-        source = File.join(fixture, relative)
-        write(app, relative.delete_suffix(".fixture"), File.read(source)) if File.file?(source)
-      end
+      copy_app_fixture(app, "mail_views")
       yield app
     end
   end
 
-  def assert_operation_helper_labels(source)
-    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+  def copy_app_fixture(app, name, pattern: "**/*")
+    fixture = File.join(__dir__, "fixtures", name)
+    Dir.glob(pattern, base: fixture).each do |relative|
+      source = File.join(fixture, relative)
+      write(app, relative.delete_suffix(".fixture"), File.read(source)) if File.file?(source)
+    end
+  end
 
-    with_app do |app|
-      %w[first second].each do |label|
-        write(app, "test/operations/#{label}_test.rb", source.gsub("LABEL", label.dump))
-      end
-      output, status = facet_test(app)
-      assert status.success?, output
-      assert_includes output, "PASS first"
-      assert_includes output, "PASS second"
+  def write_operation_lookup_pair(app, name)
+    template = File.join(__dir__, "fixtures/operation_helper_lookup/templates", "#{name}.rb.fixture")
+    source = File.read(template)
+    %w[first second].each do |label|
+      write(app, "test/operations/#{name}/#{label}_test.rb", source.gsub("LABEL", label.dump))
     end
   end
 

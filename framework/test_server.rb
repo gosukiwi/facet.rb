@@ -2,7 +2,7 @@
 
 require 'timeout'
 require 'tmpdir'
-require_relative 'test_routes'
+require_relative 'browser_session'
 require_relative 'build'
 require_relative 'facet/environment'
 
@@ -22,9 +22,9 @@ module Facet
     end
 
     # Builds once, then starts the default server for the route suite.
-    def run
+    def run(&block)
       Build.new(@app, @env).run(@build)
-      start(@workspace, {}) { |server| yield server.origin }
+      start(@workspace, {}, &block)
     end
 
     def with_test_server(env: {}, &block)

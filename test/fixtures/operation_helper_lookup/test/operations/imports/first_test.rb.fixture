@@ -1,0 +1,6 @@
+require_relative "../../support/imports/first"
+
+test "support_imports first" do
+  assert_equal 30, ImportedFixture.new.total
+  assert_equal "fixtures", ImportedFixture.new.directory
+end

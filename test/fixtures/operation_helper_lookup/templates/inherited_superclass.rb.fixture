@@ -1,0 +1,13 @@
+class SuperclassBase
+  class Middle
+    class Helper
+      def label = LABEL
+    end
+  end
+end
+class SuperclassDerived < SuperclassBase
+  class Inner < Middle
+    def label = Helper.new.label
+  end
+end
+test("inherited_superclass " + LABEL) { assert_equal LABEL, SuperclassDerived::Inner.new.label }

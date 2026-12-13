@@ -13,7 +13,7 @@ If operation tests define separate helper classes or standalone helper modules w
 
 ### Isolated route servers
 
-Use `with_test_server(env: {...})` when a route scenario needs its own app configuration or database:
+Use `with_test_server(env: {...})` when a route scenario needs its own app configuration or database. For example, you can pass the client ID from an OAuth fixture that your app manages.
 
 ```ruby
 test "uses a configured client" do
@@ -24,7 +24,9 @@ test "uses a configured client" do
 end
 ```
 
-Each block starts a separate process on a dynamic port with a fresh migrated SQLite database. The server exposes `origin`, `database`, and `browser_session` (each call creates a client with its own cookies). Environment overrides apply to migration and server startup; Facet controls `FACET_ENV`, `FACET_DATABASE`, `FACET_BASE_PATH`, `FACET_BIND`, `FACET_PORT`, and `FACET_ORIGIN`. The process and its temporary files are removed even if the block fails. All route servers in a test run reuse the same compiled executable, including when running a single route test file.
+All route servers in a run reuse one compiled executable. Each block starts a separate process on a dynamic port with a fresh migrated SQLite database. Use `server.origin` for the base URL and `server.database` for the database path. Each call to `server.browser_session` creates a client with its own cookies. Facet stops the process and removes its temporary files when the block ends, even if it raises.
+
+Environment overrides apply to migration and server startup. Set a key to `nil` to remove it, even when an environment file supplies it. Facet controls `FACET_ENV`, `FACET_DATABASE`, `FACET_BASE_PATH`, `FACET_BIND`, `FACET_PORT`, and `FACET_ORIGIN`.
 
 ### Component tests
 

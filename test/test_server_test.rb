@@ -37,7 +37,7 @@ class TestServerTest < Minitest::Test
       begin
         server = Facet::TestServer.new(app, workspace, env: Facet::Environment.new({"FACET_ENV_FILE" => "settings.env"}))
         paths = []
-        server.run do |origin|
+        server.run do |default_server|
           route_test = File.join(dir, "routes_test.rb")
           File.write(route_test, <<~RUBY)
             test "isolated DSL" do
@@ -47,7 +47,7 @@ class TestServerTest < Minitest::Test
               end
             end
           RUBY
-          assert Facet::TestRoutes.new(origin, server).run([route_test])
+          assert Facet::TestRoutes.new(default_server, server).run([route_test])
           server.with_test_server(env: {"OAUTH_CLIENT_ID" => nil}) do |isolated|
             assert_equal "default", File.read(isolated.database)
           end
@@ -133,8 +133,8 @@ class TestServerTest < Minitest::Test
       Facet::Build.define_singleton_method(:new) { |_app, _env = nil| fake_builder }
 
       begin
-        Facet::TestServer.new(app, workspace).run do |origin|
-          assert_equal "http://127.0.0.1:45678", origin
+        Facet::TestServer.new(app, workspace).run do |server|
+          assert_equal "http://127.0.0.1:45678", server.origin
         end
       ensure
         Facet::Build.define_singleton_method(:new, original_new)

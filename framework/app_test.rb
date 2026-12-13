@@ -103,8 +103,8 @@ module Facet
       require_relative 'test_routes'
 
       server = TestServer.new(@app, workspace, env: @env)
-      server.run do |origin|
-        TestRoutes.new(origin, server).run(files)
+      server.run do |default_server|
+        TestRoutes.new(default_server, server).run(files)
       end
     end
   end

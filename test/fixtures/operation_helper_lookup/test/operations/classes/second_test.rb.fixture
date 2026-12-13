@@ -1,0 +1,44 @@
+require_relative "../../support/class_paths/namespaces"
+require_relative "../../../operations/external_helpers"
+
+class SecondClassBase
+  def label = "second"
+end
+class ClassHelper < SecondClassBase
+end
+class QualifiedHelpers::Fixture < SecondClassBase
+end
+class ::ExternalHelpers::Fixture < SecondClassBase
+end
+module ExternalHelpers
+  class ReopenedFixture < ::SecondClassBase
+  end
+  def self.second_label = ReopenedFixture.new.label
+end
+
+module LexicalHelpers
+  module Nested
+    class Second
+      def label = "second nested"
+    end
+    class Fixture < Second
+    end
+  end
+end
+
+module LocalClassHelpers
+  class ClassHelper
+    def label = "local"
+  end
+  def self.label = ClassHelper.new.label
+end
+
+test "class_paths second" do
+  assert_equal "second", ::ClassHelper.new.label
+  assert_equal "second", QualifiedHelpers::Fixture.new.label
+  assert_equal "second", ExternalHelpers::Fixture.new.label
+  assert_equal "second", ExternalHelpers.second_label
+  assert_equal "application", ::ExternalHelpers.label
+  assert_equal "second nested", ::LexicalHelpers::Nested::Fixture.new.label
+  assert_equal "local", LocalClassHelpers.label
+end

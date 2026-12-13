@@ -1,0 +1,7 @@
+class InheritedIntermediate < InheritedBase
+end
+class InheritedDerived < InheritedIntermediate
+end
+class SharedInheritedDerived < InheritedIntermediate
+  def label = InheritedFixture.new.label
+end
