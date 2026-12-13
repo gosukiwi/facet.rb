@@ -43,6 +43,21 @@ class OAuthTest < Minitest::Test
     refute params.key?('code_verifier')
   end
 
+  def test_redirect_preserves_encoded_provider_options_verbatim
+    provider_options = %w[provider_context=%FF label=left%20right flag label=raw+space %6Dode=%2f]
+    url = "https://provider.test/authorize?#{provider_options.join('&')}&%73tate=old&client%5fid=old&code%5fverifier=old"
+
+    query = URI(start(flow(authorization_url: url)).location).query
+
+    assert_equal provider_options, query.split('&').first(provider_options.length)
+    params = URI.decode_www_form(query)
+    assert_equal ['client id'], params.filter_map { |key, value| value if key == 'client_id' }
+    states = params.filter_map { |key, value| value if key == 'state' }
+    assert_equal 1, states.length
+    refute_equal 'old', states.first
+    refute params.any? { |key, _| key == 'code_verifier' }
+  end
+
   def test_redirect_encodes_the_challenge_as_unpadded_base64url
     oauth = flow
     request = Request.new('', '', @config)

@@ -408,7 +408,9 @@ class ProductionTest < Minitest::Test
           assert_equal 303, status
           assert_equal "no-store", headers.fetch("cache-control")
 
-          authorization = URI.decode_www_form(URI(headers.fetch("location")).query).to_h
+          query = URI(headers.fetch("location")).query
+          assert_includes query.split("&"), "provider_context=%FF"
+          authorization = URI.decode_www_form(query).to_h
           cookie = headers.fetch("set-cookie").split(";").first
           fields = {"state" => authorization.fetch("state")}
           fields["code"] = code if code

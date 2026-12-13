@@ -105,11 +105,17 @@ module Facet
     def authorization_location(state, verifier)
       url = @authorization_url.dup
       params = authorization_params(state, verifier)
-      provider_options = URI.decode_www_form(url.query.to_s).reject do |key, _|
+      options = provider_options(url.query, params)
+      url.query = (options << URI.encode_www_form(params)).join('&')
+      url.to_s
+    end
+
+    def provider_options(query, params)
+      query.to_s.split('&', -1).reject do |option|
+        # Decode only the key so the provider receives its values as configured.
+        key = URI.decode_www_form(option.partition('=').first).first&.first
         params.key?(key) || key == 'code_verifier'
       end
-      url.query = URI.encode_www_form(provider_options + params.to_a)
-      url.to_s
     end
 
     def authorization_params(state, verifier)

@@ -33,7 +33,7 @@ module OAuthFixture
 
       module GoogleStartRoute
         OAUTH = Facet::OAuth.new(
-          provider: :google, authorization_url: "https://provider.test/authorize",
+          provider: :google, authorization_url: "https://provider.test/authorize?provider_context=%FF",
           client_id: "test", redirect_uri: "https://app.test/tenant/auth/google/callback", scopes: ["profile"]
         )
 
