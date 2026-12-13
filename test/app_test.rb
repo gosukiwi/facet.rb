@@ -303,8 +303,11 @@ class AppTest < Minitest::Test
       class Derived
         BEFORE = Helper.label
         def self.label = Helper.label
+        label = -> { Helper.label }
+        define_method(:deferred_label) { Helper.label }
         include Definitions
         AFTER = Helper.label
+        FROM_LAMBDA = label.call
         def self.before = BEFORE
         def self.after = AFTER
       end
@@ -312,6 +315,28 @@ class AppTest < Minitest::Test
         assert_equal "top " + LABEL, Derived.before
         assert_equal "included " + LABEL, Derived.after
         assert_equal "included " + LABEL, Derived.label
+        assert_equal "included " + LABEL, Derived::FROM_LAMBDA
+        assert_equal "included " + LABEL, Derived.new.deferred_label
+      end
+    RUBY
+  end
+
+  def test_operation_suite_resolves_helpers_in_deferred_blocks
+    assert_operation_helper_labels(<<~RUBY)
+      module Definitions
+        class Helper
+          def self.label = LABEL
+        end
+      end
+      class Derived
+        label = -> { Helper.label }
+        define_method(:label) { Helper.label }
+        include Definitions
+        AFTER = label.call
+      end
+      test(LABEL) do
+        assert_equal LABEL, Derived::AFTER
+        assert_equal LABEL, Derived.new.label
       end
     RUBY
   end

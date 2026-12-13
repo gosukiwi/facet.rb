@@ -337,8 +337,41 @@ module Facet
     end
     private_constant :Source
 
+    # Keeps runnable bodies distinct from expressions evaluated during declaration.
+    module DeferredBodies
+      def visit_def_node(node)
+        visit(node.receiver)
+        visit_deferred(node.parameters, node.body)
+      end
+
+      def visit_lambda_node(node)
+        visit_deferred(node.parameters, node.body)
+      end
+
+      def visit_call_node(node)
+        return super unless node.name == :define_method && node.block.is_a?(Prism::BlockNode)
+
+        visit(node.receiver)
+        visit(node.arguments)
+        visit_deferred(node.block)
+      end
+
+      private
+
+      def visit_deferred(*nodes)
+        previous = @deferred_body
+        @deferred_body = true
+        nodes.each { |node| visit(node) }
+      ensure
+        @deferred_body = previous
+      end
+    end
+    private_constant :DeferredBodies
+
     # Edits the named class declarations and references while maintaining source locations.
     class SourceRewriter < Prism::Visitor
+      include DeferredBodies
+
       def initialize(source, renames, test_case)
         super()
         @source = source
@@ -365,16 +398,6 @@ module Facet
 
       def visit_module_node(node)
         visit_owner(node)
-      end
-
-      def visit_def_node(node)
-        previous = @in_method
-        visit(node.receiver)
-        @in_method = true
-        visit(node.parameters)
-        visit(node.body)
-      ensure
-        @in_method = previous
       end
 
       def visit_constant_read_node(node)
@@ -408,7 +431,7 @@ module Facet
       end
 
       def inherited_path(node)
-        before = [@source.file, node.location.start_offset] unless @in_method
+        before = [@source.file, node.location.start_offset] unless @deferred_body
         @test_case.inherited_constant(@scopes.last, node.name, before: before)
       end
 
