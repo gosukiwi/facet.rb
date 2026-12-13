@@ -73,7 +73,7 @@ module Facet
       env.merge!(overrides)
       env.merge('FACET_ENV_FILE' => nil, 'FACET_ENV' => 'test', 'FACET_DATABASE' => database,
                 'FACET_BASE_PATH' => overrides.fetch('FACET_BASE_PATH', '/'), 'FACET_BIND' => nil, 'FACET_PORT' => nil,
-                'FACET_ORIGIN' => overrides['FACET_ORIGIN'])
+                'FACET_ORIGIN' => overrides.fetch('FACET_ORIGIN', nil))
     end
 
     def wait_for_origin(pid, log_path)

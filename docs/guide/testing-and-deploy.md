@@ -28,7 +28,7 @@ All route servers in a run reuse one compiled executable. Each block starts a se
 
 Environment overrides apply to migration and server startup. Set a key to `nil` to remove it, even when an environment file supplies it. Facet controls `FACET_ENV`, `FACET_DATABASE`, `FACET_BIND`, and `FACET_PORT` for every test server.
 
-For a mounted app or a public callback URL, explicitly set `FACET_BASE_PATH` and `FACET_ORIGIN` on an isolated server.
+An isolated server can set `FACET_BASE_PATH` and `FACET_ORIGIN` independently. This example uses both for an app with a health check mounted under `/chanchito`.
 
 ```ruby
 with_test_server(env: {
@@ -40,7 +40,9 @@ with_test_server(env: {
 end
 ```
 
-The base path controls route mounting and `Facet.path`. The origin is app configuration for public URLs. `server.origin` remains the local loopback address and dynamic port used for requests. The client sends the exact path supplied to it, so include the base path. For POST requests it sends the local origin. Both the default suite server and isolated servers ignore inherited and environment-file values for these two keys. An omitted base path defaults to `/`, and an omitted origin is unset. Explicit `nil` removes either variable; an unset base path falls back to `/` when the server starts. Normal base path validation still applies at startup.
+The app can combine `FACET_ORIGIN` with `Facet.path("/auth/google/callback")` to build `https://budget.example.test/chanchito/auth/google/callback`. The client still connects to `server.origin`, a local address such as `http://127.0.0.1:49152`. It sends the exact path you supply, so include the base path. POST requests use the local origin.
+
+All test servers ignore shell and environment-file values for these two settings. If you omit them, the base path defaults to `/` and the public origin is unset. Explicit `nil` removes either variable. The server uses `/` when the base path is unset and validates any supplied base path at startup.
 
 ### Component tests
 

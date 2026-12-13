@@ -115,7 +115,7 @@ class TestServerTest < Minitest::Test
         server.run do |default|
           check.call(default, "/", nil)
           [
-            [{}, "/", nil],
+            [Hash.new("https://default.test"), "/", nil],
             [{"FACET_BASE_PATH" => nil, "FACET_ORIGIN" => nil}, nil, nil],
             [{"FACET_BASE_PATH" => "/chanchito"}, "/chanchito", nil],
             [{"FACET_ORIGIN" => "https://budget.example.test"}, "/", "https://budget.example.test"],
