@@ -18,7 +18,23 @@ export PATH="$HOME/.local/bin:$PATH"
 
 Compilation requires a UTF-8 locale. On minimal Ubuntu, run `export LC_ALL=C.UTF-8`. On macOS, if needed, run `export LC_ALL=en_US.UTF-8`.
 
-Before creating an app, install Git, a native C toolchain, and [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29) with its WASI runtime. Put both `spinel` and `spin` on your `PATH`.
+Before creating an app, install Git and the native build tools. On Debian or Ubuntu, run:
+
+```sh
+sudo apt install build-essential pkg-config libsqlite3-dev libssl-dev
+```
+
+On macOS, install the Command Line Tools and OpenSSL 3. Download and unpack the source archive for [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29), then follow the [pinned Spinel build instructions](https://github.com/matz/spinel/blob/2026.11.29/README.md). From its source directory, build and install it with the bundled WASI SDK:
+
+```sh
+facet_prefix=$(dirname "$(facet runtime-path)")
+PATH="$facet_prefix/libexec/ruby/bin:$PATH" make -j2
+make wasm-rt WASI_SDK="$facet_prefix/libexec/wasi-sdk"
+PATH="$facet_prefix/libexec/ruby/bin:$PATH" make install PREFIX="$HOME/.local"
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+This puts both `spinel` and `spin` on your `PATH`.
 
 The Linux CLI includes a static SQLite 3.54.1 archive. Native builds that use SQLite link it into the executable. See [local checkout development](../internals/development.md) for the source-build override.
 
