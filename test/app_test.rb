@@ -292,16 +292,27 @@ class AppTest < Minitest::Test
 
   def test_operation_suite_resolves_a_helper_from_an_included_module
     assert_operation_helper_labels(<<~RUBY)
+      class Helper
+        def self.label = "top " + LABEL
+      end
       module Definitions
         class Helper
-          def label = LABEL
+          def self.label = "included " + LABEL
         end
       end
       class Derived
+        BEFORE = Helper.label
+        def self.label = Helper.label
         include Definitions
-        def label = Helper.new.label
+        AFTER = Helper.label
+        def self.before = BEFORE
+        def self.after = AFTER
       end
-      test(LABEL) { assert_equal LABEL, Derived.new.label }
+      test(LABEL) do
+        assert_equal "top " + LABEL, Derived.before
+        assert_equal "included " + LABEL, Derived.after
+        assert_equal "included " + LABEL, Derived.label
+      end
     RUBY
   end
 

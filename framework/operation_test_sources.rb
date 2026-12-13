@@ -162,7 +162,7 @@ module Facet
         local_paths = sources.values.flat_map(&:local_paths)
         @definitions = sources.transform_values { |source| source.definitions(local_paths) }
         @declared_paths = @definitions.values.flat_map { |definitions| definitions.map(&:first) }
-        @ancestors = Ancestors.new(@definitions.values.flatten(1), @declared_paths)
+        @ancestors = Ancestors.new(@definitions, @declared_paths)
       end
 
       def helper_definitions
@@ -173,8 +173,8 @@ module Facet
         helpers
       end
 
-      def inherited_constant(owner, name)
-        @ancestors.constant(owner, name)
+      def inherited_constant(owner, name, before:)
+        @ancestors.constant(owner, name, before: before)
       end
 
       def propagate_renames(names, shared)
@@ -198,7 +198,9 @@ module Facet
         @declared_paths = declared_paths
         @superclass_references = {}
         @includes = Hash.new { |hash, path| hash[path] = [] }
-        definitions.each { |path, node, scopes| index_definition(path, node, scopes) }
+        definitions.each do |file, entries|
+          entries.each { |path, node, scopes| index_definition(file, path, node, scopes) }
+        end
       end
 
       def superclasses
@@ -208,16 +210,16 @@ module Facet
         end.to_h
       end
 
-      def constant(owner, name, visited = {}, resolving = {})
+      def constant(owner, name, visited = {}, resolving = {}, before: nil)
         return if visited[owner]
 
         visited[owner] = true
-        ancestors = @includes.fetch(owner, []) + [superclass(owner, resolving)].compact
+        ancestors = included_paths(owner, before) + [superclass(owner, resolving)].compact
         ancestors.each do |ancestor|
           path = ancestor + [name]
           return path if @declared_paths.include?(path)
 
-          inherited = constant(ancestor, name, visited, resolving)
+          inherited = constant(ancestor, name, visited, resolving, before: before)
           return inherited if inherited
         end
         nil
@@ -225,31 +227,42 @@ module Facet
 
       private
 
-      def index_definition(path, node, scopes)
+      def index_definition(file, path, node, scopes)
         return unless node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
 
-        @superclass_references[path] = [node.superclass, scopes] if node.is_a?(Prism::ClassNode) && node.superclass
-        @includes[path].unshift(*included_modules(node.body, scopes + [path]))
+        if node.is_a?(Prism::ClassNode) && node.superclass
+          @superclass_references[path] = [node.superclass, scopes, file]
+        end
+        @includes[path].unshift(*included_modules(node.body, scopes + [path], file))
       end
 
       def superclass(owner, resolving)
         reference = @superclass_references[owner]
         return if !reference || resolving[owner]
 
-        node, scopes = reference
+        node, scopes, file = reference
         path = ConstantPaths.reference_path(node, scopes, @declared_paths)
         return path unless path && ConstantPaths.relative_path?(node) && path == ConstantPaths.constant_path(node)
 
-        inherited = constant(scopes.last, path.first, {}, resolving.merge(owner => true))
+        inherited = constant(scopes.last, path.first, {}, resolving.merge(owner => true),
+                             before: [file, node.location.start_offset])
         inherited ? inherited + path.drop(1) : path
       end
 
-      def included_modules(body, scopes)
+      def included_paths(owner, before)
+        @includes.fetch(owner, []).filter_map do |path, file, offset|
+          path unless before && file == before.first && offset > before.last
+        end
+      end
+
+      def included_modules(body, scopes, file)
         return [] unless body.is_a?(Prism::StatementsNode)
 
-        arguments = body.body.reverse_each.flat_map { |statement| include_arguments(statement) }
-        arguments.filter_map do |argument|
-          ConstantPaths.reference_path(argument, scopes, @declared_paths)
+        body.body.reverse_each.flat_map do |statement|
+          include_arguments(statement).filter_map do |argument|
+            path = ConstantPaths.reference_path(argument, scopes, @declared_paths)
+            [path, file, statement.location.end_offset] if path
+          end
         end
       end
 
@@ -293,7 +306,20 @@ module Facet
         super
       end
 
+      def rewrite(edits)
+        source = File.binread(@file)
+        edits.sort_by { |location, _| -location.start_offset }.each do |location, replacement|
+          source[location.start_offset, location.length] = replacement.b
+        end
+        insert_source_marker(source, @program.statements.body.first.location.start_line)
+      end
+
       private
+
+      def insert_source_marker(source, line)
+        offset = source.lines.take(line - 1).sum(&:bytesize)
+        source.insert(offset, "#<SPINEL_SOURCE>#{@file}:#{line}\n".b)
+      end
 
       def namespace?(node)
         node.is_a?(Prism::ModuleNode) &&
@@ -330,8 +356,7 @@ module Facet
 
       def rewrite(paths)
         @source.imports.each { |location, target| replace(location, paths.fetch(target, target).dump) }
-        source = apply_edits
-        insert_source_marker(source, @source.program.statements.body.first.location.start_line)
+        @source.rewrite(@edits)
       end
 
       def visit_class_node(node)
@@ -342,9 +367,19 @@ module Facet
         visit_owner(node)
       end
 
+      def visit_def_node(node)
+        previous = @in_method
+        visit(node.receiver)
+        @in_method = true
+        visit(node.parameters)
+        visit(node.body)
+      ensure
+        @in_method = previous
+      end
+
       def visit_constant_read_node(node)
         path = reference_path(node)
-        inherited = @test_case.inherited_constant(@scopes.last, node.name) if path == [node.name]
+        inherited = inherited_path(node) if path == [node.name]
         inherited ? qualify_inherited(inherited, node.location) : rename(path, node.location)
       end
 
@@ -372,6 +407,11 @@ module Facet
         ConstantPaths.reference_path(node, @scopes, @test_case.declared_paths)
       end
 
+      def inherited_path(node)
+        before = [@source.file, node.location.start_offset] unless @in_method
+        @test_case.inherited_constant(@scopes.last, node.name, before: before)
+      end
+
       def qualify_inherited(owner, location)
         # Conditional imports can prevent Spinel from resolving a constant through a renamed base.
         renamed = owner.each_index.map { |index| @renames.fetch(owner.take(index + 1), owner[index]) }
@@ -379,19 +419,6 @@ module Facet
 
         @renamed = true
         replace(location, "::#{renamed.join('::')}")
-      end
-
-      def apply_edits
-        source = File.binread(@source.file)
-        @edits.sort_by { |location, _| -location.start_offset }.each do |location, replacement|
-          source[location.start_offset, location.length] = replacement.b
-        end
-        source
-      end
-
-      def insert_source_marker(source, line)
-        offset = source.lines.take(line - 1).sum(&:bytesize)
-        source.insert(offset, "#<SPINEL_SOURCE>#{@source.file}:#{line}\n".b)
       end
 
       def visit_owner(node, superclass = nil)
