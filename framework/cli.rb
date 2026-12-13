@@ -19,7 +19,7 @@ module Facet
       'new' => [:new_app, 0..1], 'start' => [:start, 0..0],
       'migrate' => [:migrate, 0..2], 'build' => [:build, 0..0], 'test' => [:test, 0..1], 'dev' => [:dev, 0..1],
       'runtime-path' => [:runtime_path, 0..0], '--help' => [:help, 0..0], '-h' => [:help, 0..0],
-      'schema' => [:install_schema, 2..2], 'js' => [:javascript, 2..4],
+      'schema' => [:install_schema, 2..2], 'js' => [:javascript, 2..5],
       'lint' => [:lint, 0..], 'format' => [:format, 0..]
     }.freeze
     private_constant :COMMANDS

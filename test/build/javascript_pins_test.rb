@@ -5,6 +5,17 @@ require "tmpdir"
 require_relative "../../framework/javascript_pins"
 
 class JavaScriptPinsTest < Minitest::Test
+  def test_pin_cli_dispatches_five_arguments_and_validates_path_offline
+    Dir.mktmpdir do |app|
+      cli = File.expand_path("../../bin/facet", __dir__)
+      output, status = Open3.capture2e(cli, "js", "pin", "sample", "1.2.3", "--path", "../module.js", chdir: app)
+
+      refute status.success?
+      assert_includes output, 'Expected a package-relative .js or .mjs path, got "../module.js"'
+      refute_path_exists File.join(app, "config/javascript.json")
+    end
+  end
+
   def test_unpin_cli_reports_an_unknown_package
     Dir.mktmpdir do |app|
       cli = File.expand_path("../../bin/facet", __dir__)
