@@ -18,7 +18,8 @@ class BuildRouteDispatch
   RUBY
 
   REQUEST = 'Request.new(accept, cookies, slot.session_config, request_id, operations: slot.operations, ' \
-            'rate_limit_store: slot.rate_limit_store, params: %<params>s, form: form, method: method, path: path)'
+            'rate_limit_store: slot.rate_limit_store, params: %<params>s, query_params: query, ' \
+            'form: form, method: method, path: path)'
 
   def initialize(routes, views, constraints)
     @routes = routes

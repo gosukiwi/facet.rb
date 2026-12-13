@@ -4,8 +4,11 @@ require "socket"
 require "timeout"
 require_relative "../framework/build"
 require_relative "../framework/production"
+require_relative "support/oauth_fixture"
 
 class ProductionTest < Minitest::Test
+  include OAuthFixture
+
   HOST = "127.0.0.1"
 
   def test_production_reads_injected_environment_without_global_env
@@ -386,6 +389,18 @@ class ProductionTest < Minitest::Test
           reader&.close
           writer&.close
         end
+      end
+    end
+  end
+
+  def test_compiled_oauth_callback_with_sqlite
+    skip "Set SPINEL_DIR for the compiled OAuth test" unless ENV["SPINEL_DIR"]
+
+    Dir.mktmpdir("facet-production-oauth") do |app|
+      write_oauth_app(app)
+      Facet::Build.new(app).run
+      with_server(app, File.join(app, "build"), workers: "1", shutdown_timeout: "2") do |_pid, port|
+        assert_compiled_oauth_callback(port)
       end
     end
   end

@@ -17,6 +17,7 @@ When SQLite's static archive is configured or bundled, native server and operati
 [The route compiler](../../framework/build/routes.rb) discovers routes (`page.rbx`, `layout.rbx`, `route.rb`) in `app/`:
 
 - Each page's `render(request)` and each handler method take one `Request`. Facet passes page HTML and the same request to each enclosing `render(content, request)`, from the innermost layout to the root.
+- Generated `GET` dispatch passes decoded query fields to `Request#query_params` before merging path captures into `Request#params`. Captures take precedence in `params`. Other methods receive an empty `query_params` hash.
 - A named module in `route.rb` can declare a literal `SETTINGS` hash with or without handler methods. Each directory applies settings independently to pages and handlers in that directory and its descendants, using the nearest declaration. Invalid declarations fail the build.
 - Route middleware (`middleware` and `skip_middleware` in `SETTINGS`) removes inherited names first, then appends local declarations. The build validates all route modules, including settings-only directories, and emits direct calls to their public methods. Middleware runs from root to child, in declaration order within each directory, only for matched routes after request validation.
 - Build-time route link checking scans compiled server RBX and non-hidden Ruby files under the app root (including `vendor/`, skipping `test/`, `node_modules/`, `build/`, and symlinked Ruby files) to validate `Facet.path` and `<Link>` patterns and `params:` keys.

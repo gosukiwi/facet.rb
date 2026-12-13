@@ -41,13 +41,13 @@ Facet saves changes once after the handler returns or the page and layouts finis
 
 Digests are SHA-256 hashes of opaque cookie tokens. Stores must be shared by all workers and survive restarts. The posts example stores session data as JSON in SQLite or PostgreSQL.
 
-The store implements four methods (and a fifth when used with flash):
+The store implements four methods (and a fifth when used with flash or [OAuth](oauth.md)):
 
 - `load(digest)` returns `nil` or a hash with `"data"` (a hash) and `"expires_at"` (an integer timestamp).
 - `replace(old_digest, new_digest, data, expires_at)` atomically deletes the old record, if present, and inserts the new one.
 - `update_if_active(digest, changes, now)` applies the supplied string-keyed changes to an existing unexpired record and preserves its expiry. An entry is `[true, value]` to set a key or `[false, nil]` to delete it. Updates must merge independent changes and never recreate a revoked or expired record.
 - `delete(digest)` revokes the session.
-- `delete_value_if_active(digest, key, expected, now)` (for flash) atomically removes the key only if its value equals `expected` and the record is unexpired. Return `true` when removed and `false` otherwise. Preserve other keys and expiry.
+- `delete_value_if_active(digest, key, expected, now)` (for flash and OAuth) atomically removes the key only if its value equals `expected` and the record is unexpired. Return `true` when removed and `false` otherwise. Preserve other keys and expiry.
 
 ## Flash messages
 

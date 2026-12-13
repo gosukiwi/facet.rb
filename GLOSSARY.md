@@ -106,6 +106,9 @@ Server-side state associated with a client across HTTP requests.
 **Session store**:
 The app-supplied backend that persists **Sessions**.
 
+**OAuth attempt**:
+A pending authorization request for one provider in a **Session**. A new attempt for the same provider replaces the previous one.
+
 **Flash notice**:
 A single **Session** message shown once at its exact destination after a successful render.
 
