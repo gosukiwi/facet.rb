@@ -49,6 +49,12 @@ prefix="$stage/$name"
 mkdir -p "$prefix/bin" "$prefix/libexec/ruby/bin" "$prefix/libexec/ruby/lib" "$prefix/licenses" "$stage/npm"
 cp "$root/bin/facet" "$prefix/bin/"
 cp -R "$root/framework" "$prefix/"
+# Preserve the runtime guide link and the relative references in the guides.
+mkdir -p "$prefix/docs/guide" "$prefix/docs/internals" "$prefix/examples/posts"
+cp "$root/docs/guide/"*.md "$prefix/docs/guide/"
+cp "$root/docs/internals/"*.md "$prefix/docs/internals/"
+cp "$root/GLOSSARY.md" "$prefix/"
+cp "$root/examples/posts/README.md" "$root/examples/posts/Dockerfile" "$prefix/examples/posts/"
 if [ "$platform" = x86_64-linux ] || [ "$platform" = aarch64-linux ]; then
   mkdir -p "$prefix/libexec/sqlite"
   cp "$FACET_SQLITE_LIBDIR/libsqlite3.a" "$prefix/libexec/sqlite/"
@@ -101,6 +107,7 @@ cp "$modules/@bjorn3/browser_wasi_shim/LICENSE-MIT" "$vendor/wasi/"
 cp "$modules/morphdom/LICENSE" "$vendor/morphdom-LICENSE"
 
 # Exercise the shipped CLI outside any checkout or app Gemfile.
+test -s "$("$prefix/bin/facet" runtime-path)/guide/views-and-browser.md"
 mkdir "$stage/smoke-app"
 printf 'AllCops:\n  NewCops: disable\n  DisabledByDefault: true\nLayout/TrailingWhitespace:\n  Enabled: true\n' > "$stage/smoke-app/.rubocop.yml"
 printf 'value = 1  \n' > "$stage/smoke-app/example.rb"

@@ -1,5 +1,10 @@
 # Package and release the Facet CLI
 
+The archive preserves the `framework/guide` symlink to `../docs/guide` so
+starter apps can read the same guides through `.facet/runtime/guide` in a
+checkout or an installed release. Keep the guides’ relative links to the
+glossary, contributor docs, and posts deployment files intact when packaging.
+
 ## macOS arm64
 
 Use Apple's Command Line Tools, Node.js with npm, and the extracted

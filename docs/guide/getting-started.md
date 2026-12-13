@@ -25,6 +25,10 @@ cd my-app
 
 The name is optional: `facet new` prompts for it. Choose SQLite (the default) or PostgreSQL when prompted. Follow the generated `README.md` and `DATABASE.md` for setup. After cloning a starter app, run `facet start` from its root to link the installed runtime and enable its Git hooks.
 
+The generated `AGENTS.md` lists app conventions and guides by task. After
+`facet new` or `facet start`, open `.facet/runtime/guide/README.md` to browse
+the guides for the linked runtime offline.
+
 ## Work in an app
 
 The app declares the Facet runtime in `spin.toml` and commits its resolved dependencies in `spin.lock`. For a local package dependency, `facet runtime-path` prints the runtime directory supplied by the CLI. Run the following from the app directory:

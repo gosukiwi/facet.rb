@@ -27,6 +27,11 @@ class StarterCLITest < Minitest::Test
           assert File.file?(File.join(app, path)), "missing #{path} for #{database}"
         end
         assert_includes File.read(File.join(app, 'README.md')), '(DATABASE.md)'
+        guides = File.read(File.join(app, 'AGENTS.md')).scan(%r{\((\.facet/runtime/guide/[^)#]+)}).flatten
+        assert_includes guides, '.facet/runtime/guide/views-and-browser.md'
+        guides.each do |guide|
+          assert File.file?(File.join(app, guide)), "missing #{guide} for #{database}"
+        end
         assert_includes File.read(File.join(app, 'DATABASE.md')), database
         assert Open3.capture2('git', 'check-ignore', '-q', '.facet-dist/archive', chdir: app).last.success?
       end
