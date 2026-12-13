@@ -2,7 +2,13 @@
 
 ## Server views and state
 
-Ordinary `.rbx` views render on the server from their arguments, fresh reads, and local variables. Server component props use Ruby keywords as a convention, both when calling a component from Ruby and when passing props from an RBX tag:
+A server view returns HTML for the current request. Keep request data in
+arguments and local variables. A class or module variable can expose one
+user's data to another request. Store durable data in a repository or session.
+
+Import views with literal `require_relative` paths including the `.rbx`
+extension. RBX attributes become Ruby keyword arguments. These two calls
+render the same component.
 
 ```rbx
 <PostLink post={post} />
@@ -12,9 +18,21 @@ Ordinary `.rbx` views render on the server from their arguments, fresh reads, an
 PostLink.render(post: post)
 ```
 
-Assigning a Ruby variable on the server leaves already delivered HTML alone. A variable stored on a module or class can survive a request and be visible to another request in the same process. Stateless server views are a convention today; put durable data behind repositories or sessions.
+### Local function components
 
-Local function components call a helper on the current receiver. `<.UserAvatar user={user} />` calls `user_avatar(user: user)`, including private methods. Names start with an uppercase ASCII letter and contain only ASCII letters and digits. Acronym boundaries are preserved. `<.HTTP2Server />` calls `http2_server`. Names that map to Ruby keywords are rejected. `<.Return />` is invalid. Tags must be self-closing and their attributes become keyword arguments. Helpers can return fragments, strings, arrays, or nil. Nested values use the usual escaping. Local components work in server and mail views and in client components. They share the component instance's state. Client `render` still needs a literal HTML root. RBX import rules still apply to `import_css` and `require_relative`. Choose other helper names.
+Use a self-closing tag with a leading dot to call a helper in the same
+view. For example, `<.UserAvatar user={user} />` calls
+`user_avatar(user: user)`. The helper can be private.
+
+- Start the name with an uppercase ASCII letter and use only ASCII letters and digits. Facet keeps acronyms together, so `<.HTTP2Server />` calls `http2_server`.
+- Avoid Ruby keywords such as `return` and the reserved RBX imports `import_css` and `require_relative`.
+- Return a fragment, string, array or `nil`. Facet escapes nested values as usual.
+
+Local helpers work in server views, mail views and client components.
+In a client component they share the instance's state. The outer `render`
+method still needs a literal HTML root.
+
+### Escaping
 
 RBX escapes interpolated text and attribute values. It preserves whitespace inside `<pre>` and escapes Ruby expressions there as it does in ordinary HTML. The bodies of `<script>` and `<style>` are literal source. For example, `<script>if (ready) { boot(); }</script>` keeps the JavaScript braces. Pass dynamic values through escaped HTML attributes and read them from JavaScript.
 
@@ -42,9 +60,18 @@ The packaged CLI includes Lightning CSS. CSS Modules use ordinary CSS and requir
 
 ## Client components
 
-An imported `.client.rbx` file opts into the browser build. Use a class with an instance `render` method that ends with one HTML root tag. The server creates a temporary instance for the initial HTML. An optional `value:` prop goes to `initialize`, and other keyword props go to `render`. When `value:` is omitted or `nil`, the constructor is called without arguments.
+To run Ruby in the browser, [build the WebAssembly runtime](getting-started.md#add-browser-components)
+and import a `.client.rbx` file. Define a class whose `render` method ends
+with a single HTML element.
 
-For a client component, the initial HTML carries the mount marker, the event bindings, and the starting props. The page's script loads one Wasm instance per component type in the document. Each mounted copy gets its own Ruby object. Props sent to the browser should contain only data the browser can see.
+The server creates a temporary instance to render the initial HTML.
+Facet passes the `value:` prop as a positional argument to `initialize(value)`.
+It passes the remaining props as keyword arguments to `render`.
+If you omit `value:` or pass `nil`, Facet calls `initialize` without arguments.
+
+The HTML includes the mount marker, event bindings and starting props.
+Send only data the user can see. The browser loads one WebAssembly instance
+per component type. Each copy on the page has its own Ruby object.
 
 ## Browser events and lifecycle
 
@@ -72,7 +99,15 @@ A declared handler can change instance variables directly. The browser calls `re
 
 ### Element refs and focus
 
-Use `ref={:title}` on a native HTML element in a client component, then call `ref(:title).focus` from `mounted`, an event handler, or a response handler. The name must be a literal simple Ruby symbol. Focus runs after the component's next render and DOM update, including when the markup did not change. Multiple focus requests in one update keep only the last. The component can target its root or its own descendants; elements inside nested components belong to those components. A missing, ambiguous, detached, or non-focusable target is ignored, and the request is discarded rather than retried on a later render. Each mounted instance has its own requests. To call other methods or read and write properties on an element ref, use [JS interop](#js-interop).
+Add `ref={:title}` to an element and call `ref(:title).focus` in `mounted`,
+an event handler or a response handler. Use a literal Ruby symbol for the
+name. Each component can target its own root and descendants. Elements in
+a nested component belong to that component.
+
+Facet applies the last focus request after the next render, even if the
+markup stays the same. It discards the request if the element is missing,
+ambiguous, detached or cannot receive focus. For other element methods
+and properties, see [JS interop](#js-interop).
 
 ### Console logging
 
@@ -100,9 +135,21 @@ In a client component, call `request.get("/api/search", query: {"q" => text}, as
 
 For a write, call `request.post("/api/posts/42", fields: {"action" => "publish"}, on_response: :published)` from a mounted component. The browser sends the fields as an `application/x-www-form-urlencoded` body using `URLSearchParams` and asks for JSON. The named instance method receives the same response interface as `GET`. For parsed JSON, the response retains the HTTP status, including `422`. The component renders again after the callback. Use `response.navigate(path)` for same-origin navigation after success. Keep a native form action and submit button in initial HTML when a request needs to work without Wasm.
 
-Each mounted instance has independent request slots for `GET` and `POST`. Pass a runtime Ruby symbol such as `slot: :search` to name a slot; omitting `slot:` (or passing `nil`) uses the unnamed slot, which is distinct from `slot: :default`. A new `GET` replaces the active `GET` in the same slot and suppresses its callback. A pending `POST` keeps its slot until it completes; further `POST`s in that slot are skipped and logged with a console warning. Other slots and methods continue independently. Track pending state to disable the control and clear it in the callback. The bridge sends each accepted write once.
+### Cancel or replace requests
 
-Call `request.cancel(method: :get, slot: :search)` or use `method: :post` to cancel one slot; omit `slot:` to cancel the unnamed slot. Cancellation also discards work queued in the current turn. Unmounting cancels all requests and prevents their callbacks. Aborting a `POST` cannot roll back a write the server has already received. Use initial server props for data already present in the page.
+Each component instance tracks requests by HTTP method and slot. Pass a
+symbol such as `slot: :search` to name a slot. Omitting `slot:` or passing
+`nil` uses the unnamed slot, which is distinct from `slot: :default`.
+
+- A new GET replaces the active GET in the same slot. The old callback never runs.
+- A pending POST keeps its slot until completion. Facet skips another POST in that slot and logs a warning. Disable the control until the callback runs. Facet sends each accepted write once.
+- Other slots and methods work independently.
+
+Call `request.cancel(method: :get, slot: :search)` to cancel a search.
+Use `method: :post` for writes. Omit `slot:` to cancel the unnamed slot.
+Cancellation also discards work queued in the current turn. Unmounting
+cancels all requests and suppresses their callbacks. Canceling a POST
+cannot undo a write the server already received.
 
 ## Browser JavaScript packages
 
@@ -114,7 +161,7 @@ facet js update markdown-it
 facet js unpin markdown-it
 ```
 
-Choose a published, self-contained ESM file relative to the package root (browse `https://cdn.jsdelivr.net/npm/<package>/` or check the package's `package.json` to find the entry path). Supply an exact npm version or a quoted range. `pin` creates or replaces the entry. `update` resolves the recorded version or range and downloads the same module path. Commit `config/javascript.json` with the app. It records each requested version or range, its exact resolution, the jsDelivr URL, and the module's SHA-384 integrity hash.
+Choose a self-contained ES module. Look up its path relative to the package root in `package.json` or at `https://cdn.jsdelivr.net/npm/<package>/`. Supply an exact npm version or a quoted range. `pin` creates or replaces the entry. `update` resolves the recorded version or range and downloads the same module path. Commit `config/javascript.json` with the app. It records each requested version or range, its exact resolution, the jsDelivr URL, and the module's SHA-384 integrity hash.
 
 Place `<JavaScriptImportMap />` followed by `<FacetRuntime />` once in the shared layout's `<head>`, before other module scripts. Both tags are self-closing, accept no props, and are available in server views.
 
@@ -190,7 +237,9 @@ The browser caches one wrapper function per component and handler name, so `remo
 
 ## JavaScript adapters
 
-Use a JavaScript adapter as a last resort when a third-party library needs to own and mutate a DOM container's descendants across renders without `morphdom` patching inside it. For calling browser APIs or driving a library through method calls, prefer [JS interop](#js-interop).
+Use an adapter when a library needs to manage the contents of an element
+across renders. Facet leaves that element's children alone when it updates
+the page. To call a browser API or a library method, use [JS interop](#js-interop).
 
 Declare the adapter on an HTML element with a literal name that starts with a lowercase letter and contains only lowercase letters, digits, and underscores:
 

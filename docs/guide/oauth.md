@@ -1,6 +1,13 @@
 # OAuth authorization
 
-Use `Facet::OAuth` to start a server-side authorization code flow with S256 PKCE and validate the provider's callback. Enable [durable sessions](sessions-and-security.md#sessions) first. Facet stores one pending OAuth attempt per provider in the session. Each new attempt replaces the one for that provider and expires after ten minutes.
+Facet sends the user to the provider and checks the callback using S256
+PKCE. Your app exchanges the code for tokens, verifies the user's identity
+and decides which account to sign in.
+
+Enable [durable sessions](sessions-and-security.md#sessions) first. Each
+session holds one pending attempt per provider. Starting another attempt
+with that provider replaces the previous one. Attempts expire after ten
+minutes.
 
 ## Configure Google
 
@@ -62,7 +69,7 @@ module AuthGoogleCallbackRoute
 end
 ```
 
-A matching attempt is consumed once, including on these failures. A mismatched state leaves the current attempt available.
+Facet consumes a matching attempt once, even when the provider returns an error. A mismatched state leaves the current attempt available.
 
 - `:denied` means the provider returned `access_denied`.
 - `:provider_error` means the provider returned another OAuth error.

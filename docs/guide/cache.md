@@ -1,7 +1,11 @@
 # Cache
 
-Apps can pass a cache store to their operations. An operation can read,
-calculate, and write a value, and another operation can explicitly invalidate it:
+Use an [in-memory store](#in-memory-store) for data that one process can
+reuse. Choose the [SQL store](#sql-store) when workers need to share entries
+or see each other's deletions.
+
+This operation caches recent posts for a minute. Check for `nil` because
+`false` is a valid cached value.
 
 ```ruby
 value = @cache.read("posts:recent")
@@ -9,18 +13,18 @@ if value.nil?
   value = recent_posts_data
   @cache.write("posts:recent", value, expires_in: 60)
 end
-
-@cache.delete("posts:recent")
 ```
 
-`expires_in` is required and is a positive, finite number of seconds. A read
-returns `nil` on a miss or expiration; check for `nil` so a cached `false` is
-not mistaken for a miss. A delete returns whether it removed a live entry. The
-cache serializes values as JSON and returns independent copies. Top-level `nil`
-is reserved for misses. Values can be strings, finite numbers, booleans,
-arrays, and hashes with string keys; arrays and hashes can contain `nil`.
-Keys are nonempty UTF-8 strings of at most 1024 bytes with no NUL bytes.
-Invalid keys, values, TTLs, and limits raise `ArgumentError`.
+After publishing a post, call `@cache.delete("posts:recent")` to refresh the list on the next read.
+
+## Keys, values and expiration
+
+- Use a nonempty UTF-8 key of at most 1,024 bytes with no NUL bytes.
+- Supply a positive, finite number of seconds for `expires_in`.
+- Store strings, finite numbers, booleans, arrays or hashes with string keys. Arrays and hashes can contain `nil`. Facet reserves a top-level `nil` for missing and expired entries.
+- The cache serializes values as JSON and returns independent copies. A delete tells you whether it removed a live entry.
+
+Invalid keys, values, lifetimes and limits raise `ArgumentError`.
 
 Neither store locks the work between a miss and a write. Concurrent misses can
 therefore calculate the same value more than once.
@@ -40,9 +44,8 @@ For custom limits, create a `Facet::Cache::MemoryStore` and pass it as `cache:`.
 
 By default, the store holds up to 1,000 entries, 16 MiB of key plus encoded
 value bytes, and 256 KiB per encoded value. Override these with `max_entries:`,
-`max_bytes:`, and `max_value_bytes:` when creating the store. Expired entries
-are reclaimed when space is needed; the least recently used live entries are
-then evicted as needed. `write` returns `false` when an encoded value or its
+`max_bytes:`, and `max_value_bytes:` when creating the store. When space runs low, Facet removes expired entries first, then the least
+recently used live entries. `write` returns `false` when an encoded value or its
 key plus value cannot fit, and leaves any previous entry for that key intact.
 
 Each store is local to one process, so workers do not share cache entries or
@@ -58,17 +61,13 @@ SQLite or PostgreSQL database. Install its migration from the app directory:
 facet schema install cache
 ```
 
-The command infers the database engine from `FACET_DATABASE` (PostgreSQL for
-`postgresql://` or `postgres://`, otherwise SQLite), chooses the next migration
-version, and generates `migrations/NNN_facet_cache.up.sql` and
-`migrations/NNN_facet_cache.down.sql` for that engine. It is safe to run again.
-Build and migrate as usual before starting the app. Migrations for both
-SQLite and PostgreSQL are embedded in the compiled release: run
-`facet build && facet migrate` from the source app, or `./build/server migrate`
-(or `docker run --rm ... my-app migrate`) from the deployed release or container.
-If the cache uses a separate database, apply only the matching generated cache
-migration there with your chosen migration tooling; do not apply the primary
-app's schema to that database.
+Facet reads `FACET_DATABASE` to select PostgreSQL for a `postgresql://` or
+`postgres://` URL and SQLite otherwise. The command generates the next
+numbered pair of `facet_cache` migrations. You can run it again safely.
+
+For the app database, run `facet build && facet migrate` before startup.
+For a separate cache database, apply only the cache migration there.
+See [Migrations](data-and-migrations.md#migrations) for deployed releases.
 
 Set `cache: :sql` to create a store on each slot or worker's database
 connection. Facet infers the dialect from a supported SQLite or PostgreSQL
@@ -81,7 +80,7 @@ Application = Facet::Application.new(
 )
 ```
 
-The store uses the connection's current transaction; database errors propagate
+The store uses the connection's current transaction. Database errors propagate
 to the caller. For a separate database or custom limits, construct a standalone
 `Facet::Cache::SQLStore` with a connection and `dialect: :sqlite` or
 `:postgresql`. An object passed as `cache:` is shared unchanged across handler
@@ -98,4 +97,4 @@ clock shared by local processes, while PostgreSQL uses the server clock.
 Expired entries remain in the database until overwritten or pruned. Call
 `cache.prune(limit: 1000)` from an app operation on a schedule suited to the
 app. It deletes at most the specified number of expired entries and returns
-the number deleted; the default limit is 1,000. Errors propagate to the caller.
+the number deleted. The default limit is 1,000. Errors propagate to the caller.
