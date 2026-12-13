@@ -6,7 +6,7 @@ Read the documentation at [gosukiwi.github.io/facet.rb](https://gosukiwi.github.
 
 ## Quick start
 
-The CLI supports Apple Silicon macOS and Linux (x86_64 and ARM64/aarch64, glibc 2.39+). Before creating an app, install Git, a native C toolchain, and [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29) with its WASI runtime. Put `spinel` and `spin` on your `PATH`. The installer puts `facet` in `~/.local/bin`. See [Getting started](docs/guide/getting-started.md) for platform and setup details.
+The CLI supports Apple Silicon macOS and Linux (x86_64 and ARM64/aarch64, glibc 2.39+). Before creating an app, install Git, a native C toolchain, and [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29) with its WASI runtime. Put `spinel` and `spin` on your `PATH`. Compilation also requires a UTF-8 locale. The installer puts `facet` in `~/.local/bin`. See [Getting started](docs/guide/getting-started.md) for platform and setup details.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/gosukiwi/facet.rb/main/install.sh | bash

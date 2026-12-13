@@ -16,7 +16,7 @@ Add the launcher directory to your `PATH`:
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Compilation requires a UTF-8 locale. On minimal Ubuntu, run `export LANG=C.UTF-8`. On macOS, if needed, run `export LANG=en_US.UTF-8`.
+Compilation requires a UTF-8 locale. On minimal Ubuntu, run `export LC_ALL=C.UTF-8`. On macOS, if needed, run `export LC_ALL=en_US.UTF-8`.
 
 Before creating an app, install Git, a native C toolchain, and [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29) with its WASI runtime. Put both `spinel` and `spin` on your `PATH`.
 
@@ -24,7 +24,9 @@ The Linux CLI includes a static SQLite 3.54.1 archive. Native builds that use SQ
 
 ## Create an app
 
-After installing the CLI and Spinel, create and run a starter app:
+The starter uses SQLite by default. Press Enter when `facet new` asks which database to use. If you choose PostgreSQL, complete the generated `DATABASE.md` setup before running `facet dev`.
+
+Create and run the starter app:
 
 ```sh
 facet new my-app
@@ -32,7 +34,7 @@ cd my-app
 facet dev
 ```
 
-The name is optional: `facet new` prompts for it. The starter uses SQLite by default. Choose PostgreSQL when prompted if preferred. Follow the generated `README.md` and `DATABASE.md` for setup. After cloning a starter app, run `facet start` from its root to link the installed runtime and enable its Git hooks. The separate [posts app](../../examples/posts/README.md) is an optional complete example.
+The name is optional: `facet new` prompts for it. Follow the generated `README.md` for app setup. After cloning a starter app, run `facet start` from its root to link the installed runtime and enable its Git hooks. The separate [posts app](../../examples/posts/README.md) is an optional complete example.
 
 The generated `AGENTS.md` lists app conventions and guides by task. After
 `facet new` or `facet start`, open `.facet/runtime/guide/README.md` to browse
