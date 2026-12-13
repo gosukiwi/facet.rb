@@ -6,7 +6,7 @@ Read the documentation at [gosukiwi.github.io/facet.rb](https://gosukiwi.github.
 
 ## Quick start
 
-The CLI supports Apple Silicon macOS and Linux (x86_64 and ARM64/aarch64, glibc 2.39+). Install Git, a native C toolchain, and [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29), with `spinel` and `spin` on your `PATH`, before creating an app. The installer puts `facet` in `~/.local/bin`. See [Getting started](docs/guide/getting-started.md) for platform and setup details.
+The CLI supports Apple Silicon macOS and Linux (x86_64 and ARM64/aarch64, glibc 2.39+). Before creating an app, install Git, a native C toolchain, and [Spinel 2026.11.29](https://github.com/matz/spinel/releases/tag/2026.11.29) with its WASI runtime. Put `spinel` and `spin` on your `PATH`. The installer puts `facet` in `~/.local/bin`. See [Getting started](docs/guide/getting-started.md) for platform and setup details.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/gosukiwi/facet.rb/main/install.sh | bash
@@ -16,7 +16,7 @@ cd my-app
 facet dev
 ```
 
-See [Getting started](docs/guide/getting-started.md) for platform requirements, release versions, and Spinel or database setup.
+When `facet new` asks which database to use, press Enter to select SQLite, the default.
 
 ## Example
 
