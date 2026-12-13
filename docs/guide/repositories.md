@@ -1,7 +1,7 @@
 # Repositories
 
 A repository is a Ruby class you write to read and write app data. In the
-[posts app](../../examples/posts/README.md), a page asks an operation for a
+[posts app](../../examples/posts/README.md), a page asks an [operation](operations.md) for a
 post. The operation checks the post ID. The repository runs the query and
 returns a `Post` or `nil`.
 

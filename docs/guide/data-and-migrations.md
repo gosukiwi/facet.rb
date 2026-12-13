@@ -2,7 +2,7 @@
 
 ## Application declaration
 
-Define `Application` in `application.rb`. Facet calls `operations:` with
+Define `Application` in `application.rb`. Facet calls [`operations:`](operations.md#set-up-requestoperations) with
 a services object that exposes `database`, `jobs`, `cache` and `mailer`.
 
 Each HTTP handler slot and worker gets a fresh database connection. Jobs

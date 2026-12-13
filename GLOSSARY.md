@@ -95,8 +95,11 @@ The app-supplied backend that tracks usage of a **Rate-limit policy** across HTT
 **Services**:
 The database connection and optional job queue, cache and mailer available to **Operations**.
 
+**Operation**:
+A Ruby method that performs an app task, such as creating a note.
+
 **Operations**:
-The app-defined object returned by `Application.operations` and passed into **Pages** and **Route handlers**.
+The object your `operations:` lambda returns. Pages and route handlers access it through `request.operations`. Background jobs receive the worker's own object.
 
 **Repository**:
 A Ruby class in your app that reads and writes data for **Operations**.

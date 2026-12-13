@@ -106,6 +106,8 @@ to handle browser events in Ruby.
 
 ## Work in an app
 
+Follow a note submission in [App architecture](app-architecture.md) to see where the starter app validates and saves each note.
+
 - After cloning an existing starter app, run `facet start` in its root to link the runtime and enable Git hooks.
 - After changing dependencies in `spin.toml`, run `spin lock` and commit `spin.lock`.
 - Run `facet test` to check your changes. See [Testing and deployment](testing-and-deploy.md) for production builds.
