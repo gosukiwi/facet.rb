@@ -53,7 +53,9 @@ module Facet
 
       entry = File.join(workspace, 'operation.rb')
       executable = File.join(workspace, 'operation')
-      write_operation_entry(entry, files, workspace)
+      require_relative 'operation_test_sources'
+      sources = OperationTestSources.new(workspace).prepare(files)
+      write_operation_entry(entry, sources, workspace)
       Build.new(@app, @env).compile_operation_test(entry, executable)
       files.map { |file| run_operation(executable, file) }.all?
     end
@@ -65,13 +67,13 @@ module Facet
       imports
     end
 
-    def write_operation_entry(entry, files, workspace)
+    def write_operation_entry(entry, sources, workspace)
       imports = mail_imports(workspace)
       imports << operation_import(File.join(__dir__, 'test_assertions.rb'), workspace)
       imports << 'case ENV["FACET_OPERATION_TEST_FILE"]'
-      files.each do |file|
+      sources.each do |file, source|
         imports << "when #{file.dump}"
-        imports << "  #{operation_import(file, workspace)}"
+        imports << "  #{operation_import(source, workspace)}"
       end
       imports << 'end' << 'exit 1 unless FacetTest.success?'
       File.write(entry, "#{imports.join("\n")}\n")

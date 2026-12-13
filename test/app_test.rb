@@ -55,8 +55,15 @@ class AppTest < Minitest::Test
         require_relative "../support/order"
         def helper = "broken"
 
+        class BrokenBase
+          def name = "broken"
+        end
+        class Helper < BrokenBase
+        end
+
         test "first file uses its helper" do
           assert_equal "broken", helper
+          assert_equal "broken", Helper.new.name
           assert_equal 12, order_total
           assert_equal "1", ENV["OPERATION_IMPORTS"]
           ENV["OPERATION_LEAK"] = "dirty"
@@ -67,6 +74,18 @@ class AppTest < Minitest::Test
         require_relative "../../support/order"
         def helper(value) = value * 2
 
+        class WorkingBase
+          def name = "working"
+        end
+        class Helper < WorkingBase
+        end
+        module NestedHelpers
+          class Helper
+            def name = "nested"
+          end
+          def self.name = Helper.new.name
+        end
+
         if ARGV.first == "--child"
           puts helper(5)
           exit 0
@@ -74,12 +93,15 @@ class AppTest < Minitest::Test
 
         test "second file starts fresh and can re-exec" do
           assert_equal 8, helper(4)
+          assert_equal "working", ::Helper.new.name
+          assert_equal "nested", NestedHelpers.name
           assert_equal 12, order_total
           assert_equal "1", ENV["OPERATION_IMPORTS"]
           assert_equal nil, ENV["OPERATION_LEAK"]
           assert_equal "test", ENV["FACET_ENV"]
           assert_equal nil, ENV["FACET_DATABASE"]
           assert_equal "nested", File.basename(__dir__)
+          assert_equal File.join(Dir.pwd, "test/operations/nested/working_test.rb"), __FILE__
           assert_equal [], ARGV
           assert_equal "10\\n", IO.popen([$PROGRAM_NAME, "--child"], &:read)
         end
