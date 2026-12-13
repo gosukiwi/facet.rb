@@ -77,10 +77,10 @@ module Facet
       end
 
       def self.scoped_declaration(node, scopes, declared_paths)
-        return [[(scopes.last || []) + [node.name], node]] if node.is_a?(Prism::ConstantWriteNode)
+        return [[(scopes.last || []) + [node.name], node, scopes]] if node.is_a?(Prism::ConstantWriteNode)
 
         path = declaration_path(node.constant_path, scopes, declared_paths)
-        path ? [[path, node], *scoped_declarations(node.body, scopes + [path], declared_paths)] : []
+        path ? [[path, node, scopes], *scoped_declarations(node.body, scopes + [path], declared_paths)] : []
       end
     end
     private_constant :ConstantPaths
@@ -101,7 +101,15 @@ module Facet
     def colliding_helpers(cases)
       declarations = cases.transform_values(&:helper_definitions)
       collisions = conflicting_names(declarations.values)
-      declarations.transform_values { |definitions| outermost_helpers(definitions.keys & collisions) }
+      shared = shared_names(declarations.values)
+      cases.to_h do |file, test_case|
+        names = declarations.fetch(file).keys & collisions
+        [file, outermost_helpers(test_case.propagate_renames(names, shared))]
+      end
+    end
+
+    def shared_names(declarations)
+      declarations.flat_map(&:keys).tally.filter_map { |name, count| name if count > 1 }
     end
 
     def outermost_helpers(paths)
@@ -129,7 +137,7 @@ module Facet
 
     def source_rewriters(test_case, index, names)
       renames = names.to_h { |name| [name, "FacetOperationTest#{index}#{name.last}"] }
-      test_case.sources.transform_values { |source| SourceRewriter.new(source, renames, test_case.declared_paths) }
+      test_case.sources.transform_values { |source| SourceRewriter.new(source, renames, test_case) }
     end
 
     def staged_paths(sources, changed, index)
@@ -154,6 +162,7 @@ module Facet
         local_paths = sources.values.flat_map(&:local_paths)
         @definitions = sources.transform_values { |source| source.definitions(local_paths) }
         @declared_paths = @definitions.values.flat_map { |definitions| definitions.map(&:first) }
+        @superclasses = superclass_paths
       end
 
       def helper_definitions
@@ -162,6 +171,42 @@ module Facet
           source.helper_names(@definitions.fetch(file)).each { |name| helpers[name] << file }
         end
         helpers
+      end
+
+      def inherited_constant(owner, name)
+        visited = {}
+        while (owner = @superclasses[owner])
+          break if visited[owner]
+
+          path = owner + [name]
+          return path if @declared_paths.include?(path)
+
+          visited[owner] = true
+        end
+        nil
+      end
+
+      def propagate_renames(names, shared)
+        # A shared subclass also needs its own name when its superclass changes between cases.
+        loop do
+          subclasses = @superclasses.filter_map do |child, parent|
+            child if shared.include?(child) && names.any? { |name| parent.take(name.length) == name }
+          end
+          return names if (subclasses - names).empty?
+
+          names |= subclasses
+        end
+      end
+
+      private
+
+      def superclass_paths
+        @definitions.values.flatten(1).filter_map do |path, node, scopes|
+          next unless node.is_a?(Prism::ClassNode) && node.superclass
+
+          superclass = ConstantPaths.reference_path(node.superclass, scopes, @declared_paths)
+          [path, superclass] if superclass
+        end.to_h
       end
     end
     private_constant :TestCase
@@ -218,15 +263,14 @@ module Facet
 
     # Edits the named class declarations and references while maintaining source locations.
     class SourceRewriter < Prism::Visitor
-      def initialize(source, renames, declared_paths)
+      def initialize(source, renames, test_case)
         super()
         @source = source
         @directory = File.dirname(source.file)
         @renames = renames
-        @declared_paths = declared_paths
+        @test_case = test_case
         @edits = []
         @scopes = []
-        @superclasses = {}
         visit(source.program)
       end
 
@@ -250,8 +294,8 @@ module Facet
 
       def visit_constant_read_node(node)
         path = reference_path(node)
-        inherited = inherited_path(path) if path == [node.name]
-        inherited ? replace(node.location, inherited) : rename(path, node.location)
+        inherited = @test_case.inherited_constant(@scopes.last, node.name) if path == [node.name]
+        inherited ? qualify_inherited(inherited, node.location) : rename(path, node.location)
       end
 
       def visit_constant_path_node(node)
@@ -275,19 +319,16 @@ module Facet
       private
 
       def reference_path(node)
-        ConstantPaths.reference_path(node, @scopes, @declared_paths)
+        ConstantPaths.reference_path(node, @scopes, @test_case.declared_paths)
       end
 
-      def inherited_path(path)
-        superclass = @superclasses[@scopes.last]
-        return unless superclass
-
-        owner = superclass + path
-        return unless @declared_paths.include?(owner)
-
+      def qualify_inherited(owner, location)
         # Conditional imports can prevent Spinel from resolving a constant through a renamed base.
         renamed = owner.each_index.map { |index| @renames.fetch(owner.take(index + 1), owner[index]) }
-        "::#{renamed.join('::')}" unless renamed == owner
+        return if renamed == owner
+
+        @renamed = true
+        replace(location, "::#{renamed.join('::')}")
       end
 
       def apply_edits
@@ -305,8 +346,7 @@ module Facet
 
       def visit_owner(node, superclass = nil)
         target = node.constant_path
-        path = ConstantPaths.declaration_path(target, @scopes, @declared_paths)
-        @superclasses[path] = reference_path(superclass) if superclass
+        path = ConstantPaths.declaration_path(target, @scopes, @test_case.declared_paths)
         rename_declaration(target, path)
         visit(superclass)
         visit_nested(node.body, path)

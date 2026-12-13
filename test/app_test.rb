@@ -53,6 +53,26 @@ class AppTest < Minitest::Test
       RUBY
       write(app, "test/support/qualified_helpers.rb", "module QualifiedHelpers; end\n")
       write(app, "test/support/nested_helpers.rb", "module TestHelpers; module Nested; end; end\n")
+      write(app, "test/support/inherited.rb", <<~RUBY)
+        class InheritedIntermediate < InheritedBase
+        end
+        class InheritedDerived < InheritedIntermediate
+        end
+        class SharedInheritedDerived < InheritedIntermediate
+          def label = InheritedFixture.new.label
+        end
+      RUBY
+      %w[Broken Working].each do |name|
+        write(app, "test/support/#{name.downcase}_inherited.rb", <<~RUBY)
+          class #{name}InheritedReferenceBase < InheritedBase
+          end
+        RUBY
+        write(app, "test/support/#{name.downcase}_inherited_reference.rb", <<~RUBY)
+          class #{name}InheritedSupportDerived < #{name}InheritedReferenceBase
+            def label = InheritedFixture.new.label
+          end
+        RUBY
+      end
       write(app, "operations/external_helpers.rb", <<~RUBY)
         module ExternalHelpers
           def self.label = "application"
@@ -99,8 +119,11 @@ class AppTest < Minitest::Test
             def label = "broken inherited"
           end
         end
-        class InheritedDerived < InheritedBase
-          def label = InheritedFixture.new.label
+        require_relative "../support/inherited"
+        require_relative "../support/broken_inherited"
+        require_relative "../support/broken_inherited_reference"
+        class InheritedDerived
+          def first_label = InheritedFixture.new.label
         end
         module QualifiedHelpers
           class Fixture < ::BrokenBase
@@ -125,7 +148,9 @@ class AppTest < Minitest::Test
         test "first file uses its helper" do
           assert_equal "broken", helper
           assert_equal "broken", Helper.new.name
-          assert_equal "broken inherited", InheritedDerived.new.label
+          assert_equal "broken inherited", InheritedDerived.new.first_label
+          assert_equal "broken inherited", SharedInheritedDerived.new.label
+          assert_equal "broken inherited", BrokenInheritedSupportDerived.new.label
           assert_equal "broken", QualifiedHelpers::Fixture.new.name
           assert_equal "broken", ExternalHelpers::Fixture.new.name
           assert_equal "broken", ExternalHelpers.first_reopened_fixture.name
@@ -157,8 +182,11 @@ class AppTest < Minitest::Test
             def label = "working inherited"
           end
         end
-        class InheritedDerived < InheritedBase
-          def label = InheritedFixture.new.label
+        require_relative "../../support/inherited"
+        require_relative "../../support/working_inherited"
+        require_relative "../../support/working_inherited_reference"
+        class InheritedDerived
+          def second_label = InheritedFixture.new.label
         end
         class QualifiedHelpers::Fixture < WorkingBase
         end
@@ -193,7 +221,9 @@ class AppTest < Minitest::Test
         test "second file starts fresh and can re-exec" do
           assert_equal 8, helper(4)
           assert_equal "working", ::Helper.new.name
-          assert_equal "working inherited", InheritedDerived.new.label
+          assert_equal "working inherited", InheritedDerived.new.second_label
+          assert_equal "working inherited", SharedInheritedDerived.new.label
+          assert_equal "working inherited", WorkingInheritedSupportDerived.new.label
           assert_equal "working", QualifiedHelpers::Fixture.new.name
           assert_equal "working", ExternalHelpers::Fixture.new.name
           assert_equal "working", ExternalHelpers.second_reopened_fixture.name
