@@ -16,6 +16,7 @@ Documentation for building web applications with Facet.rb.
 - [Cache](cache.md): In-memory and shared SQL caches.
 - [Background jobs](jobs.md): Database-backed jobs and worker processes.
 - [Mail](mail.md): Plain-text and RBX HTML mail with local previews or SMTP delivery.
+- [OAuth authorization](oauth.md) for server-side authorization code flows.
 - [Reporting](reporting.md): Structured JSON logs, request IDs, and error reporters.
 
 ## Reference and examples

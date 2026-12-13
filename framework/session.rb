@@ -40,9 +40,7 @@ module Facet
     end
 
     def claim_flash(expected)
-      claimed = @config.store.delete_value_if_active(@digest, FLASH_KEY, expected, Time.now.to_i)
-      @data.delete(FLASH_KEY) if @data[FLASH_KEY] == expected
-      claimed
+      claim_value(FLASH_KEY, expected)
     end
   end
 
@@ -92,6 +90,18 @@ module Facet
 
       @changes[key] = [false, nil]
       @data.delete(key)
+    end
+
+    # Claims a persisted value immediately, before the request commits its other changes.
+    def claim_value(key, expected)
+      check_key(key)
+      load_data
+      return false unless @digest && @state == :existing && @data.key?(key) && @data[key] == expected
+      return false if @changes.key?(key)
+
+      claimed = @config.store.delete_value_if_active(@digest, key, expected, Time.now.to_i)
+      @data.delete(key)
+      claimed
     end
 
     def regenerate
