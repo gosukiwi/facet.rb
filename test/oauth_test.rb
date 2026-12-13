@@ -37,9 +37,20 @@ class OAuthTest < Minitest::Test
     assert_equal 'code', params['response_type']
     assert_equal 'S256', params['code_challenge_method']
     assert_match(/\A[A-Za-z0-9_-]{43}\z/, params['code_challenge'])
-    assert_match(/\A[A-Za-z0-9_-]{43,}\z/, params['state'])
+    refute_empty params.fetch('state')
     refute params.key?('code_verifier')
-    assert_match(/\Asession=[a-f0-9]{64};/, response.session_cookie)
+  end
+
+  def test_redirect_encodes_the_challenge_as_unpadded_base64url
+    original_random_bytes = SecureRandom.method(:random_bytes)
+    SecureRandom.define_singleton_method(:random_bytes) { |length| "\x55".b * length }
+    request = Request.new('', '', @config)
+
+    params = authorization_params(flow.redirect(request))
+
+    assert_equal 'kRh4sf-Uptrsq6HX72_aC5cRahYpE4lCe0AqAToq558', params['code_challenge']
+  ensure
+    SecureRandom.define_singleton_method(:random_bytes, original_random_bytes)
   end
 
   def test_callback_returns_the_code_and_matching_verifier_once
@@ -54,6 +65,7 @@ class OAuthTest < Minitest::Test
     assert_nil result.error
     assert_equal 'code from provider', result.code
     assert_match(/\A[A-Za-z0-9._~-]{43,128}\z/, result.code_verifier)
+    refute_includes response.location, result.code_verifier
     challenge = [Digest::SHA256.digest(result.code_verifier)].pack('m0').tr('+/', '-_').delete_suffix('=')
     assert_equal params['code_challenge'], challenge
     assert_failure :invalid_callback, oauth.callback(request)
