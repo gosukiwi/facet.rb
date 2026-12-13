@@ -2,7 +2,7 @@
 
 ## Application declaration
 
-Define `Application` in `application.rb`. Facet calls `operations:` with
+Define `Application` in `application.rb`. Facet calls [`operations:`](operations.md#set-up-requestoperations) with
 a services object that exposes `database`, `jobs`, `cache` and `mailer`.
 
 Each HTTP handler slot and worker gets a fresh database connection. Jobs
@@ -44,6 +44,8 @@ For standalone use, require `facet/database` and call
 
 Both adapters support `execute(sql, parameters)` and `transaction { ... }`.
 Use `execute(sql, parameters).first` to get the first row or `nil`.
+
+See [Repositories](repositories.md) for an example that converts a row into a Ruby object.
 
 ### SQLite
 

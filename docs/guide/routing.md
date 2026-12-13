@@ -29,7 +29,7 @@ end
 
 Facet calls pages with `Page.render(request)` and route handlers with a single `Request`. It calls each enclosing layout with `Layout.render(content, request)`, from the innermost layout to the root. Pass that same request when a handler renders a layout directly or when a server component needs request data. Pages return an HTML fragment or `nil` for a 404. Handlers return a `Response`, such as HTML, text, JSON, or a redirect.
 
-Call your application's operations through `request.operations`. Choose the
+Call your application's [operations](operations.md) through `request.operations`. Choose the
 request field that matches the source of the data.
 
 | Field | GET | POST, PUT, PATCH and DELETE |

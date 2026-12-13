@@ -25,26 +25,34 @@ SIDEBAR_GROUPS = [
     title: "Introduction",
     items: [
       { slug: "index", title: "Overview", source: "docs/guide/README.md", url: "/guide/" },
-      { slug: "getting-started", title: "Getting started", source: "docs/guide/getting-started.md", url: "/guide/getting-started/" }
+      { slug: "getting-started", title: "Getting started", source: "docs/guide/getting-started.md", url: "/guide/getting-started/" },
+      { slug: "app-architecture", title: "App architecture", source: "docs/guide/app-architecture.md", url: "/guide/app-architecture/" }
     ]
   },
   {
-    title: "Core guides",
+    title: "Build an app",
     items: [
       { slug: "routing", title: "Routing and HTTP", source: "docs/guide/routing.md", url: "/guide/routing/" },
       { slug: "views-and-browser", title: "Views and components", source: "docs/guide/views-and-browser.md", url: "/guide/views-and-browser/" },
-      { slug: "data-and-migrations", title: "Data and migrations", source: "docs/guide/data-and-migrations.md", url: "/guide/data-and-migrations/" },
-      { slug: "sessions-and-security", title: "Sessions and security", source: "docs/guide/sessions-and-security.md", url: "/guide/sessions-and-security/" },
-      { slug: "testing-and-deploy", title: "Testing and deployment", source: "docs/guide/testing-and-deploy.md", url: "/guide/testing-and-deploy/" }
+      { slug: "operations", title: "Operations", source: "docs/guide/operations.md", url: "/guide/operations/" },
+      { slug: "repositories", title: "Repositories", source: "docs/guide/repositories.md", url: "/guide/repositories/" },
+      { slug: "data-and-migrations", title: "Data and migrations", source: "docs/guide/data-and-migrations.md", url: "/guide/data-and-migrations/" }
     ]
   },
   {
-    title: "Features",
+    title: "Feature guides",
     items: [
+      { slug: "sessions-and-security", title: "Sessions and security", source: "docs/guide/sessions-and-security.md", url: "/guide/sessions-and-security/" },
       { slug: "oauth", title: "OAuth", source: "docs/guide/oauth.md", url: "/guide/oauth/" },
       { slug: "cache", title: "Cache", source: "docs/guide/cache.md", url: "/guide/cache/" },
       { slug: "jobs", title: "Background jobs", source: "docs/guide/jobs.md", url: "/guide/jobs/" },
-      { slug: "mail", title: "Mail", source: "docs/guide/mail.md", url: "/guide/mail/" },
+      { slug: "mail", title: "Mail", source: "docs/guide/mail.md", url: "/guide/mail/" }
+    ]
+  },
+  {
+    title: "Run an app",
+    items: [
+      { slug: "testing-and-deploy", title: "Testing and deployment", source: "docs/guide/testing-and-deploy.md", url: "/guide/testing-and-deploy/" },
       { slug: "reporting", title: "Reporting", source: "docs/guide/reporting.md", url: "/guide/reporting/" }
     ]
   },
