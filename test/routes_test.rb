@@ -577,6 +577,39 @@ class RoutesTest < Minitest::Test
     assert_match(/shared\/cached\.rbx:3:.*script.*not allowed/i, output)
   end
 
+  def test_cached_script_from_local_function_is_rejected_in_mail
+    write("shared/cached.rbx", <<~RBX)
+      module CachedLocal
+        BOOT =
+          <script>boot()</script>
+        def self.cached = BOOT
+        def self.render
+          <.Cached />
+        end
+      end
+    RBX
+    write("mailers/welcome.rbx", <<~RBX)
+      require_relative "../shared/cached.rbx"
+      module WelcomeMail
+        def self.cached = CachedLocal::BOOT
+        def self.render
+          <.Cached />
+        end
+      end
+      module SharedMail
+        def self.render
+          CachedLocal.render
+        end
+      end
+    RBX
+    page("app/page.rbx", "HomePage", "<p>Home</p>")
+    build!
+    program = 'require "facet"; load ARGV.first; [WelcomeMail, SharedMail].each { |mail| begin; mail.render; rescue => e; puts e.message; end }'
+    output, status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK, "-e", program, File.join(@root, "build/views/mailers/welcome.rb"))
+    assert status.success?, output
+    assert_equal 2, output.scan(%r{shared/cached\.rbx:3:.*script.*not allowed}i).length, output
+  end
+
   def test_css_modules_scope_classes_per_file_and_use_the_same_class_in_browser_output
     write("components/label.module.css", <<~CSS)
       /*! Reference syntax:

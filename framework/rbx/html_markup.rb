@@ -20,7 +20,8 @@ class RBX
       tag = read_tag(name)
       error('components must be self-closing') unless tag.closed
 
-      "#{method}(#{component_arguments(tag).join(', ')})"
+      render = "#{method}(#{component_arguments(tag).join(', ')})"
+      @mail ? "HTML.mail_child(#{render})" : render
     end
 
     def render_element(tag, preserve_whitespace)

@@ -318,6 +318,21 @@ class RBXTest < Minitest::Test
     assert_includes error.message, "client render must end with one root HTML tag"
   end
 
+  def test_client_render_rejects_local_component_as_root
+    source = <<~'RBX'
+      class Counter
+        def label
+          <div>Count</div>
+        end
+        def render
+          <.Label />
+        end
+      end
+    RBX
+    error = assert_raises(RuntimeError) { compile(source, client: "counter") }
+    assert_includes error.message, "client render must end with one root HTML tag"
+  end
+
   def test_client_event_markup_only_emits_a_binding_and_serialized_props
     source = <<~'RBX'
       class Counter
