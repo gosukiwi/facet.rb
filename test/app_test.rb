@@ -51,6 +51,8 @@ class AppTest < Minitest::Test
         ENV["OPERATION_IMPORTS"] = (ENV.fetch("OPERATION_IMPORTS", "0").to_i + 1).to_s
         def order_total = 12
       RUBY
+      write(app, "test/support/qualified_helpers.rb", "module QualifiedHelpers; end\n")
+      write(app, "operations/external_helpers.rb", "module ExternalHelpers; end\n")
       write(app, "test/support/broken_case.rb", <<~RUBY)
         require_relative "order.rb"
         require_relative "fixtures/broken_fixture"
@@ -77,12 +79,18 @@ class AppTest < Minitest::Test
       write(app, "test/operations/broken_test.rb", <<~RUBY)
         require_relative "../support/order"
         require_relative "../support/broken_case"
+        require_relative "../support/qualified_helpers"
+        require_relative "../../operations/external_helpers"
         def helper = "broken"
 
         class BrokenBase
           def name = "broken"
         end
         class Helper < BrokenBase
+        end
+        class QualifiedHelpers::Fixture < BrokenBase
+        end
+        class ExternalHelpers::Broken < BrokenBase
         end
         module TestHelpers
           class Broken
@@ -95,6 +103,8 @@ class AppTest < Minitest::Test
         test "first file uses its helper" do
           assert_equal "broken", helper
           assert_equal "broken", Helper.new.name
+          assert_equal "broken", QualifiedHelpers::Fixture.new.name
+          assert_equal "broken", ExternalHelpers::Broken.new.name
           assert_equal "broken nested", TestHelpers::Fixture.new.name
           assert_equal 30, ImportedFixture.new.total
           assert_equal 12, order_total
@@ -106,12 +116,18 @@ class AppTest < Minitest::Test
       write(app, "test/operations/nested/working_test.rb", <<~RUBY)
         require_relative "../../support/order"
         require_relative "../../support/working_case"
+        require_relative "../../support/qualified_helpers"
+        require_relative "../../../operations/external_helpers"
         def helper(value) = value * 2
 
         class WorkingBase
           def name = "working"
         end
         class Helper < WorkingBase
+        end
+        class QualifiedHelpers::Fixture < WorkingBase
+        end
+        class ExternalHelpers::Working < WorkingBase
         end
         module TestHelpers
           class Working
@@ -135,6 +151,8 @@ class AppTest < Minitest::Test
         test "second file starts fresh and can re-exec" do
           assert_equal 8, helper(4)
           assert_equal "working", ::Helper.new.name
+          assert_equal "working", QualifiedHelpers::Fixture.new.name
+          assert_equal "working", ExternalHelpers::Working.new.name
           assert_equal "working nested", TestHelpers::Fixture.new.name
           assert_equal 60, ImportedFixture.new.total
           assert_equal "fixtures", ImportedFixture.new.directory

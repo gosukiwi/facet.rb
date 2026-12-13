@@ -43,9 +43,11 @@ module Facet
     end
 
     def helper_definitions(sources)
+      namespaces = sources.values.flat_map(&:helper_names)
       definitions = Hash.new { |hash, name| hash[name] = [] }
-      sources.keys.sort.each do |file|
-        sources.fetch(file).helper_names.each { |name| definitions[name] << file }
+      sources.sort.each do |file, source|
+        names = source.helper_names | (source.qualified_names & namespaces)
+        names.each { |name| definitions[name] << file }
       end
       definitions
     end
@@ -100,12 +102,13 @@ module Facet
       end
 
       def helper_names
-        OperationTestSources.declarations(@program).filter_map do |node|
-          next if node.is_a?(Prism::ConstantWriteNode)
-
-          path = node.constant_path
+        helper_paths.filter_map do |path|
           path.name if path.is_a?(Prism::ConstantReadNode) || path.parent.nil?
         end.uniq
+      end
+
+      def qualified_names
+        helper_paths.grep(Prism::ConstantPathNode).filter_map { |path| root_name(path.parent) }.uniq
       end
 
       def visit_call_node(node)
@@ -114,6 +117,17 @@ module Facet
       end
 
       private
+
+      def helper_paths
+        @helper_paths ||= OperationTestSources.declarations(@program)
+                                              .reject { |node| node.is_a?(Prism::ConstantWriteNode) }
+                                              .map(&:constant_path)
+      end
+
+      def root_name(path)
+        path = path.parent while path.is_a?(Prism::ConstantPathNode) && path.parent
+        path.name if path.is_a?(Prism::ConstantReadNode) || path.is_a?(Prism::ConstantPathNode)
+      end
 
       def remember_import(arguments)
         literal = arguments&.arguments&.first
