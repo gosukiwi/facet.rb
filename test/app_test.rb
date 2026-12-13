@@ -272,6 +272,39 @@ class AppTest < Minitest::Test
     end
   end
 
+  def test_operation_suite_resolves_an_inherited_superclass
+    assert_operation_helper_labels(<<~RUBY)
+      class Base
+        class Middle
+          class Helper
+            def label = LABEL
+          end
+        end
+      end
+      class Derived < Base
+        class Inner < Middle
+          def label = Helper.new.label
+        end
+      end
+      test(LABEL) { assert_equal LABEL, Derived::Inner.new.label }
+    RUBY
+  end
+
+  def test_operation_suite_resolves_a_helper_from_an_included_module
+    assert_operation_helper_labels(<<~RUBY)
+      module Definitions
+        class Helper
+          def label = LABEL
+        end
+      end
+      class Derived
+        include Definitions
+        def label = Helper.new.label
+      end
+      test(LABEL) { assert_equal LABEL, Derived.new.label }
+    RUBY
+  end
+
   def test_cached_shared_script_is_rejected_in_native_mail_render
     skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
 
@@ -774,6 +807,20 @@ class AppTest < Minitest::Test
         write(app, relative.delete_suffix(".fixture"), File.read(source)) if File.file?(source)
       end
       yield app
+    end
+  end
+
+  def assert_operation_helper_labels(source)
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+
+    with_app do |app|
+      %w[first second].each do |label|
+        write(app, "test/operations/#{label}_test.rb", source.gsub("LABEL", label.dump))
+      end
+      output, status = facet_test(app)
+      assert status.success?, output
+      assert_includes output, "PASS first"
+      assert_includes output, "PASS second"
     end
   end
 

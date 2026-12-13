@@ -162,7 +162,7 @@ module Facet
         local_paths = sources.values.flat_map(&:local_paths)
         @definitions = sources.transform_values { |source| source.definitions(local_paths) }
         @declared_paths = @definitions.values.flat_map { |definitions| definitions.map(&:first) }
-        @superclasses = superclass_paths
+        @ancestors = Ancestors.new(@definitions.values.flatten(1), @declared_paths)
       end
 
       def helper_definitions
@@ -174,22 +174,14 @@ module Facet
       end
 
       def inherited_constant(owner, name)
-        visited = {}
-        while (owner = @superclasses[owner])
-          break if visited[owner]
-
-          path = owner + [name]
-          return path if @declared_paths.include?(path)
-
-          visited[owner] = true
-        end
-        nil
+        @ancestors.constant(owner, name)
       end
 
       def propagate_renames(names, shared)
         # A shared subclass also needs its own name when its superclass changes between cases.
+        superclasses = @ancestors.superclasses
         loop do
-          subclasses = @superclasses.filter_map do |child, parent|
+          subclasses = superclasses.filter_map do |child, parent|
             child if shared.include?(child) && names.any? { |name| parent.take(name.length) == name }
           end
           return names if (subclasses - names).empty?
@@ -197,19 +189,77 @@ module Facet
           names |= subclasses
         end
       end
+    end
+    private_constant :TestCase
+
+    # Resolves constants through statically named superclass and include declarations.
+    class Ancestors
+      def initialize(definitions, declared_paths)
+        @declared_paths = declared_paths
+        @superclass_references = {}
+        @includes = Hash.new { |hash, path| hash[path] = [] }
+        definitions.each { |path, node, scopes| index_definition(path, node, scopes) }
+      end
+
+      def superclasses
+        @superclass_references.keys.filter_map do |owner|
+          parent = superclass(owner, {})
+          [owner, parent] if parent
+        end.to_h
+      end
+
+      def constant(owner, name, visited = {}, resolving = {})
+        return if visited[owner]
+
+        visited[owner] = true
+        ancestors = @includes.fetch(owner, []) + [superclass(owner, resolving)].compact
+        ancestors.each do |ancestor|
+          path = ancestor + [name]
+          return path if @declared_paths.include?(path)
+
+          inherited = constant(ancestor, name, visited, resolving)
+          return inherited if inherited
+        end
+        nil
+      end
 
       private
 
-      def superclass_paths
-        @definitions.values.flatten(1).filter_map do |path, node, scopes|
-          next unless node.is_a?(Prism::ClassNode) && node.superclass
+      def index_definition(path, node, scopes)
+        return unless node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
 
-          superclass = ConstantPaths.reference_path(node.superclass, scopes, @declared_paths)
-          [path, superclass] if superclass
-        end.to_h
+        @superclass_references[path] = [node.superclass, scopes] if node.is_a?(Prism::ClassNode) && node.superclass
+        @includes[path].unshift(*included_modules(node.body, scopes + [path]))
+      end
+
+      def superclass(owner, resolving)
+        reference = @superclass_references[owner]
+        return if !reference || resolving[owner]
+
+        node, scopes = reference
+        path = ConstantPaths.reference_path(node, scopes, @declared_paths)
+        return path unless path && ConstantPaths.relative_path?(node) && path == ConstantPaths.constant_path(node)
+
+        inherited = constant(scopes.last, path.first, {}, resolving.merge(owner => true))
+        inherited ? inherited + path.drop(1) : path
+      end
+
+      def included_modules(body, scopes)
+        return [] unless body.is_a?(Prism::StatementsNode)
+
+        arguments = body.body.reverse_each.flat_map { |statement| include_arguments(statement) }
+        arguments.filter_map do |argument|
+          ConstantPaths.reference_path(argument, scopes, @declared_paths)
+        end
+      end
+
+      def include_arguments(statement)
+        return [] unless statement.is_a?(Prism::CallNode) && statement.receiver.nil? && statement.name == :include
+
+        Array(statement.arguments&.arguments)
       end
     end
-    private_constant :TestCase
+    private_constant :Ancestors
 
     # A parsed file and its literal relative imports, resolved from the original directory.
     class Source < Prism::Visitor
