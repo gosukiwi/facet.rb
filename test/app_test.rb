@@ -51,8 +51,32 @@ class AppTest < Minitest::Test
         ENV["OPERATION_IMPORTS"] = (ENV.fetch("OPERATION_IMPORTS", "0").to_i + 1).to_s
         def order_total = 12
       RUBY
+      write(app, "test/support/broken_case.rb", <<~RUBY)
+        require_relative "order.rb"
+        require_relative "fixtures/broken_fixture"
+      RUBY
+      write(app, "test/support/working_case.rb", <<~RUBY)
+        require_relative "order.rb"
+        require_relative "fixtures/working_fixture"
+      RUBY
+      write(app, "test/support/fixtures/broken_fixture.rb", <<~RUBY)
+        class BrokenFixtureBase
+          def total = 30
+        end
+        class ImportedFixture < BrokenFixtureBase
+        end
+      RUBY
+      write(app, "test/support/fixtures/working_fixture.rb", <<~RUBY)
+        class WorkingFixtureBase
+          def total = 60
+        end
+        class ImportedFixture < WorkingFixtureBase
+          def directory = File.basename(__dir__)
+        end
+      RUBY
       write(app, "test/operations/broken_test.rb", <<~RUBY)
         require_relative "../support/order"
+        require_relative "../support/broken_case"
         def helper = "broken"
 
         class BrokenBase
@@ -60,10 +84,19 @@ class AppTest < Minitest::Test
         end
         class Helper < BrokenBase
         end
+        module TestHelpers
+          class Broken
+            def name = "broken nested"
+          end
+          class Fixture < Broken
+          end
+        end
 
         test "first file uses its helper" do
           assert_equal "broken", helper
           assert_equal "broken", Helper.new.name
+          assert_equal "broken nested", TestHelpers::Fixture.new.name
+          assert_equal 30, ImportedFixture.new.total
           assert_equal 12, order_total
           assert_equal "1", ENV["OPERATION_IMPORTS"]
           ENV["OPERATION_LEAK"] = "dirty"
@@ -72,12 +105,20 @@ class AppTest < Minitest::Test
       RUBY
       write(app, "test/operations/nested/working_test.rb", <<~RUBY)
         require_relative "../../support/order"
+        require_relative "../../support/working_case"
         def helper(value) = value * 2
 
         class WorkingBase
           def name = "working"
         end
         class Helper < WorkingBase
+        end
+        module TestHelpers
+          class Working
+            def name = "working nested"
+          end
+          class Fixture < Working
+          end
         end
         module NestedHelpers
           class Helper
@@ -94,6 +135,9 @@ class AppTest < Minitest::Test
         test "second file starts fresh and can re-exec" do
           assert_equal 8, helper(4)
           assert_equal "working", ::Helper.new.name
+          assert_equal "working nested", TestHelpers::Fixture.new.name
+          assert_equal 60, ImportedFixture.new.total
+          assert_equal "fixtures", ImportedFixture.new.directory
           assert_equal "nested", NestedHelpers.name
           assert_equal 12, order_total
           assert_equal "1", ENV["OPERATION_IMPORTS"]

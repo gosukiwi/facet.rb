@@ -54,7 +54,7 @@ module Facet
       entry = File.join(workspace, 'operation.rb')
       executable = File.join(workspace, 'operation')
       require_relative 'operation_test_sources'
-      sources = OperationTestSources.new(workspace).prepare(files)
+      sources = OperationTestSources.new(workspace, File.join(@app, 'test')).prepare(files)
       write_operation_entry(entry, sources, workspace)
       Build.new(@app, @env).compile_operation_test(entry, executable)
       files.map { |file| run_operation(executable, file) }.all?

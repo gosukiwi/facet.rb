@@ -9,7 +9,7 @@ All suites use `test("name") { ... }`, `assert_equal(expected, actual)`, and `as
 - **Operation tests** import the code they exercise and run without app startup. Facet compiles the selected files into one native Spinel executable and runs each file in its own process. Each process starts with `FACET_ENV=test` and no `FACET_DATABASE`. If a test process fails, Facet reports the file's path, runs the remaining files, and exits with a failure status.
 - **Route tests** run against the compiled app. Each call to `browser_session` gives a client with its own cookies. Use `session.get("/path")` or `session.post("/path", form: {"field" => "value"})` (both accept `accept: :json`) and inspect `status`, `body`, or `json`. Facet sets `FACET_DATABASE` to a temporary SQLite database, runs the compiled server's migration command, and starts the server against that database, removing it after the suite.
 
-If two operation test files declare a top-level helper class with the same name, Facet gives each class a generated name in the suite executable. Refer to those classes directly in their test files. Use unique helper names when code looks up classes by name or checks their names at runtime.
+If operation tests define separate top-level helper classes or modules with the same name, Facet gives them generated names in the suite executable. This also covers helpers loaded from the app's `test/` directory through literal `require_relative` imports. Refer to helpers directly in tests and support files. Use unique helper names when code looks up classes by name or checks their names at runtime.
 
 ### Isolated route servers
 

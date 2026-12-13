@@ -3,19 +3,21 @@
 require 'prism'
 
 module Facet
-  # Gives colliding top-level test classes distinct names in Spinel's static class table.
+  # Gives test-local helper classes and modules distinct names in Spinel's static class table.
   class OperationTestSources
-    def initialize(workspace)
+    def initialize(workspace, test_directory)
       @workspace = workspace
+      @test_prefix = test_directory + File::SEPARATOR
+      @sources = {}
     end
 
     def prepare(files)
       return files.to_h { |file| [file, file] } if files.size < 2
 
-      programs = files.to_h { |file| [file, parse(file)] }
-      collisions = class_collisions(programs)
-      programs.each_with_index.to_h do |(file, program), index|
-        [file, operation_source(file, program, index, collisions.fetch(file))]
+      cases = files.to_h { |file| [file, test_sources(file)] }
+      collisions = colliding_helpers(cases)
+      cases.each_with_index.to_h do |(file, sources), index|
+        [file, stage_sources(sources, index, collisions.fetch(file)).fetch(file, file)]
       end
     end
 
@@ -29,52 +31,121 @@ module Facet
 
     private
 
-    def parse(file)
-      result = Prism.parse_file(file)
-      result.value if result.success?
+    def test_sources(file, sources = {})
+      return sources if sources.key?(file)
+
+      source = @sources[file] ||= Source.new(file)
+      sources[file] = source
+      source.imports.each_value do |target|
+        test_sources(target, sources) if target.start_with?(@test_prefix) && File.file?(target)
+      end
+      sources
     end
 
-    def class_collisions(programs)
-      classes = programs.transform_values { |program| class_names(program) }
-      counts = classes.values.flatten.tally
-      classes.transform_values { |names| names.select { |name| counts.fetch(name) > 1 } }
+    def helper_definitions(sources)
+      definitions = Hash.new { |hash, name| hash[name] = [] }
+      sources.keys.sort.each do |file|
+        sources.fetch(file).helper_names.each { |name| definitions[name] << file }
+      end
+      definitions
     end
 
-    def class_names(program)
-      self.class.declarations(program).grep(Prism::ClassNode).filter_map do |node|
-        path = node.constant_path
-        path.name if path.is_a?(Prism::ConstantReadNode) || path.parent.nil?
-      end.uniq
+    def colliding_helpers(cases)
+      declarations = cases.transform_values { |sources| helper_definitions(sources) }
+      collisions = conflicting_names(declarations.values)
+      declarations.transform_values { |definitions| definitions.keys & collisions }
     end
 
-    def operation_source(file, program, index, collisions)
-      return file if collisions.empty?
-
-      renames = collisions.to_h { |name| [name, "FacetOperationTest#{index}#{name}"] }
-      source = SourceRewriter.new(file, renames).rewrite(program)
-      generated = File.join(@workspace, "operation-#{index}-#{File.basename(file)}")
-      File.binwrite(generated, source)
-      generated
+    def conflicting_names(declarations)
+      declarations.flat_map(&:to_a).group_by(&:first).filter_map do |name, definitions|
+        name if definitions.map(&:last).uniq.size > 1
+      end
     end
+
+    def stage_sources(sources, index, names)
+      return {} if names.empty?
+
+      renames = names.to_h { |name| [name, "FacetOperationTest#{index}#{name}"] }
+      rewriters = sources.transform_values { |source| SourceRewriter.new(source, renames) }
+      changed = rewriters.select { |_file, rewriter| rewriter.renamed? }.keys
+      paths = staged_paths(sources, changed, index)
+      paths.each { |file, path| File.binwrite(path, rewriters.fetch(file).rewrite(paths)) }
+      paths
+    end
+
+    def staged_paths(sources, changed, index)
+      # Move an importer whenever its target moves, including through cycles.
+      loop do
+        importers = sources.keys.select { |file| sources.fetch(file).imports.values.intersect?(changed) }
+        break if (importers - changed).empty?
+
+        changed |= importers
+      end
+      changed.each_with_index.to_h do |file, source_index|
+        [file, File.join(@workspace, "operation-#{index}-#{source_index}-#{File.basename(file)}")]
+      end
+    end
+
+    # A parsed file and its literal relative imports, resolved from the original directory.
+    class Source < Prism::Visitor
+      attr_reader :file, :program, :imports
+
+      def initialize(file)
+        super()
+        @file = file
+        @imports = {}
+        result = Prism.parse_file(file)
+        @program = result.value if result.success?
+        visit(@program)
+      end
+
+      def helper_names
+        OperationTestSources.declarations(@program).filter_map do |node|
+          next if node.is_a?(Prism::ConstantWriteNode)
+
+          path = node.constant_path
+          path.name if path.is_a?(Prism::ConstantReadNode) || path.parent.nil?
+        end.uniq
+      end
+
+      def visit_call_node(node)
+        remember_import(node.arguments) if node.receiver.nil? && node.name == :require_relative
+        super
+      end
+
+      private
+
+      def remember_import(arguments)
+        literal = arguments&.arguments&.first
+        return unless literal.is_a?(Prism::StringNode)
+
+        path = File.absolute_path(literal.unescaped, File.dirname(@file))
+        path += '.rb' if !File.file?(path) && File.file?("#{path}.rb")
+        @imports[literal.location] = File.file?(path) ? File.realpath(path) : path
+      end
+    end
+    private_constant :Source
 
     # Edits the named class declarations and references while maintaining source locations.
     class SourceRewriter < Prism::Visitor
-      def initialize(file, renames)
+      def initialize(source, renames)
         super()
-        @file = file
-        @directory = File.dirname(file)
+        @source = source
+        @directory = File.dirname(source.file)
         @renames = renames
         @edits = []
         @scopes = []
+        visit(source.program)
       end
 
-      def rewrite(program)
-        visit(program)
-        source = File.binread(@file)
-        @edits.sort_by { |location, _| -location.start_offset }.each do |location, replacement|
-          source[location.start_offset, location.length] = replacement.b
-        end
-        insert_source_marker(source, program.statements.body.first.location.start_line)
+      def renamed?
+        @renamed
+      end
+
+      def rewrite(paths)
+        @source.imports.each { |location, target| replace(location, paths.fetch(target, target).dump) }
+        source = apply_edits
+        insert_source_marker(source, @source.program.statements.body.first.location.start_line)
       end
 
       def visit_class_node(node)
@@ -99,7 +170,7 @@ module Facet
       end
 
       def visit_source_file_node(node)
-        replace(node.location, @file.dump)
+        replace(node.location, @source.file.dump)
       end
 
       def visit_source_line_node(node)
@@ -107,18 +178,23 @@ module Facet
       end
 
       def visit_call_node(node)
-        if node.receiver.nil?
-          replace(node.location, @directory.dump) if node.name == :__dir__ && !node.arguments
-          rewrite_relative_import(node.arguments) if node.name == :require_relative
-        end
+        replace(node.location, @directory.dump) if node.receiver.nil? && node.name == :__dir__ && !node.arguments
         super
       end
 
       private
 
+      def apply_edits
+        source = File.binread(@source.file)
+        @edits.sort_by { |location, _| -location.start_offset }.each do |location, replacement|
+          source[location.start_offset, location.length] = replacement.b
+        end
+        source
+      end
+
       def insert_source_marker(source, line)
         offset = source.lines.take(line - 1).sum(&:bytesize)
-        source.insert(offset, "#<SPINEL_SOURCE>#{@file}:#{line}\n".b)
+        source.insert(offset, "#<SPINEL_SOURCE>#{@source.file}:#{line}\n".b)
       end
 
       def visit_owner(node, superclass = nil)
@@ -144,14 +220,10 @@ module Facet
 
       def rename(name, location)
         replacement = @renames[name]
-        replace(location, replacement) if replacement
-      end
+        return unless replacement
 
-      def rewrite_relative_import(arguments)
-        literal = arguments&.arguments&.first
-        return unless literal.is_a?(Prism::StringNode)
-
-        replace(literal.location, File.absolute_path(literal.unescaped, @directory).dump)
+        @renamed = true
+        replace(location, replacement)
       end
 
       def replace(location, value)
