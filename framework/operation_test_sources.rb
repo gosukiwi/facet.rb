@@ -42,6 +42,10 @@ module Facet
         end
       end
 
+      def self.renamed_path(path, renames)
+        path.each_index.map { |index| renames.fetch(path.take(index + 1), path[index]) }
+      end
+
       def self.declaration_path(node, scopes, declared_paths)
         return (scopes.last || []) + [node.name] if node.is_a?(Prism::ConstantReadNode)
 
@@ -59,6 +63,10 @@ module Facet
       def self.relative_path?(node)
         node = node.parent while node.is_a?(Prism::ConstantPathNode) && node.parent
         node.is_a?(Prism::ConstantReadNode)
+      end
+
+      def self.inherited_reference?(node, path)
+        path && relative_path?(node) && path == constant_path(node)
       end
 
       def self.scoped_declarations(body, scopes = [], declared_paths = [])
@@ -137,7 +145,12 @@ module Facet
 
     def source_rewriters(test_case, index, names)
       renames = names.to_h { |name| [name, "FacetOperationTest#{index}#{name.last}"] }
-      test_case.sources.transform_values { |source| SourceRewriter.new(source, renames, test_case) }
+      activation = IncludeActivation.new(renames)
+      rewriters = test_case.sources.transform_values do |source|
+        SourceRewriter.new(source, renames, test_case, activation)
+      end
+      activation.markers.each { |file, markers| rewriters.fetch(file).mark_includes(markers) }
+      rewriters
     end
 
     def staged_paths(sources, changed, index)
@@ -173,8 +186,8 @@ module Facet
         helpers
       end
 
-      def inherited_constant(owner, name, before:)
-        @ancestors.constant(owner, name, before: before)
+      def inherited_constants(owner, name, before:)
+        @ancestors.constants(owner, name, before: before)
       end
 
       def propagate_renames(names, shared)
@@ -210,19 +223,18 @@ module Facet
         end.to_h
       end
 
-      def constant(owner, name, visited = {}, resolving = {}, before: nil)
-        return if visited[owner]
+      def constants(owner, name, visited = {}, resolving = {}, before: nil)
+        return [] if visited[owner]
 
-        visited[owner] = true
-        ancestors = included_paths(owner, before) + [superclass(owner, resolving)].compact
-        ancestors.each do |ancestor|
+        chain = visited.merge(owner => true)
+        ancestors(owner, resolving, before).flat_map do |ancestor, sites|
           path = ancestor + [name]
-          return path if @declared_paths.include?(path)
+          next [[path, sites]] if @declared_paths.include?(path)
 
-          inherited = constant(ancestor, name, visited, resolving, before: before)
-          return inherited if inherited
+          constants(ancestor, name, chain, resolving, before: before).map do |inherited, inherited_sites|
+            [inherited, sites + inherited_sites]
+          end
         end
-        nil
       end
 
       private
@@ -242,17 +254,22 @@ module Facet
 
         node, scopes, file = reference
         path = ConstantPaths.reference_path(node, scopes, @declared_paths)
-        return path unless path && ConstantPaths.relative_path?(node) && path == ConstantPaths.constant_path(node)
+        return path unless ConstantPaths.inherited_reference?(node, path)
 
-        inherited = constant(scopes.last, path.first, {}, resolving.merge(owner => true),
-                             before: [file, node.location.start_offset])
+        inherited = constants(scopes.last, path.first, {}, resolving.merge(owner => true),
+                              before: [file, node.location.start_offset]).first&.first
         inherited ? inherited + path.drop(1) : path
       end
 
-      def included_paths(owner, before)
-        @includes.fetch(owner, []).filter_map do |path, file, offset|
-          path unless before && file == before.first && offset > before.last
+      def ancestors(owner, resolving, before)
+        included = @includes.fetch(owner, []).filter_map do |path, file, location|
+          next if before && file == before.first && location.end_offset > before.last
+
+          [path, [[owner, file, location]]]
         end
+        parent = superclass(owner, resolving)
+        included << [parent, []] if parent
+        included
       end
 
       def included_modules(body, scopes, file)
@@ -261,7 +278,7 @@ module Facet
         body.body.reverse_each.flat_map do |statement|
           include_arguments(statement).filter_map do |argument|
             path = ConstantPaths.reference_path(argument, scopes, @declared_paths)
-            [path, file, statement.location.end_offset] if path
+            [path, file, statement.location] if path
           end
         end
       end
@@ -337,47 +354,67 @@ module Facet
     end
     private_constant :Source
 
-    # Keeps runnable bodies distinct from expressions evaluated during declaration.
-    module DeferredBodies
-      def visit_def_node(node)
-        visit(node.receiver)
-        visit_deferred(node.parameters, node.body)
+    # Records activated includes on their owners so deferred reads can run on either side of an include.
+    class IncludeActivation
+      def initialize(renames)
+        @renames = renames
+        @flags = {}
       end
 
-      def visit_lambda_node(node)
-        visit_deferred(node.parameters, node.body)
+      def reference(path, choices)
+        unconditional = choices.index { |_, sites| sites.empty? }
+        choices = choices.take(unconditional + 1) if unconditional
+        return unless ([path] + choices.map(&:first)).any? { |name| renamed_path(name) != name }
+
+        choices.reverse_each.reduce(absolute_path(path)) { |fallback, (name, sites)| branch(name, sites, fallback) }
       end
 
-      def visit_call_node(node)
-        return super unless node.name == :define_method && node.block.is_a?(Prism::BlockNode)
+      def static_reference(path)
+        absolute_path(path) if renamed_path(path) != path
+      end
 
-        visit(node.receiver)
-        visit(node.arguments)
-        visit_deferred(node.block)
+      def markers
+        @flags.each_with_object({}) do |((_, file, location), flag), markers|
+          insertion = location.copy(start_offset: location.end_offset, length: 0)
+          (markers[file] ||= []) << [insertion, "; #{flag} = true"]
+        end
       end
 
       private
 
-      def visit_deferred(*nodes)
-        previous = @deferred_body
-        @deferred_body = true
-        nodes.each { |node| visit(node) }
-      ensure
-        @deferred_body = previous
+      def branch(name, sites, fallback)
+        reference = absolute_path(name)
+        return reference if sites.empty?
+
+        condition = sites.map { |site| guard(site) }.join(' && ')
+        "(#{condition} ? #{reference} : #{fallback})"
+      end
+
+      def guard(site)
+        owner, = site
+        flag = @flags[site] ||= :"@__facet_test_include_#{@flags.size}"
+        "#{absolute_path(owner)}.instance_variable_get(#{flag.inspect})"
+      end
+
+      def renamed_path(path)
+        ConstantPaths.renamed_path(path, @renames)
+      end
+
+      def absolute_path(path)
+        "::#{renamed_path(path).join('::')}"
       end
     end
-    private_constant :DeferredBodies
+    private_constant :IncludeActivation
 
     # Edits the named class declarations and references while maintaining source locations.
     class SourceRewriter < Prism::Visitor
-      include DeferredBodies
-
-      def initialize(source, renames, test_case)
+      def initialize(source, renames, test_case, activation)
         super()
         @source = source
         @directory = File.dirname(source.file)
         @renames = renames
         @test_case = test_case
+        @activation = activation
         @edits = []
         @scopes = []
         visit(source.program)
@@ -385,6 +422,11 @@ module Facet
 
       def renamed?
         @renamed
+      end
+
+      def mark_includes(markers)
+        @renamed = true
+        @edits.concat(markers)
       end
 
       def rewrite(paths)
@@ -401,13 +443,14 @@ module Facet
       end
 
       def visit_constant_read_node(node)
-        path = reference_path(node)
-        inherited = inherited_path(node) if path == [node.name]
-        inherited ? qualify_inherited(inherited, node.location) : rename(path, node.location)
+        path = ConstantPaths.reference_path(node, @scopes, @test_case.declared_paths)
+        choices = inherited_paths(node) if path == [node.name]
+        choices&.any? ? rewrite_inherited(path, choices, node.location) : rename(path, node.location)
       end
 
       def visit_constant_path_node(node)
-        rename(reference_path(node), node.name_loc)
+        path = ConstantPaths.reference_path(node, @scopes, @test_case.declared_paths)
+        rename(path, node.name_loc)
         visit(node.parent)
       end
 
@@ -426,30 +469,37 @@ module Facet
 
       private
 
-      def reference_path(node)
-        ConstantPaths.reference_path(node, @scopes, @test_case.declared_paths)
+      def inherited_paths(node)
+        before = [@source.file, node.location.start_offset] if @static_superclass
+        @test_case.inherited_constants(@scopes.last, node.name, before: before)
       end
 
-      def inherited_path(node)
-        before = [@source.file, node.location.start_offset] unless @deferred_body
-        @test_case.inherited_constant(@scopes.last, node.name, before: before)
-      end
-
-      def qualify_inherited(owner, location)
-        # Conditional imports can prevent Spinel from resolving a constant through a renamed base.
-        renamed = owner.each_index.map { |index| @renames.fetch(owner.take(index + 1), owner[index]) }
-        return if renamed == owner
+      def rewrite_inherited(path, choices, location)
+        expression = if @static_superclass
+                       @activation.static_reference(choices.first.first)
+                     else
+                       @activation.reference(path, choices)
+                     end
+        return unless expression
 
         @renamed = true
-        replace(location, "::#{renamed.join('::')}")
+        replace(location, expression)
       end
 
       def visit_owner(node, superclass = nil)
         target = node.constant_path
         path = ConstantPaths.declaration_path(target, @scopes, @test_case.declared_paths)
         rename_declaration(target, path)
-        visit(superclass)
+        visit_superclass(superclass)
         visit_nested(node.body, path)
+      end
+
+      def visit_superclass(superclass)
+        previous = @static_superclass
+        @static_superclass = true
+        visit(superclass)
+      ensure
+        @static_superclass = previous
       end
 
       def rename_declaration(target, path)

@@ -302,9 +302,11 @@ class AppTest < Minitest::Test
       end
       class Derived
         BEFORE = Helper.label
+        BEFORE_LAMBDA = (-> { Helper.label }).call
         def self.label = Helper.label
         label = -> { Helper.label }
         define_method(:deferred_label) { Helper.label }
+        BEFORE_METHOD = new.deferred_label
         include Definitions
         AFTER = Helper.label
         FROM_LAMBDA = label.call
@@ -313,6 +315,8 @@ class AppTest < Minitest::Test
       end
       test(LABEL) do
         assert_equal "top " + LABEL, Derived.before
+        assert_equal "top " + LABEL, Derived::BEFORE_LAMBDA
+        assert_equal "top " + LABEL, Derived::BEFORE_METHOD
         assert_equal "included " + LABEL, Derived.after
         assert_equal "included " + LABEL, Derived.label
         assert_equal "included " + LABEL, Derived::FROM_LAMBDA
