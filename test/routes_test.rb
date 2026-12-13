@@ -618,7 +618,7 @@ class RoutesTest < Minitest::Test
     assert_equal 3, output.scan(%r{shared/cached\.rbx:3:.*script.*not allowed}i).length, output
   end
 
-  def test_shared_local_function_does_not_check_arrays_outside_mail_scope
+  def test_shared_local_function_handles_cyclic_arrays_in_web_and_mail
     write("shared/parts.rbx", <<~RBX)
       module SharedParts
         def self.parts
@@ -652,6 +652,10 @@ class RoutesTest < Minitest::Test
     build!
     _, _, html = dispatch("GET", "/")
     assert_includes html, "<b>safe</b>"
+    program = 'require "facet"; load ARGV.first; puts WelcomeMail.render.markup'
+    output, status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK, "-e", program, File.join(@root, "build/views/mailers/welcome.rb"))
+    assert status.success?, output
+    assert_includes output, "<b>safe</b>"
   end
 
   def test_css_modules_scope_classes_per_file_and_use_the_same_class_in_browser_output
