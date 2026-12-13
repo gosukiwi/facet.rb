@@ -104,11 +104,14 @@ class AppTest < Minitest::Test
           def self.first_reopened_fixture = ReopenedFixture.new
         end
         module TestHelpers
-          class Broken
-            def name = "broken nested"
+          module Nested
+            class Broken
+              def name = "broken nested"
+            end
           end
-          class Fixture < Broken
+          class Nested::Fixture < Nested::Broken
           end
+          def self.first_label = Nested::Fixture.new.name
         end
 
         test "first file uses its helper" do
@@ -118,7 +121,8 @@ class AppTest < Minitest::Test
           assert_equal "broken", ExternalHelpers::Fixture.new.name
           assert_equal "broken", ExternalHelpers.first_reopened_fixture.name
           assert_equal "application", ExternalHelpers.label
-          assert_equal "broken nested", TestHelpers::Fixture.new.name
+          assert_equal "broken nested", TestHelpers::Nested::Fixture.new.name
+          assert_equal "broken nested", TestHelpers.first_label
           assert_equal 30, ImportedFixture.new.total
           assert_equal 12, order_total
           assert_equal "1", ENV["OPERATION_IMPORTS"]
@@ -148,10 +152,12 @@ class AppTest < Minitest::Test
           def self.second_reopened_fixture = ReopenedFixture.new
         end
         module TestHelpers
-          class Working
-            def name = "working nested"
-          end
-          class Fixture < Working
+          module Nested
+            class Working
+              def name = "working nested"
+            end
+            class Fixture < Working
+            end
           end
         end
         module NestedHelpers
@@ -173,7 +179,7 @@ class AppTest < Minitest::Test
           assert_equal "working", ExternalHelpers::Fixture.new.name
           assert_equal "working", ExternalHelpers.second_reopened_fixture.name
           assert_equal "application", ::ExternalHelpers.label
-          assert_equal "working nested", TestHelpers::Fixture.new.name
+          assert_equal "working nested", ::TestHelpers::Nested::Fixture.new.name
           assert_equal 60, ImportedFixture.new.total
           assert_equal "fixtures", ImportedFixture.new.directory
           assert_equal "nested", NestedHelpers.name

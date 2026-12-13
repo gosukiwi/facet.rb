@@ -21,40 +21,69 @@ module Facet
       end
     end
 
-    def self.declarations(node)
-      case node
-      when Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode then [node]
-      when nil, Prism::SingletonClassNode then []
-      else node.compact_child_nodes.flat_map { |child| declarations(child) }
-      end
-    end
-
-    def self.constant_path(node)
-      case node
-      when Prism::ConstantReadNode then [node.name]
-      when Prism::ConstantPathNode
-        return [node.name] unless node.parent
-
-        parent = constant_path(node.parent)
-        parent << node.name if parent
-      end
-    end
-
-    def self.declaration_path(node, namespace)
-      path = constant_path(node)
-      node.is_a?(Prism::ConstantReadNode) ? namespace + path : path
-    end
-
-    def self.scoped_declarations(body, namespace = [])
-      declarations(body).flat_map do |node|
-        if node.is_a?(Prism::ConstantWriteNode)
-          [[namespace + [node.name], node]]
-        else
-          path = declaration_path(node.constant_path, namespace)
-          path ? [[path, node], *scoped_declarations(node.body, path)] : []
+    # Resolves static class and constant paths in their lexical scopes.
+    module ConstantPaths
+      def self.declarations(node)
+        case node
+        when Prism::ClassNode, Prism::ModuleNode, Prism::ConstantWriteNode then [node]
+        when nil, Prism::SingletonClassNode then []
+        else node.compact_child_nodes.flat_map { |child| declarations(child) }
         end
       end
+
+      def self.constant_path(node)
+        case node
+        when Prism::ConstantReadNode then [node.name]
+        when Prism::ConstantPathNode
+          return [node.name] unless node.parent
+
+          parent = constant_path(node.parent)
+          parent << node.name if parent
+        end
+      end
+
+      def self.declaration_path(node, scopes, declared_paths)
+        return (scopes.last || []) + [node.name] if node.is_a?(Prism::ConstantReadNode)
+
+        reference_path(node, scopes, declared_paths)
+      end
+
+      def self.reference_path(node, scopes, declared_paths)
+        path = constant_path(node)
+        return path unless path && relative_path?(node)
+
+        scope = scopes.reverse_each.find { |namespace| declared_paths.include?(namespace + [path.first]) }
+        scope ? scope + path : path
+      end
+
+      def self.relative_path?(node)
+        node = node.parent while node.is_a?(Prism::ConstantPathNode) && node.parent
+        node.is_a?(Prism::ConstantReadNode)
+      end
+
+      def self.scoped_declarations(body, scopes = [], declared_paths = [])
+        nodes = declarations(body)
+        names = nodes.filter_map { |node| direct_name(node) }
+        local_paths = names.map { |name| (scopes.last || []) + [name] }
+        visible_paths = declared_paths + local_paths
+        nodes.flat_map { |node| scoped_declaration(node, scopes, visible_paths) }
+      end
+
+      def self.direct_name(node)
+        return node.name if node.is_a?(Prism::ConstantWriteNode)
+
+        path = node.constant_path
+        path.name if path.is_a?(Prism::ConstantReadNode)
+      end
+
+      def self.scoped_declaration(node, scopes, declared_paths)
+        return [[(scopes.last || []) + [node.name], node]] if node.is_a?(Prism::ConstantWriteNode)
+
+        path = declaration_path(node.constant_path, scopes, declared_paths)
+        path ? [[path, node], *scoped_declarations(node.body, scopes + [path], declared_paths)] : []
+      end
     end
+    private_constant :ConstantPaths
 
     private
 
@@ -138,7 +167,10 @@ module Facet
       end
 
       def definitions
-        @definitions ||= OperationTestSources.scoped_declarations(@program)
+        @definitions ||= begin
+          paths = ConstantPaths.scoped_declarations(@program).map(&:first)
+          ConstantPaths.scoped_declarations(@program, [], paths)
+        end
       end
 
       def visit_call_node(node)
@@ -150,7 +182,7 @@ module Facet
 
       def namespace?(node)
         node.is_a?(Prism::ModuleNode) &&
-          OperationTestSources.declarations(node.body).any? { |child| !child.is_a?(Prism::ConstantWriteNode) }
+          ConstantPaths.declarations(node.body).any? { |child| !child.is_a?(Prism::ConstantWriteNode) }
       end
 
       def remember_import(arguments)
@@ -224,17 +256,8 @@ module Facet
 
       private
 
-      def relative_path?(node)
-        node = node.parent while node.is_a?(Prism::ConstantPathNode) && node.parent
-        node.is_a?(Prism::ConstantReadNode)
-      end
-
       def reference_path(node)
-        path = OperationTestSources.constant_path(node)
-        return path unless path && relative_path?(node)
-
-        scope = @scopes.reverse_each.find { |namespace| @declared_paths.include?(namespace + [path.first]) }
-        scope ? scope + path : path
+        ConstantPaths.reference_path(node, @scopes, @declared_paths)
       end
 
       def apply_edits
@@ -252,7 +275,7 @@ module Facet
 
       def visit_owner(node, superclass = nil)
         target = node.constant_path
-        path = OperationTestSources.declaration_path(target, @scopes.last || [])
+        path = ConstantPaths.declaration_path(target, @scopes, @declared_paths)
         rename_declaration(target, path)
         visit(superclass)
         visit_nested(node.body, path)
