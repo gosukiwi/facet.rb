@@ -52,7 +52,11 @@ class AppTest < Minitest::Test
         def order_total = 12
       RUBY
       write(app, "test/support/qualified_helpers.rb", "module QualifiedHelpers; end\n")
-      write(app, "operations/external_helpers.rb", "module ExternalHelpers; end\n")
+      write(app, "operations/external_helpers.rb", <<~RUBY)
+        module ExternalHelpers
+          def self.label = "application"
+        end
+      RUBY
       write(app, "test/support/broken_case.rb", <<~RUBY)
         require_relative "order.rb"
         require_relative "fixtures/broken_fixture"
@@ -90,7 +94,7 @@ class AppTest < Minitest::Test
         end
         class QualifiedHelpers::Fixture < BrokenBase
         end
-        class ExternalHelpers::Broken < BrokenBase
+        class ExternalHelpers::Fixture < BrokenBase
         end
         module TestHelpers
           class Broken
@@ -104,7 +108,8 @@ class AppTest < Minitest::Test
           assert_equal "broken", helper
           assert_equal "broken", Helper.new.name
           assert_equal "broken", QualifiedHelpers::Fixture.new.name
-          assert_equal "broken", ExternalHelpers::Broken.new.name
+          assert_equal "broken", ExternalHelpers::Fixture.new.name
+          assert_equal "application", ExternalHelpers.label
           assert_equal "broken nested", TestHelpers::Fixture.new.name
           assert_equal 30, ImportedFixture.new.total
           assert_equal 12, order_total
@@ -127,7 +132,7 @@ class AppTest < Minitest::Test
         end
         class QualifiedHelpers::Fixture < WorkingBase
         end
-        class ExternalHelpers::Working < WorkingBase
+        class ::ExternalHelpers::Fixture < WorkingBase
         end
         module TestHelpers
           class Working
@@ -152,7 +157,8 @@ class AppTest < Minitest::Test
           assert_equal 8, helper(4)
           assert_equal "working", ::Helper.new.name
           assert_equal "working", QualifiedHelpers::Fixture.new.name
-          assert_equal "working", ExternalHelpers::Working.new.name
+          assert_equal "working", ExternalHelpers::Fixture.new.name
+          assert_equal "application", ::ExternalHelpers.label
           assert_equal "working nested", TestHelpers::Fixture.new.name
           assert_equal 60, ImportedFixture.new.total
           assert_equal "fixtures", ImportedFixture.new.directory

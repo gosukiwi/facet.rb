@@ -29,6 +29,17 @@ module Facet
       end
     end
 
+    def self.constant_path(node)
+      case node
+      when Prism::ConstantReadNode then [node.name]
+      when Prism::ConstantPathNode
+        return [node.name] unless node.parent
+
+        parent = constant_path(node.parent)
+        parent << node.name if parent
+      end
+    end
+
     private
 
     def test_sources(file, sources = {})
@@ -43,11 +54,9 @@ module Facet
     end
 
     def helper_definitions(sources)
-      namespaces = sources.values.flat_map(&:helper_names)
       definitions = Hash.new { |hash, name| hash[name] = [] }
       sources.sort.each do |file, source|
-        names = source.helper_names | (source.qualified_names & namespaces)
-        names.each { |name| definitions[name] << file }
+        source.helper_names.each { |name| definitions[name] << file }
       end
       definitions
     end
@@ -67,7 +76,7 @@ module Facet
     def stage_sources(sources, index, names)
       return {} if names.empty?
 
-      renames = names.to_h { |name| [name, "FacetOperationTest#{index}#{name}"] }
+      renames = names.to_h { |name| [name, "FacetOperationTest#{index}#{name.last}"] }
       rewriters = sources.transform_values { |source| SourceRewriter.new(source, renames) }
       changed = rewriters.select { |_file, rewriter| rewriter.renamed? }.keys
       paths = staged_paths(sources, changed, index)
@@ -102,13 +111,9 @@ module Facet
       end
 
       def helper_names
-        helper_paths.filter_map do |path|
-          path.name if path.is_a?(Prism::ConstantReadNode) || path.parent.nil?
+        OperationTestSources.declarations(@program).filter_map do |node|
+          OperationTestSources.constant_path(node.constant_path) unless node.is_a?(Prism::ConstantWriteNode)
         end.uniq
-      end
-
-      def qualified_names
-        helper_paths.grep(Prism::ConstantPathNode).filter_map { |path| root_name(path.parent) }.uniq
       end
 
       def visit_call_node(node)
@@ -117,17 +122,6 @@ module Facet
       end
 
       private
-
-      def helper_paths
-        @helper_paths ||= OperationTestSources.declarations(@program)
-                                              .reject { |node| node.is_a?(Prism::ConstantWriteNode) }
-                                              .map(&:constant_path)
-      end
-
-      def root_name(path)
-        path = path.parent while path.is_a?(Prism::ConstantPathNode) && path.parent
-        path.name if path.is_a?(Prism::ConstantReadNode) || path.is_a?(Prism::ConstantPathNode)
-      end
 
       def remember_import(arguments)
         literal = arguments&.arguments&.first
@@ -176,11 +170,12 @@ module Facet
       end
 
       def visit_constant_read_node(node)
-        rename(node.name, node.location) unless @scopes.any? { |scope| scope.include?(node.name) }
+        rename([node.name], node.location) unless shadowed?(node)
       end
 
       def visit_constant_path_node(node)
-        node.parent ? visit(node.parent) : rename(node.name, node.name_loc)
+        rename(OperationTestSources.constant_path(node), node.name_loc) unless shadowed?(node)
+        visit(node.parent)
       end
 
       def visit_source_file_node(node)
@@ -197,6 +192,11 @@ module Facet
       end
 
       private
+
+      def shadowed?(node)
+        node = node.parent while node.is_a?(Prism::ConstantPathNode) && node.parent
+        node.is_a?(Prism::ConstantReadNode) && @scopes.any? { |scope| scope.include?(node.name) }
+      end
 
       def apply_edits
         source = File.binread(@source.file)
