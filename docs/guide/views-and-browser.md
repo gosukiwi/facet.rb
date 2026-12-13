@@ -4,7 +4,7 @@
 
 A server view returns HTML for the current request. Keep request data in
 arguments and local variables. A class or module variable can expose one
-user's data to another request. Store durable data in a repository or session.
+user's data to another request. Use a [repository](repositories.md) or session to store durable data.
 
 Import views with literal `require_relative` paths including the `.rbx`
 extension. RBX attributes become Ruby keyword arguments. These two calls

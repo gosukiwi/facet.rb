@@ -45,6 +45,8 @@ For standalone use, require `facet/database` and call
 Both adapters support `execute(sql, parameters)` and `transaction { ... }`.
 Use `execute(sql, parameters).first` to get the first row or `nil`.
 
+See [Repositories](repositories.md) for an example that converts a row into a Ruby object.
+
 ### SQLite
 
 Require `facet/sqlite` and call `Facet::SQLite.open(path)` from a custom database setup. The app chooses its database path and can pass `busy_timeout:` in milliseconds or `synchronous: "NORMAL"`. Facet defaults to a 100 ms lock wait, foreign key enforcement, and `FULL` durability with WAL on patched SQLite engines.

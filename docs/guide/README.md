@@ -8,6 +8,7 @@ For a larger example, explore the [posts app](../../examples/posts/README.md).
 - [Routing and HTTP](routing.md) shows how to add pages, handle requests and share layouts.
 - [Views and browser components](views-and-browser.md) covers RBX, CSS Modules and browser events.
 - [Data and migrations](data-and-migrations.md) explains how to connect SQLite or PostgreSQL and change your schema.
+- [Repositories](repositories.md) explains how operations read and write data through Ruby classes.
 - [Sessions and security](sessions-and-security.md) covers cookies, flash messages and rate limits.
 - [OAuth](oauth.md) walks through sign-in with Google.
 

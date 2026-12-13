@@ -98,6 +98,9 @@ The database connection and optional job queue, cache and mailer available to **
 **Operations**:
 The app-defined object returned by `Application.operations` and passed into **Pages** and **Route handlers**.
 
+**Repository**:
+A Ruby class in your app that reads and writes data for **Operations**.
+
 **Memory cache**:
 An app-owned, per-process store for temporary values used by **Operations**.
 

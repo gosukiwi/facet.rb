@@ -34,6 +34,7 @@ SIDEBAR_GROUPS = [
       { slug: "routing", title: "Routing and HTTP", source: "docs/guide/routing.md", url: "/guide/routing/" },
       { slug: "views-and-browser", title: "Views and components", source: "docs/guide/views-and-browser.md", url: "/guide/views-and-browser/" },
       { slug: "data-and-migrations", title: "Data and migrations", source: "docs/guide/data-and-migrations.md", url: "/guide/data-and-migrations/" },
+      { slug: "repositories", title: "Repositories", source: "docs/guide/repositories.md", url: "/guide/repositories/" },
       { slug: "sessions-and-security", title: "Sessions and security", source: "docs/guide/sessions-and-security.md", url: "/guide/sessions-and-security/" },
       { slug: "testing-and-deploy", title: "Testing and deployment", source: "docs/guide/testing-and-deploy.md", url: "/guide/testing-and-deploy/" }
     ]
