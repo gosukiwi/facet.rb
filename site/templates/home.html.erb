@@ -2,72 +2,65 @@
   <section class="hero">
     <div class="hero-inner">
       <div>
-        <div class="badge"><strong>Facet.rb</strong> Native Spinel + Ruby Wasm</div>
-        <h1>Native Ruby servers. <span class="grad">Wasm</span> components.</h1>
+        <h1>Ruby on the server.<br />Ruby in the <span class="grad">browser.</span></h1>
         <p class="lead">
-          Spinel compiles your Facet app into a standalone native HTTP server. Pages arrive as server-rendered HTML, and interactive components run Ruby in the browser through WebAssembly.
-        </p>
-        <p class="lead">
-          The CLI supports Apple Silicon macOS and Linux (x86_64 and ARM64/aarch64, glibc 2.39+). Add <code>~/.local/bin</code> to your <code>PATH</code> for the CLI. Before creating an app, install Git, a native C toolchain, and Spinel 2026.11.29. Build its WASI runtime only for browser components. Put <code>spinel</code> and <code>spin</code> on your <code>PATH</code>. Compilation requires a UTF-8 locale. See <a href="<%= base_path %>/guide/getting-started/">platform and setup requirements</a>.
+          Facet compiles your Ruby app into a native HTTP server that sends HTML.
+          Add interactive components in Ruby and run them in the browser with WebAssembly.
         </p>
         <div class="btns">
-          <a class="btn-primary" href="<%= base_path %>/guide/getting-started/">Get Started</a>
-          <a class="btn-ghost" href="<%= base_path %>/guide/">Read the Guides</a>
+          <a class="btn-primary" href="<%= base_path %>/guide/getting-started/">Get started</a>
+          <a class="btn-ghost" href="<%= base_path %>/guide/">Browse the guides</a>
         </div>
       </div>
       <div class="terminal">
         <div class="term-bar">
-          <div class="term-dots">
+          <div class="term-dots" aria-hidden="true">
             <span class="term-dot"></span>
             <span class="term-dot"></span>
             <span class="term-dot"></span>
           </div>
-          <span class="term-title">terminal</span>
+          <span class="term-title">SQLite starter</span>
         </div>
-<pre><span class="term-dim">$</span> curl -fsSL https://raw.githubusercontent.com/gosukiwi/facet.rb/main/install.sh | bash
-<span class="term-dim">$</span> export PATH="$HOME/.local/bin:$PATH"
-<span class="term-dim">$</span> facet new my-app &amp;&amp; cd my-app
+<pre><span class="term-dim">$</span> facet new my-app
+<span class="term-dim">$</span> cd my-app
 <span class="term-dim">$</span> facet dev
-Facet.rb at http://127.0.0.1:3000</pre>
-      </div>
-    </div>
-  </section>
 
-  <section class="home-section" style="padding-top:8px;">
-    <div class="section-head">
-      <h2>Start with the SQLite app</h2>
-      <p><code>facet new</code> creates a starter app and uses SQLite by default. The <a href="https://github.com/gosukiwi/facet.rb/tree/main/examples/posts">posts app</a> is a separate, optional example.</p>
+Facet.rb at <span class="term-accent">http://127.0.0.1:3000</span></pre>
+      </div>
     </div>
   </section>
 
   <section class="home-section">
     <div class="section-head">
-      <h2>Server views and client components</h2>
-      <p>Server views render initial HTML; <code>.client.rbx</code> components hydrate in WebAssembly with isolated Ruby state.</p>
+      <h2>A character counter in Ruby</h2>
+      <p>The server renders the input and its initial count. The browser updates the count as you type. To try it, <a href="<%= base_path %>/guide/getting-started/#add-browser-components">set up WebAssembly</a> and save these two files in your starter app.</p>
     </div>
     <div class="showcase-grid">
       <div class="code-panel">
-        <div class="code-panel-head">app/posts/page.rbx — Server HTML</div>
-<pre class="highlight"><code><span class="k">module</span> <span class="nc">PostsPage</span>
-  <span class="k">def self</span><span class="nf">.render</span><span class="p">(</span><span class="n">request</span><span class="p">)</span>
-    <span class="n">posts</span> <span class="o">=</span> <span class="n">request</span><span class="p">.</span><span class="nf">operations</span><span class="p">.</span><span class="nf">list_published</span>
+        <div class="code-panel-head">app/page.rbx</div>
+<pre class="highlight"><code><span class="k">require_relative</span> <span class="s2">"../components/counter.client.rbx"</span>
+
+<span class="k">module</span> <span class="nc">HomePage</span>
+  <span class="k">def self</span><span class="nf">.render</span>(_request)
     <span class="nt">&lt;section&gt;</span>
-      <span class="nt">&lt;h1&gt;</span>Posts<span class="nt">&lt;/h1&gt;</span>
-      <span class="nt">&lt;PostSearch</span> <span class="na">initial=</span><span class="p">{</span><span class="n">posts</span><span class="p">}</span> <span class="nt">/&gt;</span>
+      <span class="nt">&lt;h1&gt;</span>Write a note<span class="nt">&lt;/h1&gt;</span>
+      <span class="nt">&lt;Counter</span> <span class="na">value=</span><span class="s2">"Hello"</span> <span class="nt">/&gt;</span>
     <span class="nt">&lt;/section&gt;</span>
   <span class="k">end</span>
 <span class="k">end</span></code></pre>
       </div>
       <div class="code-panel">
-        <div class="code-panel-head">components/post_search.client.rbx — Browser Wasm</div>
-<pre class="highlight"><code><span class="k">class</span> <span class="nc">PostSearch</span>
-  <span class="k">def</span> <span class="nf">initialize</span><span class="p">(</span><span class="ss">value: </span><span class="s2">""</span><span class="p">)</span> <span class="o">=</span> <span class="vi">@q</span> <span class="o">=</span> <span class="n">value</span>
-  <span class="k">def</span> <span class="nf">search</span><span class="p">(</span><span class="n">e</span><span class="p">)</span> <span class="o">=</span> <span class="vi">@q</span> <span class="o">=</span> <span class="n">e</span><span class="p">.</span><span class="nf">value</span>
+        <div class="code-panel-head">components/counter.client.rbx</div>
+<pre class="highlight"><code><span class="k">class</span> <span class="nc">Counter</span>
+  <span class="k">def</span> <span class="nf">initialize</span>(value) = <span class="vi">@text</span> = value
+  <span class="k">def</span> <span class="nf">change</span>(event) = <span class="vi">@text</span> = event.value
 
   <span class="k">def</span> <span class="nf">render</span>
     <span class="nt">&lt;div&gt;</span>
-      <span class="nt">&lt;input</span> <span class="na">value=</span><span class="p">{</span><span class="vi">@q</span><span class="p">}</span> <span class="na">on_input=</span><span class="p">{</span><span class="ss">:search</span><span class="p">}</span> <span class="nt">/&gt;</span>
-      <span class="nt">&lt;output&gt;</span>Query: <span class="p">{</span><span class="vi">@q</span><span class="p">}</span><span class="nt">&lt;/output&gt;</span>
+      <span class="nt">&lt;label&gt;</span>Note
+        <span class="nt">&lt;input</span> <span class="na">value=</span>{<span class="vi">@text</span>} <span class="na">on_input=</span>{<span class="ss">:change</span>} <span class="nt">/&gt;</span>
+      <span class="nt">&lt;/label&gt;</span>
+      <span class="nt">&lt;output&gt;</span>Length: {<span class="vi">@text</span>.length}<span class="nt">&lt;/output&gt;</span>
     <span class="nt">&lt;/div&gt;</span>
   <span class="k">end</span>
 <span class="k">end</span></code></pre>
@@ -75,35 +68,34 @@ Facet.rb at http://127.0.0.1:3000</pre>
     </div>
   </section>
 
-  <section class="home-section" style="padding-top:8px;">
+  <section class="home-section">
     <div class="section-head">
-      <h2>Included in the framework</h2>
-      <p>Core primitives for building and deploying a compiled Facet app.</p>
+      <h2>Explore the guides</h2>
     </div>
     <div class="features">
       <a class="feat" href="<%= base_path %>/guide/routing/">
-        <h3>File-Based Routing</h3>
-        <p>Pages, layouts, route handlers, build-checked <code>Facet.path</code> &amp; <code>&lt;Link&gt;</code>, regex constraints, and inherited middleware.</p>
+        <h3>Routing</h3>
+        <p>Add a page, handle a form submission and check links at build time.</p>
       </a>
       <a class="feat" href="<%= base_path %>/guide/views-and-browser/">
-        <h3>RBX &amp; CSS Modules</h3>
-        <p>Escaped Ruby markup templates, scoped <code>.module.css</code> powered by Lightning CSS, pinned JS packages, JS interop, and JS adapters.</p>
+        <h3>Views and browser components</h3>
+        <p>Write HTML in Ruby, scope CSS to a component and handle browser events.</p>
       </a>
       <a class="feat" href="<%= base_path %>/guide/data-and-migrations/">
-        <h3>SQLite &amp; PostgreSQL</h3>
-        <p>Transactional SQL migrations embedded into the release, <code>FACET_DATABASE</code> config, and TLS-verified PostgreSQL.</p>
+        <h3>SQLite and PostgreSQL</h3>
+        <p>Connect a database and run the migrations in your compiled app.</p>
       </a>
       <a class="feat" href="<%= base_path %>/guide/sessions-and-security/">
-        <h3>Sessions &amp; Rate Limits</h3>
-        <p>Durable token-rotated sessions, destination-scoped flash notices, origin validation, and atomic rate limiting.</p>
+        <h3>Sessions and cookies</h3>
+        <p>Remember a signed-in user and show a message after a redirect.</p>
       </a>
       <a class="feat" href="<%= base_path %>/guide/jobs/">
-        <h3>Cache, Jobs &amp; Mail</h3>
-        <p>In-memory or SQL cache, database-backed job workers with lease recovery, RBX HTML mail, and JSON reporting.</p>
+        <h3>Background jobs</h3>
+        <p>Queue work in a database transaction and retry failed jobs.</p>
       </a>
       <a class="feat" href="<%= base_path %>/guide/testing-and-deploy/">
-        <h3>Real Browser Tests</h3>
-        <p>Run operation, HTTP route, and Safari/Chrome WebDriver component tests with <code>facet test</code>.</p>
+        <h3>Testing and deployment</h3>
+        <p>Test routes and browser interactions, then deploy the compiled server.</p>
       </a>
     </div>
   </section>

@@ -22,7 +22,7 @@
       <div class="header-right">
         <nav class="top-nav">
           <a href="<%= base_path %>/guide/" class="<%= active_nav == :guide ? 'active' : '' %>">Guides</a>
-          <a href="<%= base_path %>/guide/cli-and-env/" class="<%= active_nav == :cli ? 'active' : '' %>">CLI &amp; Env</a>
+          <a href="<%= base_path %>/guide/cli-and-env/" class="<%= active_nav == :cli ? 'active' : '' %>">CLI reference</a>
           <a href="https://github.com/gosukiwi/facet.rb/tree/main/examples/posts" target="_blank" rel="noreferrer">Examples</a>
           <a href="https://github.com/gosukiwi/facet.rb" target="_blank" rel="noreferrer">GitHub</a>
         </nav>
@@ -39,14 +39,14 @@
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span>Facet.rb — Compiled Ruby Web Framework</span>
-      <span>Built with ❤️ by <a href="https://github.com/gosukiwi/facet.rb" style="color:var(--ruby)">gosukiwi</a></span>
+      <span>Facet.rb</span>
+      <span>By <a href="https://github.com/gosukiwi/facet.rb" style="color:var(--ruby)">gosukiwi</a></span>
     </div>
   </footer>
 
   <div class="modal-backdrop" id="search-modal" role="dialog" aria-modal="true" aria-label="Search documentation">
     <div class="modal">
-      <input type="search" id="search-input" placeholder="Search guides, commands, APIs..." autocomplete="off" />
+      <input type="search" id="search-input" placeholder="Search pages and headings" autocomplete="off" />
       <ul class="search-results" id="search-results"></ul>
     </div>
   </div>

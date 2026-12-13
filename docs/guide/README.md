@@ -1,27 +1,26 @@
-# Facet.rb Guide
+# Facet.rb guides
 
-Documentation for building web applications with Facet.rb.
+[Build your first app](getting-started.md) to run a notes app with SQLite.
+For a larger example, explore the [posts app](../../examples/posts/README.md).
 
-## Core guides
+## Build an app
 
-1. [Getting started](getting-started.md): Install the CLI and Spinel, create an app, and run the dev server.
-2. [Routing and HTTP](routing.md): File router, pages, layouts, metadata, error views, `Facet.path`, `Link`, `SETTINGS`, and middleware.
-3. [Views, CSS, and browser components](views-and-browser.md): Server RBX, CSS Modules, `.client.rbx` components, events, forms, component requests, pinned JavaScript packages, JS interop, and JavaScript adapters.
-4. [Application, data, and migrations](data-and-migrations.md): `Facet::Application`, environment files, SQLite and PostgreSQL connections, and SQL migrations.
-5. [Sessions, flash, cookies, and rate limits](sessions-and-security.md): Cookies, durable sessions, flash notices, and rate limiting.
-6. [Testing and deployment](testing-and-deploy.md): Operation, route, and browser component tests, production builds, and mounted deployments.
+- [Routing and HTTP](routing.md) shows how to add pages, handle requests and share layouts.
+- [Views and browser components](views-and-browser.md) covers RBX, CSS Modules and browser events.
+- [Data and migrations](data-and-migrations.md) explains how to connect SQLite or PostgreSQL and change your schema.
+- [Sessions and security](sessions-and-security.md) covers cookies, flash messages and rate limits.
+- [OAuth](oauth.md) walks through sign-in with Google.
 
-## Feature guides
+## Run an app
 
-- [Cache](cache.md): In-memory and shared SQL caches.
-- [Background jobs](jobs.md): Database-backed jobs and worker processes.
-- [Mail](mail.md): Plain-text and RBX HTML mail with local previews or SMTP delivery.
-- [OAuth authorization](oauth.md) for server-side authorization code flows.
-- [Reporting](reporting.md): Structured JSON logs, request IDs, and error reporters.
+- [Testing and deployment](testing-and-deploy.md) covers route tests, browser tests and production builds.
+- [Background jobs](jobs.md) explains how to queue work and run workers.
+- [Mail](mail.md) shows how to preview messages and send them over SMTP.
+- [Cache](cache.md) compares process memory with a shared database cache.
+- [Reporting](reporting.md) shows how to trace requests and investigate failed jobs.
 
-## Reference and examples
+## Reference
 
-- [CLI and environment reference](cli-and-env.md): All `facet` commands and environment variables.
-- [Framework glossary](../../GLOSSARY.md): Terminology used across Facet.rb.
-- [Posts example](../../examples/posts/README.md): A complete consumer application.
-- [Framework internals](../internals/README.md): Contributor and architecture documentation.
+- [CLI commands and environment variables](cli-and-env.md)
+- [Glossary](../../GLOSSARY.md)
+- [Framework internals for contributors](../internals/README.md)

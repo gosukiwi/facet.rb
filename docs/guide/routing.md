@@ -2,9 +2,18 @@
 
 ## File router
 
-The file router discovers `page.rbx`, `layout.rbx`, and `route.rb` inside `app/`. Use a directory such as `[id]` for a dynamic URL segment. Views import components with literal `require_relative` paths including the `.rbx` extension. RBX escapes interpolated text and attribute values.
+Facet maps directories under `app/` to URLs. For example, `app/posts/[id]/page.rbx`
+handles `GET /posts/42` and gives you `"42"` in `request.params["id"]`.
 
-A page supplies `GET`, and a sibling route handler can supply `POST`, `PUT`, `PATCH`, or `DELETE` at the same URL. Plain Ruby handlers can also supply `GET`. Each HTTP method has one handler per route. For example, `app/health/route.rb` can return a text response:
+| File | What it does |
+| --- | --- |
+| `page.rbx` | Renders HTML for a GET request. |
+| `layout.rbx` | Wraps pages in this directory and its subdirectories. |
+| `route.rb` | Handles HTTP methods and declares route settings. |
+
+A URL can have one handler per method. A page can share its directory with
+a POST handler. For a GET that returns plain text, use a route handler
+instead of a page. Save this example as `app/health/route.rb`.
 
 ```ruby
 require "facet"
@@ -20,23 +29,38 @@ end
 
 Facet calls pages with `Page.render(request)` and route handlers with a single `Request`. It calls each enclosing layout with `Layout.render(content, request)`, from the innermost layout to the root. Pass that same request when a handler renders a layout directly or when a server component needs request data. Pages return an HTML fragment or `nil` for a 404. Handlers return a `Response`, such as HTML, text, JSON, or a redirect.
 
-Use `request.operations` for the app's operations object and `request.params` for path parameters from directories such as `app/posts/[id]/`. For `GET`, `request.params` also includes decoded query parameters, with path parameters taking precedence. For `POST`, `PUT`, `PATCH`, and `DELETE`, `request.params` contains only path parameters; submitted fields are exposed separately through `request.form`.
+Call your application's operations through `request.operations`. Choose the
+request field that matches the source of the data.
 
-Use `request.query_params` to read decoded `GET` query fields directly, including fields with the same names as path parameters. For other methods, `request.query_params` is an empty hash.
+| Field | GET | POST, PUT, PATCH and DELETE |
+| --- | --- | --- |
+| `request.params` | Path and decoded query parameters. Path values win on a name conflict. | Path parameters only. |
+| `request.query_params` | All decoded query parameters, even when names match path parameters. | An empty hash. |
+| `request.form` | Empty `Facet::FormData`. | Submitted fields. |
 
-`PUT` and `PATCH` require an explicit `Content-Length` and `application/x-www-form-urlencoded` `Content-Type`, even for an empty body. `DELETE` may omit both headers for an empty body; a nonempty body uses the same form rules. `GET` and empty submissions expose an empty `Facet::FormData`. All write requests require the configured `FACET_ORIGIN`.
+For `/posts/42?id=7`, `request.params["id"]` returns `"42"` and
+`request.query_params["id"]` returns `"7"`.
+
+`PUT` and `PATCH` require an explicit `Content-Length` and `application/x-www-form-urlencoded` `Content-Type`, even for an empty body. `DELETE` may omit both headers for an empty body. A nonempty body uses the same form rules. `GET` and empty submissions expose an empty `Facet::FormData`. All write requests require the configured `FACET_ORIGIN`.
 
 The request also exposes `request.id` (matching the `X-Request-Id` response header), cookies, content negotiation, and sessions.
 
 ## Checked route and asset URLs
 
-Use `Facet.path` to build a URL from a known route pattern. The pattern and `params:` hash must be literal at the call site; Facet checks during the build that the pattern exists and the parameter names match its dynamic segments. Segment values can be computed at runtime. Values are converted to strings and URI-component encoded, so slashes and spaces stay inside one segment; empty, `.` and `..` values raise `ArgumentError`. The optional `query:` hash is encoded with form encoding (`+` for spaces):
+Use `Facet.path` to generate a URL. Facet checks the literal route pattern
+and the keys of the literal `params:` hash at build time. You can compute the
+values at runtime.
+
+Facet converts each value to a string and encodes it as one path segment,
+including any spaces or slashes. Empty segments, `.` and `..` raise
+`ArgumentError`. The optional `query:` hash uses form encoding, with `+`
+for spaces.
 
 ```ruby
 Facet.path("/posts/[id]", params: { id: post.id }, query: { tab: "comments" })
 ```
 
-The runtime `FACET_BASE_PATH` is prefixed to generated paths. At `/my-app`, `Facet.path("/")` returns `/my-app`, and a query follows that path directly. Use `Facet.asset_path("global.css")` for `/assets/global.css` and `Facet.asset_path("adapters/markdown_preview.js")` for an app adapter; these also include the runtime base path. Supply paths relative to the assets directory.
+The runtime `FACET_BASE_PATH` is prefixed to generated paths. At `/my-app`, `Facet.path("/")` returns `/my-app`, and a query follows that path directly. Use `Facet.asset_path("global.css")` for `/assets/global.css` and `Facet.asset_path("adapters/markdown_preview.js")` for an app adapter. Both include the runtime base path. Supply paths relative to the assets directory.
 
 Literal URLs in markup, responses, form responses, and browser code are used as written. For client components needing URLs, generate them on the server and pass them as props or in JSON responses.
 
@@ -48,7 +72,7 @@ In server web RBX, use a paired `Link` for a native anchor to a checked route:
 </Link>
 ```
 
-`to`, `params`, and optional `query` follow the same rules as `Facet.path`. Other attributes are passed to the anchor; `href` is generated by `Link` and cannot be supplied. The browser follows the link with native navigation.
+`to`, `params`, and optional `query` follow the same rules as `Facet.path`. Facet passes other attributes to the anchor. Omit `href` because `Link` generates it. The browser follows the link with native navigation.
 
 This API works in server views and route handlers. Invalid or dynamic patterns, nonliteral `params:` hashes, and mismatched parameter names are build errors. Facet checks compiled server RBX and non-hidden Ruby files under the app root, including `vendor/`. It skips the root `test/`, `node_modules/`, and generated build directories. Ruby files reached through symbolic links are not scanned.
 
@@ -80,7 +104,7 @@ An optional root `app/not-found.rbx` defines a named module with a zero-argument
 
 ### Error view
 
-An optional root `app/error.rbx` defines a named module with a zero-argument `self.render` that returns a complete HTML document. Facet renders it with status 500 when a request raises an unexpected exception, without applying any layout. Requests accepting JSON, apps without the view, and failures while rendering the view receive the plain-text `Internal server error` response. The original exception is reported as usual; it is not passed to the view. Explicit responses and HTTP protocol errors keep their own behavior.
+An optional root `app/error.rbx` defines a named module with a zero-argument `self.render` that returns a complete HTML document. Facet renders it with status 500 when a request raises an unexpected exception, without applying any layout. Requests accepting JSON, apps without the view, and failures while rendering the view receive the plain-text `Internal server error` response. Facet reports the original exception and keeps it out of the view. Explicit responses and HTTP protocol errors keep their own behavior.
 
 ## Route settings and constraints
 
@@ -92,7 +116,9 @@ module PrivateRoute
 end
 ```
 
-Settings inherit independently from the nearest route directory, including the directory's own `page.rbx` and handlers. Omit a key to inherit its parent value; set it to `nil` to clear the inherited value. An explicit response header takes precedence over a route setting, which takes precedence over framework-generated fallback headers. A matched page returning `nil` applies its settings to the generated 404; an unmatched path has no route settings. Invalid `SETTINGS` declarations fail the build.
+Each setting applies to the page and handlers in its directory and to child routes. Omit a key to inherit the nearest parent value. Set it to `nil` to clear that value.
+
+An explicit response header takes precedence over a route setting, which takes precedence over framework-generated fallback headers. A matched page returning `nil` applies its settings to the generated 404. An unmatched path has no route settings. Invalid `SETTINGS` declarations fail the build.
 
 ### Parameter constraints
 
@@ -104,7 +130,14 @@ module PostRoute
 end
 ```
 
-Each expression must match the entire decoded segment. Captured parameters remain strings. Constraints apply to pages and handlers in the directory and its descendants; each parameter name inherits independently. Set a name to `nil` to clear its rule, or set `constraints: nil` to clear all rules. A failed constraint tries the next route and returns the usual 404 if none match. Keys must be unique parameter-name symbols, and values must be literal regular expressions or `nil`. Constraints do not support whole-expression recursion (`\g<0>` or `\g'0'`) or the `/e`, `/s`, and `/n` encoding modifiers; request segments use UTF-8. These recursion tokens are reserved even inside character classes or extended-mode comments. Named recursion is supported.
+A constraint must match the entire decoded segment. Facet keeps captured
+parameters as strings. If a constraint fails, Facet tries the next route.
+If none match, it returns 404.
+
+- Use each parameter name once as a symbol. Supply a literal regular expression or `nil`.
+- Child routes inherit each rule independently. Set a name to `nil` to clear its rule, or set `constraints: nil` to clear them all.
+- Segments use UTF-8. Facet rejects the `/e`, `/s` and `/n` encoding modifiers.
+- Named recursion works. Facet reserves `\g<0>` and `\g'0'` for whole-expression recursion and rejects them even in character classes and extended-mode comments.
 
 ## Route middleware
 

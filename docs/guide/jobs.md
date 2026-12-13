@@ -6,21 +6,19 @@ the job when it becomes available, even if the HTTP server has restarted.
 
 ## Set up the app
 
-Install the jobs migration using the app's resolved Facet package. The command
-infers the database engine from `FACET_DATABASE` (PostgreSQL for
-`postgresql://` or `postgres://`, otherwise SQLite), chooses the next migration
-version, and generates `migrations/NNN_background_jobs.up.sql` and
-`migrations/NNN_background_jobs.down.sql` for that engine. It is safe to run
-again.
+Set `FACET_DATABASE` to your app's database, then run these commands before
+you start the server or worker.
 
 ```sh
 facet schema install jobs
+facet build
+facet migrate
 ```
 
-Build and migrate before starting the server or worker. For both SQLite and
-PostgreSQL, run `facet build && facet migrate` from the source app, or
-`./build/server migrate` (or `docker run --rm ... my-app migrate`) from the
-deployed release or container.
+Facet generates the next numbered pair of `background_jobs` migrations.
+It selects PostgreSQL for a `postgresql://` or `postgres://` URL and SQLite
+otherwise. You can repeat the install command safely. For a deployed
+release, follow [Migrations](data-and-migrations.md#migrations).
 
 Define the registry in `application.rb`. Each name is a stable string and each
 lambda receives the app's operations and a hash of arguments. The lambda
@@ -47,7 +45,7 @@ pruning only open the database connection.
 
 ## Enqueue in an operation
 
-Facet passes a queue using the same connection as the operation’s database
+Facet passes a queue using the same connection as the operation's database
 transaction. The example assumes the app adapter provides `transaction`
 and returns the result of the block. If the transaction rolls back, both
 writes roll back.
@@ -95,7 +93,9 @@ settings in seconds.
 | `FACET_JOBS_LEASE_SECONDS` | 60 | Time a worker can hold a claim without renewing it. |
 | `FACET_JOBS_RENEW_SECONDS` | 15 | Time between renewals. Use a value shorter than the lease. |
 
-Each failed attempt consumes one of five attempts. Facet waits 10, 20, 40, and
+### Retries and recovery
+
+A job gets up to five attempts. Facet waits 10, 20, 40, and
 80 seconds before successive retries. When a worker dies, another worker
 recovers the job after its lease expires and applies the same delay. An
 unknown job name or unreadable argument object fails immediately. Keep

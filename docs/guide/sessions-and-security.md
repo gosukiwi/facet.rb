@@ -14,7 +14,10 @@ Applications set cookie attributes and validate the token before resolving ident
 
 ## Sessions
 
-Applications can opt into durable sessions. Run `facet schema install sessions`, then build and migrate the app. Set `session:` to a positive integer lifetime in seconds to use the handler slot's database connection:
+To keep a user signed in across requests, run `facet schema install sessions`,
+then `facet build && facet migrate`. Set `session:` to a positive lifetime
+in seconds. This example stores sessions for 14 days using the handler
+slot's database connection.
 
 ```ruby
 Application = Facet::Application.new(
@@ -25,13 +28,21 @@ Application = Facet::Application.new(
 
 A custom callable can return a `Facet::SessionConfig` with another durable store. It receives the slot's services object. Workers build only operations.
 
-In a handler, page, or layout, use:
+Use `request.session` in a handler, page or layout. After sign-in, rotate
+the token before you set the user's identity.
 
-- `request.session["key"]` and `request.session["key"] = value`
-- `request.session.delete("key")`
-- `request.session.regenerate` (clears data and rotates the token; call before setting identity after sign-in)
-- `request.session.destroy` (revokes the session and clears the cookie)
-- `request.session.fetch("key")` (raises `KeyError` if missing), `fetch("key", default)`, or `fetch("key") { |key| ... }` (stored `nil` and `false` are returned as written)
+```ruby
+request.session.regenerate
+request.session["user_id"] = user_id
+```
+
+| Method | Effect |
+| --- | --- |
+| `session["key"]` and `session["key"] = value` | Read and write a value. |
+| `session.fetch("key")` | Raise `KeyError` for a missing key. Pass a default value or a block to handle missing keys. Stored `nil` and `false` remain unchanged. |
+| `session.delete("key")` | Remove one value. |
+| `session.regenerate` | Clear the data and rotate the token. |
+| `session.destroy` | Revoke the session and clear the cookie. |
 
 Keys are strings and values must be supported by the store's serialization. Facet reserves the `session` cookie for these operations and scopes it to `FACET_BASE_PATH`.
 
@@ -41,7 +52,7 @@ Facet saves changes once after the handler returns or the page and layouts finis
 
 Digests are SHA-256 hashes of opaque cookie tokens. Stores must be shared by all workers and survive restarts. The posts example stores session data as JSON in SQLite or PostgreSQL.
 
-The store implements four methods (and a fifth when used with flash or [OAuth](oauth.md)):
+Implement the first four methods for every store. Flash and [OAuth](oauth.md) also require `delete_value_if_active`.
 
 - `load(digest)` returns `nil` or a hash with `"data"` (a hash) and `"expires_at"` (an integer timestamp).
 - `replace(old_digest, new_digest, data, expires_at)` atomically deletes the old record, if present, and inserts the new one.

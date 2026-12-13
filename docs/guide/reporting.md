@@ -1,9 +1,11 @@
 # Reporting
 
-Facet writes newline-delimited JSON events to stdout. The default minimum level
-is `info`. Supported levels, in order, are `debug`, `info`, `warn`, and `error`.
-Capture stdout from the HTTP server and background workers with your deployment's
-log collector. Start with 14 days of retention and adjust it to your needs.
+To investigate a request, find the `X-Request-Id` response header and
+search for its value in the server logs. Facet writes one JSON event per
+line to standard output. Collect logs from both the server and job workers.
+
+The default minimum level is `info`. The levels in order are `debug`,
+`info`, `warn` and `error`.
 
 Pass a `reporting:` callable in `application.rb` to return a
 `Facet::Reporting::Config` for both processes. Return `nil` to use the defaults.

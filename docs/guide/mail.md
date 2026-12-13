@@ -1,8 +1,11 @@
 # Mail
 
-An application operation builds a message and passes it to an injected delivery
-adapter. Require `facet/mail` to use messages, capture mail in tests, or write
-local previews. Require `facet/mail/smtp` to send through an SMTP relay.
+Start with [local previews](#preview-locally) to inspect a message before
+you send it. Use [in-memory delivery](#test-the-operation) in tests and
+[SMTP](#deliver-over-smtp) for a relay.
+
+Require `facet/mail` to build messages, save previews or capture mail in
+tests. Require `facet/mail/smtp` for SMTP delivery.
 
 ## Configure delivery
 
@@ -190,8 +193,8 @@ SendWelcome.new(delivery).call("reader@example.org", "Ada")
 Alternatively, `Facet::Mail::SMTPDelivery.from_env` reads `SMTP_HOST`,
 `SMTP_PORT`, `SMTP_MODE`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_CA_FILE`.
 Pass `prefix: "APP_SMTP_"` to use that prefix instead, or `env: settings` to
-read from another hash-like source instead of `ENV`. Port is parsed as an
-integer and mode as a symbol; the same constructor validation applies. Other
+read from another hash-like source instead of `ENV`. Facet parses the port as an
+integer and the mode as a symbol. The constructor validates both. Other
 options use their constructor defaults.
 
 The adapter accepts these options in addition to the required `host:`.
@@ -212,9 +215,10 @@ On failure the adapter raises `Facet::Mail::DeliveryError`. Inspect `kind`
 for `:temporary`, `:permanent`, or `:uncertain`. The `smtp_status` reader
 provides a numeric relay status when one is available.
 
-If the app uses a job queue, handle the error in its existing retry policy.
-Retry temporary failures with bounded attempts and backoff, and surface
-permanent failures for investigation. If the connection is lost after
-`DATA`, the relay may already have accepted the message. Retrying an
-uncertain delivery can send a duplicate. A stable Message-ID lets you
-correlate attempts and provides no delivery or deduplication guarantee.
+For queued mail, use the error kind to decide what to do next.
+
+- Retry `:temporary` failures with a delay and a limit on attempts.
+- Investigate `:permanent` failures before trying again.
+- A lost connection after `DATA` can leave delivery `:uncertain`. The relay may already have accepted the message. Retrying can send a duplicate.
+
+Use a stable Message-ID to match attempts. It cannot guarantee delivery or prevent duplicates.

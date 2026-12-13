@@ -25,24 +25,25 @@ SIDEBAR_GROUPS = [
     title: "Introduction",
     items: [
       { slug: "index", title: "Overview", source: "docs/guide/README.md", url: "/guide/" },
-      { slug: "getting-started", title: "Getting Started", source: "docs/guide/getting-started.md", url: "/guide/getting-started/" }
+      { slug: "getting-started", title: "Getting started", source: "docs/guide/getting-started.md", url: "/guide/getting-started/" }
     ]
   },
   {
-    title: "Core Guides",
+    title: "Core guides",
     items: [
-      { slug: "routing", title: "Routing & HTTP", source: "docs/guide/routing.md", url: "/guide/routing/" },
-      { slug: "views-and-browser", title: "Views, CSS & Browser", source: "docs/guide/views-and-browser.md", url: "/guide/views-and-browser/" },
-      { slug: "data-and-migrations", title: "Data & Migrations", source: "docs/guide/data-and-migrations.md", url: "/guide/data-and-migrations/" },
-      { slug: "sessions-and-security", title: "Sessions & Security", source: "docs/guide/sessions-and-security.md", url: "/guide/sessions-and-security/" },
-      { slug: "testing-and-deploy", title: "Testing & Deployment", source: "docs/guide/testing-and-deploy.md", url: "/guide/testing-and-deploy/" }
+      { slug: "routing", title: "Routing and HTTP", source: "docs/guide/routing.md", url: "/guide/routing/" },
+      { slug: "views-and-browser", title: "Views and components", source: "docs/guide/views-and-browser.md", url: "/guide/views-and-browser/" },
+      { slug: "data-and-migrations", title: "Data and migrations", source: "docs/guide/data-and-migrations.md", url: "/guide/data-and-migrations/" },
+      { slug: "sessions-and-security", title: "Sessions and security", source: "docs/guide/sessions-and-security.md", url: "/guide/sessions-and-security/" },
+      { slug: "testing-and-deploy", title: "Testing and deployment", source: "docs/guide/testing-and-deploy.md", url: "/guide/testing-and-deploy/" }
     ]
   },
   {
     title: "Features",
     items: [
+      { slug: "oauth", title: "OAuth", source: "docs/guide/oauth.md", url: "/guide/oauth/" },
       { slug: "cache", title: "Cache", source: "docs/guide/cache.md", url: "/guide/cache/" },
-      { slug: "jobs", title: "Background Jobs", source: "docs/guide/jobs.md", url: "/guide/jobs/" },
+      { slug: "jobs", title: "Background jobs", source: "docs/guide/jobs.md", url: "/guide/jobs/" },
       { slug: "mail", title: "Mail", source: "docs/guide/mail.md", url: "/guide/mail/" },
       { slug: "reporting", title: "Reporting", source: "docs/guide/reporting.md", url: "/guide/reporting/" }
     ]
@@ -50,7 +51,7 @@ SIDEBAR_GROUPS = [
   {
     title: "Reference",
     items: [
-      { slug: "cli-and-env", title: "CLI & Environment", source: "docs/guide/cli-and-env.md", url: "/guide/cli-and-env/" },
+      { slug: "cli-and-env", title: "CLI and environment", source: "docs/guide/cli-and-env.md", url: "/guide/cli-and-env/" },
       { slug: "glossary", title: "Glossary", source: "GLOSSARY.md", url: "/guide/glossary/" }
     ]
   }
@@ -129,7 +130,7 @@ File.write(File.join(DIST_DIR, ".nojekyll"), "")
 home_body = render_template("home", { base_path: base_path })
 home_html = render_template("layout", {
   base_path: base_path,
-  page_title: "Facet.rb — Native Ruby HTTP Server & Wasm Components",
+  page_title: "Facet.rb | Ruby on the server and in the browser",
   page_description: "Spinel compiles your Facet app into a native HTTP server with Ruby WebAssembly browser components.",
   active_nav: :home,
   show_menu_toggle: false,
@@ -181,7 +182,7 @@ flat_pages.each_with_index do |page, idx|
 
   full_html = render_template("layout", {
     base_path: base_path,
-    page_title: "#{title} — Facet.rb",
+    page_title: "#{title} | Facet.rb",
     page_description: "#{title} documentation for Facet.rb.",
     active_nav: page[:slug] == "cli-and-env" ? :cli : :guide,
     show_menu_toggle: true,
