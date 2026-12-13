@@ -53,12 +53,18 @@ class RBX
       return render_local_component if @input.scan(/\./)
 
       name = expect(/[A-Za-z][\w-]*/)
+      named_element(name, preserve_whitespace)
+    end
+
+    def named_element(name, preserve_whitespace)
       builtin = builtin_handler(name)
       context = send(builtin.last) if builtin&.last
       tag = read_tag(name)
       return send(builtin.first, tag.attributes, tag.closed, context, preserve_whitespace) if builtin
 
-      render_element(tag, preserve_whitespace)
+      return render_component(tag) if component_tag?(name)
+
+      render_html(tag, preserve_whitespace)
     end
 
     def read_tag(name)
@@ -95,27 +101,6 @@ class RBX
 
     def script_tag?(name)
       !component_tag?(name) && name.casecmp?('script')
-    end
-
-    def render_component(tag)
-      error('components must be self-closing') unless tag.closed
-
-      args = component_arguments(tag)
-      render = "#{tag.name}.render(#{args.join(', ')})"
-      @mail ? mail_component(tag, render) : render
-    end
-
-    def component_arguments(tag)
-      tag.attributes.map do |key, value|
-        error("invalid component prop #{key}") unless key.match?(/\A[a-z_]\w*\z/)
-        "#{key}: #{value}"
-      end
-    end
-
-    def mail_component(tag, render)
-      diagnostic = "#{@path}:#{tag.line}: client component <#{tag.name}> is not allowed in mail views"
-      "(if #{tag.name}.respond_to?(:facet_client_component?) && ::Fiber[:facet_mail_render] " \
-        "then raise #{diagnostic.dump} else HTML.mail_child(#{render}) end)"
     end
   end
   private_constant :Markup

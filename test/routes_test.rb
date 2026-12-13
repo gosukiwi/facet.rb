@@ -618,6 +618,42 @@ class RoutesTest < Minitest::Test
     assert_equal 3, output.scan(%r{shared/cached\.rbx:3:.*script.*not allowed}i).length, output
   end
 
+  def test_shared_local_function_does_not_check_arrays_outside_mail_scope
+    write("shared/parts.rbx", <<~RBX)
+      module SharedParts
+        def self.parts
+          result = [HTML::Fragment.new("<b>safe</b>")]
+          result << result
+          result
+        end
+        def self.render
+          result =
+            <.Parts />
+          result.first
+        end
+      end
+    RBX
+    write("mailers/welcome.rbx", <<~RBX)
+      require_relative "../shared/parts.rbx"
+      module WelcomeMail
+        def self.render
+          <SharedParts />
+        end
+      end
+    RBX
+    write("app/page.rbx", <<~RBX)
+      require_relative "../shared/parts.rbx"
+      module HomePage
+        def self.render(_request)
+          <SharedParts />
+        end
+      end
+    RBX
+    build!
+    _, _, html = dispatch("GET", "/")
+    assert_includes html, "<b>safe</b>"
+  end
+
   def test_css_modules_scope_classes_per_file_and_use_the_same_class_in_browser_output
     write("components/label.module.css", <<~CSS)
       /*! Reference syntax:
