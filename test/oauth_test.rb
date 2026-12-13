@@ -5,6 +5,8 @@ require 'sqlite3'
 require_relative '../framework/facet/oauth'
 require_relative '../framework/facet'
 require_relative '../framework/facet/session/sql'
+require_relative 'support/route_fixture'
+require_relative 'support/oauth_fixture'
 
 class OAuthTest < Minitest::Test
   def setup
@@ -42,15 +44,20 @@ class OAuthTest < Minitest::Test
   end
 
   def test_redirect_encodes_the_challenge_as_unpadded_base64url
-    original_random_bytes = SecureRandom.method(:random_bytes)
-    SecureRandom.define_singleton_method(:random_bytes) { |length| "\x55".b * length }
+    oauth = flow
     request = Request.new('', '', @config)
+    redirect = with_fixed_random_bytes { oauth.redirect(request) }
+    response = request.commit_session(redirect)
+    params = authorization_params(response)
+    callback = callback_request(response_cookie(response), 'state' => params['state'], 'code' => 'code')
 
-    params = authorization_params(flow.redirect(request))
+    result = oauth.callback(callback)
 
-    assert_equal 'kRh4sf-Uptrsq6HX72_aC5cRahYpE4lCe0AqAToq558', params['code_challenge']
-  ensure
-    SecureRandom.define_singleton_method(:random_bytes, original_random_bytes)
+    assert_nil result.error
+    base64 = [Digest::SHA256.digest(result.code_verifier)].pack('m0')
+    assert_includes base64, '+'
+    assert_includes base64, '/'
+    assert_equal base64.gsub('+', '-').gsub('/', '_').delete_suffix('='), params['code_challenge']
   end
 
   def test_callback_returns_the_code_and_matching_verifier_once
@@ -69,7 +76,7 @@ class OAuthTest < Minitest::Test
     challenge = [Digest::SHA256.digest(result.code_verifier)].pack('m0').tr('+/', '-_').delete_suffix('=')
     assert_equal params['code_challenge'], challenge
     assert_failure :invalid_callback, oauth.callback(request)
-    assert_failure :invalid_callback, oauth.callback(callback_request(cookie, request.params))
+    assert_failure :invalid_callback, oauth.callback(callback_request(cookie, request.query_params))
   end
 
   def test_overlapping_callbacks_claim_the_same_loaded_attempt_only_once
@@ -125,7 +132,7 @@ class OAuthTest < Minitest::Test
     refute_equal authorization_params(original)['code_challenge'], authorization_params(replacement)['code_challenge']
 
     assert_failure :invalid_callback, google.callback(stale)
-    assert_failure :invalid_callback, google.callback(callback_request(cookie, stale.params))
+    assert_failure :invalid_callback, google.callback(callback_request(cookie, stale.query_params))
     assert_failure :invalid_callback, google.callback(callback_request(cookie, 'state' => other_state, 'code' => 'wrong'))
     assert_nil google.callback(callback_request(cookie, 'state' => replacement_state, 'code' => 'google')).error
     assert_nil other_provider.callback(callback_request(cookie, 'state' => other_state, 'code' => 'other')).error
@@ -183,6 +190,14 @@ class OAuthTest < Minitest::Test
 
   private
 
+  def with_fixed_random_bytes
+    original_random_bytes = SecureRandom.method(:random_bytes)
+    SecureRandom.define_singleton_method(:random_bytes) { |length| "\x06".b * length }
+    yield
+  ensure
+    SecureRandom.define_singleton_method(:random_bytes, original_random_bytes)
+  end
+
   def with_time(time)
     original_now = Time.method(:now)
     Time.define_singleton_method(:now) { time }
@@ -211,7 +226,7 @@ class OAuthTest < Minitest::Test
   end
 
   def callback_request(cookie, params)
-    Request.new('', cookie, @config, params: params)
+    Request.new('', cookie, @config, query_params: params)
   end
 
   def assert_failure(error, result)
@@ -223,5 +238,32 @@ class OAuthTest < Minitest::Test
   def start(oauth, cookie = '')
     request = Request.new('', cookie, @config)
     request.commit_session(oauth.redirect(request))
+  end
+end
+
+class OAuthRoutesTest < Minitest::Test
+  include RouteFixture
+  include OAuthFixture
+
+  def test_callback_uses_query_code_when_the_route_captures_code
+    write_oauth_app(@root)
+    build!
+    callback_path = '/tenant/auth/google/callback'
+
+    [nil, 'provider-code'].each do |code|
+      redirect = dispatch('GET', '/auth/google')
+      state = URI.decode_www_form(URI(redirect[3]).query).to_h.fetch('state')
+      cookie = redirect[4].split(';').first
+      params = { 'state' => state }
+      params['code'] = code if code
+      status, _, body = dispatch('GET', callback_path, params, cookie: cookie)
+
+      if code
+        assert_equal 200, status
+        assert_equal ['tenant', code], JSON.parse(body).first(2)
+      else
+        assert_equal [400, 'invalid_callback'], [status, body]
+      end
+    end
   end
 end

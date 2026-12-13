@@ -48,7 +48,7 @@ module Facet
     end
 
     def callback(request)
-      params = request.params
+      params = request.query_params
       attempt = claim_attempt(request.session, params['state'])
       return Result.new(nil, nil, :invalid_callback) unless attempt && attempt['expires_at'] > Time.now.to_i
 

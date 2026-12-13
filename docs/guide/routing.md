@@ -22,6 +22,8 @@ Facet calls pages with `Page.render(request)` and route handlers with a single `
 
 Use `request.operations` for the app's operations object and `request.params` for path parameters from directories such as `app/posts/[id]/`. For `GET`, `request.params` also includes decoded query parameters, with path parameters taking precedence. For `POST`, `PUT`, `PATCH`, and `DELETE`, `request.params` contains only path parameters; submitted fields are exposed separately through `request.form`.
 
+Use `request.query_params` to read decoded `GET` query fields directly, including fields with the same names as path parameters. For other methods, `request.query_params` is an empty hash.
+
 `PUT` and `PATCH` require an explicit `Content-Length` and `application/x-www-form-urlencoded` `Content-Type`, even for an empty body. `DELETE` may omit both headers for an empty body; a nonempty body uses the same form rules. `GET` and empty submissions expose an empty `Facet::FormData`. All write requests require the configured `FACET_ORIGIN`.
 
 The request also exposes `request.id` (matching the `X-Request-Id` response header), cookies, content negotiation, and sessions.

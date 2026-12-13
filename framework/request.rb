@@ -7,7 +7,7 @@ require_relative 'flash'
 
 # Exposes the incoming request data and per-request rendering state.
 class Request
-  attr_reader :id, :operations, :params
+  attr_reader :id, :operations, :params, :query_params
 
   def self.path_segments(path)
     raw = path.delete_prefix('/')
@@ -30,6 +30,7 @@ class Request
     @operations = details[:operations]
     @rate_limit_store = details[:rate_limit_store]
     @params = details.fetch(:params, {})
+    @query_params = details.fetch(:query_params, {})
     @form = details[:form]
     @flash_path = details[:path] if details[:method] == 'GET'
     @session = nil

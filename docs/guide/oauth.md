@@ -39,7 +39,7 @@ end
 
 ## Handle the callback
 
-`callback(request)` returns a result with `code`, `code_verifier`, and `error`. When `error` is `nil`, give the code, verifier, and configured callback URL to your server-side token exchange. The example calls an application handler that exchanges the code, verifies the provider's identity claims, applies the app's account policy, and returns a response.
+`callback(request)` reads the provider's `GET` query fields and returns a result with `code`, `code_verifier`, and `error`. When `error` is `nil`, give the code, verifier, and configured callback URL to your server-side token exchange. The example calls an application handler that exchanges the code, verifies the provider's identity claims, applies the app's account policy, and returns a response.
 
 ```ruby
 # app/auth/google/callback/route.rb
