@@ -37,7 +37,7 @@ PATH="$facet_prefix/libexec/ruby/bin:$PATH" make install PREFIX="$HOME/.local"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-To build browser `.client.rbx` components, build Spinel's WASI runtime and install Spinel again:
+For browser `.client.rbx` components, run the following from the extracted Spinel source directory. If you add components later, rerun these steps there:
 
 ```sh
 facet_prefix=$(dirname "$(facet runtime-path)")
@@ -45,7 +45,7 @@ make wasm-rt WASI_SDK="$facet_prefix/libexec/wasi-sdk"
 PATH="$facet_prefix/libexec/ruby/bin:$PATH" make install PREFIX="$HOME/.local"
 ```
 
-If you add browser components later, run these two commands again. Both `spinel` and `spin` are installed in `~/.local/bin`.
+Both `spinel` and `spin` are installed in `~/.local/bin`.
 
 The Linux CLI includes a static SQLite 3.54.1 archive. Native builds that use SQLite link it into the executable. See [local checkout development](../internals/development.md) for the source-build override.
 
