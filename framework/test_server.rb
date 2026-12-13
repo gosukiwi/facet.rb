@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'timeout'
+require 'tmpdir'
+require_relative 'test_routes'
 require_relative 'build'
 require_relative 'facet/environment'
 
@@ -15,30 +17,56 @@ module Facet
       @workspace = workspace
       @env = env
       @build = File.join(workspace, 'build')
-      @database = File.join(workspace, 'app.sqlite3')
-      @log = File.join(workspace, 'server.log')
     end
 
+    # Builds once, then starts the default server for the route suite.
     def run
       Build.new(@app, @env).run(@build)
-      env = @env.to_h.merge('FACET_ENV' => 'test', 'FACET_DATABASE' => @database, 'FACET_BASE_PATH' => '/',
-                            'FACET_BIND' => nil, 'FACET_PORT' => nil, 'FACET_ORIGIN' => nil)
+      start(@workspace, {}) { |server| yield server.origin }
+    end
+
+    def with_test_server(env: {}, &block)
+      Dir.mktmpdir('server-', @workspace) do |directory|
+        start(directory, env, &block)
+      end
+    end
+
+    # Public handle for a running test server.
+    Server = Struct.new(:origin, :database) do
+      def browser_session
+        BrowserSession.new(origin)
+      end
+    end
+
+    def start(directory, overrides)
+      database = File.join(directory, 'app.sqlite3')
+      log = File.join(directory, 'server.log')
+      env = server_environment(database, overrides)
       executable = File.join(@build, 'server')
       raise 'Test database migration failed' unless system(env, executable, 'migrate', chdir: @app)
 
-      @pid = Process.spawn(env, executable, '0', @database, chdir: @app, out: @log, err: %i[child out])
-      yield wait_for_origin
+      pid = Process.spawn(env, executable, '0', database, chdir: @app, out: log, err: %i[child out])
+      yield Server.new(wait_for_origin(pid, log), database)
     ensure
-      stop
+      stop(pid) if pid
     end
+    private :start
 
     private
 
-    def wait_for_origin
+    def server_environment(database, overrides)
+      env = @env.to_h.merge(overrides)
+      env['FACET_ENV_FILE'] = File.expand_path(env['FACET_ENV_FILE'], @app) if env['FACET_ENV_FILE']
+      Environment.load_file(env)
+      env.merge('FACET_ENV_FILE' => nil, 'FACET_ENV' => 'test', 'FACET_DATABASE' => database,
+                'FACET_BASE_PATH' => '/', 'FACET_BIND' => nil, 'FACET_PORT' => nil, 'FACET_ORIGIN' => nil)
+    end
+
+    def wait_for_origin(pid, log_path)
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + START_TIMEOUT
       loop do
-        log = File.read(@log)
-        ensure_running
+        log = File.read(log_path)
+        ensure_running(pid, log_path)
         origin = log[%r{^Facet\.rb at (http://127\.0\.0\.1:\d+)$}, 1]
         return origin if origin
 
@@ -54,25 +82,26 @@ module Facet
       raise "Test server did not start within #{START_TIMEOUT} seconds\n#{log}"
     end
 
-    def ensure_running
-      return unless Process.waitpid(@pid, Process::WNOHANG)
+    def ensure_running(pid, log_path)
+      return unless Process.waitpid(pid, Process::WNOHANG)
 
-      @pid = nil
-      raise "Test server exited during startup\n#{File.read(@log)}"
+      raise "Test server exited during startup\n#{File.read(log_path)}"
     end
 
-    def stop
-      return unless @pid
-
-      Process.kill('TERM', @pid)
-      Timeout.timeout(STOP_TIMEOUT) { Process.waitpid(@pid) }
-    rescue Timeout::Error
-      Process.kill('KILL', @pid)
-      Process.waitpid(@pid)
+    def terminate(pid)
+      Process.kill('TERM', pid)
     rescue Errno::ESRCH
-      Process.waitpid(@pid)
-    ensure
-      @pid = nil
+      nil
+    end
+
+    def stop(pid)
+      terminate(pid)
+      Timeout.timeout(STOP_TIMEOUT) { Process.waitpid(pid) }
+    rescue Timeout::Error
+      Process.kill('KILL', pid)
+      Process.waitpid(pid)
+    rescue Errno::ECHILD
+      nil
     end
   end
 end

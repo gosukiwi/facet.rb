@@ -367,6 +367,14 @@ class AppTest < Minitest::Test
         end
       RUBY
       write(app, "test/routes/cookies_test.rb", <<~RUBY)
+        test "starts isolated servers with migrated databases" do
+          with_test_server(env: {"OAUTH_CLIENT_ID" => "fixture"}) do |server|
+            author = server.browser_session
+            assert_equal 303, author.post("/", form: {"email" => "author@example.org"}, accept: :json).status
+            assert_equal "Fixture 77", author.get("/", accept: :json).json.fetch("body")
+          end
+        end
+
         test "keeps cookies per session" do
           author = browser_session
           guest = browser_session

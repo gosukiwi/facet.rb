@@ -9,6 +9,21 @@ All suites use `test("name") { ... }`, `assert_equal(expected, actual)`, and `as
 - **Operation tests** import the code they exercise and run as native Spinel programs without app startup.
 - **Route tests** run against the compiled app. Each call to `browser_session` gives a client with its own cookies. Use `session.get("/path")` or `session.post("/path", form: {"field" => "value"})` (both accept `accept: :json`) and inspect `status`, `body`, or `json`. Facet sets `FACET_DATABASE` to a temporary SQLite database, runs the compiled server's migration command, and starts the server against that database, removing it after the suite.
 
+### Isolated route servers
+
+Use `with_test_server(env: {...})` when a route scenario needs its own app configuration or database:
+
+```ruby
+test "uses a configured client" do
+  with_test_server(env: {"OAUTH_CLIENT_ID" => "test-client"}) do |server|
+    response = server.browser_session.get("/")
+    assert_equal 200, response.status
+  end
+end
+```
+
+Each block starts a separate process on a dynamic port with a fresh migrated SQLite database. The server exposes `origin`, `database`, and `browser_session` (each call creates a client with its own cookies). Environment overrides apply to migration and server startup; Facet controls `FACET_ENV`, `FACET_DATABASE`, `FACET_BASE_PATH`, `FACET_BIND`, `FACET_PORT`, and `FACET_ORIGIN`. The process and its temporary files are removed even if the block fails. All route servers in a test run reuse the same compiled executable, including when running a single route test file.
+
 ### Component tests
 
 Mirror component paths under `test/components/` (for example, `components/forms/search_field.rbx` maps to `test/components/forms/search_field_test.rb`). Put render checks in `test("name")` and browser checks in `browser_test("name")` in the same file. Facet starts the browser when a test first calls `mount`.

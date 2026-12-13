@@ -8,20 +8,27 @@ require_relative 'test_assertions'
 module Facet
   # Loads route tests that issue HTTP requests against a running app.
   class TestRoutes
-    def initialize(origin)
+    def initialize(origin, server)
       @origin = origin
+      @server = server
     end
 
     def run(files)
       FacetTest.reset
-      files.each do |file|
-        origin = @origin
-        context = Module.new do
-          define_method(:browser_session) { BrowserSession.new(origin) }
-        end
-        load(file, context)
-      end
+      files.each { |file| load_route_test(file) }
       FacetTest.success?
+    end
+
+    private
+
+    def load_route_test(file)
+      origin = @origin
+      server = @server
+      context = Module.new do
+        define_method(:browser_session) { BrowserSession.new(origin) }
+        define_method(:with_test_server) { |env: {}, &block| server.with_test_server(env: env, &block) }
+      end
+      load(file, context)
     end
   end
 
