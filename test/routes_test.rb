@@ -201,6 +201,44 @@ class RoutesTest < Minitest::Test
     refute_includes dispatch("GET", "/missing", serialize: true), "Vary:"
   end
 
+  def test_facet_runtime_tracks_app_wide_client_imports_across_rebuilds
+    page("app/page.rbx", "HomePage", "<p>Home</p>")
+    write("app/layout.rbx", <<~RBX)
+      module RootLayout
+        def self.render(content, _request)
+          <html><head><FacetRuntime /></head><body>{content}</body></html>
+        end
+      end
+    RBX
+    build!
+    refute_includes dispatch("GET", "/")[2], "facet.js"
+
+    write("components/counter.client.rbx", <<~RBX)
+      class Counter
+        def render
+          <p>Counter</p>
+        end
+      end
+    RBX
+    write("app/other/page.rbx", <<~RBX)
+      require_relative "../../components/counter.client.rbx"
+      module OtherPage
+        def self.render(_request)
+          <Counter />
+        end
+      end
+    RBX
+    build!
+    script = '<script type="module" src="/demo/assets/facet.js"></script>'
+    ["/demo/", "/demo/other"].each do |path|
+      assert_equal 1, dispatch("GET", path, base_path: "/demo")[2].scan(script).size
+    end
+
+    page("app/other/page.rbx", "OtherPage", "<p>Other</p>")
+    build!
+    refute_includes dispatch("GET", "/")[2], "facet.js"
+  end
+
   def test_layout_embeds_the_recorded_import_map_before_the_module_script
     page("app/page.rbx", "HomePage", "<p>Home</p>")
     write("app/layout.rbx", <<~RBX)

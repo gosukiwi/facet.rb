@@ -3,6 +3,7 @@
 require_relative 'builtins/link'
 require_relative 'builtins/metadata'
 require_relative 'builtins/javascript_import_map'
+require_relative 'builtins/facet_runtime'
 
 class RBX
   # Registers the markup tags handled directly by the RBX compiler.
@@ -10,11 +11,13 @@ class RBX
     include Link
     include Metadata
     include JavaScriptImportMap
+    include FacetRuntime
 
     REGISTRY = {
       'Link' => %i[builtin_link prepare_link],
       'Metadata' => [:builtin_metadata, nil],
-      'JavaScriptImportMap' => [:builtin_javascript_import_map, nil]
+      'JavaScriptImportMap' => [:builtin_javascript_import_map, nil],
+      'FacetRuntime' => [:builtin_facet_runtime, nil]
     }.freeze
     private_constant :REGISTRY
 

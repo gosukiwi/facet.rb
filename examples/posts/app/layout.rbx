@@ -18,7 +18,7 @@ module RootLayout
         <link rel="stylesheet" href={Facet.asset_path("global.css")} />
         <link rel="stylesheet" href={Facet.asset_path("modules.css")} />
         <JavaScriptImportMap />
-        <script type="module" src={Facet.asset_path("facet.js")}></script>
+        <FacetRuntime />
       </head>
       <body>
         <header class="site_header">

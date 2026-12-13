@@ -33,7 +33,7 @@ class BuildRoutes
     views, metadata = compile_views(builder)
     builder.write_stylesheets
     table = BuildRouteTable.new(views, metadata, declarations)
-    write_entry(views, mailers, table, handlers)
+    write_entry(views, mailers, table, handlers, builder.browser_components.any?)
     builder.browser_components
   end
 
@@ -91,10 +91,10 @@ class BuildRoutes
     imports.concat(@endpoints.map { |path| "#{app}/app/#{path.delete_suffix('.rb')}" })
   end
 
-  def write_entry(views, mailers, table, handlers)
+  def write_entry(views, mailers, table, handlers, browser_components)
     routes = table.build(@pages, handlers)
     dispatch = BuildRouteDispatch.new(routes, views, table.constraints).source
-    source = BuildServerEntry.new(@root, @runtime, @dev_version).source(imports(views, mailers), dispatch)
+    source = BuildServerEntry.new(@root, @runtime, @dev_version).source(imports(views, mailers), dispatch, browser_components)
     File.write(File.join(@build, 'server.rb'), source)
   end
 

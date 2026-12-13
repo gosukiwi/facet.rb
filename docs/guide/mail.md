@@ -67,7 +67,7 @@ module's `render` method with ordinary Ruby arguments and pass the fragment's
 `markup` to the message. RBX escapes interpolated HTML text and attributes.
 Templates can import other server RBX files with literal `require_relative`
 paths. Mail views support inline styles and plain HTML. The compiler rejects
-`.client.rbx` imports, CSS module imports, and `JavaScriptImportMap` throughout
+`.client.rbx` imports, CSS module imports, `JavaScriptImportMap`, and `FacetRuntime` throughout
 the mail view graph. Literal script tags in a mail template fail the build.
 In shared components, script tags fail only when rendered in mail. During a
 mail render, Facet also rejects a tag that
