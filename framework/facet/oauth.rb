@@ -8,7 +8,21 @@ require_relative '../response'
 module Facet
   # Starts and validates a server-side OAuth authorization code flow with PKCE.
   class OAuth
-    Result = Struct.new(:code, :code_verifier, :error)
+    # Carries the authorization credentials or a callback error.
+    class Result
+      attr_reader :code_verifier, :error
+
+      def initialize(code, code_verifier, error = nil)
+        @authorization_code = code
+        @code_verifier = code_verifier
+        @error = error
+      end
+
+      def code
+        @authorization_code
+      end
+    end
+
     ATTEMPT_LIFETIME = 600
     LOOPBACK_HOSTS = %w[localhost 127.0.0.1 [::1]].freeze
     private_constant :ATTEMPT_LIFETIME, :LOOPBACK_HOSTS

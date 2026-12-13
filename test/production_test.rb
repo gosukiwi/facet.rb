@@ -390,6 +390,32 @@ class ProductionTest < Minitest::Test
     end
   end
 
+  def test_compiled_oauth_callback_with_sqlite
+    skip "Set SPINEL_DIR for the compiled OAuth test" unless ENV["SPINEL_DIR"]
+
+    Dir.mktmpdir("facet-production-oauth") do |app|
+      write_sqlite_app(app)
+      File.write(File.join(app, "app/route.rb"), <<~RUBY)
+        require "facet/oauth"
+
+        module CallbackRoute
+          OAUTH = Facet::OAuth.new(
+            provider: :example, authorization_url: "https://provider.test/authorize",
+            client_id: "client", redirect_uri: "https://app.test/", scopes: ["profile"]
+          )
+
+          def self.get(request)
+            result = OAUTH.callback(request)
+            result.error ? Response.text("Invalid callback", 400) : Response.text(result.code)
+          end
+        end
+      RUBY
+
+      Facet::Build.new(app).run
+      assert File.executable?(File.join(app, "build/server"))
+    end
+  end
+
   def test_empty_search_path_looks_in_the_current_directory
     original_path = ENV["PATH"]
     ENV["PATH"] = ""
