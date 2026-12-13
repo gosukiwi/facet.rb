@@ -361,12 +361,14 @@ module Facet
         @flags = {}
       end
 
-      def reference(path, choices)
-        unconditional = choices.index { |_, sites| sites.empty? }
-        choices = choices.take(unconditional + 1) if unconditional
+      def reference(path, choices, defined: false)
+        choices = reachable_choices(choices)
         return unless ([path] + choices.map(&:first)).any? { |name| renamed_path(name) != name }
 
-        choices.reverse_each.reduce(absolute_path(path)) { |fallback, (name, sites)| branch(name, sites, fallback) }
+        operand = defined ? ->(name) { "defined?(#{absolute_path(name)})" } : method(:absolute_path)
+        choices.reverse_each.reduce(operand.call(path)) do |fallback, (name, sites)|
+          branch(operand.call(name), sites, fallback)
+        end
       end
 
       def static_reference(path)
@@ -382,8 +384,12 @@ module Facet
 
       private
 
-      def branch(name, sites, fallback)
-        reference = absolute_path(name)
+      def reachable_choices(choices)
+        unconditional = choices.index { |_, sites| sites.empty? }
+        unconditional ? choices.take(unconditional + 1) : choices
+      end
+
+      def branch(reference, sites, fallback)
         return reference if sites.empty?
 
         condition = sites.map { |site| guard(site) }.join(' && ')
@@ -442,10 +448,23 @@ module Facet
         visit_owner(node)
       end
 
-      def visit_constant_read_node(node)
+      def visit_constant_read_node(node, defined_location = nil)
         path = ConstantPaths.reference_path(node, @scopes, @test_case.declared_paths)
         choices = inherited_paths(node) if path == [node.name]
-        choices&.any? ? rewrite_inherited(path, choices, node.location) : rename(path, node.location)
+        return rename(path, node.location) unless choices&.any?
+
+        expression = if @static_superclass
+                       @activation.static_reference(choices.first.first)
+                     else
+                       @activation.reference(path, choices, defined: !defined_location.nil?)
+                     end
+        rename(path, defined_location || node.location, expression)
+      end
+
+      def visit_defined_node(node)
+        return super unless node.value.is_a?(Prism::ConstantReadNode)
+
+        visit_constant_read_node(node.value, node.location)
       end
 
       def visit_constant_path_node(node)
@@ -472,18 +491,6 @@ module Facet
       def inherited_paths(node)
         before = [@source.file, node.location.start_offset] if @static_superclass
         @test_case.inherited_constants(@scopes.last, node.name, before: before)
-      end
-
-      def rewrite_inherited(path, choices, location)
-        expression = if @static_superclass
-                       @activation.static_reference(choices.first.first)
-                     else
-                       @activation.reference(path, choices)
-                     end
-        return unless expression
-
-        @renamed = true
-        replace(location, expression)
       end
 
       def visit_owner(node, superclass = nil)
@@ -518,8 +525,7 @@ module Facet
         @scopes.pop
       end
 
-      def rename(name, location)
-        replacement = @renames[name]
+      def rename(name, location, replacement = @renames[name])
         return unless replacement
 
         @renamed = true

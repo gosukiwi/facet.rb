@@ -335,11 +335,21 @@ class AppTest < Minitest::Test
       class Derived
         label = -> { Helper.label }
         define_method(:label) { Helper.label }
+        BEFORE_DEFINED = defined?(Helper)
         include Definitions
         AFTER = label.call
+        def self.label
+          if defined?(Helper) == "constant"
+            Helper.label
+          else
+            defined?(Helper)
+          end
+        end
       end
       test(LABEL) do
         assert_equal LABEL, Derived::AFTER
+        assert_equal nil, Derived::BEFORE_DEFINED
+        assert_equal LABEL, Derived.label
         assert_equal LABEL, Derived.new.label
       end
     RUBY
