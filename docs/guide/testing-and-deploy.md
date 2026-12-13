@@ -6,7 +6,7 @@ Put named tests in `*_test.rb` files under `test/operations/`, `test/routes/`, a
 
 All suites use `test("name") { ... }`, `assert_equal(expected, actual)`, and `assert_includes(collection, value)`. An assertion failure names the test and assertion and exits with a failure status.
 
-- **Operation tests** import the code they exercise and run as native Spinel programs without app startup.
+- **Operation tests** import the code they exercise and run without app startup. Facet compiles the selected files into one native Spinel executable and runs each file in its own process. Each process starts with `FACET_ENV=test` and no `FACET_DATABASE`. If a test process fails, Facet reports the file's path, runs the remaining files, and exits with a failure status.
 - **Route tests** run against the compiled app. Each call to `browser_session` gives a client with its own cookies. Use `session.get("/path")` or `session.post("/path", form: {"field" => "value"})` (both accept `accept: :json`) and inspect `status`, `body`, or `json`. Facet sets `FACET_DATABASE` to a temporary SQLite database, runs the compiled server's migration command, and starts the server against that database, removing it after the suite.
 
 ### Isolated route servers

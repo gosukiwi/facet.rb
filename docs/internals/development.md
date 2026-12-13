@@ -34,6 +34,7 @@ Run app commands from an app directory with `bundle exec facet`, for example `bu
 Run `bundle exec bin/test` (or `bin/test`) for framework tests. The suite uses temporary app fixtures to exercise RBX compilation, route generation, HTTP request handling, and client instance state without starting the example app.
 
 - Route tests build one executable per run; isolated test servers reuse it with separate temporary databases and processes.
+- Operation tests build one executable per run. A generated entry point reads the internal `FACET_OPERATION_TEST_FILE` environment variable and loads the original test file with `require_relative` in a fresh process. Inheriting the selector lets a test re-execute `$PROGRAM_NAME` with its own `ARGV`.
 - Set `SPINEL_DIR` to enable native integration tests for migrations, background jobs, `facet test`, and the production server.
 - Set `FACET_TEST_PG_URL` to enable PostgreSQL integration tests.
 - For compiler or browser changes, also build `examples/posts/` with the pinned Spinel toolchain and check in Safari that initial HTML is correct, each field updates on its own, and typing keeps focus and the caret.

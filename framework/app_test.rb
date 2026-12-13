@@ -50,9 +50,12 @@ module Facet
 
     def run_operations(files, workspace)
       require_relative 'build'
-      build = Build.new(@app, @env)
-      mail = mail_imports(workspace)
-      files.map { |file| run_operation(build, file, workspace, mail) }.all?
+
+      entry = File.join(workspace, 'operation.rb')
+      executable = File.join(workspace, 'operation')
+      write_operation_entry(entry, files, workspace)
+      Build.new(@app, @env).compile_operation_test(entry, executable)
+      files.map { |file| run_operation(executable, file) }.all?
     end
 
     def mail_imports(workspace)
@@ -62,20 +65,29 @@ module Facet
       imports
     end
 
-    def run_operation(build, file, workspace, mail_imports)
-      entry = File.join(workspace, 'operation.rb')
-      executable = File.join(workspace, 'operation')
-      imports = operation_imports(file, workspace)
-      File.write(entry, "#{(mail_imports + imports + ['exit 1 unless FacetTest.success?']).join("\n")}\n")
-      build.compile_operation_test(entry, executable)
-      system(@env.to_h.merge('FACET_ENV' => 'test', 'FACET_DATABASE' => nil), [executable, executable], chdir: @app)
+    def write_operation_entry(entry, files, workspace)
+      imports = mail_imports(workspace)
+      imports << operation_import(File.join(__dir__, 'test_assertions.rb'), workspace)
+      imports << 'case ENV["FACET_OPERATION_TEST_FILE"]'
+      files.each do |file|
+        imports << "when #{file.dump}"
+        imports << "  #{operation_import(file, workspace)}"
+      end
+      imports << 'end' << 'exit 1 unless FacetTest.success?'
+      File.write(entry, "#{imports.join("\n")}\n")
     end
 
-    def operation_imports(file, workspace)
-      [File.join(__dir__, 'test_assertions.rb'), file].map do |source|
-        relative = Pathname.new(source).relative_path_from(Pathname.new(workspace)).to_s
-        "require_relative #{relative.dump}"
-      end
+    def run_operation(executable, file)
+      environment = @env.to_h.merge('FACET_ENV' => 'test', 'FACET_DATABASE' => nil, 'FACET_OPERATION_TEST_FILE' => file)
+      return true if system(environment, [executable, executable], chdir: @app)
+
+      warn "Operation test file failed: #{Pathname.new(file).relative_path_from(Pathname.new(@app))}"
+      false
+    end
+
+    def operation_import(source, workspace)
+      relative = Pathname.new(source).relative_path_from(Pathname.new(workspace)).to_s
+      "require_relative #{relative.dump}"
     end
 
     def run_components(files, workspace)

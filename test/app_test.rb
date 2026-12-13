@@ -1,6 +1,7 @@
 require "minitest/autorun"
 require "fileutils"
 require "open3"
+require "shellwords"
 require "tmpdir"
 
 class AppTest < Minitest::Test
@@ -39,6 +40,76 @@ class AppTest < Minitest::Test
       assert_includes output, "assert_equal"
       assert_includes output, "13"
       assert_includes output, "12"
+    end
+  end
+
+  def test_operation_suite_compiles_once_and_runs_each_file_in_isolation
+    skip "Set SPINEL_DIR to test native app tests" unless ENV["SPINEL_DIR"]
+
+    with_app do |app|
+      write(app, "test/support/order.rb", <<~RUBY)
+        ENV["OPERATION_IMPORTS"] = (ENV.fetch("OPERATION_IMPORTS", "0").to_i + 1).to_s
+        def order_total = 12
+      RUBY
+      write(app, "test/operations/broken_test.rb", <<~RUBY)
+        require_relative "../support/order"
+        def helper = "broken"
+
+        test "first file uses its helper" do
+          assert_equal "broken", helper
+          assert_equal 12, order_total
+          assert_equal "1", ENV["OPERATION_IMPORTS"]
+          ENV["OPERATION_LEAK"] = "dirty"
+        end
+        test("reports a failed assertion") { assert_equal 1, 2 }
+      RUBY
+      write(app, "test/operations/nested/working_test.rb", <<~RUBY)
+        require_relative "../../support/order"
+        def helper(value) = value * 2
+
+        if ARGV.first == "--child"
+          puts helper(5)
+          exit 0
+        end
+
+        test "second file starts fresh and can re-exec" do
+          assert_equal 8, helper(4)
+          assert_equal 12, order_total
+          assert_equal "1", ENV["OPERATION_IMPORTS"]
+          assert_equal nil, ENV["OPERATION_LEAK"]
+          assert_equal "test", ENV["FACET_ENV"]
+          assert_equal nil, ENV["FACET_DATABASE"]
+          assert_equal "nested", File.basename(__dir__)
+          assert_equal [], ARGV
+          assert_equal "10\\n", IO.popen([$PROGRAM_NAME, "--child"], &:read)
+        end
+      RUBY
+      toolchain = File.join(app, "toolchain")
+      compiler = File.realpath(File.join(ENV.fetch("SPINEL_DIR"), "spinel"))
+      FileUtils.mkdir_p(toolchain)
+      spin = File.join(ENV.fetch("SPINEL_DIR"), "spin")
+      spin = File.join(ENV.fetch("SPINEL_DIR"), "bin", "spin") unless File.executable?(spin)
+      File.symlink(File.realpath(spin), File.join(toolchain, "spin"))
+      write(toolchain, "spinel", <<~SH)
+        #!/bin/sh
+        if [ "$1" != "--version" ]; then
+          echo build >> "$OPERATION_BUILDS"
+        fi
+        exec #{Shellwords.escape(compiler)} "$@"
+      SH
+      File.chmod(0o755, File.join(toolchain, "spinel"))
+      builds = File.join(app, "operation-builds")
+      env = {"SPINEL_DIR" => toolchain, "OPERATION_BUILDS" => builds, "OPERATION_IMPORTS" => nil,
+             "OPERATION_LEAK" => nil, "FACET_ENV" => "production", "FACET_DATABASE" => "existing.sqlite3"}
+
+      output, status = facet_test(app, env: env)
+      refute status.success?, output
+      assert_includes output, "PASS first file uses its helper"
+      assert_includes output, "FAIL reports a failed assertion: assert_equal expected 1, received 2"
+      assert_includes output, "PASS second file starts fresh and can re-exec"
+      assert_operator output.index("FAIL reports a failed assertion"), :<, output.index("PASS second file")
+      assert_equal ["build"], File.readlines(builds, chomp: true)
+      assert_includes output, "test/operations/broken_test.rb"
     end
   end
 
