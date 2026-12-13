@@ -44,7 +44,7 @@ class RBX
     end
 
     def child_piece(name, preserve_whitespace)
-      if @input.check(/<[A-Za-z]/)
+      if @input.check(/<(?:[A-Za-z]|\.)/)
         wrap_child(element(preserve_whitespace: preserve_whitespace))
       elsif @input.check(/\{/)
         wrap_child(expression)

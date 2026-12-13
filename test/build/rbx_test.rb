@@ -24,6 +24,93 @@ class RBXTest < Minitest::Test
                  fragment.markup
   end
 
+  def test_local_function_component_calls_helper_even_when_a_local_shadows_it
+    fragment = render(<<~'RBX')
+      def self.button(text:)
+        <b>{text}</b>
+      end
+
+      def self.view
+        button = "wrong"
+        <main><.Button text={"<&"} /></main>
+      end
+    RBX
+
+    assert_equal "<main><b>&lt;&amp;</b></main>", fragment.markup
+  end
+
+  def test_local_components_use_private_helpers_and_acronym_names
+    fragment = render(<<~'RBX')
+      class << self
+        def view
+          <div><.HTTPStatus /><.User2FA /><.HTTP2Server /><.Nothing /><.Defined /></div>
+        end
+
+        private
+
+        def http_status; "<&"; end
+        def user2_fa; HTML::Fragment.new("<b>ok</b>"); end
+        def http2_server; ["!", nil]; end
+        def nothing; nil; end
+        def defined; "defined"; end
+      end
+    RBX
+    assert_equal "<div>&lt;&amp;<b>ok</b>!defined</div>", fragment.markup
+  end
+
+  def test_local_component_rejects_invalid_names_and_props
+    %w[button User_A User-Avatar User.Avatar Return Super].each do |name|
+      error = assert_raises(RuntimeError) { compile("<.#{name} />") }
+      assert_match(/fixture\.rbx:1: invalid local component name/, error.message)
+    end
+    error = assert_raises(RuntimeError) { compile('<.Button bad-prop="x" />') }
+    assert_includes error.message, "invalid component prop bad-prop"
+    error = assert_raises(RuntimeError) { compile('<.Button></.Button>') }
+    assert_includes error.message, "components must be self-closing"
+  end
+
+  def test_local_components_render_in_mail_views
+    source = <<~'RBX'
+      module Message
+        def self.label(text:)
+          <strong>{text}</strong>
+        end
+        def self.render
+          <div><.Label text={"<&"} /></div>
+        end
+        def self.standalone
+          <.Label text={"<&"} />
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(RBX.new(source, "mail.rbx").compile(mail: :template).server_source)
+    message = namespace.const_get(:Message)
+    assert_equal "<div><strong>&lt;&amp;</strong></div>", message.render.markup
+    assert_equal "<strong>&lt;&amp;</strong>", message.standalone.markup
+  end
+
+  def test_local_component_uses_client_instance_state
+    source = <<~'RBX'
+      class Counter
+        def initialize; @count = 1; end
+        def increment; @count += 1; end
+        def label; @count.to_s; end
+        def render
+          <div><.Label /></div>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(source, client: "counter"))
+    counter = namespace.const_get(:Counter)
+    assert_includes counter.render.markup, ">1</div>"
+    instance = counter.new
+    assert_includes instance.render.markup, ">1</div>"
+    instance.increment
+    assert_includes instance.render.markup, ">2</div>"
+  end
+
   def test_escapes_literal_text_and_attributes_at_build_time
     source = <<~'RBX'
       def self.view
@@ -229,6 +316,21 @@ class RBXTest < Minitest::Test
 
     error = assert_raises(RuntimeError) { compile(source, client: "counter") }
 
+    assert_includes error.message, "client render must end with one root HTML tag"
+  end
+
+  def test_client_render_rejects_local_component_as_root
+    source = <<~'RBX'
+      class Counter
+        def label
+          <div>Count</div>
+        end
+        def render
+          <.Label />
+        end
+      end
+    RBX
+    error = assert_raises(RuntimeError) { compile(source, client: "counter") }
     assert_includes error.message, "client render must end with one root HTML tag"
   end
 

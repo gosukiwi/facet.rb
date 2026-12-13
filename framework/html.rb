@@ -28,7 +28,6 @@ module HTML
   end
 
   def self.mail_child(value)
-    value.check_mail! if value.is_a?(Fragment)
     value
   end
 
