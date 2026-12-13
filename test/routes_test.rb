@@ -234,6 +234,10 @@ class RoutesTest < Minitest::Test
       assert_equal 1, dispatch("GET", path, base_path: "/demo")[2].scan(script).size
     end
 
+    page("app/page.rbx", "HomePage", "<div><FacetRuntime /><p>Home</p></div>")
+    build!
+    assert_equal 2, dispatch("GET", "/demo/", base_path: "/demo")[2].scan(script).size
+
     page("app/other/page.rbx", "OtherPage", "<p>Other</p>")
     build!
     refute_includes dispatch("GET", "/")[2], "facet.js"

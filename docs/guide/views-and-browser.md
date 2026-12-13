@@ -114,7 +114,11 @@ facet js unpin markdown-it
 
 Choose a published, self-contained ESM file relative to the package root (browse `https://cdn.jsdelivr.net/npm/<package>/` or check the package's `package.json` to find the entry path). Supply an exact npm version or a quoted range. `pin` creates or replaces the entry. `update` resolves the recorded version or range and downloads the same module path. Commit `config/javascript.json` with the app. It records each requested version or range, its exact resolution, the jsDelivr URL, and the module's SHA-384 integrity hash.
 
-Place `<JavaScriptImportMap />` followed by `<FacetRuntime />` in the layout's `<head>`, before other module scripts. Both tags are self-closing, accept no props, and are available in server views. `<FacetRuntime />` emits a module script for the browser runtime on every page when the app imports at least one client component; otherwise it emits nothing. Its asset URL respects `FACET_BASE_PATH` at render time. Component browser tests receive the same import map before the bridge loads. Once pinned, you can load the package by name with `js.import("markdown-it")` in [JS interop](#js-interop) or `import("markdown-it")` in a [JavaScript adapter](#javascript-adapters). The browser fetches the module when the import runs. Builds and tests read the recorded pins. Only `pin` and `update` contact jsDelivr from the CLI.
+Place `<JavaScriptImportMap />` followed by `<FacetRuntime />` once in the shared layout's `<head>`, before other module scripts. Both tags are self-closing, accept no props, and are available in server views.
+
+When the app imports at least one client component, each use of `<FacetRuntime />` emits one module script for the browser runtime, including on pages without a mounted component. With no compiled client components, it emits nothing. Its asset URL respects `FACET_BASE_PATH` at render time.
+
+Component browser tests receive the same import map before the bridge loads. Once pinned, you can load the package by name with `js.import("markdown-it")` in [JS interop](#js-interop) or `import("markdown-it")` in a [JavaScript adapter](#javascript-adapters). The browser fetches the module when the import runs. Builds and tests read the recorded pins. Only `pin` and `update` contact jsDelivr from the CLI.
 
 ## JS interop
 

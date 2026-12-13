@@ -14,8 +14,7 @@ class RBX
         error('FacetRuntime is not allowed in mail views') if @mail
         error('FacetRuntime requires a server view') if @client
         error('FacetRuntime must be self-closing with no props') unless closed && attributes.empty?
-        markup = %q{defined?(Facet::BROWSER_RUNTIME_ENABLED) && Facet::BROWSER_RUNTIME_ENABLED ? "<script type=\"module\" src=\"#{Facet.asset_path('facet.js')}\"></script>" : ''}
-        "HTML::Fragment.new(#{markup}, #{diagnostic.dump})"
+        "HTML.facet_runtime(#{diagnostic.dump})"
       end
     end
   end

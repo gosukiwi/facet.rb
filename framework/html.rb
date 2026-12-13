@@ -97,6 +97,15 @@ module HTML
     " #{name}=\"#{escape(value.to_s)}\""
   end
 
+  def self.facet_runtime(diagnostic)
+    markup = if defined?(Facet::BROWSER_RUNTIME_ENABLED) && Facet::BROWSER_RUNTIME_ENABLED
+               "<script type=\"module\"#{attribute('src', Facet.asset_path('facet.js'))}></script>"
+             else
+               ''
+             end
+    Fragment.new(markup, diagnostic)
+  end
+
   def self.link_open(props)
     path = Facet.path(props['to'], params: props.fetch('params', {}), query: props.fetch('query', {}))
     result = "<a#{attribute('href', path)}"
