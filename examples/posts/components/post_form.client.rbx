@@ -57,6 +57,8 @@ class PostForm
   end
 
   def markdown_preview
+    return unless @show_preview
+
     <div class="draft_preview" role="region" aria-label="Markdown preview" js_adapter="markdown_preview" options={{"source" => @body}} on_copied={:preview_copied}></div>
   end
 
@@ -80,7 +82,7 @@ class PostForm
         <output aria-live="polite" aria-label="Body character count">{count_label(@body)}</output>
       </p>
       <button class="button_secondary" type="button" aria-expanded={@show_preview} on_click={:toggle_preview}>{preview_label}</button>
-      {markdown_preview if @show_preview}
+      <.MarkdownPreview />
       <output aria-live="polite">{@copied ? "Copied" : ""}</output>
       <button type="submit" disabled={@pending}>{@pending ? "Saving…" : "Create draft"}</button>
     </form>

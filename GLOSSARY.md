@@ -27,6 +27,9 @@ A `layout.rbx` view that wraps **Pages** in its route subtree.
 **Mail view**:
 An **RBX** template rendered on the server to supply the HTML body of an email.
 
+**Local function component**:
+An **RBX** tag such as `<.UserAvatar />` that calls a helper on the current receiver with keyword props.
+
 **Client component**:
 A class declared in a `.client.rbx` file that renders initial HTML on the server and handles browser events through compiled WebAssembly, with isolated Ruby state per mounted instance.
 

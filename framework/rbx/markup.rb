@@ -21,7 +21,7 @@ class RBX
     end
 
     def lower_line(stream, output, roots)
-      prefix = @input.check(/[ \t]*(?:return[ \t]+)?(?=<[A-Za-z])/)
+      prefix = @input.check(/[ \t]*(?:return[ \t]+)?(?=<(?:[A-Za-z]|\.))/)
       if prefix && stream.markup?
         @input.pos += prefix.bytesize
         output << prefix
@@ -35,7 +35,7 @@ class RBX
 
     def markup_line(output, roots)
       @markup_line = start_line = line
-      roots[output.bytesize] = @input.check(/<[A-Za-z][\w-]*/)
+      roots[output.bytesize] = @input.check(/<\.?[A-Za-z][\w-]*/)
       markup = element
       markup = strip_builtin_markers(markup, output.bytesize) if @route_paths
       output << markup
@@ -50,14 +50,15 @@ class RBX
 
     def element(preserve_whitespace: false)
       expect(/</)
+      return render_local_component if @input.scan(/\./)
+
       name = expect(/[A-Za-z][\w-]*/)
       builtin = builtin_handler(name)
       context = send(builtin.last) if builtin&.last
       tag = read_tag(name)
       return send(builtin.first, tag.attributes, tag.closed, context, preserve_whitespace) if builtin
-      return render_component(tag) if component_tag?(name)
 
-      render_html(tag, preserve_whitespace)
+      render_element(tag, preserve_whitespace)
     end
 
     def read_tag(name)
@@ -99,12 +100,16 @@ class RBX
     def render_component(tag)
       error('components must be self-closing') unless tag.closed
 
-      args = tag.attributes.map do |key, value|
+      args = component_arguments(tag)
+      render = "#{tag.name}.render(#{args.join(', ')})"
+      @mail ? mail_component(tag, render) : render
+    end
+
+    def component_arguments(tag)
+      tag.attributes.map do |key, value|
         error("invalid component prop #{key}") unless key.match?(/\A[a-z_]\w*\z/)
         "#{key}: #{value}"
       end
-      render = "#{tag.name}.render(#{args.join(', ')})"
-      @mail ? mail_component(tag, render) : render
     end
 
     def mail_component(tag, render)

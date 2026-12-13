@@ -25,7 +25,7 @@ See [Routing and HTTP](../guide/routing.md) for the consumer-facing routing rule
 
 ## RBX compiler and browser bridge
 
-- [rbx.rb](../../framework/rbx.rb) lowers RBX tags to Ruby (for example, `<PostForm />` becomes `PostForm.render`). HTML text and attribute values are escaped. Literal `require_relative` paths are resolved from the source view, and imported RBX files are compiled as needed.
+- [rbx.rb](../../framework/rbx.rb) lowers RBX tags to Ruby (for example, `<PostForm />` becomes `PostForm.render`). Local function tags such as `<.UserAvatar />` lower to implicit-receiver `user_avatar()` calls with keyword props. HTML text and attribute values are escaped. Literal `require_relative` paths are resolved from the source view, and imported RBX files are compiled as needed.
 - RBX compilation produces server source and an optional browser component descriptor. The descriptor carries the generated Ruby path, component name, and render owner directly to the WASM entry generator.
 - The [event object](../../framework/browser/event.rb) wraps browser DOM events and adapter emissions.
 - The [browser bridge](../../framework/browser/runtime.js) loads one Wasm instance per component type in the document, manages per-instance Ruby state, compares rendered HTML with the previous render (skipping patching when identical, or updating via `morphdom`), coordinates focus refs, enhanced forms, and `GET`/`POST` component request slots, and drains `ruby.js(handle)` after `morphdom` `patch()`.

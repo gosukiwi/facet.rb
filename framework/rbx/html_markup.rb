@@ -5,6 +5,30 @@ class RBX
   module HTMLMarkup
     private
 
+    RUBY_KEYWORDS = %w[
+      alias and begin break case class def defined do else elsif end ensure false for if in module
+      next nil not or redo rescue retry return self super then true undef unless until when while yield
+    ].freeze
+
+    def render_local_component
+      name = expect(%r{[^\s/>]+})
+      error("invalid local component name #{name}") unless name.match?(/\A[A-Z][A-Za-z0-9]*\z/)
+
+      method = name.gsub(/([A-Z]+)([A-Z][a-z])/, '\\1_\\2').gsub(/([a-z0-9])([A-Z])/, '\\1_\\2').downcase
+      error("invalid local component name #{name}") if RUBY_KEYWORDS.include?(method)
+
+      tag = read_tag(name)
+      error('components must be self-closing') unless tag.closed
+
+      "#{method}(#{component_arguments(tag).join(', ')})"
+    end
+
+    def render_element(tag, preserve_whitespace)
+      return render_component(tag) if component_tag?(tag.name)
+
+      render_html(tag, preserve_whitespace)
+    end
+
     def render_html(tag, preserve_whitespace)
       pieces = html_opening(tag)
       unless Markup::VOID.include?(tag.name)
@@ -44,7 +68,7 @@ class RBX
     end
 
     def child_piece(name, preserve_whitespace)
-      if @input.check(/<[A-Za-z]/)
+      if @input.check(/<(?:[A-Za-z]|\.)/)
         wrap_child(element(preserve_whitespace: preserve_whitespace))
       elsif @input.check(/\{/)
         wrap_child(expression)

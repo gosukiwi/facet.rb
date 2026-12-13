@@ -4,17 +4,14 @@ module RootLayout
   def self.render(content, _request, metadata: {})
     title = metadata.fetch("title", "Facet.rb Posts")
     description = metadata["description"]
-    description_tag = description_meta(description) if description
-    og_title = og_title_meta(metadata["title"]) if metadata["title"]
-    og_description = og_description_meta(description) if description
     <html lang="en">
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{title}</title>
-        {description_tag}
-        {og_title}
-        {og_description}
+        <.DescriptionMeta description={description} />
+        <.OgTitleMeta title={metadata["title"]} />
+        <.OgDescriptionMeta description={description} />
         <link rel="stylesheet" href={Facet.asset_path("global.css")} />
         <link rel="stylesheet" href={Facet.asset_path("modules.css")} />
         <JavaScriptImportMap />
@@ -39,15 +36,18 @@ module RootLayout
     </html>
   end
 
-  def self.description_meta(description)
+  def self.description_meta(description:)
+    return unless description
     <meta name="description" content={description} />
   end
 
-  def self.og_title_meta(title)
+  def self.og_title_meta(title:)
+    return unless title
     <meta property="og:title" content={title} />
   end
 
-  def self.og_description_meta(description)
+  def self.og_description_meta(description:)
+    return unless description
     <meta property="og:description" content={description} />
   end
 end
