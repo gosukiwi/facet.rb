@@ -40,6 +40,22 @@ module Facet
       end
     end
 
+    def self.declaration_path(node, namespace)
+      path = constant_path(node)
+      node.is_a?(Prism::ConstantReadNode) ? namespace + path : path
+    end
+
+    def self.scoped_declarations(body, namespace = [])
+      declarations(body).flat_map do |node|
+        if node.is_a?(Prism::ConstantWriteNode)
+          [[namespace + [node.name], node]]
+        else
+          path = declaration_path(node.constant_path, namespace)
+          path ? [[path, node], *scoped_declarations(node.body, path)] : []
+        end
+      end
+    end
+
     private
 
     def test_sources(file, sources = {})
@@ -76,12 +92,17 @@ module Facet
     def stage_sources(sources, index, names)
       return {} if names.empty?
 
-      renames = names.to_h { |name| [name, "FacetOperationTest#{index}#{name.last}"] }
-      rewriters = sources.transform_values { |source| SourceRewriter.new(source, renames) }
+      rewriters = source_rewriters(sources, index, names)
       changed = rewriters.select { |_file, rewriter| rewriter.renamed? }.keys
       paths = staged_paths(sources, changed, index)
       paths.each { |file, path| File.binwrite(path, rewriters.fetch(file).rewrite(paths)) }
       paths
+    end
+
+    def source_rewriters(sources, index, names)
+      renames = names.to_h { |name| [name, "FacetOperationTest#{index}#{name.last}"] }
+      declared_paths = sources.values.flat_map { |source| source.definitions.map(&:first) }
+      sources.transform_values { |source| SourceRewriter.new(source, renames, declared_paths) }
     end
 
     def staged_paths(sources, changed, index)
@@ -111,9 +132,13 @@ module Facet
       end
 
       def helper_names
-        OperationTestSources.declarations(@program).filter_map do |node|
-          OperationTestSources.constant_path(node.constant_path) unless node.is_a?(Prism::ConstantWriteNode)
+        definitions.filter_map do |path, node|
+          path unless node.is_a?(Prism::ConstantWriteNode) || namespace?(node)
         end.uniq
+      end
+
+      def definitions
+        @definitions ||= OperationTestSources.scoped_declarations(@program)
       end
 
       def visit_call_node(node)
@@ -122,6 +147,11 @@ module Facet
       end
 
       private
+
+      def namespace?(node)
+        node.is_a?(Prism::ModuleNode) &&
+          OperationTestSources.declarations(node.body).any? { |child| !child.is_a?(Prism::ConstantWriteNode) }
+      end
 
       def remember_import(arguments)
         literal = arguments&.arguments&.first
@@ -136,11 +166,12 @@ module Facet
 
     # Edits the named class declarations and references while maintaining source locations.
     class SourceRewriter < Prism::Visitor
-      def initialize(source, renames)
+      def initialize(source, renames, declared_paths)
         super()
         @source = source
         @directory = File.dirname(source.file)
         @renames = renames
+        @declared_paths = declared_paths
         @edits = []
         @scopes = []
         visit(source.program)
@@ -166,15 +197,15 @@ module Facet
 
       def visit_singleton_class_node(node)
         visit(node.expression)
-        visit_nested(node.body)
+        visit(node.body)
       end
 
       def visit_constant_read_node(node)
-        rename([node.name], node.location) unless shadowed?(node)
+        rename(reference_path(node), node.location)
       end
 
       def visit_constant_path_node(node)
-        rename(OperationTestSources.constant_path(node), node.name_loc) unless shadowed?(node)
+        rename(reference_path(node), node.name_loc)
         visit(node.parent)
       end
 
@@ -193,9 +224,17 @@ module Facet
 
       private
 
-      def shadowed?(node)
+      def relative_path?(node)
         node = node.parent while node.is_a?(Prism::ConstantPathNode) && node.parent
-        node.is_a?(Prism::ConstantReadNode) && @scopes.any? { |scope| scope.include?(node.name) }
+        node.is_a?(Prism::ConstantReadNode)
+      end
+
+      def reference_path(node)
+        path = OperationTestSources.constant_path(node)
+        return path unless path && relative_path?(node)
+
+        scope = @scopes.reverse_each.find { |namespace| @declared_paths.include?(namespace + [path.first]) }
+        scope ? scope + path : path
       end
 
       def apply_edits
@@ -212,24 +251,27 @@ module Facet
       end
 
       def visit_owner(node, superclass = nil)
-        path = node.constant_path
-        visit(path) if @scopes.empty? || !path.is_a?(Prism::ConstantReadNode)
+        target = node.constant_path
+        path = OperationTestSources.declaration_path(target, @scopes.last || [])
+        rename_declaration(target, path)
         visit(superclass)
-        visit_nested(node.body)
+        visit_nested(node.body, path)
       end
 
-      def visit_nested(body)
-        @scopes.push(OperationTestSources.declarations(body).filter_map { |node| local_name(node) })
+      def rename_declaration(target, path)
+        if target.is_a?(Prism::ConstantPathNode)
+          rename(path, target.name_loc)
+          visit(target.parent)
+        else
+          rename(path, target.location)
+        end
+      end
+
+      def visit_nested(body, path)
+        @scopes.push(path || [])
         visit(body)
       ensure
         @scopes.pop
-      end
-
-      def local_name(node)
-        return node.name if node.is_a?(Prism::ConstantWriteNode)
-
-        path = node.constant_path
-        path.name if path.is_a?(Prism::ConstantReadNode)
       end
 
       def rename(name, location)

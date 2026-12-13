@@ -92,9 +92,16 @@ class AppTest < Minitest::Test
         end
         class Helper < BrokenBase
         end
-        class QualifiedHelpers::Fixture < BrokenBase
+        module QualifiedHelpers
+          class Fixture < ::BrokenBase
+          end
         end
         class ExternalHelpers::Fixture < BrokenBase
+        end
+        module ExternalHelpers
+          class ReopenedFixture < ::BrokenBase
+          end
+          def self.first_reopened_fixture = ReopenedFixture.new
         end
         module TestHelpers
           class Broken
@@ -109,6 +116,7 @@ class AppTest < Minitest::Test
           assert_equal "broken", Helper.new.name
           assert_equal "broken", QualifiedHelpers::Fixture.new.name
           assert_equal "broken", ExternalHelpers::Fixture.new.name
+          assert_equal "broken", ExternalHelpers.first_reopened_fixture.name
           assert_equal "application", ExternalHelpers.label
           assert_equal "broken nested", TestHelpers::Fixture.new.name
           assert_equal 30, ImportedFixture.new.total
@@ -134,6 +142,11 @@ class AppTest < Minitest::Test
         end
         class ::ExternalHelpers::Fixture < WorkingBase
         end
+        module ExternalHelpers
+          class ReopenedFixture < ::WorkingBase
+          end
+          def self.second_reopened_fixture = ReopenedFixture.new
+        end
         module TestHelpers
           class Working
             def name = "working nested"
@@ -158,6 +171,7 @@ class AppTest < Minitest::Test
           assert_equal "working", ::Helper.new.name
           assert_equal "working", QualifiedHelpers::Fixture.new.name
           assert_equal "working", ExternalHelpers::Fixture.new.name
+          assert_equal "working", ExternalHelpers.second_reopened_fixture.name
           assert_equal "application", ::ExternalHelpers.label
           assert_equal "working nested", TestHelpers::Fixture.new.name
           assert_equal 60, ImportedFixture.new.total
