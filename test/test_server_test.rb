@@ -77,6 +77,64 @@ class TestServerTest < Minitest::Test
     end
   end
 
+  def test_url_configuration_is_explicit_and_matches_migration_and_startup
+    Dir.mktmpdir("facet-url-env-") do |dir|
+      app = File.join(dir, "app")
+      workspace = File.join(dir, "workspace")
+      FileUtils.mkdir_p([app, File.join(workspace, "build")])
+      File.write(File.join(app, "settings.env"), "FACET_BASE_PATH=/file\nFACET_ORIGIN=https://file.test\n")
+      executable = File.join(workspace, "build/server")
+      File.write(executable, <<~RUBY)
+        #!#{RbConfig.ruby}
+        require "json"
+        keys = %w[FACET_BASE_PATH FACET_ORIGIN FACET_ENV FACET_DATABASE FACET_BIND FACET_PORT FACET_ENV_FILE]
+        File.write(ENV.fetch("FACET_DATABASE") + (ARGV[0] == "migrate" ? ".migration" : ".startup"), JSON.generate(keys.to_h { |key| [key, ENV[key]] }))
+        exit 0 if ARGV[0] == "migrate"
+        $stdout.sync = true
+        puts "Facet.rb at http://127.0.0.1:45678"
+        trap("TERM") { exit 0 }
+        sleep 10
+      RUBY
+      File.chmod(0o755, executable)
+      builder = Object.new
+      builder.define_singleton_method(:run) { |_target| }
+      original_new = Facet::Build.method(:new)
+      Facet::Build.define_singleton_method(:new) { |*_args| builder }
+      begin
+        env = Facet::Environment.new({"FACET_ENV_FILE" => "settings.env", "FACET_BASE_PATH" => "/parent",
+                                      "FACET_ORIGIN" => "https://parent.test"})
+        server = Facet::TestServer.new(app, workspace, env: env)
+        check = lambda do |handle, base, origin|
+          migration = JSON.parse(File.read(handle.database + ".migration"))
+          startup = JSON.parse(File.read(handle.database + ".startup"))
+          assert_equal migration, startup
+          assert_equal({"FACET_BASE_PATH" => base, "FACET_ORIGIN" => origin, "FACET_ENV" => "test",
+                        "FACET_DATABASE" => handle.database, "FACET_BIND" => nil, "FACET_PORT" => nil,
+                        "FACET_ENV_FILE" => nil}, startup)
+        end
+        server.run do |default|
+          check.call(default, "/", nil)
+          [
+            [{}, "/", nil],
+            [{"FACET_BASE_PATH" => nil, "FACET_ORIGIN" => nil}, nil, nil],
+            [{"FACET_BASE_PATH" => "/chanchito"}, "/chanchito", nil],
+            [{"FACET_ORIGIN" => "https://budget.example.test"}, "/", "https://budget.example.test"],
+            [{"FACET_BASE_PATH" => "/chanchito", "FACET_ORIGIN" => "https://budget.example.test",
+              "FACET_ENV" => "production", "FACET_DATABASE" => "wrong", "FACET_BIND" => "wrong",
+              "FACET_PORT" => "9999"}, "/chanchito", "https://budget.example.test"]
+          ].each do |overrides, base, origin|
+            server.with_test_server(env: overrides) { |handle| check.call(handle, base, origin) }
+          end
+        end
+        file_env = Facet::Environment.new({"FACET_ENV_FILE" => "settings.env"})
+        file_only = Facet::TestServer.new(app, workspace, env: file_env)
+        file_only.with_test_server { |handle| check.call(handle, "/", nil) }
+      ensure
+        Facet::Build.define_singleton_method(:new, original_new)
+      end
+    end
+  end
+
   def test_startup_exit_does_not_signal_a_reaped_process
     Dir.mktmpdir("facet-test-server-") do |dir|
       app = File.join(dir, "app")

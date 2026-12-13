@@ -374,7 +374,7 @@ class AppTest < Minitest::Test
       %w[app application.rb migrations].each { |entry| FileUtils.cp_r(File.join(fixture, entry), app) }
       write(app, "test/routes/isolated_test.rb", File.read(File.join(fixture, "test/routes/isolated_test.rb.fixture")))
       write(app, "test/routes/unselected_test.rb", 'raise "unselected route test"')
-      output, status = facet_test(app, "test/routes/isolated_test.rb", env: {"OAUTH_CLIENT_ID" => nil})
+      output, status = facet_test(app, "test/routes/isolated_test.rb", env: {"OAUTH_CLIENT_ID" => nil, "FACET_BASE_PATH" => "/inherited", "FACET_ORIGIN" => "https://inherited.test"})
       assert status.success?, output
       assert_includes output, "PASS isolated servers reuse the build and clean up"
       assert_equal 1, output.scan(%r{/server\.rb -> .*?/server(?:\s|$)}).length, output
