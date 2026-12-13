@@ -14,6 +14,26 @@ class ViewValidationTest < Minitest::Test
     assert_includes output, 'config/javascript.json: Invalid URL or integrity for "sample"'
   end
 
+  def test_facet_runtime_rejects_props_paired_tags_and_client_and_mail_views
+    ['<FacetRuntime value="x" />', '<FacetRuntime></FacetRuntime>'].each do |tag|
+      page("app/page.rbx", "HomePage", tag)
+      output, status = build
+      refute status.success?, tag
+      assert_includes output, "FacetRuntime must be self-closing with no props"
+    end
+    File.unlink(File.join(@root, "app/page.rbx"))
+    write("mailers/welcome.rbx", "module WelcomeMail\n  def self.render\n    <FacetRuntime />\n  end\nend\n")
+    output, status = build
+    refute status.success?
+    assert_includes output, "FacetRuntime is not allowed in mail views"
+    File.unlink(File.join(@root, "mailers/welcome.rbx"))
+    write("app/widget.client.rbx", "class Widget\n  def render\n    <FacetRuntime />\n  end\nend\n")
+    write("app/page.rbx", "require_relative './widget.client.rbx'\nmodule HomePage\n  def self.render(_request)\n    <Widget />\n  end\nend\n")
+    output, status = build
+    refute status.success?
+    assert_includes output, "FacetRuntime requires a server view"
+  end
+
   def test_mail_style_url_requires_an_unescaped_closing_parenthesis
     write("mailers/card.mail.css", '.button { background: url(a\); color: red; }')
     write("mailers/welcome.rbx", "import_css \"./card.mail.css\", as: CardStyles\nmodule WelcomeMail; end\n")

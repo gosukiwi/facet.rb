@@ -30,6 +30,9 @@ An **RBX** template rendered on the server to supply the HTML body of an email.
 **Client component**:
 A class declared in a `.client.rbx` file that renders initial HTML on the server and handles browser events through compiled WebAssembly, with isolated Ruby state per mounted instance.
 
+**Browser runtime**:
+The JavaScript bridge loaded by `<FacetRuntime />` that connects mounted **Client components** to their WebAssembly instances and the DOM.
+
 **Enhanced form**:
 A native form in a **Client component** whose submission is sent by the browser bridge and whose response is delivered to a named Ruby method.
 

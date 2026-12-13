@@ -296,10 +296,18 @@ class PostsHTTPMetadataTest < PostsHTTPTest
   def assert_listing_metadata
     assert_default_metadata(get('/').body)
     head = get('/posts').body[%r{<head>(.*?)</head>}m, 1]
+    assert_browser_scripts(head)
     assert_includes head, '<title>Browse posts | Facet.rb Posts</title>'
     assert_includes head, '<meta name="description" content="Ideas, stories, and notes from our authors.">'
     assert_includes head, '<meta property="og:title" content="Browse posts | Facet.rb Posts">'
     assert_includes head, '<meta property="og:description" content="Ideas, stories, and notes from our authors.">'
+  end
+
+  def assert_browser_scripts(head)
+    scripts = head.scan(%r{<script\b[^>]*>.*?</script>}m)
+    assert_equal 2, scripts.size
+    assert_match(/\A<script type="importmap">/, scripts.first)
+    assert_equal '<script type="module" src="/assets/facet.js"></script>', scripts.last
   end
 
   def assert_private_draft_metadata(detail, owner)

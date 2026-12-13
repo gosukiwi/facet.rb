@@ -201,6 +201,48 @@ class RoutesTest < Minitest::Test
     refute_includes dispatch("GET", "/missing", serialize: true), "Vary:"
   end
 
+  def test_facet_runtime_tracks_app_wide_client_imports_across_rebuilds
+    page("app/page.rbx", "HomePage", "<p>Home</p>")
+    write("app/layout.rbx", <<~RBX)
+      module RootLayout
+        def self.render(content, _request)
+          <html><head><FacetRuntime /></head><body>{content}</body></html>
+        end
+      end
+    RBX
+    build!
+    refute_includes dispatch("GET", "/")[2], "facet.js"
+
+    write("components/counter.client.rbx", <<~RBX)
+      class Counter
+        def render
+          <p>Counter</p>
+        end
+      end
+    RBX
+    write("app/other/page.rbx", <<~RBX)
+      require_relative "../../components/counter.client.rbx"
+      module OtherPage
+        def self.render(_request)
+          <Counter />
+        end
+      end
+    RBX
+    build!
+    script = '<script type="module" src="/demo/assets/facet.js"></script>'
+    ["/demo/", "/demo/other"].each do |path|
+      assert_equal 1, dispatch("GET", path, base_path: "/demo")[2].scan(script).size
+    end
+
+    page("app/page.rbx", "HomePage", "<div><FacetRuntime /><p>Home</p></div>")
+    build!
+    assert_equal 2, dispatch("GET", "/demo/", base_path: "/demo")[2].scan(script).size
+
+    page("app/other/page.rbx", "OtherPage", "<p>Other</p>")
+    build!
+    refute_includes dispatch("GET", "/")[2], "facet.js"
+  end
+
   def test_layout_embeds_the_recorded_import_map_before_the_module_script
     page("app/page.rbx", "HomePage", "<p>Home</p>")
     write("app/layout.rbx", <<~RBX)
@@ -209,7 +251,7 @@ class RoutesTest < Minitest::Test
           <html>
             <head>
               <JavaScriptImportMap />
-              <script type="module" src="/assets/facet.js"></script>
+              <FacetRuntime />
             </head>
             <body>{content}</body>
           </html>
@@ -222,6 +264,13 @@ class RoutesTest < Minitest::Test
       "requested" => "^1.0.0", "path" => "main.mjs", "version" => "1.2.3", "url" => url, "integrity" => integrity
     }}))
 
+    build!
+    _, _, html = dispatch("GET", "/")
+    assert_includes html, 'type="importmap"'
+    refute_includes html, 'facet.js'
+
+    write("components/counter.client.rbx", "class Counter\n  def render\n    <p>Counter</p>\n  end\nend\n")
+    write("app/page.rbx", "require_relative '../components/counter.client.rbx'\nmodule HomePage\n  def self.render(_request)\n    <Counter />\n  end\nend\n")
     build!
     File.unlink(File.join(@root, "config/javascript.json"))
     _, _, html = dispatch("GET", "/")
@@ -564,6 +613,37 @@ class RoutesTest < Minitest::Test
     assert status.success?, output
     assert_match(/shared\/web_script\.rbx:3:.*script.*not allowed/i, output)
     assert_includes output, "<script>boot()</script>"
+  end
+
+  def test_web_loaded_facet_runtime_is_rejected_in_mail
+    write("shared/runtime.rbx", <<~RBX)
+      module SharedRuntime
+        def self.render
+          <FacetRuntime />
+        end
+      end
+    RBX
+    write("app/page.rbx", <<~RBX)
+      require_relative "../shared/runtime.rbx"
+      module HomePage
+        def self.render(_request)
+          <SharedRuntime />
+        end
+      end
+    RBX
+    write("mailers/welcome.rbx", <<~RBX)
+      module WelcomeMail
+        def self.render
+          <SharedRuntime />
+        end
+      end
+    RBX
+    build!
+    program = 'require "facet"; Facet.const_set(:BROWSER_RUNTIME_ENABLED, true); load ARGV[0]; load ARGV[1]; begin; WelcomeMail.render; rescue => e; puts e.message; end; puts SharedRuntime.render.markup'
+    output, status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK, "-e", program, File.join(@root, "build/views/app/page.rb"), File.join(@root, "build/views/mailers/welcome.rb"))
+    assert status.success?, output
+    assert_match(/shared\/runtime\.rbx:3:.*FacetRuntime.*not allowed/i, output)
+    assert_includes output, '<script type="module" src="/assets/facet.js"></script>'
   end
 
   def test_cached_script_fragment_is_rejected_in_mail

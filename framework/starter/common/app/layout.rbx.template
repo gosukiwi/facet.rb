@@ -5,6 +5,8 @@ module RootLayout
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{{APP_NAME}}</title>
+        <JavaScriptImportMap />
+        <FacetRuntime />
         <link rel="stylesheet" href={Facet.asset_path("global.css")} />
       </head>
       <body>
