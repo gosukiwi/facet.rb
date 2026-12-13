@@ -52,6 +52,7 @@ class AppTest < Minitest::Test
         def order_total = 12
       RUBY
       write(app, "test/support/qualified_helpers.rb", "module QualifiedHelpers; end\n")
+      write(app, "test/support/nested_helpers.rb", "module TestHelpers; module Nested; end; end\n")
       write(app, "operations/external_helpers.rb", <<~RUBY)
         module ExternalHelpers
           def self.label = "application"
@@ -84,6 +85,7 @@ class AppTest < Minitest::Test
         require_relative "../support/order"
         require_relative "../support/broken_case"
         require_relative "../support/qualified_helpers"
+        require_relative "../support/nested_helpers"
         require_relative "../../operations/external_helpers"
         def helper = "broken"
 
@@ -104,12 +106,10 @@ class AppTest < Minitest::Test
           def self.first_reopened_fixture = ReopenedFixture.new
         end
         module TestHelpers
-          module Nested
-            class Broken
-              def name = "broken nested"
-            end
+          class Broken
+            def name = "broken nested"
           end
-          class Nested::Fixture < Nested::Broken
+          class Nested::Fixture < Broken
           end
           def self.first_label = Nested::Fixture.new.name
         end
@@ -134,6 +134,7 @@ class AppTest < Minitest::Test
         require_relative "../../support/order"
         require_relative "../../support/working_case"
         require_relative "../../support/qualified_helpers"
+        require_relative "../../support/nested_helpers"
         require_relative "../../../operations/external_helpers"
         def helper(value) = value * 2
 

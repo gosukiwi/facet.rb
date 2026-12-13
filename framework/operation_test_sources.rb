@@ -14,10 +14,10 @@ module Facet
     def prepare(files)
       return files.to_h { |file| [file, file] } if files.size < 2
 
-      cases = files.to_h { |file| [file, test_sources(file)] }
+      cases = files.to_h { |file| [file, TestCase.new(test_sources(file))] }
       collisions = colliding_helpers(cases)
-      cases.each_with_index.to_h do |(file, sources), index|
-        [file, stage_sources(sources, index, collisions.fetch(file)).fetch(file, file)]
+      cases.each_with_index.to_h do |(file, test_case), index|
+        [file, stage_sources(test_case, index, collisions.fetch(file)).fetch(file, file)]
       end
     end
 
@@ -98,16 +98,8 @@ module Facet
       sources
     end
 
-    def helper_definitions(sources)
-      definitions = Hash.new { |hash, name| hash[name] = [] }
-      sources.sort.each do |file, source|
-        source.helper_names.each { |name| definitions[name] << file }
-      end
-      definitions
-    end
-
     def colliding_helpers(cases)
-      declarations = cases.transform_values { |sources| helper_definitions(sources) }
+      declarations = cases.transform_values(&:helper_definitions)
       collisions = conflicting_names(declarations.values)
       declarations.transform_values { |definitions| definitions.keys & collisions }
     end
@@ -118,20 +110,19 @@ module Facet
       end
     end
 
-    def stage_sources(sources, index, names)
+    def stage_sources(test_case, index, names)
       return {} if names.empty?
 
-      rewriters = source_rewriters(sources, index, names)
+      rewriters = source_rewriters(test_case, index, names)
       changed = rewriters.select { |_file, rewriter| rewriter.renamed? }.keys
-      paths = staged_paths(sources, changed, index)
+      paths = staged_paths(test_case.sources, changed, index)
       paths.each { |file, path| File.binwrite(path, rewriters.fetch(file).rewrite(paths)) }
       paths
     end
 
-    def source_rewriters(sources, index, names)
+    def source_rewriters(test_case, index, names)
       renames = names.to_h { |name| [name, "FacetOperationTest#{index}#{name.last}"] }
-      declared_paths = sources.values.flat_map { |source| source.definitions.map(&:first) }
-      sources.transform_values { |source| SourceRewriter.new(source, renames, declared_paths) }
+      test_case.sources.transform_values { |source| SourceRewriter.new(source, renames, test_case.declared_paths) }
     end
 
     def staged_paths(sources, changed, index)
@@ -147,6 +138,27 @@ module Facet
       end
     end
 
+    # Declaration paths shared by a selected test file and its support files.
+    class TestCase
+      attr_reader :sources, :declared_paths
+
+      def initialize(sources)
+        @sources = sources
+        local_paths = sources.values.flat_map(&:local_paths)
+        @definitions = sources.transform_values { |source| source.definitions(local_paths) }
+        @declared_paths = @definitions.values.flat_map { |definitions| definitions.map(&:first) }
+      end
+
+      def helper_definitions
+        helpers = Hash.new { |hash, name| hash[name] = [] }
+        @sources.sort.each do |file, source|
+          source.helper_names(@definitions.fetch(file)).each { |name| helpers[name] << file }
+        end
+        helpers
+      end
+    end
+    private_constant :TestCase
+
     # A parsed file and its literal relative imports, resolved from the original directory.
     class Source < Prism::Visitor
       attr_reader :file, :program, :imports
@@ -160,17 +172,18 @@ module Facet
         visit(@program)
       end
 
-      def helper_names
+      def helper_names(definitions)
         definitions.filter_map do |path, node|
           path unless node.is_a?(Prism::ConstantWriteNode) || namespace?(node)
         end.uniq
       end
 
-      def definitions
-        @definitions ||= begin
-          paths = ConstantPaths.scoped_declarations(@program).map(&:first)
-          ConstantPaths.scoped_declarations(@program, [], paths)
-        end
+      def definitions(declared_paths)
+        ConstantPaths.scoped_declarations(@program, [], declared_paths)
+      end
+
+      def local_paths
+        @local_paths ||= definitions([]).map(&:first)
       end
 
       def visit_call_node(node)
