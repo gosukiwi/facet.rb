@@ -32,9 +32,9 @@ class BuildRoutes
     mailers = builder.compile_mailers
     views, metadata = compile_views(builder)
     builder.write_stylesheets
-    table = BuildRouteTable.new(views, metadata, declarations)
-    write_entry(views, mailers, table, handlers, builder.browser_components.any?)
-    builder.browser_components
+    components = builder.browser_components
+    write_entry(views, mailers, BuildRouteTable.new(views, metadata, declarations), handlers, components)
+    components
   end
 
   private
@@ -94,7 +94,8 @@ class BuildRoutes
   def write_entry(views, mailers, table, handlers, browser_components)
     routes = table.build(@pages, handlers)
     dispatch = BuildRouteDispatch.new(routes, views, table.constraints).source
-    source = BuildServerEntry.new(@root, @runtime, @dev_version).source(imports(views, mailers), dispatch, browser_components)
+    entry = BuildServerEntry.new(@root, @runtime, @dev_version)
+    source = entry.source(imports(views, mailers), dispatch, browser_components.any?)
     File.write(File.join(@build, 'server.rb'), source)
   end
 

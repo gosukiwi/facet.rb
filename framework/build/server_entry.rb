@@ -17,7 +17,7 @@ class BuildServerEntry
     module Facet
       EXECUTABLE = %<executable>s
       BUILD_DIR = %<runtime>s
-      BROWSER_RUNTIME_ENABLED = %<browser_components>s
+      BROWSER_RUNTIME_ENABLED = %<browser_runtime_enabled>s
     end
 
   RUBY
@@ -85,18 +85,18 @@ class BuildServerEntry
     @operations_build = dev_version ? File.join(root, 'build').dump : 'Facet::BUILD_DIR'
   end
 
-  def source(imports, dispatch, browser_components)
-    [runtime_source(browser_components), imports.map { |path| "require_relative #{path.dump}\n" }.join,
+  def source(imports, dispatch, browser_runtime_enabled)
+    [runtime_source(browser_runtime_enabled), imports.map { |path| "require_relative #{path.dump}\n" }.join,
      migration_entry, "\nreporting = -> { Application.reporting }\n\n",
      format(JOBS, operations_build: @operations_build), dispatch, startup].join
   end
 
   private
 
-  def runtime_source(browser_components)
+  def runtime_source(browser_runtime_enabled)
     executable = @dev_version ? '""' : 'HTTP::Production.executable_path($PROGRAM_NAME)'
     runtime = @dev_version ? @runtime.dump : 'File.dirname(EXECUTABLE)'
-    format(RUNTIME, executable: executable, runtime: runtime, browser_components: browser_components)
+    format(RUNTIME, executable: executable, runtime: runtime, browser_runtime_enabled: browser_runtime_enabled)
   end
 
   def startup
