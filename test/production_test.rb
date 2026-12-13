@@ -1,9 +1,7 @@
 require "minitest/autorun"
-require "digest"
 require "json"
 require "socket"
 require "timeout"
-require "uri"
 require_relative "../framework/build"
 require_relative "../framework/production"
 require_relative "support/oauth_fixture"
@@ -402,34 +400,7 @@ class ProductionTest < Minitest::Test
       write_oauth_app(app)
       Facet::Build.new(app).run
       with_server(app, File.join(app, "build"), workers: "1", shutdown_timeout: "2") do |_pid, port|
-        [nil, "provider-code"].each do |code|
-          start = request(port, "/auth/google")
-          status, _, headers = response_with_headers(start)
-          assert_equal 303, status
-          assert_equal "no-store", headers.fetch("cache-control")
-
-          query = URI(headers.fetch("location")).query
-          assert_includes query.split("&"), "provider_context=%FF"
-          authorization = URI.decode_www_form(query).to_h
-          cookie = headers.fetch("set-cookie").split(";").first
-          fields = {"state" => authorization.fetch("state")}
-          fields["code"] = code if code
-          callback = request(port, "/tenant/auth/google/callback?#{URI.encode_www_form(fields)}", cookie: cookie)
-          callback_status, body = response(callback)
-
-          if code
-            assert_equal 200, callback_status
-            path_code, provider_code, verifier = JSON.parse(body)
-            assert_equal ["tenant", code], [path_code, provider_code]
-            challenge = [Digest::SHA256.digest(verifier)].pack("m0").tr("+/", "-_").delete_suffix("=")
-            assert_equal authorization.fetch("code_challenge"), challenge
-          else
-            assert_equal [400, "invalid_callback"], [callback_status, body]
-          end
-        ensure
-          start&.close
-          callback&.close
-        end
+        assert_compiled_oauth_callback(port)
       end
     end
   end
@@ -844,10 +815,9 @@ class ProductionTest < Minitest::Test
     end
   end
 
-  def request(port, path, cookie: nil)
+  def request(port, path)
     client = TCPSocket.new(HOST, port)
-    cookie_header = "Cookie: #{cookie}\r\n" if cookie
-    client.write("GET #{path} HTTP/1.1\r\nHost: #{HOST}:#{port}\r\n#{cookie_header}Connection: close\r\n\r\n")
+    client.write("GET #{path} HTTP/1.1\r\nHost: #{HOST}:#{port}\r\nConnection: close\r\n\r\n")
     client
   rescue
     client&.close
