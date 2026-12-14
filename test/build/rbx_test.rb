@@ -42,6 +42,65 @@ class RBXTest < Minitest::Test
     assert_equal "<section>Before <label><b>&lt;&amp;</b> after</label> end</section>", fragment.markup
   end
 
+  def test_paired_components_receive_one_fragment_even_when_empty
+    source = <<~'RBX'
+      module Box
+        def self.render(children:); children; end
+      end
+      def self.wrap(children:); children; end
+      def self.module_children
+        <Box>first <b>bold</b>{"<&"}</Box>
+      end
+      def self.empty_module_children
+        <Box></Box>
+      end
+      def self.local_children
+        <.Wrap>first <b>bold</b>{"<&"}</.Wrap>
+      end
+      def self.empty_local_children
+        <.Wrap></.Wrap>
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(source))
+    %i[module_children local_children].each do |method|
+      result = namespace.public_send(method)
+      assert_instance_of HTML::Fragment, result
+      assert_equal "first <b>bold</b>&lt;&amp;", result.markup
+    end
+    %i[empty_module_children empty_local_children].each do |method|
+      result = namespace.public_send(method)
+      assert_instance_of HTML::Fragment, result
+      assert_equal "", result.markup
+    end
+  end
+
+  def test_paired_wrappers_reject_nested_client_components_in_mail
+    client = <<~'RBX'
+      class Client
+        def render
+          <button>Client</button>
+        end
+      end
+    RBX
+    source = <<~'RBX'
+      module Box
+        def self.render(children:); children; end
+      end
+      module Message
+        def self.wrap(children:); children; end
+        def self.render
+          <Box><.Wrap><Client /></.Wrap></Box>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(client, client: "client"))
+    namespace.module_eval(RBX.new(source, "mail.rbx").compile(mail: :template).server_source)
+    error = assert_raises(RuntimeError) { namespace.const_get(:Message).render }
+    assert_match(/mail\.rbx:7: client component <Client> is not allowed in mail views/, error.message)
+  end
+
   def test_paired_children_and_self_closing_defaults
     fragment = render(<<~'RBX')
       module Box
