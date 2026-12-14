@@ -57,15 +57,20 @@ Dir.mktmpdir("nested-editor-driver") do |workspace|
     %w[value text focused start end mount details].each do |key|
       assert(after.fetch(key) == before.fetch(key), "#{key} changed after parent re-render: #{before} -> #{after}")
     end
+    driver.click(driver.elements("#toggle-details").fetch(0))
+    hidden = wait_for_snapshot(driver, "hidden server children") { |s| s.fetch("details").nil? }
+    driver.click(driver.elements("#toggle-details").fetch(0))
+    restored = wait_for_snapshot(driver, "restored server children") { |s| s.fetch("details") == details }
+    [hidden, restored].each do |current|
+      %w[value text mount].each do |key|
+        assert(current.fetch(key) == before.fetch(key), "#{key} changed after toggling details: #{before} -> #{current}")
+      end
+    end
+    puts "PASS: toggling paired server children preserves their markup and escaping, and keeps the edited child"
     driver.click(driver.elements("#advance").fetch(0))
     replacement = wait_for_snapshot(driver, "child replacement") { |s| s.fetch("mount") > before.fetch("mount") }
     assert(replacement.fetch("value") == "Next text" && replacement.fetch("text") == "Next text", "Unexpected replacement state: #{replacement}")
     puts "PASS: edited state, focus, caret and mount survive matching props; changed props replace child"
-    driver.click(driver.elements("#toggle-details").fetch(0))
-    wait_for_snapshot(driver, "hidden server children") { |s| s.fetch("details").nil? }
-    driver.click(driver.elements("#toggle-details").fetch(0))
-    wait_for_snapshot(driver, "restored server children") { |s| s.fetch("details") == details }
-    puts "PASS: paired server children retain their markup and escaping after hiding and showing"
   ensure
     driver.close
   end

@@ -15,9 +15,7 @@ module PostsHTTPDraftPublication
   def assert_published_search
     assert_includes get(@detail).body, 'Owner draft'
     assert_equal '200', get(@api_detail).code
-    results = get('/posts?q=unique').body
-    assert_includes results, @detail
-    assert_includes results, '<label>Search titles <input type="search" name="q" value="unique"'
+    assert_includes get('/posts?q=unique').body, @detail
     assert_includes get('/api/search?q=unique').body, 'Private unique Éclair'
     assert_accented_search
   end

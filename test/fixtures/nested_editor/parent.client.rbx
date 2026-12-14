@@ -41,7 +41,7 @@ class NestedEditorParent
       <.Toolbar><button id="toggle-details" on_click={:toggle_details}>Toggle details</button></.Toolbar>
       <output id="ready">{@ready}</output>
       <output id="renders">{@renders}</output>
-      {@show_details ? children : nil}
+      <div>{@show_details ? children : nil}</div>
       <NestedEditorChild value={initial} />
     </section>
   end

@@ -211,8 +211,16 @@ class PostsHTTPSearchTest < PostsHTTPTest
     assert_equal '/my-app/posts', action
     @driver.fill_in(@driver.elements('form[role=search] input[name=q]').first, 'Mounted')
     assert browser_wait(@driver, suggestion_condition, detail), 'Mounted search suggestion did not appear'
+    assert_equal ['Search titles'], mounted_search_labels
     @driver.evaluate(%q{document.querySelector('[role="option"]').click()})
     assert browser_wait(@driver, 'location.pathname === arguments[0]', detail), 'Suggestion did not navigate'
+  end
+
+  def mounted_search_labels
+    @driver.evaluate(<<~JS)
+      const input = document.querySelector('form[role="search"] input[name="q"]');
+      return Array.from(input.labels, label => label.textContent.trim());
+    JS
   end
 
   def suggestion_condition
