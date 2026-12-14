@@ -50,7 +50,7 @@ class RBX
 
     def element(preserve_whitespace: false)
       expect(/</)
-      return render_local_component if @input.scan(/\./)
+      return render_local_component(preserve_whitespace) if @input.scan(/\./)
 
       name = expect(/[A-Za-z][\w-]*/)
       named_element(name, preserve_whitespace)
@@ -62,7 +62,7 @@ class RBX
       tag = read_tag(name)
       return send(builtin.first, tag.attributes, tag.closed, context, preserve_whitespace) if builtin
 
-      return render_component(tag) if component_tag?(name)
+      return render_component(tag, preserve_whitespace) if component_tag?(name)
 
       render_html(tag, preserve_whitespace)
     end

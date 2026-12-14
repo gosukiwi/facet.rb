@@ -10,28 +10,32 @@ class RBX
 
     private
 
-    def render_local_component
+    def render_local_component(preserve_whitespace)
       name = expect(%r{[^\s/>]+})
       error("invalid local component name #{name}") unless name.match?(/\A[A-Z][A-Za-z0-9]*\z/)
 
       method = name.gsub(/([A-Z]+)([A-Z][a-z])/, '\\1_\\2').gsub(/([a-z0-9])([A-Z])/, '\\1_\\2').downcase
       error("invalid local component name #{name}") if RUBY_KEYWORDS.include?(method)
 
-      render = component_call(read_tag(name), method)
+      render = component_call(read_tag(name), method, preserve_whitespace, closing_name: ".#{name}")
       @mail ? "HTML.mail_child(#{render})" : render
     end
 
-    def render_component(tag)
-      render = component_call(tag, "#{tag.name}.render")
+    def render_component(tag, preserve_whitespace)
+      render = component_call(tag, "#{tag.name}.render", preserve_whitespace)
       @mail ? mail_component(tag, render) : render
     end
 
-    def component_call(tag, target)
-      error('components must be self-closing') unless tag.closed
-
+    def component_call(tag, target, preserve_whitespace, closing_name: tag.name)
       args = tag.attributes.map do |key, value|
         error("invalid component prop #{key}") unless key.match?(/\A[a-z_]\w*\z/)
         "#{key}: #{value}"
+      end
+      unless tag.closed
+        error('paired components cannot specify children') if tag.attributes.any? { |key,| key == 'children' }
+        pieces = children(closing_name, preserve_whitespace)
+        pieces = ["''"] if pieces.empty?
+        args << "children: #{fragment(tag, pieces)}"
       end
       "#{target}(#{args.join(', ')})"
     end

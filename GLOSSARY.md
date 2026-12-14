@@ -31,6 +31,9 @@ An **RBX** template rendered on the server to supply the HTML body of an email.
 **Local function component**:
 An **RBX** tag such as `<.UserAvatar />` that calls a helper on the current receiver with keyword props.
 
+**Component children**:
+The content between opening and closing **RBX** component tags, passed to the component as the `children:` prop. A **Client component** receives children from a server view as a rendered HTML fragment.
+
 **Client component**:
 A class declared in a `.client.rbx` file that renders initial HTML on the server and handles browser events through compiled WebAssembly, with isolated Ruby state per mounted instance.
 
