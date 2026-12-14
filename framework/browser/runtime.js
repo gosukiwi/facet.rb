@@ -42,6 +42,19 @@ function writeInput(ruby, value) {
   return bytes.length;
 }
 
+function mountInstance(ruby, props) {
+  const bytes = encoder.encode(props);
+  const buffer = ruby.allocate_mount_input(bytes.length);
+  if (!buffer) throw new RangeError("Could not allocate component mount input.");
+  try {
+    // The allocation can grow Wasm memory, so obtain the buffer afterward.
+    new Uint8Array(ruby.memory.buffer, buffer, bytes.length).set(bytes);
+    return ruby.mount(buffer, bytes.length);
+  } finally {
+    ruby.release_mount_input(buffer);
+  }
+}
+
 function readOutput(ruby, pointer) {
   return decoder.decode(new Uint8Array(ruby.memory.buffer, pointer, ruby.output_length()));
 }
@@ -207,7 +220,7 @@ function mountEvents(root, signal) {
 
   const ready = Promise.all([componentFor(root), import("./morphdom.js")]).then(([ruby, library]) => {
     if (signal.aborted || !root.isConnected) return;
-    const handle = ruby.mount(writeInput(ruby, root.dataset.rubyProps));
+    const handle = mountInstance(ruby, root.dataset.rubyProps);
     try {
       commit(readOutput(ruby, ruby.value(handle)), ruby, handle, library.default);
       connection = { ruby, handle, morphdom: library.default };

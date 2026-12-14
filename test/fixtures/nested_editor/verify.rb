@@ -1,4 +1,5 @@
 require "tmpdir"
+require "uri"
 require_relative "../../../framework/test_web_driver"
 
 class FixtureDriver < Facet::TestWebDriver
@@ -71,6 +72,21 @@ Dir.mktmpdir("nested-editor-driver") do |workspace|
     replacement = wait_for_snapshot(driver, "child replacement") { |s| s.fetch("mount") > before.fetch("mount") }
     assert(replacement.fetch("value") == "Next text" && replacement.fetch("text") == "Next text", "Unexpected replacement state: #{replacement}")
     puts "PASS: edited state, focus, caret and mount survive matching props; changed props replace child"
+
+    driver.navigate(URI.join(origin, "/?large=1").to_s)
+    error = driver.evaluate(<<~JS, async: true)
+      const done = arguments[arguments.length - 1];
+      import('/assets/facet.js')
+        .then(({ componentsReady }) => componentsReady(document.querySelector('main')))
+        .then(() => {
+          if (document.querySelector('#ready').textContent !== 'true') throw new Error('Parent did not mount');
+          const details = document.querySelector('#server-children strong').textContent;
+          if (details !== 'Server <em>details</em> & notes' + 'é'.repeat(32769)) throw new Error('Large server children changed');
+        })
+        .then(() => done(null), error => done(String(error)));
+    JS
+    assert(error.nil?, "Large paired children did not mount: #{error}")
+    puts "PASS: paired server children over 64 KiB mount with their UTF-8 text intact"
   ensure
     driver.close
   end

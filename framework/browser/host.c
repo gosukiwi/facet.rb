@@ -1,3 +1,5 @@
+#include <stdlib.h>
+
 #include "component.h"
 
 static char input[65536];
@@ -24,10 +26,21 @@ void init(void) {
   facet_client();
 }
 
+__attribute__((export_name("allocate_mount_input")))
+char *allocate_mount_input(int length) {
+  if (length < 0) return NULL;
+  if (length <= (int)sizeof(input)) return input;
+  return malloc(length);
+}
+
+__attribute__((export_name("release_mount_input")))
+void release_mount_input(char *buffer) {
+  if (buffer != input) free(buffer);
+}
+
 __attribute__((export_name("mount")))
-int mount(int length) {
-  if (length < 0 || length > (int)sizeof(input)) return -1;
-  sp_String *text = sp_String_new_len(input, length);
+int mount(const char *buffer, int length) {
+  sp_String *text = sp_String_new_len(buffer, length);
   SP_GC_ROOT_STR(text);
   return sp_FacetClient_s_mount(text);
 }

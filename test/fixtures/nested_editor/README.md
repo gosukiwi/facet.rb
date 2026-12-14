@@ -23,3 +23,6 @@ fresh child. Before advancing, it clicks **Toggle details** twice to hide and
 restore the paired server content and verifies that the editor keeps its value
 and mount. The restored paragraph stays bold and shows the literal text
 `Server <em>details</em> & notes`.
+
+The check also opens `/?large=1` and verifies that the parent mounts with a
+paired server paragraph containing over 64 KiB of UTF-8 text intact.
