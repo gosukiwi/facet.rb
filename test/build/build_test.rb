@@ -205,7 +205,11 @@ class BuildTest < Minitest::Test
       FileUtils.touch(link_log)
       write(sdk, "bin/clang", <<~RUBY)
         #!#{RbConfig.ruby}
-        File.open(#{link_log.dump}, "a") { |log| log.puts(ARGV.last) }
+        output_option = ARGV.index("-o")
+        output = ARGV[output_option + 1] if output_option
+        if output && File.basename(output) == "badge.wasm" && !ARGV.include?("-c")
+          File.open(#{link_log.dump}, "a") { |log| log.puts(output) }
+        end
         exec(#{clang.dump}, *ARGV)
       RUBY
       File.chmod(0755, File.join(sdk, "bin/clang"))
