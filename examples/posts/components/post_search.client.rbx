@@ -80,12 +80,12 @@ class PostSearch
     <li role="presentation"><a id={"#{list_id}-option-#{post.fetch('id')}"} role="option" aria-selected={index == @highlight} href={post.fetch("path")} tabindex="-1">{post.fetch("title")}</a></li>
   end
 
-  def render(id:, action:)
+  def render(id:, action:, children:)
     list_id = "#{id}-suggestions"
     active_id = @open && @highlight >= 0 ? "#{list_id}-option-#{@suggestions[@highlight].fetch('id')}" : nil
     links = @open ? @suggestions.each_with_index.map { |post, index| suggestion(post, index, list_id) } : []
     <form class={PostSearchStyles.field} method="get" action={action} role="search">
-      <label>Search titles <input type="search" name="q" value={@query} role="combobox" aria-autocomplete="list" aria-expanded={@open} aria-controls={list_id} aria-activedescendant={active_id} on_input={:changed} on_keydown={:keydown} on_compositionstart={:composition_started} on_compositionend={:composition_ended} /></label>
+      <label>{children} <input type="search" name="q" value={@query} role="combobox" aria-autocomplete="list" aria-expanded={@open} aria-controls={list_id} aria-activedescendant={active_id} on_input={:changed} on_keydown={:keydown} on_compositionstart={:composition_started} on_compositionend={:composition_ended} /></label>
       <button type="submit">Search</button>
       <p role="status">{@message}</p>
       <ul id={list_id} aria-label="Suggestions" role="listbox">{links}</ul>

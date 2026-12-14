@@ -31,13 +31,15 @@ class RBX
         error("invalid component prop #{key}") unless key.match?(/\A[a-z_]\w*\z/)
         "#{key}: #{value}"
       end
-      unless tag.closed
-        error('paired components cannot specify children') if tag.attributes.any? { |key,| key == 'children' }
-        pieces = children(closing_name, preserve_whitespace)
-        pieces = ["''"] if pieces.empty?
-        args << "children: #{fragment(tag, pieces)}"
-      end
+      args << component_children(tag, closing_name, preserve_whitespace) unless tag.closed
       "#{target}(#{args.join(', ')})"
+    end
+
+    def component_children(tag, closing_name, preserve_whitespace)
+      error('paired components cannot specify children') if tag.attributes.any? { |key,| key == 'children' }
+      pieces = children(closing_name, preserve_whitespace)
+      pieces = ["''"] if pieces.empty?
+      "children: #{fragment(tag, pieces)}"
     end
 
     def mail_component(tag, render)

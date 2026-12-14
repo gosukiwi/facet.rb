@@ -19,4 +19,6 @@ FACET_BROWSER=chrome ruby verify.rb http://127.0.0.1:3000
 See the [component test documentation](../../../docs/guide/testing-and-deploy.md#component-tests) for
 driver overrides. The check types into the nested editor, checks the parent
 re-render preserves its state and selection, then checks changed props create a
-fresh child.
+fresh child. It clicks **Toggle details** twice to hide and restore the paired
+server content. The restored paragraph stays bold and shows the literal text
+`Server <em>details</em> & notes`.

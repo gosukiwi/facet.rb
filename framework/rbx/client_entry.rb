@@ -27,6 +27,7 @@ class RBX
       class %<owner>s
         def self.facet_mount(data)
           props = JSON.parse(data)
+          props["children"] = HTML.unpack_client_children(props.fetch("children")) if props.key?("children")
           value = props.fetch("value")
           instance = value.nil? ? new : new(value)
           instance.facet_attach(props, data)
@@ -86,8 +87,10 @@ class RBX
     end
 
     def server_values(keywords, initial_value)
-      values = ["\"value\" => #{initial_value}", *keywords.map { |prop| "#{prop.name.to_s.dump} => #{prop.name}" }]
-      values.join(', ')
+      keywords.map do |prop|
+        value = prop.name == :children ? 'HTML.pack_client_children(children)' : prop.name
+        "#{prop.name.to_s.dump} => #{value}"
+      end.prepend("\"value\" => #{initial_value}").join(', ')
     end
 
     def initial_value_name(keywords)

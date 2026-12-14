@@ -1,4 +1,5 @@
 require "minitest/autorun"
+require "cgi"
 require "json"
 require "open3"
 require "tmpdir"
@@ -7,6 +8,88 @@ require_relative "../framework/build/client"
 require_relative "../framework/browser/client_request"
 
 class ClientTest < Minitest::Test
+  def test_server_rendered_children_survive_browser_renders
+    source = <<~'RBX'
+      class Reveal
+        def toggle
+          @hidden = !@hidden
+        end
+
+        def render(children:)
+          <section>
+            <button on_click={:toggle}>Toggle</button>
+            <output>{@hidden ? nil : children}</output>
+          </section>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page(text)
+        <Reveal><strong>{text}</strong><span>Details</span></Reveal>
+      end
+    RBX
+
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "reveal.client.rbx").compile(client: "reveal", browser_output: File.join(directory, "reveal.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "reveal.client.rbx", 1)
+      namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source, "page.rbx", 1)
+      initial = namespace.page('<img src="bad"> & text').markup
+      children = '<output><strong>&lt;img src=&quot;bad&quot;&gt; &amp; text</strong><span>Details</span></output>'
+      assert_includes initial, children
+
+      shown, hidden, restored = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount(#{client_props(initial).dump})
+        click = '{"type":"click","handler":"toggle"}'
+        shown = FacetClient.value(handle)
+        hidden = JSON.parse(FacetClient.update(handle, click)).fetch("markup")
+        restored = JSON.parse(FacetClient.update(handle, click)).fetch("markup")
+        puts JSON.generate([shown, hidden, restored])
+      RUBY
+      assert_includes shown, children
+      assert_includes hidden, "<output></output>"
+      assert_equal shown, restored
+    end
+  end
+
+  def test_browser_render_preserves_child_defaults_and_escapes_explicit_values
+    source = <<~'RBX'
+      class ChildLabel
+        def render(children: "Default <label>", caption: nil)
+          <div><span>{children}</span><p>{caption}</p></div>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page(text)
+        <main>
+          <ChildLabel />
+          <ChildLabel></ChildLabel>
+          <ChildLabel children={text} />
+          <ChildLabel children={[true, text]} caption={[true, text]} />
+        </main>
+      end
+    RBX
+
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "label.client.rbx").compile(client: "label", browser_output: File.join(directory, "label.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "label.client.rbx", 1)
+      namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source, "page.rbx", 1)
+      markup = namespace.page('<mark>Untrusted</mark>').markup
+      serialized_props = markup.scan(CLIENT_PROPS).flatten.map { |attribute| CGI.unescapeHTML(attribute) }
+
+      default, empty, explicit, tagged = run_client(compiled.browser_component, <<~RUBY)
+        markup = #{serialized_props.inspect}.map { |props| FacetClient.value(FacetClient.mount(props)) }
+        puts JSON.generate(markup)
+      RUBY
+      assert_includes default, "<span>Default &lt;label&gt;</span><p></p>"
+      assert_includes empty, "<span></span><p></p>"
+      assert_includes explicit, "<span>&lt;mark&gt;Untrusted&lt;/mark&gt;</span><p></p>"
+      assert_includes tagged, "<span>true&lt;mark&gt;Untrusted&lt;/mark&gt;</span><p>true&lt;mark&gt;Untrusted&lt;/mark&gt;</p>"
+    end
+  end
+
   def test_event_handler_updates_only_its_instance_and_renders_after_each_event
     source = <<~'RBX'
       module CounterDefaults
@@ -632,6 +715,12 @@ class ClientTest < Minitest::Test
   end
 
   private
+
+  CLIENT_PROPS = /\bdata-ruby-props="([^"]+)"/
+
+  def client_props(markup)
+    CGI.unescapeHTML(markup[CLIENT_PROPS, 1])
+  end
 
   def run_client(descriptor, script)
     Dir.mktmpdir("facet-client") do |directory|

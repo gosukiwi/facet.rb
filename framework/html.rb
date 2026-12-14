@@ -31,6 +31,15 @@ module HTML
     value
   end
 
+  def self.pack_client_children(value)
+    value.is_a?(Fragment) ? [true, value.markup] : [false, value]
+  end
+
+  def self.unpack_client_children(packed)
+    fragment, value = packed
+    fragment ? Fragment.new(value) : value
+  end
+
   # Capture rendered children and their data in evaluation order.
   class Child
     attr_reader :markup, :script_location, :metadata
