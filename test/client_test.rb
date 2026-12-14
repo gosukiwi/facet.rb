@@ -8,6 +8,37 @@ require_relative "../framework/build/client"
 require_relative "../framework/browser/client_request"
 
 class ClientTest < Minitest::Test
+  def test_initial_render_retains_fragment_data_for_included_children
+    source = <<~'RBX'
+      class Details
+        def render(children:, show:)
+          <article class={"details"}><section>{children if show}</section></article>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page(show)
+        <Details show={show}><Metadata title="Details" /><script type="application/json">{}</script><h1>Details</h1></Details>
+      end
+    RBX
+
+    namespace = Module.new
+    namespace.module_eval(RBX.new(source, "details.client.rbx").compile(client: "details").server_source)
+    namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source)
+
+    rendered_children = '<script type="application/json">{}</script><h1>Details</h1>'
+    shown = namespace.page(true)
+    assert_includes shown.markup, %(<section>#{rendered_children}</section>)
+    assert_equal({ "title" => "Details" }, shown.metadata)
+    assert_match(/page\.rbx:2: literal script/, shown.script_location)
+    assert_equal [true, rendered_children], JSON.parse(client_props(shown.markup)).fetch("children")
+
+    hidden = namespace.page(false)
+    assert_includes hidden.markup, "<section></section>"
+    assert_nil hidden.metadata
+    assert_nil hidden.script_location
+  end
+
   def test_server_rendered_children_survive_browser_renders
     source = <<~'RBX'
       class Reveal

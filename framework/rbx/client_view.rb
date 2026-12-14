@@ -90,11 +90,10 @@ class RBX
 
     def mount_edits(render, roots)
       expression = root_expression(render, roots)
-      opening = expression.arguments.arguments.first
-      opening = opening.receiver while opening.is_a?(Prism::CallNode) && opening.name == :+
-      attributes = " + HTML.attribute(\"data-ruby-component\", #{@options.client.dump})" \
-                   ' + HTML.attribute("data-ruby-props", @facet_data)' \
-                   " + HTML.attribute(\"data-ruby-events\", #{@events.types.uniq.join(' ').dump})"
+      opening = expression.arguments.arguments.first.elements.first
+      attributes = ", HTML.attribute(\"data-ruby-component\", #{@options.client.dump})" \
+                   ', HTML.attribute("data-ruby-props", @facet_data)' \
+                   ", HTML.attribute(\"data-ruby-events\", #{@events.types.uniq.join(' ').dump})"
       [[opening.location.end_offset, 0, attributes], [0, 0, "require \"json\"\n"]]
     end
 

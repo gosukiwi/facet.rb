@@ -24,14 +24,12 @@ class RBX
     end
 
     def fragment(tag, pieces)
-      diagnostic = "#{@path}:#{tag.line}: literal script is not allowed in mail views" if script_tag?(tag.name)
-      if captures_child_data?
-        "HTML.fragment([#{pieces.join(', ')}], #{diagnostic ? diagnostic.dump : 'nil'})"
-      elsif diagnostic && !@client
-        "HTML::Fragment.new(#{pieces.join(' + ')}, #{diagnostic.dump})"
-      else
-        "HTML::Fragment.new(#{pieces.join(' + ')})"
+      return "HTML::Fragment.new(#{pieces.join(' + ')})" unless captures_child_data?
+
+      if !@client && script_tag?(tag.name)
+        diagnostic = "#{@path}:#{tag.line}: literal script is not allowed in mail views"
       end
+      "HTML.fragment([#{pieces.join(', ')}], #{diagnostic ? diagnostic.dump : 'nil'})"
     end
 
     def children(name, preserve_whitespace)
@@ -66,7 +64,7 @@ class RBX
     end
 
     def captures_child_data?
-      !@client && @mail != :template
+      @client || @mail != :template
     end
   end
   private_constant :HTMLMarkup
