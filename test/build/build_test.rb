@@ -199,28 +199,33 @@ class BuildTest < Minitest::Test
         end
       RUBY
 
-      build = Facet::Build.new(app)
-      links = 0
-      clang = File.join(ENV.fetch("WASI_SDK"), "bin/clang")
-      build.define_singleton_method(:command) do |*args|
-        links += 1 if args.first == clang
-        super(*args)
-      end
-      cache = File.join(app, "cache")
+      sdk = File.join(app, "wasi-sdk")
+      clang = File.expand_path("bin/clang", ENV.fetch("WASI_SDK"))
+      link_log = File.join(app, "wasm-links.log")
+      FileUtils.touch(link_log)
+      write(sdk, "bin/clang", <<~RUBY)
+        #!#{RbConfig.ruby}
+        File.open(#{link_log.dump}, "a") { |log| log.puts(ARGV.last) }
+        exec(#{clang.dump}, *ARGV)
+      RUBY
+      File.chmod(0755, File.join(sdk, "bin/clang"))
+      build = Facet::Build.new(app, ENV.to_h.merge("WASI_SDK" => sdk))
+      workspace = File.join(app, "build/dev")
+      cache = File.join(workspace, "cache")
       rebuild = ->(version) do
-        output = File.join(app, version)
+        output = File.join(workspace, version)
         build.run(output, dev_version: version, cache: cache)
         Digest::SHA256.file(File.join(output, "assets/client/badge.wasm")).hexdigest
       end
 
       initial = rebuild.call("initial")
-      assert_equal 1, links
+      assert_equal 1, File.readlines(link_log).length
       File.write(page, File.read(page).sub("First", "Second"))
       assert_equal initial, rebuild.call("server-edit")
-      assert_equal 1, links
+      assert_equal 1, File.readlines(link_log).length
       File.write(label, File.read(label).sub("first", "second"))
       refute_equal initial, rebuild.call("import-edit")
-      assert_equal 2, links
+      assert_equal 2, File.readlines(link_log).length
     end
   end
 
