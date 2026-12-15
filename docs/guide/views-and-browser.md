@@ -94,6 +94,11 @@ receives that same rendered markup as a fragment. The component can show,
 hide, or move it as its state changes. Any interpolated text remains escaped
 and the server view's Ruby expressions run only on the server.
 
+Paired children can contain other client components. Visible children appear
+in the initial HTML, and each nested component mounts separately when shown.
+Re-rendering the wrapper keeps the state of children that stay in place.
+Removing a child and showing it again mounts a fresh instance.
+
 The HTML includes the mount marker, event bindings and starting props.
 Send only data the user can see. The browser loads one WebAssembly instance
 per component type. Each copy on the page has its own Ruby object.

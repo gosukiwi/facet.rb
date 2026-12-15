@@ -8,6 +8,29 @@ require_relative "../framework/build/client"
 require_relative "../framework/browser/client_request"
 
 class ClientTest < Minitest::Test
+  def test_paired_client_wrapper_response_grows_with_the_number_of_wrappers
+    source = <<~'RBX'
+      class GrowthPanel
+        def render(children:)
+          <section><header>Panel</header>{children}</section>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(RBX.new(source, "growth_panel.client.rbx").compile(client: "growth_panel").server_source)
+    responses = [4, 8, 12].map do |depth|
+      markup = '<GrowthPanel>' * depth + '<p>{text}</p>' + '</GrowthPanel>' * depth
+      namespace.module_eval(RBX.new("def self.page(text)\n#{markup}\nend", "growth_page.rbx").compile.server_source)
+      response = namespace.page('é <em>text</em>').markup
+      assert_equal depth, response.scan('<header>Panel</header>').length
+      assert_equal 1, response.scan('<p>é &lt;em&gt;text&lt;/em&gt;</p>').length
+      response.bytesize
+    end
+
+    assert_operator responses[2] - responses[1], :<=, (responses[1] - responses[0]) * 1.5,
+                    "response sizes at depths 4, 8, and 12: #{responses.inspect}"
+  end
+
   def test_initial_render_retains_fragment_data_for_included_children
     source = <<~'RBX'
       class Details
@@ -81,6 +104,23 @@ class ClientTest < Minitest::Test
       assert_includes hidden, "<output></output>"
       assert_equal shown, restored
     end
+  end
+
+  def test_mount_props_capture_values_before_server_render
+    source = <<~'RBX'
+      class SnapshotPanel
+        def render(data:)
+          data << "Rendered"
+          <p>{data.length}</p>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(RBX.new(source, "snapshot.client.rbx").compile(client: "snapshot").server_source)
+    markup = namespace.const_get(:SnapshotPanel).render(data: []).markup
+
+    assert_match(/>1<\/p>\z/, markup)
+    assert_empty JSON.parse(client_props(markup)).fetch("data")
   end
 
   def test_browser_render_preserves_child_defaults_and_escapes_explicit_values

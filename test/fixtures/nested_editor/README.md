@@ -26,3 +26,10 @@ and mount. The restored paragraph stays bold and shows the literal text
 
 The check also opens `/?large=1` and verifies that the parent mounts with a
 paired server paragraph containing over 64 KiB of UTF-8 text intact.
+
+Open `/?nested=1` to check server-created paired client panels. **Re-render
+twin** in the left panel increments its count independently of the right
+panel. **Re-render visible** and **Re-render tree** leave both counts intact.
+**Toggle hidden** reveals a third twin with the same escaped Unicode text.
+Its count starts at zero each time it is revealed and its re-render button
+works after every mount. The **other** tree keeps its own content.

@@ -16,8 +16,7 @@ class RBX
         end
 
         def facet_initial_render(%<parameters>s)
-          @facet_data = JSON.generate({%<values>s})
-          render(%<props>s)
+          HTML.client_fragment(HTML.prepare_client_mount({%<values>s}), render(%<props>s))
         end
       end
     RUBY
@@ -30,17 +29,16 @@ class RBX
           props["children"] = HTML.unpack_client_children(props.fetch("children")) if props.key?("children")
           value = props.fetch("value")
           instance = value.nil? ? new : new(value)
-          instance.facet_attach(props, data)
+          instance.facet_attach(props)
           %<mounted>s
           instance
         end
 
-        def facet_attach(props, data)
+        def facet_attach(props)
           @facet_request = FacetClientRequest.new
           @facet_focus = FacetClientFocus.new
           @facet_js = FacetClientJs.new
           @facet_props = props
-          @facet_data = data
         end
 
         def request
@@ -87,10 +85,8 @@ class RBX
     end
 
     def server_values(keywords, initial_value)
-      keywords.map do |prop|
-        value = prop.name == :children ? 'HTML.pack_client_children(children)' : prop.name
-        "#{prop.name.to_s.dump} => #{value}"
-      end.prepend("\"value\" => #{initial_value}").join(', ')
+      keywords.map { |prop| "#{prop.name.to_s.dump} => #{prop.name}" }
+              .prepend("\"value\" => #{initial_value}").join(', ')
     end
 
     def initial_value_name(keywords)

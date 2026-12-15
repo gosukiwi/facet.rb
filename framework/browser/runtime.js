@@ -4,6 +4,7 @@ import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript
 import { dispatchNativeEvent, effectQueue, scheduleTurn } from "./native_event.mjs";
 import { commitWithFocus } from "./focus_ref.mjs";
 import { jsInterop } from "./js_interop.mjs";
+import { mountProps, keepsMount, preserveMount } from "./client_tree.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
@@ -162,11 +163,11 @@ function mountEvents(root, signal) {
         if (key && !insideAdapter(node)) return key;
       },
       onBeforeElUpdated(current, next) {
+        if (current === root) preserveMount(current, next);
         adapters.prepare(current, next);
         if (current.matches(adapterSelector) !== next.matches(adapterSelector)) ownershipChanges.push(current);
         if (current !== root && (current.matches(componentSelector) || next.matches(componentSelector))) {
-          if (current.dataset.rubyComponent === next.dataset.rubyComponent &&
-              current.dataset.rubyProps === next.dataset.rubyProps) return false;
+          if (keepsMount(current, next)) return false;
           detach(current);
           queueMicrotask(() => discover(current));
           return true;
@@ -220,7 +221,7 @@ function mountEvents(root, signal) {
 
   const ready = Promise.all([componentFor(root), import("./morphdom.js")]).then(([ruby, library]) => {
     if (signal.aborted || !root.isConnected) return;
-    const handle = mountInstance(ruby, root.dataset.rubyProps);
+    const handle = mountInstance(ruby, mountProps(root));
     try {
       commit(readOutput(ruby, ruby.value(handle)), ruby, handle, library.default);
       connection = { ruby, handle, morphdom: library.default };

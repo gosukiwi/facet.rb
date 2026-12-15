@@ -90,8 +90,7 @@ class RBX
 
     def mount_edits(render, roots)
       opening = root_opening(render, roots)
-      attributes = ", HTML.attribute(\"data-ruby-component\", #{@options.client.dump})" \
-                   ', HTML.attribute("data-ruby-props", @facet_data)' \
+      attributes = " + HTML.attribute(\"data-ruby-component\", #{@options.client.dump})" \
                    ", HTML.attribute(\"data-ruby-events\", #{@events.types.uniq.join(' ').dump})"
       [[opening, 0, attributes], [0, 0, "require \"json\"\n"]]
     end

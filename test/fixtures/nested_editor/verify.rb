@@ -10,14 +10,61 @@ end
 
 origin = ARGV.fetch(0, "http://127.0.0.1:3000")
 
-def wait_for_snapshot(driver, label, timeout: 15)
+def wait_for_snapshot(driver, label, timeout: 15, read: method(:snapshot))
   deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
   loop do
-    value = snapshot(driver)
+    value = read.call(driver)
     return value if value && yield(value)
     raise "Timed out waiting for #{label}; last snapshot: #{value.inspect}" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
     sleep 0.05
   end
+end
+
+def nested_snapshot(driver)
+  driver.evaluate(<<~JS)
+    function panel(selector) {
+      const root = document.querySelector(selector);
+      if (!root) return null;
+      return {ready: root.dataset.ready === 'true', count: Number(root.querySelector(':scope > output').textContent),
+              text: root.querySelector(':scope > .content > p')?.textContent ?? null};
+    }
+    return {tree: panel('[data-panel="tree"]'), visible: panel('[data-panel="visible"]'),
+            left: panel('#left > section'), right: panel('#right > section'),
+            hidden: panel('[data-panel="hidden"]'), revealed: panel('[data-panel="hidden"] > .content > section'),
+            other: panel('[data-panel="other child"]')};
+  JS
+end
+
+def verify_nested(driver, origin)
+  driver.navigate(URI.join(origin, '/?nested=1').to_s)
+  caption = 'Server <em>details</em> & notes — é 🍏'
+  read = method(:nested_snapshot)
+  initial = wait_for_snapshot(driver, 'nested panels to mount', read: read) do |state|
+    %w[tree visible left right hidden other].all? { |name| state.dig(name, 'ready') }
+  end
+  assert(initial.values_at('left', 'right').all? { |panel| panel.fetch('text') == caption }, "Unexpected nested markup: #{initial}")
+  assert(initial['revealed'].nil? && initial.dig('other', 'text') == 'Other tree', "Unexpected initial visibility or separate tree: #{initial}")
+
+  driver.click(driver.elements('#left .rerender').fetch(0))
+  wait_for_snapshot(driver, 'left twin increment', read: read) { |s| s.dig('left', 'count') == 1 }
+  driver.click(driver.elements('[data-panel="visible"] > .rerender').fetch(0))
+  driver.click(driver.elements('[data-panel="tree"] > .rerender').fetch(0))
+  rerendered = wait_for_snapshot(driver, 'ancestor rerenders', read: read) do |s|
+    s.dig('tree', 'count') == 1 && s.dig('visible', 'count') == 1
+  end
+  assert(rerendered.dig('left', 'count') == 1 && rerendered.dig('right', 'count') == 0, "Twin state changed: #{rerendered}")
+
+  toggle = '[data-panel="hidden"] > .toggle'
+  2.times do
+    driver.click(driver.elements(toggle).fetch(0))
+    shown = wait_for_snapshot(driver, 'hidden twin mount', read: read) { |s| s.dig('revealed', 'ready') }
+    assert(shown.dig('revealed', 'text') == caption && shown.dig('revealed', 'count') == 0, "Unexpected revealed twin: #{shown}")
+    driver.click(driver.elements('[data-panel="hidden"] > .content .rerender').fetch(0))
+    wait_for_snapshot(driver, 'revealed twin increment', read: read) { |s| s.dig('revealed', 'count') == 1 }
+    driver.click(driver.elements(toggle).fetch(0))
+    wait_for_snapshot(driver, 'revealed twin removal', read: read) { |s| s['revealed'].nil? }
+  end
+  puts 'PASS: nested panels preserve independent state and hidden panels mount again with their original content'
 end
 
 def snapshot(driver)
@@ -87,6 +134,8 @@ Dir.mktmpdir("nested-editor-driver") do |workspace|
     JS
     assert(error.nil?, "Large paired children did not mount: #{error}")
     puts "PASS: paired server children over 64 KiB mount with their UTF-8 text intact"
+
+    verify_nested(driver, origin)
   ensure
     driver.close
   end
