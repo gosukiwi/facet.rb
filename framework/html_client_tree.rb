@@ -42,21 +42,27 @@ module HTML
     end
 
     def markup(root)
-      data = root.children ? JSON.generate(pack_props(root)) : root.props
-      props = HTML.attribute('data-ruby-props', data)
-      tree = @records.empty? ? '' : HTML.attribute('data-ruby-tree', JSON.generate(@records))
+      children = child_template(root)
+      props = HTML.attribute('data-ruby-props', props_json(root, children))
+      tree = children ? HTML.attribute('data-ruby-tree', JSON.generate([children, @records])) : ''
       root.parts.first + props + tree + visible(root.parts.drop(1))
     end
 
     private
 
-    def pack_props(mount)
-      props = JSON.parse(mount.props)
-      return props unless mount.children
+    def props_json(mount, children)
+      return mount.props if children || !mount.children
+
+      # Props are a JSON object with a value field. Append the fragment without decoding the other fields.
+      child_data = JSON.generate([true, mount.children.parts.join])
+      "#{mount.props.delete_suffix('}')},\"children\":#{child_data}}"
+    end
+
+    def child_template(mount)
+      return unless mount.children
 
       parts = mount.children.parts
-      props['children'] = parts.any? { |part| part.is_a?(ClientMount) } ? [2, template(parts)] : [true, parts.join]
-      props
+      template(parts) if parts.any? { |part| part.is_a?(ClientMount) }
     end
 
     def template(parts)
@@ -77,8 +83,8 @@ module HTML
       index = @records.length
       @references[mount] = index
       @records << []
-      props = pack_props(mount)
-      @records[index] = [mount.parts.first, template(mount.parts.drop(1)), props]
+      children = child_template(mount)
+      @records[index] = [mount.parts.first, template(mount.parts.drop(1)), props_json(mount, children), children]
       index
     end
 

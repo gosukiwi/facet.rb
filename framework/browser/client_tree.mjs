@@ -6,7 +6,8 @@ function scopeFor(root) {
   if (source === undefined) return;
   const current = scopes.get(root);
   if (current?.source === source) return current;
-  const scope = { source, id: String(nextScope++), records: JSON.parse(source) };
+  const [children, records] = JSON.parse(source);
+  const scope = { source, children, records, id: String(nextScope++) };
   scopes.set(root, scope);
   return scope;
 }
@@ -43,10 +44,11 @@ export function mountProps(root) {
   const scope = reference?.scope ?? scopeFor(root);
   if (!scope) return root.dataset.rubyProps;
 
-  const props = reference ? scope.records[reference.index][2] : JSON.parse(root.dataset.rubyProps);
-  if (props.children?.[0] !== 2) return reference ? JSON.stringify(props) : root.dataset.rubyProps;
-  const children = renderTemplate(props.children[1], scope);
-  return JSON.stringify({ ...props, children: [true, children] });
+  const [props, template] = reference ? scope.records[reference.index].slice(2) : [root.dataset.rubyProps, scope.children];
+  if (!template) return props;
+  const children = JSON.stringify([true, renderTemplate(template, scope)]);
+  // The server emits a JSON object with a value field and reserves children for the fragment.
+  return `${props.slice(0, -1)},"children":${children}}`;
 }
 
 export function keepsMount(current, next) {

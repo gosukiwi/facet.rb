@@ -31,6 +31,42 @@ class ClientTest < Minitest::Test
                     "response sizes at depths 4, 8, and 12: #{responses.inspect}"
   end
 
+  def test_browser_mount_preserves_ordinary_props_at_every_level_of_a_client_tree
+    source = <<~'RBX'
+      class PrecisionPanel
+        def render(number:, details:, children:)
+          <section>{children}</section>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page(number, details)
+        <PrecisionPanel number={number} details={details}>
+          <PrecisionPanel number={number} details={details}>
+            <PrecisionPanel number={number} details={details} children={[true, details]} />
+          </PrecisionPanel>
+        </PrecisionPanel>
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(RBX.new(source, "precision.client.rbx").compile(client: "precision").server_source)
+    namespace.module_eval(RBX.new(page, "precision_page.rbx").compile.server_source)
+    number = 9_007_199_254_740_993
+    details = { "numbers" => [-number, number], "text" => 'é "<&' }
+    html = namespace.page(number, details).markup
+    root = { rubyProps: client_props(html), rubyTree: CGI.unescapeHTML(html[/\bdata-ruby-tree="([^"]+)"/, 1]) }
+    children = html.scan(/\bdata-ruby-mount="([^"]+)"/).flatten
+    props = browser_mount_props(root, children)
+
+    expected = { "value" => nil, "number" => number, "details" => details }
+    mounted = props.map { |json| JSON.parse(json) }
+    assert_equal [expected] * 3, mounted.map { |data| data.reject { |key, _| key == "children" } }
+    assert_equal [false, [true, details]], mounted.last.fetch("children")
+    assert props.all? { |json| json.start_with?(JSON.generate(expected).delete_suffix("}")) }, props.inspect
+    assert_includes mounted.first.fetch("children").last, 'data-ruby-component="precision"'
+    assert_includes mounted[1].fetch("children").last, 'data-ruby-component="precision"'
+  end
+
   def test_initial_render_retains_fragment_data_for_included_children
     source = <<~'RBX'
       class Details
@@ -791,6 +827,20 @@ class ClientTest < Minitest::Test
 
   def client_props(markup)
     CGI.unescapeHTML(markup[CLIENT_PROPS, 1])
+  end
+
+  def browser_mount_props(root, children)
+    bridge = File.expand_path("../framework/browser/client_tree.mjs", __dir__)
+    script = <<~JS
+      import { mountProps } from #{bridge.to_json};
+      const [dataset, children] = JSON.parse(process.argv[1]);
+      const roots = [{ dataset }];
+      for (const rubyMount of children) roots.push({ dataset: { rubyMount }, parentElement: roots.at(-1) });
+      console.log(JSON.stringify(roots.map(mountProps)));
+    JS
+    output, status = Open3.capture2e("node", "--input-type=module", "-e", script, JSON.generate([root, children]))
+    assert status.success?, output
+    JSON.parse(output)
   end
 
   def run_client(descriptor, script)
