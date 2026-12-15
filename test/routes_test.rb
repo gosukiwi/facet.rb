@@ -657,6 +657,34 @@ class RoutesTest < Minitest::Test
     assert_match(/shared\/cached\.rbx:3:.*script.*not allowed/i, output)
   end
 
+  def test_paired_wrappers_preserve_cached_script_provenance_in_mail
+    write("shared/cached.rbx", <<~RBX)
+      module CachedScript
+        BOOT =
+          <script>boot()</script>
+        def self.wrap(children:) = children
+        def self.render
+          <.Wrap>{BOOT}</.Wrap>
+        end
+      end
+    RBX
+    write("mailers/welcome.rbx", <<~RBX)
+      require_relative "../shared/cached.rbx"
+      module WelcomeMail
+        def self.wrap(children:) = children
+        def self.render
+          <.Wrap><CachedScript /></.Wrap>
+        end
+      end
+    RBX
+    page("app/page.rbx", "HomePage", "<p>Home</p>")
+    build!
+    program = 'require "facet"; load ARGV.first; begin; WelcomeMail.render; rescue => e; puts e.message; end'
+    output, status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK, "-e", program, File.join(@root, "build/views/mailers/welcome.rb"))
+    assert status.success?, output
+    assert_match(/shared\/cached\.rbx:3:.*script.*not allowed/i, output)
+  end
+
   def test_cached_script_from_local_function_is_rejected_in_mail
     write("shared/cached.rbx", <<~RBX)
       module CachedLocal

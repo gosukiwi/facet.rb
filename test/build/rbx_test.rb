@@ -24,6 +24,127 @@ class RBXTest < Minitest::Test
                  fragment.markup
   end
 
+  def test_paired_components_receive_rendered_children
+    fragment = render(<<~'RBX')
+      module Card
+        def self.render(children:)
+          <section>{children}</section>
+        end
+      end
+      def self.field(children:)
+        <label>{children}</label>
+      end
+      def self.view
+        value = "<&"
+        <Card>Before <.Field><b>{value}</b> after</.Field> end</Card>
+      end
+    RBX
+    assert_equal "<section>Before <label><b>&lt;&amp;</b> after</label> end</section>", fragment.markup
+  end
+
+  def test_paired_components_receive_one_fragment_even_when_empty
+    source = <<~'RBX'
+      module Box
+        def self.render(children:); children; end
+      end
+      def self.wrap(children:); children; end
+      def self.module_children
+        <Box>first <b>bold</b>{"<&"}</Box>
+      end
+      def self.empty_module_children
+        <Box></Box>
+      end
+      def self.local_children
+        <.Wrap>first <b>bold</b>{"<&"}</.Wrap>
+      end
+      def self.empty_local_children
+        <.Wrap></.Wrap>
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(source))
+    %i[module_children local_children].each do |method|
+      result = namespace.public_send(method)
+      assert_instance_of HTML::Fragment, result
+      assert_equal "first <b>bold</b>&lt;&amp;", result.markup
+    end
+    %i[empty_module_children empty_local_children].each do |method|
+      result = namespace.public_send(method)
+      assert_instance_of HTML::Fragment, result
+      assert_equal "", result.markup
+    end
+  end
+
+  def test_paired_wrappers_reject_nested_client_components_in_mail
+    client = <<~'RBX'
+      class Client
+        def render
+          <button>Client</button>
+        end
+      end
+    RBX
+    source = <<~'RBX'
+      module Box
+        def self.render(children:); children; end
+      end
+      module Message
+        def self.wrap(children:); children; end
+        def self.render
+          <Box><.Wrap><Client /></.Wrap></Box>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(client, client: "client"))
+    namespace.module_eval(RBX.new(source, "mail.rbx").compile(mail: :template).server_source)
+    error = assert_raises(RuntimeError) { namespace.const_get(:Message).render }
+    assert_match(/mail\.rbx:7: client component <Client> is not allowed in mail views/, error.message)
+  end
+
+  def test_mail_paired_children_preserve_nested_fragment_metadata
+    source = <<~'RBX'
+      module Box
+        def self.render(children:); children; end
+      end
+      module Message
+        def self.render
+          <Box>{HTML::Fragment.new("<b>safe</b>", nil, {"title" => "Hello"})}</Box>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(RBX.new(source, "mail.rbx").compile(mail: :template).server_source)
+    result = namespace.const_get(:Message).render
+    assert_equal "<b>safe</b>", result.markup
+    assert_equal({"title" => "Hello"}, result.metadata)
+  end
+
+  def test_paired_children_and_self_closing_defaults
+    fragment = render(<<~'RBX')
+      module Box
+        def self.render(children: "default")
+          <div>{children}</div>
+        end
+      end
+      def self.view
+        <main><Box /><Box children={"explicit"} /><Box></Box><pre><Box> a
+        b </Box></pre></main>
+      end
+    RBX
+    assert_equal "<main><div>default</div><div>explicit</div><div></div><pre><div> a\n  b </div></pre></main>", fragment.markup
+  end
+
+  def test_paired_components_reject_explicit_children_and_mismatched_closings
+    ["<Box children={1}></Box>", "<.Box children={1}></.Box>"].each do |source|
+      error = assert_raises(RuntimeError) { compile(source) }
+      assert_match(/fixture\.rbx:1: paired components cannot specify children/, error.message)
+    end
+    ["<Box></Other>", "<.Box></.Other>"].each do |source|
+      error = assert_raises(RuntimeError) { compile(source) }
+      assert_match(/fixture\.rbx:1: expected content or/, error.message)
+    end
+  end
+
   def test_local_function_component_calls_helper_even_when_a_local_shadows_it
     fragment = render(<<~'RBX')
       def self.button(text:)
@@ -65,8 +186,6 @@ class RBXTest < Minitest::Test
     end
     error = assert_raises(RuntimeError) { compile('<.Button bad-prop="x" />') }
     assert_includes error.message, "invalid component prop bad-prop"
-    error = assert_raises(RuntimeError) { compile('<.Button></.Button>') }
-    assert_includes error.message, "components must be self-closing"
   end
 
   def test_local_components_render_in_mail_views
@@ -88,6 +207,30 @@ class RBXTest < Minitest::Test
     message = namespace.const_get(:Message)
     assert_equal "<div><strong>&lt;&amp;</strong></div>", message.render.markup
     assert_equal "<strong>&lt;&amp;</strong>", message.standalone.markup
+  end
+
+  def test_paired_local_component_preserves_client_events
+    source = <<~'RBX'
+      class Counter
+        def increment; end
+        def wrapper(children:)
+          <section>{children}</section>
+        end
+        def render
+          <div><.Wrapper><button on_click={:increment}>Go</button></.Wrapper></div>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(source, client: "counter"))
+    assert_includes namespace.const_get(:Counter).new.render.markup, 'data-ruby-on-click="increment"'
+  end
+
+  def test_paired_wrappers_retain_mail_and_builtin_restrictions
+    error = assert_raises(RuntimeError) { RBX.new('<.Wrap><script>bad()</script></.Wrap>', 'mail.rbx').compile(mail: :template) }
+    assert_match(/mail\.rbx:1: literal script is not allowed/, error.message)
+    error = assert_raises(RuntimeError) { compile('<Box><FacetRuntime></FacetRuntime></Box>') }
+    assert_match(/FacetRuntime.*self-closing/, error.message)
   end
 
   def test_local_component_uses_client_instance_state

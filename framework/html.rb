@@ -10,10 +10,10 @@ module HTML
 
   # Rendered markup with optional metadata and script provenance.
   class Fragment
-    attr_reader :script_location, :metadata
+    attr_reader :parts, :script_location, :metadata
 
     def initialize(markup, script_location = nil, metadata = nil)
-      @markup = markup
+      @parts = markup.is_a?(Array) ? markup : [markup]
       @script_location = script_location
       @metadata = metadata
       check_mail!
@@ -21,7 +21,7 @@ module HTML
 
     def markup
       check_mail!
-      @markup
+      @parts.map { |part| part.is_a?(ClientMount) ? part.markup : part }.join
     end
 
     def check_mail!; end
@@ -31,12 +31,17 @@ module HTML
     value
   end
 
+  def self.unpack_client_children(packed)
+    fragment, value = packed
+    fragment ? Fragment.new(value) : value
+  end
+
   # Capture rendered children and their data in evaluation order.
   class Child
-    attr_reader :markup, :script_location, :metadata
+    attr_reader :parts, :script_location, :metadata
 
     def initialize(value)
-      @markup = +''
+      @parts = []
       @script_location = nil
       @metadata = nil
       append(value)
@@ -53,12 +58,13 @@ module HTML
       when nil
         nil
       else
-        @markup << HTML.escape(value.to_s)
+        @parts << HTML.escape(value.to_s)
       end
     end
 
     def append_fragment(value)
-      @markup << value.markup
+      value.check_mail!
+      @parts.concat(value.parts)
       @script_location ||= value.script_location
       @metadata = HTML.merge_metadata(@metadata, value.metadata)
     end
@@ -66,10 +72,10 @@ module HTML
 
   def self.fragment(parts, script_location = nil)
     metadata = nil
-    markup = parts.each_with_object(+'') do |part, output|
-      output << (part.is_a?(Child) ? part.markup : part)
-      next unless part.is_a?(Child)
+    markup = parts.each_with_object([]) do |part, output|
+      next output << part unless part.is_a?(Child)
 
+      output.concat(part.parts)
       script_location ||= part.script_location
       metadata = merge_metadata(metadata, part.metadata)
     end
@@ -127,3 +133,5 @@ module HTML
     end
   end
 end
+
+require_relative 'html_client_tree'

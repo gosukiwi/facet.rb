@@ -20,7 +20,7 @@ PostLink.render(post: post)
 
 ### Local function components
 
-Use a self-closing tag with a leading dot to call a helper in the same
+Use a tag with a leading dot to call a helper in the same
 view. For example, `<.UserAvatar user={user} />` calls
 `user_avatar(user: user)`. The helper can be private.
 
@@ -31,6 +31,25 @@ view. For example, `<.UserAvatar user={user} />` calls
 Local helpers work in server views, mail views and client components.
 In a client component they share the instance's state. The outer `render`
 method still needs a literal HTML root.
+
+### Component children
+
+Place content between opening and closing module or local component tags to
+pass it as the `children:` keyword. The component can insert the rendered
+fragment using `{children}`.
+
+```rbx
+def panel(children: nil)
+  <section class="panel">{children}</section>
+end
+
+<.Panel><h2>{title}</h2><p>{description}</p></.Panel>
+```
+
+An empty pair such as `<.Panel></.Panel>` passes an empty fragment. A
+self-closing call such as `<.Panel />` can use the helper's keyword default or
+pass `children:` explicitly, as in `<.Panel children={description} />`.
+Paired tags reserve the `children:` keyword for the content between the tags.
 
 ### Escaping
 
@@ -68,6 +87,17 @@ The server creates a temporary instance to render the initial HTML.
 Facet passes the `value:` prop as a positional argument to `initialize(value)`.
 It passes the remaining props as keyword arguments to `render`.
 If you omit `value:` or pass `nil`, Facet calls `initialize` without arguments.
+
+When a server view uses a paired client component tag, Facet renders its
+children into one HTML fragment before calling the component. The browser
+receives that same rendered markup as a fragment. The component can show,
+hide, or move it as its state changes. Any interpolated text remains escaped
+and the server view's Ruby expressions run only on the server.
+
+Paired children can contain other client components. Visible children appear
+in the initial HTML, and each nested component mounts separately when shown.
+Re-rendering the wrapper keeps the state of children that stay in place.
+Removing a child and showing it again mounts a fresh instance.
 
 The HTML includes the mount marker, event bindings and starting props.
 Send only data the user can see. The browser loads one WebAssembly instance

@@ -1,4 +1,5 @@
 require "minitest/autorun"
+require "cgi"
 require "json"
 require "open3"
 require "tmpdir"
@@ -7,6 +8,194 @@ require_relative "../framework/build/client"
 require_relative "../framework/browser/client_request"
 
 class ClientTest < Minitest::Test
+  def test_paired_client_wrapper_response_grows_with_the_number_of_wrappers
+    source = <<~'RBX'
+      class GrowthPanel
+        def render(children:)
+          <section><header>Panel</header>{children}</section>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(RBX.new(source, "growth_panel.client.rbx").compile(client: "growth_panel").server_source)
+    responses = [4, 8, 12].map do |depth|
+      markup = '<GrowthPanel>' * depth + '<p>{text}</p>' + '</GrowthPanel>' * depth
+      namespace.module_eval(RBX.new("def self.page(text)\n#{markup}\nend", "growth_page.rbx").compile.server_source)
+      response = namespace.page('é <em>text</em>').markup
+      assert_equal depth, response.scan('<header>Panel</header>').length
+      assert_equal 1, response.scan('<p>é &lt;em&gt;text&lt;/em&gt;</p>').length
+      response.bytesize
+    end
+
+    assert_operator responses[2] - responses[1], :<=, (responses[1] - responses[0]) * 1.5,
+                    "response sizes at depths 4, 8, and 12: #{responses.inspect}"
+  end
+
+  def test_browser_mount_preserves_ordinary_props_at_every_level_of_a_client_tree
+    source = <<~'RBX'
+      class PrecisionPanel
+        def render(number:, details:, children:)
+          <section>{children}</section>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page(number, details)
+        <PrecisionPanel number={number} details={details}>
+          <PrecisionPanel number={number} details={details}>
+            <PrecisionPanel number={number} details={details} children={[true, details]} />
+          </PrecisionPanel>
+        </PrecisionPanel>
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(RBX.new(source, "precision.client.rbx").compile(client: "precision").server_source)
+    namespace.module_eval(RBX.new(page, "precision_page.rbx").compile.server_source)
+    number = 9_007_199_254_740_993
+    details = { "numbers" => [-number, number], "text" => 'é "<&' }
+    html = namespace.page(number, details).markup
+    root = { rubyProps: client_props(html), rubyTree: CGI.unescapeHTML(html[/\bdata-ruby-tree="([^"]+)"/, 1]) }
+    children = html.scan(/\bdata-ruby-mount="([^"]+)"/).flatten
+    props = browser_mount_props(root, children)
+
+    expected = { "value" => nil, "number" => number, "details" => details }
+    mounted = props.map { |json| JSON.parse(json) }
+    assert_equal [expected] * 3, mounted.map { |data| data.reject { |key, _| key == "children" } }
+    assert_equal [false, [true, details]], mounted.last.fetch("children")
+    assert_includes mounted.first.fetch("children").last, 'data-ruby-component="precision"'
+    assert_includes mounted[1].fetch("children").last, 'data-ruby-component="precision"'
+  end
+
+  def test_initial_render_retains_fragment_data_for_included_children
+    source = <<~'RBX'
+      class Details
+        def render(children:, show:)
+          <article class={"details"}><section>{children if show}</section></article>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page(show)
+        <Details show={show}><Metadata title="Details" /><script type="application/json">{}</script><h1>Details</h1></Details>
+      end
+    RBX
+
+    namespace = Module.new
+    namespace.module_eval(RBX.new(source, "details.client.rbx").compile(client: "details").server_source)
+    namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source)
+
+    rendered_children = '<script type="application/json">{}</script><h1>Details</h1>'
+    shown = namespace.page(true)
+    assert_includes shown.markup, %(<section>#{rendered_children}</section>)
+    assert_equal({ "title" => "Details" }, shown.metadata)
+    assert_match(/page\.rbx:2: literal script/, shown.script_location)
+    assert_equal [true, rendered_children], JSON.parse(client_props(shown.markup)).fetch("children")
+
+    hidden = namespace.page(false)
+    assert_includes hidden.markup, "<section></section>"
+    assert_nil hidden.metadata
+    assert_nil hidden.script_location
+  end
+
+  def test_server_rendered_children_survive_browser_renders
+    source = <<~'RBX'
+      class Reveal
+        def toggle
+          @hidden = !@hidden
+        end
+
+        def render(children:)
+          <section>
+            <button on_click={:toggle}>Toggle</button>
+            <output>{@hidden ? nil : children}</output>
+          </section>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page(text)
+        <Reveal><strong>{text}</strong><span>Details</span></Reveal>
+      end
+    RBX
+
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "reveal.client.rbx").compile(client: "reveal", browser_output: File.join(directory, "reveal.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "reveal.client.rbx", 1)
+      namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source, "page.rbx", 1)
+      initial = namespace.page('<img src="bad"> & text').markup
+      children = '<output><strong>&lt;img src=&quot;bad&quot;&gt; &amp; text</strong><span>Details</span></output>'
+      assert_includes initial, children
+
+      shown, hidden, restored = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount(#{client_props(initial).dump})
+        click = '{"type":"click","handler":"toggle"}'
+        shown = FacetClient.value(handle)
+        hidden = JSON.parse(FacetClient.update(handle, click)).fetch("markup")
+        restored = JSON.parse(FacetClient.update(handle, click)).fetch("markup")
+        puts JSON.generate([shown, hidden, restored])
+      RUBY
+      assert_includes shown, children
+      assert_includes hidden, "<output></output>"
+      assert_equal shown, restored
+    end
+  end
+
+  def test_mount_props_capture_values_before_server_render
+    source = <<~'RBX'
+      class SnapshotPanel
+        def render(data:)
+          data << "Rendered"
+          <p>{data.length}</p>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(RBX.new(source, "snapshot.client.rbx").compile(client: "snapshot").server_source)
+    markup = namespace.const_get(:SnapshotPanel).render(data: []).markup
+
+    assert_match(/>1<\/p>\z/, markup)
+    assert_empty JSON.parse(client_props(markup)).fetch("data")
+  end
+
+  def test_browser_render_preserves_child_defaults_and_escapes_explicit_values
+    source = <<~'RBX'
+      class ChildLabel
+        def render(children: "Default <label>", caption: nil)
+          <div><span>{children}</span><p>{caption}</p></div>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page(text)
+        <main>
+          <ChildLabel />
+          <ChildLabel></ChildLabel>
+          <ChildLabel children={text} />
+          <ChildLabel children={[true, text]} caption={[true, text]} />
+        </main>
+      end
+    RBX
+
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "label.client.rbx").compile(client: "label", browser_output: File.join(directory, "label.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "label.client.rbx", 1)
+      namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source, "page.rbx", 1)
+      markup = namespace.page('<mark>Untrusted</mark>').markup
+      serialized_props = markup.scan(CLIENT_PROPS).flatten.map { |attribute| CGI.unescapeHTML(attribute) }
+
+      default, empty, explicit, tagged = run_client(compiled.browser_component, <<~RUBY)
+        markup = #{serialized_props.inspect}.map { |props| FacetClient.value(FacetClient.mount(props)) }
+        puts JSON.generate(markup)
+      RUBY
+      assert_includes default, "<span>Default &lt;label&gt;</span><p></p>"
+      assert_includes empty, "<span></span><p></p>"
+      assert_includes explicit, "<span>&lt;mark&gt;Untrusted&lt;/mark&gt;</span><p></p>"
+      assert_includes tagged, "<span>true&lt;mark&gt;Untrusted&lt;/mark&gt;</span><p>true&lt;mark&gt;Untrusted&lt;/mark&gt;</p>"
+    end
+  end
+
   def test_event_handler_updates_only_its_instance_and_renders_after_each_event
     source = <<~'RBX'
       module CounterDefaults
@@ -632,6 +821,26 @@ class ClientTest < Minitest::Test
   end
 
   private
+
+  CLIENT_PROPS = /\bdata-ruby-props="([^"]+)"/
+
+  def client_props(markup)
+    CGI.unescapeHTML(markup[CLIENT_PROPS, 1])
+  end
+
+  def browser_mount_props(root, children)
+    bridge = File.expand_path("../framework/browser/client_tree.mjs", __dir__)
+    script = <<~JS
+      import { mountProps } from #{bridge.to_json};
+      const [dataset, children] = JSON.parse(process.argv[1]);
+      const roots = [{ dataset }];
+      for (const rubyMount of children) roots.push({ dataset: { rubyMount }, parentElement: roots.at(-1) });
+      console.log(JSON.stringify(roots.map(mountProps)));
+    JS
+    output, status = Open3.capture2e("node", "--input-type=module", "-e", script, JSON.generate([root, children]))
+    assert status.success?, output
+    JSON.parse(output)
+  end
 
   def run_client(descriptor, script)
     Dir.mktmpdir("facet-client") do |directory|

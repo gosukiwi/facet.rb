@@ -2,6 +2,7 @@ require "minitest/autorun"
 require "fileutils"
 require "net/http"
 require "open3"
+require "socket"
 require "sqlite3"
 require "timeout"
 require "tmpdir"
@@ -174,10 +175,15 @@ class MigrationsTest < Minitest::Test
     RUBY
     write_migration("1_create_posts", "CREATE TABLE posts (title TEXT);")
     build
-    pg_env = {"FACET_DATABASE" => "postgresql://invalid.invalid/test", "FACET_ENV_FILE" => nil}
-    output, status = Open3.capture2e(pg_env, File.join(@app, "build/server"), "migrate", chdir: @app)
-    refute status.success?
-    assert_includes output, "Cannot open the configured PostgreSQL database"
+    Socket.open(:INET, :STREAM) do |socket|
+      # Reserve the port without listening so connections are refused.
+      socket.bind(Socket.sockaddr_in(0, "127.0.0.1"))
+      database = "postgresql://facet@127.0.0.1:#{socket.local_address.ip_port}/test?sslmode=disable"
+      pg_env = {"FACET_DATABASE" => database, "FACET_ENV_FILE" => nil}
+      output, status = Open3.capture2e(pg_env, File.join(@app, "build/server"), "migrate", chdir: @app)
+      refute status.success?
+      assert_includes output, "Cannot open the configured PostgreSQL database"
+    end
     env = {"FACET_DATABASE" => "selected.sqlite3", "FACET_ENV_FILE" => nil}
     output, status = Open3.capture2e(env, File.join(@app, "build/server"), "migrate", chdir: @app)
     assert status.success?, output
