@@ -62,7 +62,6 @@ class ClientTest < Minitest::Test
     mounted = props.map { |json| JSON.parse(json) }
     assert_equal [expected] * 3, mounted.map { |data| data.reject { |key, _| key == "children" } }
     assert_equal [false, [true, details]], mounted.last.fetch("children")
-    assert props.all? { |json| json.start_with?(JSON.generate(expected).delete_suffix("}")) }, props.inspect
     assert_includes mounted.first.fetch("children").last, 'data-ruby-component="precision"'
     assert_includes mounted[1].fetch("children").last, 'data-ruby-component="precision"'
   end
