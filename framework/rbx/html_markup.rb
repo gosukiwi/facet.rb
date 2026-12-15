@@ -7,6 +7,7 @@ class RBX
 
     def render_html(tag, preserve_whitespace)
       pieces = html_opening(tag)
+      @root_opening = 'HTML.fragment(['.bytesize + pieces.first.bytesize if @element_depth == 1
       unless Markup::VOID.include?(tag.name)
         pieces.concat(html_children(tag, preserve_whitespace)) unless tag.closed
         pieces << "</#{tag.name}>".dump
@@ -24,8 +25,6 @@ class RBX
     end
 
     def fragment(tag, pieces)
-      return "HTML::Fragment.new(#{pieces.join(' + ')})" unless captures_child_data?
-
       if !@client && script_tag?(tag.name)
         diagnostic = "#{@path}:#{tag.line}: literal script is not allowed in mail views"
       end
@@ -54,17 +53,12 @@ class RBX
     end
 
     def wrap_child(child)
-      wrapper = captures_child_data? ? 'HTML::Child.new' : 'HTML.child'
-      "#{wrapper}(#{child})"
+      "HTML::Child.new(#{child})"
     end
 
     def literal_child(literal, preserve_whitespace)
       text = preserve_whitespace ? literal : literal.gsub(/\s+/, ' ')
       HTML.escape(text).dump if preserve_whitespace || !text.strip.empty? || !literal.include?("\n")
-    end
-
-    def captures_child_data?
-      @client || @mail != :template
     end
   end
   private_constant :HTMLMarkup

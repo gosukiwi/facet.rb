@@ -89,18 +89,17 @@ class RBX
     end
 
     def mount_edits(render, roots)
-      expression = root_expression(render, roots)
-      opening = expression.arguments.arguments.first.elements.first
+      opening = root_opening(render, roots)
       attributes = ", HTML.attribute(\"data-ruby-component\", #{@options.client.dump})" \
                    ', HTML.attribute("data-ruby-props", @facet_data)' \
                    ", HTML.attribute(\"data-ruby-events\", #{@events.types.uniq.join(' ').dump})"
-      [[opening.location.end_offset, 0, attributes], [0, 0, "require \"json\"\n"]]
+      [[opening, 0, attributes], [0, 0, "require \"json\"\n"]]
     end
 
-    def root_expression(render, roots)
+    def root_opening(render, roots)
       expression = last_render_expression(render)
-      tag = roots[expression&.location&.start_offset]
-      return expression if tag&.match?(/\A<[a-z]/) && root_count(render.body.location, roots) == 1
+      tag, opening = roots[expression&.location&.start_offset]
+      return opening if opening && tag.match?(/\A<[a-z]/) && root_count(render.body.location, roots) == 1
 
       raise "#{@path}:#{render.location.start_line}: client render must end with one root HTML tag"
     end

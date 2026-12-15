@@ -38,7 +38,6 @@ class RBX
     def component_children(tag, closing_name, preserve_whitespace)
       error('paired components cannot specify children') if tag.attributes.any? { |key,| key == 'children' }
       pieces = children(closing_name, preserve_whitespace)
-      pieces = ["''"] if pieces.empty?
       "children: #{fragment(tag, pieces)}"
     end
 

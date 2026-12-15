@@ -35,12 +35,20 @@ class RBX
 
     def markup_line(output, roots)
       @markup_line = start_line = line
-      roots[output.bytesize] = @input.check(/<\.?[A-Za-z][\w-]*/)
-      markup = element
+      markup = root_markup(output.bytesize, roots)
       markup = strip_builtin_markers(markup, output.bytesize) if @route_paths
       output << markup
       output << "\n" * (line - start_line - markup.count("\n"))
       output << markup_tail
+      markup
+    end
+
+    def root_markup(start, roots)
+      tag = @input.check(/<\.?[A-Za-z][\w-]*/)
+      @root_opening = nil
+      @element_depth = 0
+      markup = element
+      roots[start] = [tag, @root_opening && start + @root_opening]
       markup
     end
 
@@ -49,11 +57,14 @@ class RBX
     end
 
     def element(preserve_whitespace: false)
+      @element_depth += 1
       expect(/</)
       return render_local_component(preserve_whitespace) if @input.scan(/\./)
 
       name = expect(/[A-Za-z][\w-]*/)
       named_element(name, preserve_whitespace)
+    ensure
+      @element_depth -= 1
     end
 
     def named_element(name, preserve_whitespace)

@@ -101,6 +101,24 @@ class RBXTest < Minitest::Test
     assert_match(/mail\.rbx:7: client component <Client> is not allowed in mail views/, error.message)
   end
 
+  def test_mail_paired_children_preserve_nested_fragment_metadata
+    source = <<~'RBX'
+      module Box
+        def self.render(children:); children; end
+      end
+      module Message
+        def self.render
+          <Box>{HTML::Fragment.new("<b>safe</b>", nil, {"title" => "Hello"})}</Box>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(RBX.new(source, "mail.rbx").compile(mail: :template).server_source)
+    result = namespace.const_get(:Message).render
+    assert_equal "<b>safe</b>", result.markup
+    assert_equal({"title" => "Hello"}, result.metadata)
+  end
+
   def test_paired_children_and_self_closing_defaults
     fragment = render(<<~'RBX')
       module Box
