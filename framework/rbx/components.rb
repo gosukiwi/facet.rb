@@ -27,12 +27,28 @@ class RBX
     end
 
     def component_call(tag, target, preserve_whitespace, closing_name: tag.name)
-      args = tag.attributes.map do |key, value|
-        error("invalid component prop #{key}") unless key.match?(/\A[a-z_]\w*\z/)
-        "#{key}: #{value}"
-      end
+      call = "#{target}(#{component_arguments(tag, preserve_whitespace, closing_name).join(', ')})"
+      key = tag.attributes.find { |name,| name == 'key' }
+      key ? keyed_component_call(call, key[1], component_key_name(tag, closing_name)) : call
+    end
+
+    def keyed_component_call(call, key, tag_name)
+      "HTML.component_key(#{call}, #{key}, #{tag_name.dump})"
+    end
+
+    def component_key_name(tag, closing_name)
+      closing_name.start_with?('.') ? closing_name : tag.name
+    end
+
+    def component_arguments(tag, preserve_whitespace, closing_name)
+      args = tag.attributes.filter_map { |name, value| component_prop(name, value) unless name == 'key' }
       args << component_children(tag, closing_name, preserve_whitespace) unless tag.closed
-      "#{target}(#{args.join(', ')})"
+      args
+    end
+
+    def component_prop(name, value)
+      error("invalid component prop #{name}") unless name.match?(/\A[a-z_]\w*\z/)
+      "#{name}: #{value}"
     end
 
     def component_children(tag, closing_name, preserve_whitespace)

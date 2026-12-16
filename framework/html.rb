@@ -135,3 +135,4 @@ module HTML
 end
 
 require_relative 'html_client_tree'
+require_relative 'html_keys'

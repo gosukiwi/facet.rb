@@ -27,6 +27,17 @@ class RBX
       REGISTRY[name]
     end
 
+    def render_builtin(builtin, tag, context, preserve_whitespace)
+      reject_builtin_key(tag)
+      send(builtin.first, tag.attributes, tag.closed, context, preserve_whitespace)
+    end
+
+    def reject_builtin_key(tag)
+      return unless tag.attributes.any? { |entry| entry.first == 'key' }
+
+      raise "#{@path}:#{tag.line}: #{tag.name} does not accept key"
+    end
+
     def builtin_link_marker(opening_line)
       return unless @route_paths
 

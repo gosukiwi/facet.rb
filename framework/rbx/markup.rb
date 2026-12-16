@@ -71,8 +71,7 @@ class RBX
       builtin = builtin_handler(name)
       context = send(builtin.last) if builtin&.last
       tag = read_tag(name)
-      return send(builtin.first, tag.attributes, tag.closed, context, preserve_whitespace) if builtin
-
+      return render_builtin(builtin, tag, context, preserve_whitespace) if builtin
       return render_component(tag, preserve_whitespace) if component_tag?(name)
 
       render_html(tag, preserve_whitespace)
@@ -80,7 +79,7 @@ class RBX
 
     def read_tag(name)
       script = script_tag?(name)
-      tag_line = line if (script && !@client) || (@mail && component_tag?(name))
+      tag_line = line
       error('literal script is not allowed in mail views') if script && @mail == :template
       attributes = read_attributes
       closed = expect(%r{\s*/?>}).end_with?('/>')
@@ -100,6 +99,7 @@ class RBX
     def read_attribute
       expect(/\s+/)
       name = expect(/[A-Za-z_][\w:-]*/)
+      error('data-ruby-key is reserved') if name == 'data-ruby-key'
       expect(/\s*=\s*/)
       quoted = @input.scan(/"[^"]*"/)
       literal = quoted&.slice(1...-1)
