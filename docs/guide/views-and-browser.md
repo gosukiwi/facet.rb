@@ -51,6 +51,28 @@ self-closing call such as `<.Panel />` can use the helper's keyword default or
 pass `children:` explicitly, as in `<.Panel children={description} />`.
 Paired tags reserve the `children:` keyword for the content between the tags.
 
+### Sibling keys
+
+Use `key` on an HTML or component tag to give a direct sibling a stable identity across renders. Pass `key={value}` or a literal value such as `key="row-1"`. The key is not a prop or an HTML attribute.
+
+```rbx
+def row(item)
+  <li key={item[:id]}>{item[:name]}</li>
+end
+
+def render
+  <main>
+    <ul>{@items.map { |item| row(item) }}</ul>
+    <Editor key={@editing} post={post} />
+  </main>
+end
+```
+
+- Keys accept strings, symbols, numbers, and booleans, which coerce to strings. `nil` is unkeyed. Other values fail the render with an error naming the value.
+- Keys are sibling-local. Reordering keyed siblings preserves their DOM nodes, focus, input state, and client component state. Changing a key replaces the subtree and starts fresh state. When a keyed component renders several top-level elements, they move together.
+- Unkeyed siblings match by position. Switching a sibling between keyed and unkeyed replaces it. Duplicate sibling keys are treated as unkeyed and warn in development builds (`facet dev`), not production builds.
+- Built-in tags (`Link`, `Metadata`, `FacetRuntime`, and `JavaScriptImportMap`) do not accept `key`. Component markup never receives a `key` prop, and no HTML `key` attribute is emitted. The explicit `data-ruby-key` attribute is reserved and rejected at build time.
+
 ### Escaping
 
 RBX escapes interpolated text and attribute values. It preserves whitespace inside `<pre>` and escapes Ruby expressions there as it does in ordinary HTML. The bodies of `<script>` and `<style>` are literal source. For example, `<script>if (ready) { boot(); }</script>` keeps the JavaScript braces. Pass dynamic values through escaped HTML attributes and read them from JavaScript.
@@ -141,7 +163,7 @@ and properties, see [JS interop](#js-interop).
 
 ### Console logging
 
-Use `puts` in a client component to log to the browser console. The Wasm loader forwards standard output to `console.log` and standard error to `console.error`:
+Use `puts` in a client component to log to the browser console. The Wasm loader forwards standard output to `console.log` and standard error to `console.error`. Framework development warnings, such as duplicate sibling keys, go to `console.warn`; other standard error output still goes to `console.error`:
 
 ```ruby
 puts "type=#{event.type} value=#{event.value.inspect} checked=#{event.checked} key=#{event.key.inspect}"
