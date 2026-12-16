@@ -22,19 +22,11 @@ class RBX
     end
 
     def html_opening_with_spreads(tag, adapter)
-      builder = "HTML::Attributes.new(#{tag.name.dump})"
-      tag.attributes.each do |entry|
-        builder = spread_opening_step(tag, entry, adapter, builder)
+      builder = attribute_chain("HTML::Attributes.new(#{tag.name.dump})", tag) do |entry|
+        key, value, literal = rewrite_attribute(tag.name, entry, adapter)
+        [key, literal ? literal.dump : value]
       end
       ["<#{tag.name}".dump, "#{builder}.to_s", '">"']
-    end
-
-    def spread_opening_step(tag, entry, adapter, builder)
-      return "#{builder}.spread(#{entry.expression})" if spread_entry?(entry)
-
-      key, value, literal = rewrite_attribute(tag.name, entry, adapter)
-      argument = literal ? literal.dump : value
-      "#{builder}.set(#{key.dump}, #{argument})"
     end
 
     def adapter_attribute(name, attributes)

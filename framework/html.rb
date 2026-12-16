@@ -70,18 +70,33 @@ module HTML
     end
   end
 
-  # Accumulates explicit attributes and spreads in source order, merging names ASCII case-insensitively.
-  class Attributes
-    NAME = /\A[A-Za-z_][A-Za-z0-9_:-]*\z/
-    RESERVED = %w[key ref js_adapter options].freeze
+  # Attribute and prop name grammars plus ASCII case folding shared by the compiler and runtime.
+  ATTRIBUTE_NAME = /[A-Za-z_][A-Za-z0-9_:-]*/
+  ATTRIBUTE_NAME_RULE = /\A#{ATTRIBUTE_NAME}\z/
+  COMPONENT_PROP_NAME = /[a-z_][A-Za-z0-9_]*/
+  COMPONENT_PROP_NAME_RULE = /\A#{COMPONENT_PROP_NAME}\z/
 
+  def self.valid_attribute_name?(name)
+    ATTRIBUTE_NAME_RULE.match?(name)
+  end
+
+  def self.valid_component_prop_name?(name)
+    COMPONENT_PROP_NAME_RULE.match?(name)
+  end
+
+  def self.ascii_downcase(text)
+    text.tr('A-Z', 'a-z')
+  end
+
+  # Accumulates explicit entries and spreads in source order for HTML attributes and component props.
+  class AttributeAccumulator
     def initialize(tag)
       @tag = tag
       @entries = {}
     end
 
     def set(name, value)
-      @entries[ascii_downcase(name)] = [name, value]
+      @entries[entry_key(name)] = entry_value(name, value)
       self
     end
 
@@ -90,11 +105,27 @@ module HTML
       when nil
         self
       when Hash
-        spread_hash(value)
+        value.each { |key, entry_value| set(spread_name(key), entry_value) }
+        self
       else
-        raise "HTML attribute spread on <#{@tag}> expected a Hash or nil, got #{value.inspect}"
+        raise "#{spread_context} expected a Hash or nil, got #{value.inspect}"
       end
     end
+
+    private
+
+    def spread_name(key)
+      raise "#{spread_context} has invalid key #{key.inspect}" unless key.is_a?(String) || key.is_a?(Symbol)
+
+      name = key.to_s
+      validate_spread_name!(name)
+      name
+    end
+  end
+
+  # Accumulates HTML attributes, merging names ASCII case-insensitively.
+  class Attributes < AttributeAccumulator
+    RESERVED = %w[key ref js_adapter options].freeze
 
     def to_s
       output = +''
@@ -104,57 +135,35 @@ module HTML
 
     private
 
-    def spread_hash(entries)
-      entries.each { |key, entry_value| set(spread_name(key), entry_value) }
-      self
+    def spread_context
+      "HTML attribute spread on <#{@tag}>"
     end
 
-    def spread_name(key)
-      unless key.is_a?(String) || key.is_a?(Symbol)
-        raise "HTML attribute spread on <#{@tag}> has invalid key #{key.inspect}"
-      end
+    def entry_key(name)
+      HTML.ascii_downcase(name)
+    end
 
-      name = key.to_s
-      raise "HTML attribute spread on <#{@tag}> has invalid attribute name #{name.inspect}" unless name.match?(NAME)
+    def entry_value(name, value)
+      [name, value]
+    end
 
-      normalized = ascii_downcase(name)
+    def validate_spread_name!(name)
+      raise "#{spread_context} has invalid attribute name #{name.inspect}" unless HTML.valid_attribute_name?(name)
+
+      normalized = HTML.ascii_downcase(name)
       if normalized.start_with?('on') || RESERVED.include?(normalized) || normalized.start_with?('data-ruby-')
-        raise "HTML attribute spread on <#{@tag}> has reserved attribute name #{name.inspect}"
+        raise "#{spread_context} has reserved attribute name #{name.inspect}"
       end
-
-      name
-    end
-
-    def ascii_downcase(name)
-      name.tr('A-Z', 'a-z')
     end
   end
 
   # Accumulates component props from explicit props and attribute spreads in source order.
-  class ComponentProps
-    NAME = /\A[a-z_][A-Za-z0-9_]*\z/
+  class ComponentProps < AttributeAccumulator
     RESERVED = %w[key].freeze
 
     def initialize(tag, paired: false)
-      @tag = tag
+      super(tag)
       @paired = paired
-      @entries = {}
-    end
-
-    def set(name, value)
-      @entries[name.to_sym] = value
-      self
-    end
-
-    def spread(value)
-      case value
-      when nil
-        self
-      when Hash
-        spread_hash(value)
-      else
-        raise "component <#{@tag}> attribute spread expected a Hash or nil, got #{value.inspect}"
-      end
     end
 
     def to_h
@@ -163,24 +172,21 @@ module HTML
 
     private
 
-    def spread_hash(entries)
-      entries.each { |key, entry_value| set(spread_name(key), entry_value) }
-      self
+    def spread_context
+      "component <#{@tag}> attribute spread"
     end
 
-    def spread_name(key)
-      unless key.is_a?(String) || key.is_a?(Symbol)
-        raise "component <#{@tag}> attribute spread has invalid key #{key.inspect}"
-      end
+    def entry_key(name)
+      name.to_sym
+    end
 
-      name = key.to_s
-      validate_spread_name!(name)
-      name
+    def entry_value(_name, value)
+      value
     end
 
     def validate_spread_name!(name)
-      raise "component <#{@tag}> attribute spread has invalid prop name #{name.inspect}" unless name.match?(NAME)
-      raise "component <#{@tag}> attribute spread has reserved prop name #{name.inspect}" if RESERVED.include?(name)
+      raise "#{spread_context} has invalid prop name #{name.inspect}" unless HTML.valid_component_prop_name?(name)
+      raise "#{spread_context} has reserved prop name #{name.inspect}" if RESERVED.include?(name)
       return unless @paired && name == 'children'
 
       raise "paired component <#{@tag}> cannot receive children from an attribute spread"

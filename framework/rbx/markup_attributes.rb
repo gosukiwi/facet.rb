@@ -4,7 +4,6 @@ class RBX
   # Parses and validates markup attributes and HTML attribute spread entries.
   module MarkupAttributes
     Spread = Data.define(:expression, :line)
-    COMMENT_TOKENS = %i[COMMENT EMBDOC_BEGIN EMBDOC_LINE EMBDOC_END].freeze
 
     private
 
@@ -29,73 +28,69 @@ class RBX
     def read_explicit_attribute(attributes, seen, tag_name)
       attribute_line = line
       name, value, literal = read_attribute(tag_name)
-      key = component_tag?(tag_name) ? name : ascii_downcase(name)
-      raise "#{@path}:#{attribute_line}: duplicate attribute #{name}" if seen.key?(key)
+      key = component_tag?(tag_name) ? name : HTML.ascii_downcase(name)
+      error("duplicate attribute #{name}", attribute_line) if seen.key?(key)
 
       seen[key] = true
       attributes << [name, value, literal]
     end
 
     def read_attribute(tag_name)
-      name = expect(/[A-Za-z_][\w:-]*/)
+      name = expect(HTML::ATTRIBUTE_NAME)
       return read_attribute_value(name) if @input.scan(/\s*=\s*/)
 
       expect(/\s*=\s*/) unless bare_html_attribute?(tag_name, name)
       [name, 'true', nil]
     end
 
+    def read_attribute_value(name)
+      literal = @input.scan(/"[^"]*"/)&.slice(1...-1)
+      [name, literal ? literal.dump : expression, literal]
+    end
+
+    def bare_html_attribute?(tag_name, name)
+      !component_tag?(tag_name) && HTML::BOOLEAN_ATTRIBUTES.include?(HTML.ascii_downcase(name))
+    end
+
     def read_spread
       spread_line = line
       expect(/\{/)
-      raw, finish = spread_body
-      expression_start, expression_length = spread_expression_range(raw)
-      source = raw.byteslice(expression_start, expression_length)
-      padding = spread_padding(raw, expression_start, spread_line)
-      @input.pos = finish + 1
-      @markup_line = line
-      Spread.new("(#{padding}#{source})", spread_line)
-    end
-
-    def spread_body
       start = @input.pos
       finish = expression_end(start)
-      [@source.byteslice(start...finish), finish]
-    end
-
-    def spread_expression_range(raw)
-      scanner = spread_prefix_scanner(raw)
-      expression = spread_expression(scanner, raw)
+      raw = @source.byteslice(start...finish)
+      expression_start, expression = spread_expression(raw)
       validate_spread_expression(expression)
-      [scanner.pos, expression.bytesize]
+      padding = spread_padding(raw, expression_start, spread_line)
+      advance_spread(finish)
+      Spread.new("(#{padding}#{expression})", spread_line)
     end
 
-    def spread_prefix_scanner(raw)
-      scanner = StringScanner.new(raw)
-      scanner.scan(/[ \t\r\n]*/)
-      error('attribute spread must start with **') unless scanner.scan(/\*\*/)
-      scanner.scan(/[ \t\r\n]*/)
-      scanner
-    end
+    def spread_expression(raw)
+      prefix = /\A[ \t\r\n]*\*\*[ \t\r\n]*/.match(raw)
+      error('attribute spread must start with **') unless prefix
 
-    def spread_expression(scanner, raw)
-      body = raw.byteslice(scanner.pos, raw.bytesize - scanner.pos)
-      trailing = body[/[ \t\r\n]*\z/]
-      expression = body.byteslice(0, body.bytesize - trailing.bytesize)
+      start = prefix.end(0)
+      expression = raw.byteslice(start..).sub(/[ \t\r\n]*\z/, '')
       error('attribute spread requires a Ruby expression') if expression.empty?
+      [start, expression]
+    end
 
-      expression
+    def spread_padding(raw, expression_start, spread_line)
+      "\n" * (spread_line + raw.byteslice(0, expression_start).count("\n") - @markup_line)
+    end
+
+    def advance_spread(finish)
+      @input.pos = finish + 1
+      @markup_line = line
     end
 
     def validate_spread_expression(expression)
-      tokens = Prism.lex(expression).value
-      if tokens.any? { |entry| COMMENT_TOKENS.include?(entry.first.type) }
-        error('comments are not allowed in attribute spreads')
-      end
-      error('attribute spread must contain one Ruby expression') unless single_expression?(expression)
+      parsed = Prism.parse(expression)
+      error('comments are not allowed in attribute spreads') unless parsed.comments.empty?
+      error('attribute spread must contain one Ruby expression') unless single_expression?(parsed, expression)
     end
 
-    def single_expression?(expression)
-      parsed = Prism.parse(expression)
+    def single_expression?(parsed, expression)
       body = parsed.value.statements.body if parsed.success?
       return false unless body&.length == 1
 
@@ -103,13 +98,23 @@ class RBX
       location.start_offset.zero? && location.end_offset == expression.bytesize
     end
 
-    def spread_padding(raw, expression_start, spread_line)
-      expression_line = spread_line + raw.byteslice(0...expression_start).count("\n")
-      "\n" * (expression_line - @markup_line)
+    def attribute_chain(builder, tag)
+      tag.attributes.reduce(builder) do |chain, entry|
+        if spread_entry?(entry)
+          "#{chain}.spread(#{entry.expression})"
+        else
+          key, argument = yield(entry)
+          "#{chain}.set(#{key.dump}, #{argument})"
+        end
+      end
     end
 
     def spread_entry?(entry)
       entry.is_a?(Spread)
+    end
+
+    def spread_attributes?(tag)
+      tag.attributes.any? { |entry| spread_entry?(entry) }
     end
 
     def explicit_attributes(tag)
@@ -118,7 +123,7 @@ class RBX
 
     def reject_attribute_spread!(tag, message)
       spread = tag.attributes.find { |entry| spread_entry?(entry) }
-      raise "#{@path}:#{spread.line}: #{message}" if spread
+      error(message, spread.line) if spread
     end
   end
   private_constant :MarkupAttributes

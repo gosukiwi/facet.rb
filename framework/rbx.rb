@@ -104,7 +104,7 @@ class RBX
     @line_number
   end
 
-  def error(message)
-    raise "#{@path}:#{line}: #{message}"
+  def error(message, source_line = line)
+    raise "#{@path}:#{source_line}: #{message}"
   end
 end

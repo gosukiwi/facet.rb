@@ -9,7 +9,7 @@ class RBX
       def builtin_metadata(attributes, closed, _context, _preserve_whitespace)
         error('components must be self-closing') unless closed
         entries = attributes.map do |key, value|
-          error("invalid component prop #{key}") unless key.match?(/\A[a-z_]\w*\z/)
+          error("invalid component prop #{key}") unless HTML.valid_component_prop_name?(key)
           "#{key.dump} => #{value}"
         end
         error('Metadata requires a server view') if @client || @mail
