@@ -10,8 +10,9 @@ require_relative '../javascript_pins'
 class BuildViews
   attr_reader :javascript_import_map
 
-  def initialize(root, build, mail_only: false, route_paths: nil)
+  def initialize(root, build, mail_only: false, route_paths: nil, development: false)
     @route_paths = route_paths
+    @development = development
     @root = File.realpath(root)
     @build = File.realpath(build)
     @compiled_views = {}
@@ -78,7 +79,7 @@ class BuildViews
     compiler = RBX.new(File.read(source), source)
     compiler.compile(client: client, browser_output: browser_output, resolve_css: resolve_css(source, mail),
                      javascript_import_map: @javascript_import_map, mail: mail_view,
-                     route_paths: @route_paths) do |requested, line|
+                     route_paths: @route_paths, development: @development) do |requested, line|
       resolve_view_import(source, output, requested, line, mail: mail)
     end
   end

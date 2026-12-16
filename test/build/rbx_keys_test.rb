@@ -218,6 +218,190 @@ class RBXKeysTest < Minitest::Test
     assert_match(/<button[^>]*data-ruby-key="nested"/, markup)
   end
 
+  def test_duplicate_html_sibling_keys_are_rendered_unkeyed
+    fragment = render(<<~'RBX')
+      def self.view
+        <main><div key="dup">A</div><span key="dup">B</span><p key="unique">C</p><i>D</i></main>
+      end
+    RBX
+
+    assert_equal "<main><div>A</div><span>B</span><p data-ruby-key=\"unique\">C</p><i>D</i></main>",
+                 fragment.markup
+  end
+
+  def test_duplicate_keys_are_scoped_to_each_parent
+    fragment = render(<<~'RBX')
+      def self.view
+        <main>
+          <section><p key="same">A</p></section>
+          <section><p key="same">B</p></section>
+        </main>
+      end
+    RBX
+
+    assert_equal '<main><section><p data-ruby-key="same">A</p></section>' \
+                 '<section><p data-ruby-key="same">B</p></section></main>',
+                 fragment.markup
+  end
+
+  def test_duplicate_component_keys_omit_every_root_marker_for_duplicates
+    fragment = render(<<~'RBX')
+      module Pair
+        def self.render(text:)
+          [item("#{text}-1"), item("#{text}-2")]
+        end
+
+        def self.item(text)
+          <p>{text}</p>
+        end
+      end
+
+      module Single
+        def self.render(text:)
+          <span>{text}</span>
+        end
+      end
+
+      def self.view
+        <main>
+          <Pair key="dup" text="A" />
+          <Single key="dup" text="B" />
+          <Pair key="unique" text="C" />
+        </main>
+      end
+    RBX
+
+    assert_equal '<main><p>A-1</p><p>A-2</p><span>B</span>' \
+                 '<p data-ruby-key="unique">C-1</p><p data-ruby-key="unique">C-2</p></main>',
+                 fragment.markup
+  end
+
+  def test_duplicate_keys_from_expression_loops_are_unkeyed
+    fragment = render(<<~'RBX')
+      def self.row(id, name)
+        <li key={id}>{name}</li>
+      end
+
+      def self.view
+        values = [[1, "One"], [2, "Two"], [2, "Again"], [3, "Three"]]
+        <ul>{values.map { |id, name| row(id, name) }}</ul>
+      end
+    RBX
+
+    assert_equal '<ul><li data-ruby-key="1">One</li><li>Two</li><li>Again</li>' \
+                 '<li data-ruby-key="3">Three</li></ul>',
+                 fragment.markup
+  end
+
+  def test_duplicate_markers_are_evaluated_on_every_render
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.row(item)
+        <li key={item[:id]}>{item[:name]}</li>
+      end
+
+      def self.view(items)
+        <ul>{items.map { |item| row(item) }}</ul>
+      end
+    RBX
+
+    duplicate = namespace.view([{id: 1, name: "A"}, {id: 1, name: "B"}, {id: 2, name: "C"}])
+    assert_equal "<ul><li>A</li><li>B</li><li data-ruby-key=\"2\">C</li></ul>", duplicate.markup
+
+    unique = namespace.view([{id: 1, name: "A"}, {id: 2, name: "C"}])
+    assert_equal '<ul><li data-ruby-key="1">A</li><li data-ruby-key="2">C</li></ul>', unique.markup
+
+    newly_duplicate = namespace.view([{id: 1, name: "A"}, {id: 2, name: "C"}, {id: 2, name: "D"}])
+    assert_equal "<ul><li data-ruby-key=\"1\">A</li><li>C</li><li>D</li></ul>", newly_duplicate.markup
+  end
+
+  def test_development_render_warns_once_per_parent_with_duplicate_keys
+    source = <<~'RBX'
+      def self.view
+        <main>
+          <div>
+            <p key="dup">A</p>
+            <p key="dup">B</p>
+            <span key="other">C</span>
+            <span key="other">D</span>
+          </div>
+        </main>
+      end
+    RBX
+    namespace = evaluate(compile(source, development: true))
+
+    _out, err = capture_io { namespace.view }
+    warnings = err.lines.grep(/duplicate sibling keys/)
+    assert_equal 1, warnings.length, err
+    assert_includes warnings.first, "dup"
+    assert_includes warnings.first, "other"
+    assert warnings.first.start_with?("Facet warning:"), warnings.first
+
+    _out, err = capture_io { namespace.view }
+    assert_equal 1, err.lines.grep(/duplicate sibling keys/).length, err
+  end
+
+  def test_production_render_does_not_warn_about_duplicate_keys
+    source = <<~'RBX'
+      def self.view
+        <main><p key="dup">A</p><p key="dup">B</p></main>
+      end
+    RBX
+    namespace = evaluate(compile(source))
+
+    _out, err = capture_io { namespace.view }
+    assert_empty err
+  end
+
+  def test_development_warnings_work_for_client_component_compilation
+    source = <<~'RBX'
+      class WarningCounter
+        def render
+          <div><p key="dup">A</p><p key="dup">B</p><p key="ok">C</p></div>
+        end
+      end
+    RBX
+    compiled = RBX.new(source, "warning_counter.client.rbx").compile(client: "warning_counter", development: true)
+    namespace = Module.new
+    namespace.module_eval(compiled.server_source, "warning_counter.client.rbx", 1)
+    instance = namespace.const_get(:WarningCounter).new
+
+    _out, err = capture_io { instance.render }
+    assert_includes err, "Facet warning:"
+    assert_includes err, "duplicate sibling keys"
+    assert_includes err, "dup"
+  end
+
+  def test_browser_runtime_routes_framework_warnings_to_console_warn
+    runtime = File.read(File.expand_path("../../framework/browser/runtime.js", __dir__))
+    assert_includes runtime, "Facet warning:"
+    assert_match(/ConsoleStdout\.lineBuffered\([^)]*\)/, runtime)
+    assert_match(/startsWith\([^)]*Facet warning:[^)]*\)[^\n]*console\.warn/, runtime)
+    assert_match(/console\.error\(line\)/, runtime)
+  end
+
+  def test_duplicate_keyed_client_components_omit_markers
+    client = <<~'RBX'
+      class Child
+        def render
+          <button>Child</button>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page
+        <section><Child key="dup" /><Child key="dup" /><Child key="unique" /></section>
+      end
+    RBX
+
+    namespace = Module.new
+    namespace.module_eval(RBX.new(client, "child.client.rbx").compile(client: "child").server_source)
+    namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source)
+    markup = namespace.page.markup
+
+    refute_includes markup, 'data-ruby-key="dup"'
+    assert_equal 1, markup.scan('data-ruby-key="unique"').length
+  end
+
   def test_builtins_reject_key_at_compile_time
     sources = {
       "Link" => '<Link key="x" to="/">Home</Link>',
@@ -248,8 +432,8 @@ class RBXKeysTest < Minitest::Test
 
   private
 
-  def compile(source, client: nil)
-    RBX.new(source, "fixture.rbx").compile(client: client).server_source
+  def compile(source, client: nil, development: false)
+    RBX.new(source, "fixture.rbx").compile(client: client, development: development).server_source
   end
 
   def evaluate(compiled)
@@ -258,8 +442,8 @@ class RBXKeysTest < Minitest::Test
     namespace
   end
 
-  def render(source)
-    require_source = compile(source)
+  def render(source, development: false)
+    require_source = compile(source, development: development)
     raise "expected compiled source to be loadable" if require_source.nil?
 
     evaluate(require_source).view

@@ -38,10 +38,10 @@ module HTML
 
   # Capture rendered children and their data in evaluation order.
   class Child
-    attr_reader :parts, :script_location, :metadata
+    attr_reader :entries, :script_location, :metadata
 
     def initialize(value)
-      @parts = []
+      @entries = []
       @script_location = nil
       @metadata = nil
       append(value)
@@ -51,35 +51,81 @@ module HTML
 
     def append(value)
       case value
-      when Fragment
-        append_fragment(value)
-      when Array
-        value.each { |item| append(item) }
-      when nil
-        nil
-      else
-        @parts << HTML.escape(value.to_s)
+      when Fragment then append_fragment(value)
+      when Array then value.each { |item| append(item) }
+      when Keyed then append_keyed(value)
+      when nil then nil
+      else @entries << HTML.escape(value.to_s)
       end
+    end
+
+    def append_keyed(value)
+      @entries << value
+      capture_keyed(value.value)
     end
 
     def append_fragment(value)
       value.check_mail!
-      @parts.concat(value.parts)
+      @entries.concat(value.parts)
+      @script_location ||= value.script_location
+      @metadata = HTML.merge_metadata(@metadata, value.metadata)
+    end
+
+    def capture_keyed(value)
+      case value
+      when Keyed then capture_keyed(value.value)
+      when Fragment then capture_fragment(value)
+      when Array then value.each { |item| capture_keyed(item) }
+      end
+    end
+
+    def capture_fragment(value)
+      value.check_mail!
       @script_location ||= value.script_location
       @metadata = HTML.merge_metadata(@metadata, value.metadata)
     end
   end
 
-  def self.fragment(parts, script_location = nil)
-    metadata = nil
-    markup = parts.each_with_object([]) do |part, output|
-      next output << part unless part.is_a?(Child)
+  # Collects direct fragment entries while preserving keyed sibling boundaries and metadata.
+  class FragmentBuilder
+    attr_reader :entries, :script_location, :metadata
 
-      output.concat(part.parts)
-      script_location ||= part.script_location
-      metadata = merge_metadata(metadata, part.metadata)
+    def initialize(parts)
+      @entries = []
+      @script_location = nil
+      @metadata = nil
+      parts.each { |part| append(part) }
     end
-    Fragment.new(markup, script_location, metadata)
+
+    private
+
+    def append(part)
+      if part.is_a?(Child)
+        append_child(part)
+      elsif part.is_a?(Keyed)
+        append_keyed(part)
+      else
+        @entries << part
+      end
+    end
+
+    def append_child(part)
+      @entries.concat(part.entries)
+      @script_location ||= part.script_location
+      @metadata = HTML.merge_metadata(@metadata, part.metadata)
+    end
+
+    def append_keyed(part)
+      @entries << part
+      @script_location ||= KeyedSupport.keyed_script_location(part.value)
+      @metadata = HTML.merge_metadata(@metadata, KeyedSupport.keyed_metadata(part.value))
+    end
+  end
+
+  def self.fragment(parts, script_location = nil, development: false)
+    builder = FragmentBuilder.new(parts)
+    parts = KeyedSupport.resolve_siblings(builder.entries, development)
+    Fragment.new(parts, script_location || builder.script_location, builder.metadata)
   end
 
   def self.merge_metadata(current, incoming)
@@ -122,14 +168,11 @@ module HTML
 
   def self.child(value)
     case value
-    when Fragment
-      value.markup
-    when Array
-      value.map { |item| child(item) }.join
-    when nil
-      ''
-    else
-      escape(value.to_s)
+    when Fragment then value.markup
+    when Keyed then KeyedSupport.markup(value)
+    when Array then value.map { |item| child(item) }.join
+    when nil then ''
+    else escape(value.to_s)
     end
   end
 end

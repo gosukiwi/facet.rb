@@ -14,11 +14,16 @@ const decoder = new TextDecoder();
 const componentSelector = "[data-ruby-component]";
 const eventPrefix = "data-ruby-on-";
 
+function routeStderr(line) {
+  if (line.startsWith("Facet warning:")) console.warn(line);
+  else console.error(line);
+}
+
 async function loadComponent(name) {
   const wasi = new WASI([], ["SPINEL_GC_SLAB=0"], [
     new OpenFile(new File([])),
     ConsoleStdout.lineBuffered((line) => console.log(line)),
-    ConsoleStdout.lineBuffered((line) => console.error(line)),
+    ConsoleStdout.lineBuffered(routeStderr),
   ]);
   const { instance } = await WebAssembly.instantiateStreaming(
     fetch(new URL(`./client/${encodeURIComponent(name)}.wasm`, import.meta.url)),

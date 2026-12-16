@@ -33,7 +33,8 @@ class RBX
     end
 
     def keyed_component_call(call, key, tag_name)
-      "HTML.component_key(#{call}, #{key}, #{tag_name.dump})"
+      development = @development ? 'true' : 'false'
+      "HTML.component_key(#{call}, #{key}, #{tag_name.dump}, development: #{development})"
     end
 
     def component_key_name(tag, closing_name)

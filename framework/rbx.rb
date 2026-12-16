@@ -33,7 +33,7 @@ class RBX
 
   Compilation = Data.define(:server_source, :browser_component)
   Options = Struct.new(:client, :browser_output, :resolve_css, :javascript_import_map, :mail, :route_paths,
-                       keyword_init: true)
+                       :development, keyword_init: true)
   private_constant :Options
 
   def initialize(source, path)
@@ -64,6 +64,7 @@ class RBX
     @client = options.client
     @javascript_import_map = options.javascript_import_map
     @mail = options.mail
+    @development = options.development ? true : false
     @route_paths = options.route_paths || nil unless @client
     @builtin_links = {}
     @builtin_link_locations = {}

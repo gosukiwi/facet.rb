@@ -10,20 +10,11 @@ class RBX
     def html_opening(tag)
       adapter = adapter_attribute(tag)
       validate_start_handler(tag) if @client && !adapter
-      key = html_key_attribute(tag)
       entries = tag.attributes.reject { |entry| entry.first == 'key' }
       attributes = entries.map { |entry| html_attribute(tag.name, entry, adapter) }
       pieces = ["<#{tag.name}".dump, *attributes]
-      pieces << key if key
       pieces << '">"'
       pieces
-    end
-
-    def html_key_attribute(tag)
-      entry = tag.attributes.find { |name,| name == 'key' }
-      return unless entry
-
-      "HTML.rbx_key_attribute(#{tag.name.dump}, #{entry[1]})"
     end
 
     def adapter_attribute(tag)
