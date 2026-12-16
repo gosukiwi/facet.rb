@@ -138,14 +138,59 @@ test("nodes inside adapters are not keyed", () => {
   assert.ok(nodeKey(outside));
 });
 
-test("unkeyed nodes are not keyed and ids remain globally keyed", () => {
+test("unkeyed siblings get positional tokens that ignore keyed siblings", () => {
+  const first = element("p");
+  const second = element("p");
+  element("main", {}, [first, second]);
+  assert.ok(nodeKey(first));
+  assert.notEqual(nodeKey(first), nodeKey(second));
+
+  const before = element("p");
+  element("main", {}, [element("span", {"data-ruby-key": "a"}), before]);
+  const beforeToken = nodeKey(before);
+
+  const inserted = element("p");
+  element("main", {}, [
+    element("i", {"data-ruby-key": "changed"}),
+    element("span", {id: "anchor"}),
+    element("span", {"data-ruby-key": "new"}),
+    inserted,
+  ]);
+  assert.equal(nodeKey(inserted), beforeToken);
+
+  const moved = element("p");
+  element("main", {}, [moved]);
+  assert.equal(nodeKey(moved), beforeToken);
+});
+
+test("unkeyed positional tokens are local to their parent", () => {
+  const first = element("p");
+  const second = element("p");
+  element("main", {}, [
+    element("section", {}, [first]),
+    element("section", {}, [second]),
+  ]);
+
+  assert.notEqual(nodeKey(first), nodeKey(second));
+});
+
+test("a sibling changing between keyed and unkeyed gets a different token", () => {
+  const keyed = element("p", {"data-ruby-key": "same"});
+  const unkeyed = element("p");
+  element("main", {}, [keyed, unkeyed]);
+
+  assert.notEqual(nodeKey(keyed), nodeKey(unkeyed));
+});
+
+test("ids remain globally keyed and differ from positional tokens", () => {
   const unkeyed = element("p");
   const idOne = element("p", {id: "target"});
   const idOther = element("p", {id: "other"});
   element("main", {}, [unkeyed, idOne, idOther]);
   const idAgain = element("p", {id: "target"});
 
-  assert.equal(nodeKey(unkeyed), undefined);
+  assert.ok(nodeKey(unkeyed));
+  assert.notEqual(nodeKey(unkeyed), nodeKey(idOne));
   assert.ok(nodeKey(idOne));
   assert.equal(nodeKey(idOne), nodeKey(idAgain));
   assert.notEqual(nodeKey(idOne), nodeKey(idOther));
@@ -173,6 +218,23 @@ test("a patch resolver keeps sibling positions stable while morphdom moves targe
   const secondToken = resolve(second);
 
   assert.notEqual(firstToken, secondToken);
+});
+
+test("a patch resolver keeps unkeyed sibling positions stable while siblings move", () => {
+  const first = element("p");
+  const keyed = element("span", {"data-ruby-key": "key"});
+  const second = element("p");
+  const root = element("main", {}, [first, keyed, second]);
+  const resolve = createNodeKey(root);
+
+  const firstToken = resolve(first);
+  const secondToken = resolve(second);
+  place(root, [keyed, first, second]);
+  assert.equal(resolve(first), firstToken);
+  assert.equal(resolve(second), secondToken);
+
+  place(root, [keyed, second]);
+  assert.equal(resolve(second), secondToken);
 });
 
 test("empty key markers remain keyed", () => {
