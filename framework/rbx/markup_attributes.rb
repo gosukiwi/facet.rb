@@ -28,7 +28,7 @@ class RBX
 
     def read_explicit_attribute(attributes, seen, tag_name)
       attribute_line = line
-      name, value, literal = read_attribute
+      name, value, literal = read_attribute(tag_name)
       key = component_tag?(tag_name) ? name : ascii_downcase(name)
       raise "#{@path}:#{attribute_line}: duplicate attribute #{name}" if seen.key?(key)
 
@@ -36,12 +36,12 @@ class RBX
       attributes << [name, value, literal]
     end
 
-    def read_attribute
+    def read_attribute(tag_name)
       name = expect(/[A-Za-z_][\w:-]*/)
-      expect(/\s*=\s*/)
-      quoted = @input.scan(/"[^"]*"/)
-      literal = quoted&.slice(1...-1)
-      [name, literal ? literal.dump : expression, literal]
+      return read_attribute_value(name) if @input.scan(/\s*=\s*/)
+
+      expect(/\s*=\s*/) unless bare_html_attribute?(tag_name, name)
+      [name, 'true', nil]
     end
 
     def read_spread

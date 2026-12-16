@@ -102,6 +102,16 @@ class RBX
       text.tr('A-Z', 'a-z')
     end
 
+    def read_attribute_value(name)
+      quoted = @input.scan(/"[^"]*"/)
+      literal = quoted&.slice(1...-1)
+      [name, literal ? literal.dump : expression, literal]
+    end
+
+    def bare_html_attribute?(tag_name, name)
+      !component_tag?(tag_name) && HTML::BOOLEAN_ATTRIBUTES.include?(ascii_downcase(name))
+    end
+
     def script_tag?(name)
       !component_tag?(name) && name.casecmp?('script')
     end

@@ -654,6 +654,45 @@ class RBXTest < Minitest::Test
     end
   end
 
+  def test_bare_boolean_html_attribute_is_replaced_by_later_spread
+    fragment = render(<<~'RBX')
+      def self.view
+        <input disabled {**{disabled: false}} />
+      end
+    RBX
+
+    assert_equal '<input>', fragment.markup
+  end
+
+  def test_bare_boolean_html_attributes_are_true_and_case_insensitive
+    fragment = render(<<~'RBX')
+      def self.view
+        <input disabled CHECKED title="x" {**{checked: false}} />
+      end
+    RBX
+
+    assert_equal '<input disabled title="x">', fragment.markup
+  end
+
+  def test_bare_boolean_html_attribute_replaces_earlier_spread
+    fragment = render(<<~'RBX')
+      def self.view
+        <input {**{disabled: false, checked: true}} disabled />
+      end
+    RBX
+
+    assert_equal '<input disabled checked>', fragment.markup
+  end
+
+  def test_bare_attributes_require_boolean_html_names_and_values_elsewhere
+    ['<div title>', '<Box disabled />', '<Metadata disabled />'].each do |markup|
+      source = "def self.view\n  #{markup}\nend\n"
+      error = assert_raises(RuntimeError) { compile(source) }
+
+      assert_match(/fixture\.rbx:2:/, error.message)
+    end
+  end
+
   def test_renders_attribute_spreads_with_explicit_attributes_and_whitespace
     fragment = render(<<~'RBX')
       def self.view
