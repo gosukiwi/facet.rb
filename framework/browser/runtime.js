@@ -5,6 +5,7 @@ import { dispatchNativeEvent, effectQueue, scheduleTurn } from "./native_event.m
 import { commitWithFocus } from "./focus_ref.mjs";
 import { jsInterop } from "./js_interop.mjs";
 import { mountProps, keepsMount, preserveMount } from "./client_tree.mjs";
+import { routeStderr } from "./stderr.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
@@ -13,11 +14,6 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const componentSelector = "[data-ruby-component]";
 const eventPrefix = "data-ruby-on-";
-
-function routeStderr(line) {
-  if (line.startsWith("Facet warning:")) console.warn(line);
-  else console.error(line);
-}
 
 async function loadComponent(name) {
   const wasi = new WASI([], ["SPINEL_GC_SLAB=0"], [

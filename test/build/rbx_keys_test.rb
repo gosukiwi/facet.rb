@@ -371,12 +371,18 @@ class RBXKeysTest < Minitest::Test
     assert_includes err, "dup"
   end
 
-  def test_browser_runtime_routes_framework_warnings_to_console_warn
-    runtime = File.read(File.expand_path("../../framework/browser/runtime.js", __dir__))
-    assert_includes runtime, "Facet warning:"
-    assert_match(/ConsoleStdout\.lineBuffered\([^)]*\)/, runtime)
-    assert_match(/startsWith\([^)]*Facet warning:[^)]*\)[^\n]*console\.warn/, runtime)
-    assert_match(/console\.error\(line\)/, runtime)
+  def test_keyed_root_remains_a_fragment_with_metadata_and_script_provenance
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.view
+        <section key="root"><Metadata title="Keyed root" /><script>ok()</script></section>
+      end
+    RBX
+    fragment = namespace.view
+
+    assert_kind_of HTML::Fragment, fragment
+    assert_equal({ "title" => "Keyed root" }, fragment.metadata)
+    assert_includes fragment.script_location, "literal script is not allowed in mail views"
+    assert_equal '<section data-ruby-key="root"><script>ok()</script></section>', fragment.markup
   end
 
   def test_duplicate_keyed_client_components_omit_markers

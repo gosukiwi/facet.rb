@@ -8,10 +8,11 @@ module HTML
   RAW_TEXT_ELEMENTS = %w[script style].freeze
 
   # Carries a keyed sibling's rendered value until its parent resolves duplicate keys and markers.
-  class Keyed
+  class Keyed < Fragment
     attr_reader :value, :key, :tag_name, :kind, :development
 
     def initialize(value, key, tag_name, kind, development)
+      super('')
       @value = value
       @key = key
       @tag_name = tag_name
@@ -77,8 +78,8 @@ module HTML
     def self.materialize(value, development)
       case value
       when nil then []
-      when Fragment then KeyedSupport.fragment_parts(value)
       when Keyed then KeyedSupport.resolve_siblings([value], development)
+      when Fragment then KeyedSupport.fragment_parts(value)
       when Array then KeyedSupport.materialize_array(value, development)
       else [HTML.escape(value.to_s)]
       end
@@ -98,8 +99,8 @@ module HTML
     def self.collect_entries(value, entries)
       case value
       when nil then nil
-      when Fragment then entries.concat(KeyedSupport.fragment_parts(value))
       when Keyed then entries << value
+      when Fragment then entries.concat(KeyedSupport.fragment_parts(value))
       when Array then value.each { |item| KeyedSupport.collect_entries(item, entries) }
       else entries << HTML.escape(value.to_s)
       end
@@ -116,8 +117,8 @@ module HTML
 
     def self.keyed_script_location(value)
       case value
-      when Fragment then value.script_location
       when Keyed then KeyedSupport.keyed_script_location(value.value)
+      when Fragment then value.script_location
       when Array then KeyedSupport.array_script_location(value)
       end
     end
@@ -132,8 +133,8 @@ module HTML
 
     def self.keyed_metadata(value)
       case value
-      when Fragment then value.metadata
       when Keyed then KeyedSupport.keyed_metadata(value.value)
+      when Fragment then value.metadata
       when Array then KeyedSupport.array_metadata(value)
       end
     end
@@ -146,8 +147,8 @@ module HTML
 
     def self.check_keyed_mail(value)
       case value
-      when Fragment then value.check_mail!
       when Keyed then KeyedSupport.check_keyed_mail(value.value)
+      when Fragment then value.check_mail!
       when Array then value.each { |item| KeyedSupport.check_keyed_mail(item) }
       end
     end

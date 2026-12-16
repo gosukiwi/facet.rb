@@ -9,10 +9,10 @@ module HTML
 
   def self.check_mail_child(value, visited)
     case value
-    when Fragment
-      value.check_mail!
     when Keyed
       check_mail_child(value.value, visited)
+    when Fragment
+      value.check_mail!
     when Array
       return if visited.any? { |array| array.equal?(value) }
 

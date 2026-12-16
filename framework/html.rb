@@ -51,9 +51,9 @@ module HTML
 
     def append(value)
       case value
+      when Keyed then append_keyed(value)
       when Fragment then append_fragment(value)
       when Array then value.each { |item| append(item) }
-      when Keyed then append_keyed(value)
       when nil then nil
       else @entries << HTML.escape(value.to_s)
       end
@@ -168,8 +168,8 @@ module HTML
 
   def self.child(value)
     case value
-    when Fragment then value.markup
     when Keyed then KeyedSupport.markup(value)
+    when Fragment then value.markup
     when Array then value.map { |item| child(item) }.join
     when nil then ''
     else escape(value.to_s)
