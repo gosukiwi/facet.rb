@@ -654,6 +654,205 @@ class RBXTest < Minitest::Test
     end
   end
 
+  def test_renders_attribute_spreads_with_explicit_attributes_and_whitespace
+    fragment = render(<<~'RBX')
+      def self.view
+        attrs = {"id" => "post", class: "card", disabled: true}
+        more = {:title => "Second"}
+        <div { **attrs } data-kind="entry" {** more }>Body</div>
+      end
+    RBX
+
+    assert_equal '<div id="post" class="card" disabled data-kind="entry" title="Second">Body</div>', fragment.markup
+  end
+
+  def test_rejects_malformed_attribute_spreads_at_compile_time
+    [
+      "{key: value}",
+      "{**attrs, id: \"x\"}",
+      "{**attrs,}",
+      "{**attrs # comment\n}",
+      "{# comment\n**attrs}",
+      "{}",
+      "{**}"
+    ].each do |spread|
+      source = "def self.view\n  attrs = {}\n  <div #{spread}></div>\nend\n"
+      error = assert_raises(RuntimeError) { compile(source) }
+
+      assert_match(/fixture\.rbx:3:/, error.message, spread)
+    end
+  end
+
+  def test_attribute_spread_accepts_only_a_hash_or_nil
+    fragment = render("def self.view\n  attrs = nil\n  <div title=\"x\" {**attrs}></div>\nend\n")
+    assert_equal '<div title="x"></div>', fragment.markup
+
+    error = assert_raises(RuntimeError) { render("def self.view\n  <div {**42}></div>\nend\n") }
+    assert_match(/div/, error.message)
+    assert_match(/42/, error.message)
+
+    error = assert_raises(RuntimeError) do
+      render(<<~'RBX')
+        def self.view
+          value = Object.new
+          def value.to_hash; {"id" => "wrong"}; end
+          <div {**value}></div>
+        end
+      RBX
+    end
+    assert_match(/div/, error.message)
+    assert_match(/#<Object/, error.message)
+  end
+
+  def test_attribute_spread_validates_keys_and_attribute_names
+    fragment = render(<<~'RBX')
+      def self.view
+        attrs = {"aria-label" => "x", _custom: "y", "xml:lang" => "z"}
+        <div {**attrs}></div>
+      end
+    RBX
+    assert_equal '<div aria-label="x" _custom="y" xml:lang="z"></div>', fragment.markup
+
+    [1, nil, :"bad key", "1bad", "bad name", "bad=name", "café"].each do |key|
+      source = "def self.view\n  attrs = {#{key.inspect} => \"x\"}\n  <div {**attrs}></div>\nend\n"
+      error = assert_raises(RuntimeError) { render(source) }
+      assert_match(/div/, error.message, key.inspect)
+      assert_includes error.message, key.to_s, key.inspect
+    end
+  end
+
+  def test_attribute_spreads_merge_case_insensitively_and_keep_first_position
+    fragment = render(<<~'RBX')
+      def self.view
+        first = {"ID" => "old", "class" => "one", "data-x" => 1}
+        second = {"id" => "new", "CLASS" => "two"}
+        <div {**first} data-x="explicit" {**second} title="t"></div>
+      end
+    RBX
+    assert_equal '<div id="new" CLASS="two" data-x="explicit" title="t"></div>', fragment.markup
+
+    fragment = render(<<~'RBX')
+      def self.view
+        <div ID="old" {**{"id" => "new", "ID" => "latest"}}></div>
+      end
+    RBX
+    assert_equal '<div ID="latest"></div>', fragment.markup
+  end
+
+  def test_attribute_spreads_replace_values_without_merging_class_or_style
+    fragment = render(<<~'RBX')
+      def self.view
+        spread = {"class" => "spread", "style" => "color:red", "title" => "old", "id" => "x"}
+        empty = {}
+        <div style="display:block" {**spread} {**empty} title={nil} class="final"></div>
+      end
+    RBX
+    assert_equal '<div style="color:red" class="final" title="" id="x"></div>', fragment.markup
+  end
+
+  def test_attribute_spreads_use_html_attribute_rendering_rules
+    fragment = render(<<~'RBX')
+      def self.view
+        attrs = {
+          "title" => "<a & \"b\" 'c'>",
+          "data-nil" => nil,
+          "CHECKED" => true,
+          "disabled" => false,
+          "required" => nil,
+          "open" => "",
+          "autofocus" => 0,
+          "data-false" => false
+        }
+        <div {**attrs}></div>
+      end
+    RBX
+    assert_equal '<div title="&lt;a &amp; &quot;b&quot; &#39;c&#39;&gt;" data-nil="" CHECKED open="" autofocus="0" data-false="false"></div>', fragment.markup
+  end
+
+  def test_attribute_spreads_reject_reserved_and_handler_names
+    %w[on ONLOAD on_click once key KEY ref REF js_adapter JS_ADAPTER options OPTIONS
+       data-ruby-component DATA-RUBY-x Data-Ruby-foo].each do |name|
+      source = "def self.view\n  attrs = {#{name.dump} => \"x\"}\n  <div {**attrs}></div>\nend\n"
+      error = assert_raises(RuntimeError) { render(source) }
+      assert_match(/div/, error.message, name)
+      assert_includes error.message, name, name
+    end
+  end
+
+  def test_rejects_duplicate_html_attributes_case_insensitively_across_spreads
+    ['<input name="one" NAME="two" />', '<input id="a" {**attrs} ID="b" />'].each do |markup|
+      source = "def self.view\n  attrs = {}\n  #{markup}\nend\n"
+      error = assert_raises(RuntimeError) { compile(source) }
+      assert_match(/fixture\.rbx:3: duplicate attribute/, error.message)
+    end
+  end
+
+  def test_builtin_tags_reject_attribute_spreads_at_compile_time
+    {
+      'Link' => '<Link to="/" {**attrs}>Home</Link>',
+      'Metadata' => '<Metadata {**attrs} />',
+      'FacetRuntime' => '<FacetRuntime {**attrs} />',
+      'JavaScriptImportMap' => '<JavaScriptImportMap {**attrs} />'
+    }.each do |tag, markup|
+      source = "def self.view\n  attrs = {}\n  #{markup}\nend\n"
+      error = assert_raises(RuntimeError) { compile(source) }
+      assert_match(/fixture\.rbx:3:/, error.message, tag)
+      assert_match(/#{tag}/, error.message, tag)
+    end
+  end
+
+  def test_attribute_spreads_evaluate_once_in_source_order
+    source = <<~'RBX'
+      def self.view
+        $spread_calls = []
+        value = ->(label, result) { $spread_calls << label; result }
+        <div id={value.call(:id, "a")} {**value.call(:one, {"class" => "c"})} title={value.call(:title, "t")} {**value.call(:two, {"id" => "b"})}></div>
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(source), "fixture.rbx", 1)
+    fragment = namespace.view
+
+    assert_equal '<div id="b" class="c" title="t"></div>', fragment.markup
+    assert_equal %i[id one title two], $spread_calls
+  end
+
+  def test_attribute_spread_raises_at_invalid_entry_and_skips_later_expressions
+    source = <<~'RBX'
+      def self.view
+        $spread_calls = []
+        value = ->(label, result) { $spread_calls << label; result }
+        <div {**value.call(:first, {"id" => "1"})} title={value.call(:explicit, "t")} {**value.call(:bad, {1 => "x"})} hidden={value.call(:after, true)}></div>
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(compile(source), "fixture.rbx", 1)
+    error = assert_raises(RuntimeError) { namespace.view }
+
+    assert_match(/div/, error.message)
+    assert_equal %i[first explicit bad], $spread_calls
+  end
+
+  def test_mail_views_escape_attribute_spread_values_and_reject_literal_scripts
+    source = <<~'RBX'
+      module Message
+        def self.render
+          attrs = {"title" => '<script>alert("x")</script> & "q"'}
+          <div {**attrs} disabled={false}></div>
+        end
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(RBX.new(source, "mail.rbx").compile(mail: :template).server_source)
+    result = namespace.const_get(:Message).render
+
+    assert_equal '<div title="&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &quot;q&quot;"></div>', result.markup
+    error = assert_raises(RuntimeError) do
+      RBX.new("module Message\n  def self.render\n    <script>bad()</script>\n  end\nend\n", "mail.rbx").compile(mail: :template)
+    end
+    assert_match(/mail\.rbx:3: literal script is not allowed/, error.message)
+  end
+
   private
 
   def compile(source, client: nil)

@@ -8,17 +8,40 @@ class RBX
     private
 
     def html_opening(tag)
-      adapter = adapter_attribute(tag)
-      validate_start_handler(tag) if @client && !adapter
+      explicit = explicit_attributes(tag)
+      adapter = adapter_attribute(tag.name, explicit)
+      validate_start_handler(tag.name, explicit) if @client && !adapter
+      return html_opening_with_spreads(tag, adapter) if spread_attributes?(tag)
+
+      html_opening_without_spreads(tag, adapter)
+    end
+
+    def html_opening_without_spreads(tag, adapter)
       attributes = tag.attributes.map { |entry| html_attribute(tag.name, entry, adapter) }
       ["<#{tag.name}".dump, *attributes, '">"']
     end
 
-    def adapter_attribute(tag)
-      adapter = tag.attributes.find { |entry| entry.first == 'js_adapter' }
+    def html_opening_with_spreads(tag, adapter)
+      builder = "HTML::Attributes.new(#{tag.name.dump})"
+      tag.attributes.each do |entry|
+        builder = spread_opening_step(tag, entry, adapter, builder)
+      end
+      ["<#{tag.name}".dump, "#{builder}.to_s", '">"']
+    end
+
+    def spread_opening_step(tag, entry, adapter, builder)
+      return "#{builder}.spread(#{entry.expression})" if spread_entry?(entry)
+
+      key, value, literal = rewrite_attribute(tag.name, entry, adapter)
+      argument = literal ? literal.dump : value
+      "#{builder}.set(#{key.dump}, #{argument})"
+    end
+
+    def adapter_attribute(name, attributes)
+      adapter = attributes.find { |entry| entry.first == 'js_adapter' }
       return unless adapter
 
-      error('js_adapter requires a client component HTML container') unless adapter_container?(tag.name)
+      error('js_adapter requires a client component HTML container') unless adapter_container?(name)
       unless adapter.last&.match?(/\A[a-z][a-z0-9_]*\z/)
         error('js_adapter expects a literal adapter name using lowercase letters, digits, or underscores')
       end
@@ -29,10 +52,10 @@ class RBX
       @client && !Markup::VOID.include?(name) && !Markup::RAW_TEXT.include?(name)
     end
 
-    def validate_start_handler(tag)
-      names = tag.attributes.map(&:first)
+    def validate_start_handler(name, attributes)
+      names = attributes.map(&:first)
       return unless names.include?('on_request_start')
-      return if tag.name == 'form' && names.include?('on_response')
+      return if name == 'form' && names.include?('on_response')
 
       error('on_request_start requires a form with on_response')
     end

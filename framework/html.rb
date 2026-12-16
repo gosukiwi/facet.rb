@@ -70,6 +70,66 @@ module HTML
     end
   end
 
+  # Accumulates explicit attributes and spreads in source order, merging names ASCII case-insensitively.
+  class Attributes
+    NAME = /\A[A-Za-z_][A-Za-z0-9_:-]*\z/
+    RESERVED = %w[key ref js_adapter options].freeze
+
+    def initialize(tag)
+      @tag = tag
+      @entries = {}
+    end
+
+    def set(name, value)
+      @entries[ascii_downcase(name)] = [name, value]
+      self
+    end
+
+    def spread(value)
+      case value
+      when nil
+        self
+      when Hash
+        spread_hash(value)
+      else
+        raise "HTML attribute spread on <#{@tag}> expected a Hash or nil, got #{value.inspect}"
+      end
+    end
+
+    def to_s
+      output = +''
+      @entries.each_value { |name, value| output << HTML.attribute(name, value) }
+      output
+    end
+
+    private
+
+    def spread_hash(entries)
+      entries.each { |key, entry_value| set(spread_name(key), entry_value) }
+      self
+    end
+
+    def spread_name(key)
+      unless key.is_a?(String) || key.is_a?(Symbol)
+        raise "HTML attribute spread on <#{@tag}> has invalid key #{key.inspect}"
+      end
+
+      name = key.to_s
+      raise "HTML attribute spread on <#{@tag}> has invalid attribute name #{name.inspect}" unless name.match?(NAME)
+
+      normalized = ascii_downcase(name)
+      if normalized.start_with?('on') || RESERVED.include?(normalized) || normalized.start_with?('data-ruby-')
+        raise "HTML attribute spread on <#{@tag}> has reserved attribute name #{name.inspect}"
+      end
+
+      name
+    end
+
+    def ascii_downcase(name)
+      name.tr('A-Z', 'a-z')
+    end
+  end
+
   def self.fragment(parts, script_location = nil)
     metadata = nil
     markup = parts.each_with_object([]) do |part, output|

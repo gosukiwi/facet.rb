@@ -27,6 +27,7 @@ class RBX
     end
 
     def component_call(tag, target, preserve_whitespace, closing_name: tag.name)
+      reject_attribute_spread!(tag, "component tag #{tag.name} does not support attribute spreads")
       args = tag.attributes.map do |key, value|
         error("invalid component prop #{key}") unless key.match?(/\A[a-z_]\w*\z/)
         "#{key}: #{value}"

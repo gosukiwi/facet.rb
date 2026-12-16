@@ -55,6 +55,10 @@ Paired tags reserve the `children:` keyword for the content between the tags.
 
 RBX escapes interpolated text and attribute values. It preserves whitespace inside `<pre>` and escapes Ruby expressions there as it does in ordinary HTML. The bodies of `<script>` and `<style>` are literal source. For example, `<script>if (ready) { boot(); }</script>` keeps the JavaScript braces. Pass dynamic values through escaped HTML attributes and read them from JavaScript.
 
+### Attribute spreads
+
+HTML tags accept `{**expression}` attribute entries alongside explicit attributes. The expression must evaluate to a `Hash` or `nil`; keys must be `String` or `Symbol` values with valid HTML attribute names. Entries merge left to right in source order and attribute names compare ASCII case-insensitively, so a later value replaces an earlier `class` or `style` without combining them. Spreads reject `on*` names, `key`, `ref`, `js_adapter`, `options`, and `data-ruby-*` names. Built-in and component tags reject attribute spreads.
+
 ## Stylesheets and CSS Modules
 
 Put shared styles in `assets/global.css` and link `Facet.asset_path("global.css")` from the layout head. Facet copies the file as written. Changes to CSS files trigger the same rebuild and reload in `facet dev` as changes to RBX.

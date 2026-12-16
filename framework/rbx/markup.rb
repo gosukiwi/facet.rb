@@ -71,7 +71,10 @@ class RBX
       builtin = builtin_handler(name)
       context = send(builtin.last) if builtin&.last
       tag = read_tag(name)
-      return send(builtin.first, tag.attributes, tag.closed, context, preserve_whitespace) if builtin
+      if builtin
+        reject_attribute_spread!(tag, "#{name} does not support attribute spreads")
+        return send(builtin.first, tag.attributes, tag.closed, context, preserve_whitespace)
+      end
 
       return render_component(tag, preserve_whitespace) if component_tag?(name)
 
@@ -82,28 +85,9 @@ class RBX
       script = script_tag?(name)
       tag_line = line if (script && !@client) || (@mail && component_tag?(name))
       error('literal script is not allowed in mail views') if script && @mail == :template
-      attributes = read_attributes
+      attributes = read_attributes(name)
       closed = expect(%r{\s*/?>}).end_with?('/>')
       Tag.new(name, tag_line, attributes, closed)
-    end
-
-    def read_attributes
-      attributes = []
-      until @input.check(%r{\s*/?>})
-        name, value, literal = read_attribute
-        error("duplicate attribute #{name}") if attributes.any? { |attribute| attribute.first == name }
-        attributes << [name, value, literal]
-      end
-      attributes
-    end
-
-    def read_attribute
-      expect(/\s+/)
-      name = expect(/[A-Za-z_][\w:-]*/)
-      expect(/\s*=\s*/)
-      quoted = @input.scan(/"[^"]*"/)
-      literal = quoted&.slice(1...-1)
-      [name, literal ? literal.dump : expression, literal]
     end
 
     def component_tag?(name)
