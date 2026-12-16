@@ -7,6 +7,7 @@ class RBX
       alias and begin break case class def do else elsif end ensure false for if in module
       next nil not or redo rescue retry return self super then true undef unless until when while yield
     ].freeze
+    PROP_NAME = /\A[a-z_][A-Za-z0-9_]*\z/
 
     private
 
@@ -27,17 +28,50 @@ class RBX
     end
 
     def component_call(tag, target, preserve_whitespace, closing_name: tag.name)
-      reject_attribute_spread!(tag, "component tag #{tag.name} does not support attribute spreads")
-      args = tag.attributes.map do |key, value|
-        error("invalid component prop #{key}") unless key.match?(/\A[a-z_]\w*\z/)
+      validate_component_props!(tag)
+      if spread_attributes?(tag)
+        component_call_with_spreads(tag, target, preserve_whitespace, closing_name)
+      else
+        args = component_explicit_args(tag)
+        args << component_children(tag, closing_name, preserve_whitespace) unless tag.closed
+        "#{target}(#{args.join(', ')})"
+      end
+    end
+
+    def validate_component_props!(tag)
+      explicit_attributes(tag).each do |key,|
+        error("invalid component prop #{key}") unless key.match?(PROP_NAME)
+      end
+    end
+
+    def component_explicit_args(tag)
+      explicit_attributes(tag).map do |key, value|
         "#{key}: #{value}"
       end
+    end
+
+    def component_call_with_spreads(tag, target, preserve_whitespace, closing_name)
+      args = ["**#{component_props_builder(tag, closing_name)}.to_h"]
       args << component_children(tag, closing_name, preserve_whitespace) unless tag.closed
       "#{target}(#{args.join(', ')})"
     end
 
+    def component_props_builder(tag, closing_name)
+      paired = tag.closed ? '' : ', paired: true'
+      tag.attributes.reduce("HTML::ComponentProps.new(#{closing_name.dump}#{paired})") do |builder, entry|
+        component_props_step(builder, entry)
+      end
+    end
+
+    def component_props_step(builder, entry)
+      return "#{builder}.spread(#{entry.expression})" if spread_entry?(entry)
+
+      key, value, = entry
+      "#{builder}.set(#{key.dump}, #{value})"
+    end
+
     def component_children(tag, closing_name, preserve_whitespace)
-      error('paired components cannot specify children') if tag.attributes.any? { |key,| key == 'children' }
+      error('paired components cannot specify children') if explicit_attributes(tag).any? { |key,| key == 'children' }
       pieces = children(closing_name, preserve_whitespace)
       "children: #{fragment(tag, pieces)}"
     end

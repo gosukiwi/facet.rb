@@ -820,6 +820,52 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_client_and_local_component_spreads_compile_and_mount
+    source = <<~'RBX'
+      class SpreadCounter
+        def initialize(value = 0)
+          @count = value
+        end
+
+        def increment
+          @count += 1
+        end
+
+        def badge(text:)
+          <span>{text}</span>
+        end
+
+        def render(caption: "Count")
+          <button on_click={:increment}><.Badge {**{text: caption}} /> {@count}</button>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page
+        <SpreadCounter {**{"caption" => "Score"}} />
+      end
+    RBX
+
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "spread_counter.client.rbx")
+                    .compile(client: "spread_counter", browser_output: File.join(directory, "spread.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "spread_counter.client.rbx", 1)
+      namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source, "page.rbx", 1)
+      markup = namespace.page.markup
+      assert_includes markup, "<span>Score</span>"
+      assert_includes markup, " 0</button>"
+
+      result = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount(#{client_props(markup).dump})
+        FacetClient.update(handle, '{"type":"click","handler":"increment","value":"","checked":false,"key":""}')
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      assert_includes result, "<span>Score</span>"
+      assert_includes result, " 1</button>"
+    end
+  end
+
   private
 
   CLIENT_PROPS = /\bdata-ruby-props="([^"]+)"/

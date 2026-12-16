@@ -130,6 +130,63 @@ module HTML
     end
   end
 
+  # Accumulates component props from explicit props and attribute spreads in source order.
+  class ComponentProps
+    NAME = /\A[a-z_][A-Za-z0-9_]*\z/
+    RESERVED = %w[key].freeze
+
+    def initialize(tag, paired: false)
+      @tag = tag
+      @paired = paired
+      @entries = {}
+    end
+
+    def set(name, value)
+      @entries[name.to_sym] = value
+      self
+    end
+
+    def spread(value)
+      case value
+      when nil
+        self
+      when Hash
+        spread_hash(value)
+      else
+        raise "component <#{@tag}> attribute spread expected a Hash or nil, got #{value.inspect}"
+      end
+    end
+
+    def to_h
+      @entries
+    end
+
+    private
+
+    def spread_hash(entries)
+      entries.each { |key, entry_value| set(spread_name(key), entry_value) }
+      self
+    end
+
+    def spread_name(key)
+      unless key.is_a?(String) || key.is_a?(Symbol)
+        raise "component <#{@tag}> attribute spread has invalid key #{key.inspect}"
+      end
+
+      name = key.to_s
+      validate_spread_name!(name)
+      name
+    end
+
+    def validate_spread_name!(name)
+      raise "component <#{@tag}> attribute spread has invalid prop name #{name.inspect}" unless name.match?(NAME)
+      raise "component <#{@tag}> attribute spread has reserved prop name #{name.inspect}" if RESERVED.include?(name)
+      return unless @paired && name == 'children'
+
+      raise "paired component <#{@tag}> cannot receive children from an attribute spread"
+    end
+  end
+
   def self.fragment(parts, script_location = nil)
     metadata = nil
     markup = parts.each_with_object([]) do |part, output|
