@@ -94,6 +94,14 @@ class RBX
       name.match?(/\A[A-Z]/)
     end
 
+    def spread_attributes?(tag)
+      tag.attributes.any? { |entry| spread_entry?(entry) }
+    end
+
+    def ascii_downcase(text)
+      text.tr('A-Z', 'a-z')
+    end
+
     def script_tag?(name)
       !component_tag?(name) && name.casecmp?('script')
     end

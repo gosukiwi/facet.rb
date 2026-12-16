@@ -91,11 +91,16 @@ class RBX
       if tokens.any? { |entry| COMMENT_TOKENS.include?(entry.first.type) }
         error('comments are not allowed in attribute spreads')
       end
+      error('attribute spread must contain one Ruby expression') unless single_expression?(expression)
+    end
 
+    def single_expression?(expression)
       parsed = Prism.parse(expression)
-      return if parsed.success? && parsed.value.statements.body.length == 1
+      body = parsed.value.statements.body if parsed.success?
+      return false unless body&.length == 1
 
-      error('attribute spread must contain one Ruby expression')
+      location = body.first.location
+      location.start_offset.zero? && location.end_offset == expression.bytesize
     end
 
     def spread_padding(raw, expression_start, spread_line)
@@ -107,10 +112,6 @@ class RBX
       entry.is_a?(Spread)
     end
 
-    def spread_attributes?(tag)
-      tag.attributes.any? { |entry| spread_entry?(entry) }
-    end
-
     def explicit_attributes(tag)
       tag.attributes.reject { |entry| spread_entry?(entry) }
     end
@@ -118,10 +119,6 @@ class RBX
     def reject_attribute_spread!(tag, message)
       spread = tag.attributes.find { |entry| spread_entry?(entry) }
       raise "#{@path}:#{spread.line}: #{message}" if spread
-    end
-
-    def ascii_downcase(text)
-      text.tr('A-Z', 'a-z')
     end
   end
   private_constant :MarkupAttributes

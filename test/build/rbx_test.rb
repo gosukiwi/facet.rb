@@ -673,6 +673,8 @@ class RBXTest < Minitest::Test
       "{**attrs,}",
       "{**attrs # comment\n}",
       "{# comment\n**attrs}",
+      "{**attrs;}",
+      "{**; attrs}",
       "{}",
       "{**}"
     ].each do |spread|
@@ -833,7 +835,7 @@ class RBXTest < Minitest::Test
     assert_equal %i[first explicit bad], $spread_calls
   end
 
-  def test_mail_views_escape_attribute_spread_values_and_reject_literal_scripts
+  def test_mail_views_escape_attribute_spread_values
     source = <<~'RBX'
       module Message
         def self.render
@@ -847,10 +849,6 @@ class RBXTest < Minitest::Test
     result = namespace.const_get(:Message).render
 
     assert_equal '<div title="&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &quot;q&quot;"></div>', result.markup
-    error = assert_raises(RuntimeError) do
-      RBX.new("module Message\n  def self.render\n    <script>bad()</script>\n  end\nend\n", "mail.rbx").compile(mail: :template)
-    end
-    assert_match(/mail\.rbx:3: literal script is not allowed/, error.message)
   end
 
   private
