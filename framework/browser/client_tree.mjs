@@ -61,7 +61,7 @@ export function keepsMount(current, next) {
 
 export function preserveMount(current, next) {
   // The rendered root only supplies markup. Its mount data stays on the existing element.
-  for (const name of ["data-ruby-props", "data-ruby-tree", "data-ruby-mount"]) {
+  for (const name of ["data-ruby-props", "data-ruby-tree", "data-ruby-mount", "data-ruby-key"]) {
     if (current.hasAttribute(name)) next.setAttribute(name, current.getAttribute(name));
   }
 }

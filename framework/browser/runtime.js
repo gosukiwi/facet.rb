@@ -5,6 +5,7 @@ import { dispatchNativeEvent, effectQueue, scheduleTurn } from "./native_event.m
 import { commitWithFocus } from "./focus_ref.mjs";
 import { jsInterop } from "./js_interop.mjs";
 import { mountProps, keepsMount, preserveMount } from "./client_tree.mjs";
+import { createNodeKey } from "./dom_keys.mjs";
 import { routeStderr } from "./stderr.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
@@ -158,10 +159,10 @@ function mountEvents(root, signal) {
   function patch(markup, morphdom) {
     if (markup === previous) return;
     const ownershipChanges = [];
+    const nodeKey = createNodeKey(root);
     morphdom(root, markup, {
       getNodeKey(node) {
-        const key = node.getAttribute?.("id") || node.id;
-        if (key && !insideAdapter(node)) return key;
+        return nodeKey(node);
       },
       onBeforeElUpdated(current, next) {
         if (current === root) preserveMount(current, next);

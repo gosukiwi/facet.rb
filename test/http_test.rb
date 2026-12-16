@@ -263,6 +263,7 @@ class HTTPTest < Minitest::Test
       File.write(File.join(build, "assets", "js_interop.mjs"), "export const jsInterop = true;\n")
       File.write(File.join(build, "assets", "client_tree.mjs"), "export const clientTree = true;\n")
       File.write(File.join(build, "assets", "stderr.mjs"), "export function routeStderr() {}\n")
+      File.write(File.join(build, "assets", "dom_keys.mjs"), "export function nodeKey() {}\n")
 
       request = ->(path) { HTTP.read_request(StringIO.new("GET #{path} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"), build, ORIGIN, "fixture") }
       script = request.call("/assets/facet.js")
@@ -289,6 +290,10 @@ class HTTPTest < Minitest::Test
       assert_equal 200, stderr.code
       assert_equal "text/javascript; charset=utf-8", stderr.type
       assert_equal "export function routeStderr() {}\n", stderr.body
+      keys = request.call("/assets/dom_keys.mjs")
+      assert_equal 200, keys.code
+      assert_equal "text/javascript; charset=utf-8", keys.type
+      assert_equal "export function nodeKey() {}\n", keys.body
       assert_equal 404, request.call("/assets/ruby-jsx.js").code
 
       asset = HTTP.asset(build, "client/component.wasm")
