@@ -1,4 +1,5 @@
 require "minitest/autorun"
+require "tmpdir"
 require_relative "../../framework/rbx"
 require_relative "../../framework/html"
 
@@ -151,6 +152,48 @@ class RBXScopesTest < Minitest::Test
     id = markup[/\bid="([^"]+)"/, 1]
     refute_equal "field", id
     assert_equal id, markup[/\bdata-uid="([^"]+)"/, 1]
+  end
+
+  def test_compiled_server_source_rewrites_bare_uid_calls_in_views_and_helpers
+    source = <<~'RBX'
+      def self.field_id
+        uid(:field)
+      end
+
+      def self.view
+        <div id={:field} data-helper={field_id}></div>
+      end
+    RBX
+    compiled = compile(source)
+    assert_includes compiled, "::HTML.uid(:field)"
+    refute_match(/(?<!::HTML\.)\buid\(/, compiled)
+
+    namespace = evaluate(compiled)
+    markup = namespace.view.markup
+    id = markup[/\bid="([^"]+)"/, 1]
+    refute_equal "field", id
+    assert_equal id, markup[/\bdata-helper="([^"]+)"/, 1]
+  end
+
+  def test_compiled_client_browser_source_rewrites_bare_uid_calls
+    source = <<~'RBX'
+      class Field
+        def render
+          <div id={:field} data-uid={uid(:field)}></div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      browser_output = File.join(directory, "field.browser.rb")
+      compiled = RBX.new(source, "field.client.rbx")
+                    .compile(client: "field", browser_output: browser_output)
+      browser_source = File.read(browser_output)
+
+      assert_includes compiled.server_source, "::HTML.uid(:field)"
+      assert_includes browser_source, "::HTML.uid(:field)"
+      refute_match(/(?<!::HTML\.)\buid\(/, compiled.server_source)
+      refute_match(/(?<!::HTML\.)\buid\(/, browser_source)
+    end
   end
 
   def test_symbol_ids_in_mail_views_are_scoped_like_server_views

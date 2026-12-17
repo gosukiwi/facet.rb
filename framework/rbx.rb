@@ -83,6 +83,7 @@ class RBX
     @route_paths&.validate(program, @path, links: @builtin_link_locations)
     edits = Styles.new(@path, options.resolve_css).edits(program)
     edits.concat(import_edits(program, &resolve_import)) if resolve_import
+    edits.concat(uid_call_edits(program))
     edits.concat(method_scope_edits(program, mail: options.mail == :template))
     edits
   end

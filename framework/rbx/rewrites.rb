@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 class RBX
-  # Resolves imports and establishes render and mail scopes without moving source locations.
-  module Rewrites
+  # Resolves imports, uid calls, and render and mail scopes without moving source locations.
+  module Rewrites # rubocop:disable Metrics/ModuleLength
     private
 
     def import_edits(program)
@@ -28,6 +28,17 @@ class RBX
       return literal if arguments.length == 1 && literal.is_a?(Prism::StringNode)
 
       raise "#{@path}:#{node.location.start_line}: require_relative needs a literal path in RBX"
+    end
+
+    def uid_call_edits(program)
+      edits = []
+      each_node(program) do |node|
+        next unless node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == :uid
+
+        location = node.message_loc
+        edits << [location.start_offset, location.length, '::HTML.uid']
+      end
+      edits
     end
 
     def method_scope_edits(program, mail: false)
