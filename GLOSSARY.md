@@ -37,6 +37,18 @@ The content between opening and closing **RBX** component tags, passed to the co
 **Sibling key**:
 A `key` on an **RBX** HTML or component tag that identifies a direct sibling across renders, preserving its DOM node and client component state when siblings reorder, and replacing the subtree when the key changes.
 
+**Render scope**:
+The invocation context of a server view, mail view, component, local component, or portal entry render. It decides the **Scoped IDs** generated inside that render.
+
+**Scoped ID**:
+An opaque string identifier for a name in the current **Render scope**, used by symbol IDs and ID references in **RBX** markup and returned by `uid`.
+
+**Portal**:
+An **RBX** entry in a **Client component** that renders its content under a **Portal target** outside the component’s normal DOM position while keeping the owning component’s state, handlers, refs, and lifecycle behavior.
+
+**Portal target**:
+The document element where a **Portal** renders its content. It is chosen by the portal’s `to` value, or the document body by default.
+
 **Client component**:
 A class declared in a `.client.rbx` file that renders initial HTML on the server and handles browser events through compiled WebAssembly, with isolated Ruby state per mounted instance.
 
