@@ -83,11 +83,16 @@ class RBX
     @route_paths&.validate(program, @path, links: @builtin_link_locations)
     edits = Styles.new(@path, options.resolve_css).edits(program)
     edits.concat(import_edits(program, &resolve_import)) if resolve_import
-    helpers = local_helper_names(program)
-    edits.concat(uid_call_edits(program))
-    edits.concat(invocation_edits(program, helpers))
-    edits.concat(method_scope_edits(program, helpers, mail: options.mail == :template))
+    edits = merge_scope_edits(program, edits, options)
+    edits.concat(method_scope_edits(program, mail: options.mail == :template))
     edits
+  end
+
+  def merge_scope_edits(program, base_edits, options)
+    helpers = local_helper_names(program)
+    scope, consumed = scope_edits(program, helpers, mail: options.mail == :template, base_edits: base_edits)
+    consumed_ids = consumed.map(&:object_id)
+    base_edits.reject { |edit| consumed_ids.include?(edit.object_id) } + scope
   end
 
   def client_view(program, options)

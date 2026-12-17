@@ -27,9 +27,48 @@ class RBX
     end
 
     def component_call(tag, target, preserve_whitespace, closing_name: tag.name)
-      call = "#{target}(#{component_arguments(tag, preserve_whitespace, closing_name).join(', ')})"
-      key = tag.attributes.find { |name,| name.casecmp?('key') }
-      key_expression = key ? key[1] : 'nil'
+      assignments, args, key_expression = component_arguments(tag, preserve_whitespace, closing_name)
+      invocation = component_invocation_call(tag, target, args, key_expression, closing_name)
+      assignments.empty? ? invocation : "(begin; #{assignments.join('; ')}; #{invocation} end)"
+    end
+
+    def component_arguments(tag, preserve_whitespace, closing_name)
+      assignments = []
+      args = []
+      key_expression = collect_component_props(tag, assignments, args)
+      add_component_children(tag, closing_name, preserve_whitespace, assignments, args) unless tag.closed
+      [assignments, args, key_expression]
+    end
+
+    def collect_component_props(tag, assignments, args)
+      key_expression = 'nil'
+      tag.attributes.each do |name, value|
+        if name.casecmp?('key')
+          key_expression = "__facet_key_#{tag.offset}"
+          assignments << "#{key_expression} = #{value}"
+        else
+          add_component_prop(tag, name, value, assignments, args)
+        end
+      end
+      key_expression
+    end
+
+    def add_component_prop(tag, name, value, assignments, args)
+      error("invalid component prop #{name}") unless name.match?(/\A[a-z_]\w*\z/)
+      local = "__facet_arg_#{tag.offset}_#{args.length}"
+      assignments << "#{local} = #{value}"
+      args << "#{name}: #{local}"
+    end
+
+    def add_component_children(tag, closing_name, preserve_whitespace, assignments, args)
+      error('paired components cannot specify children') if tag.attributes.any? { |name,| name == 'children' }
+      local = "__facet_arg_#{tag.offset}_children"
+      assignments << "#{local} = #{fragment(tag, children(closing_name, preserve_whitespace))}"
+      args << "children: #{local}"
+    end
+
+    def component_invocation_call(tag, target, args, key_expression, closing_name)
+      call = "#{target}(#{args.join(', ')})"
       call_site = "#{@path}:t#{tag.offset}"
       tag_name = component_key_name(tag, closing_name)
       development = @development ? 'true' : 'false'
@@ -39,23 +78,6 @@ class RBX
 
     def component_key_name(tag, closing_name)
       closing_name.start_with?('.') ? closing_name : tag.name
-    end
-
-    def component_arguments(tag, preserve_whitespace, closing_name)
-      args = tag.attributes.filter_map { |name, value| component_prop(name, value) unless name.casecmp?('key') }
-      args << component_children(tag, closing_name, preserve_whitespace) unless tag.closed
-      args
-    end
-
-    def component_prop(name, value)
-      error("invalid component prop #{name}") unless name.match?(/\A[a-z_]\w*\z/)
-      "#{name}: #{value}"
-    end
-
-    def component_children(tag, closing_name, preserve_whitespace)
-      error('paired components cannot specify children') if tag.attributes.any? { |key,| key == 'children' }
-      pieces = children(closing_name, preserve_whitespace)
-      "children: #{fragment(tag, pieces)}"
     end
 
     def mail_component(tag, render)

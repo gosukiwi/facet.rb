@@ -30,70 +30,250 @@ class RBX
       raise "#{@path}:#{node.location.start_line}: require_relative needs a literal path in RBX"
     end
 
-    def uid_call_edits(program)
+    CallRewrite = Struct.new(:node, :ancestors, :offset, :index, :assignments, :call_edits)
+
+    def scope_edits(program, helpers, mail: false, base_edits: [])
+      @scope_helpers = helpers
+      @scope_mail = mail
+      @scope_base_edits = base_edits
+      build_scope_edits(program, base_edits)
+    ensure
+      @scope_helpers = @scope_mail = @scope_base_edits = nil
+    end
+
+    def build_scope_edits(program, base_edits)
       edits = []
-      each_node(program) do |node|
-        next unless node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == :uid
-
-        location = node.message_loc
-        edits << [location.start_offset, location.length, '::HTML.uid']
-      end
-      edits
+      replaced = []
+      record_scope_edits(program, [], edits, replaced)
+      consumed = base_edits.select { |edit| replaced.any? { |range| base_edit_covered?(range, edit) } }
+      [edits, consumed]
     end
 
-    def invocation_edits(program, helpers)
-      edits = []
-      record_invocation_calls(program, [], helpers, edits)
-      edits
+    def base_edit_covered?(range, edit)
+      range[0] <= edit[0] && edit[0] + edit[1] <= range[1]
     end
 
-    def record_invocation_calls(node, ancestors, helpers, edits)
-      record_invocation_call(node, ancestors, helpers, edits)
-      node.compact_child_nodes.each do |child|
-        record_invocation_calls(child, ancestors + [node], helpers, edits)
-      end
+    def record_scope_edits(node, ancestors, edits, replaced)
+      return if base_edit_for(node)
+      return record_uid_edit(node, ancestors, edits, replaced) if uid_call_node?(node)
+      return if record_direct_invocation_edit(node, ancestors, edits, replaced)
+      return if record_default_value_edit(node, ancestors, edits, replaced)
+
+      record_child_scope_edits(node, ancestors, edits, replaced)
     end
 
-    def record_invocation_call(node, ancestors, helpers, edits)
-      return unless node.is_a?(Prism::CallNode)
-      return if component_invocation_target?(node, ancestors)
-      return if default_value_call?(node, ancestors)
+    def record_uid_edit(node, ancestors, edits, replaced)
+      location = node.message_loc
+      edits << [location.start_offset, location.length, '::HTML.uid']
+      record_child_scope_edits(node, ancestors, edits, replaced)
+    end
 
-      target = direct_invocation_target(node, helpers)
-      return unless target
+    def record_direct_invocation_edit(node, ancestors, edits, replaced)
+      return false unless node.is_a?(Prism::CallNode) && !component_invocation_target?(node, ancestors)
+
+      target = direct_invocation_target(node, @scope_helpers)
+      return false unless target
 
       location = node.location
-      prefix, suffix = invocation_wrapper_parts(node, target, helpers)
-      edits << [location.start_offset, 0, prefix]
-      edits << [location.end_offset, 0, suffix]
+      edits << [location.start_offset, location.length, direct_invocation_replacement(node, ancestors, target)]
+      replaced << [location.start_offset, location.end_offset]
+      true
     end
 
-    def invocation_wrapper_parts(node, target, helpers = nil)
-      offset = node.location.start_offset
-      call_site = "#{@path}:c#{offset}"
-      return helper_wrapper_parts(call_site) if helpers&.include?(node.name)
+    def record_default_value_edit(node, ancestors, edits, replaced)
+      return false unless default_parameter_node?(node)
 
+      def_node = enclosing_def_node(ancestors)
+      return false unless def_node
+
+      wrappers = method_wrappers(def_node, @scope_mail)
+      return false if wrappers.empty?
+
+      value = node.value
+      edits << [value.location.start_offset, value.location.length,
+                default_value_replacement(node, value, ancestors, def_node, wrappers)]
+      replaced << [value.location.start_offset, value.location.end_offset]
+      true
+    end
+
+    def record_child_scope_edits(node, ancestors, edits, replaced)
+      node.compact_child_nodes.each do |child|
+        record_scope_edits(child, ancestors + [node], edits, replaced)
+      end
+    end
+
+    def base_edit_for(node)
+      location = node.location
+      @scope_base_edits.find { |offset, length, _| offset == location.start_offset && length == location.length }
+    end
+
+    def uid_call_node?(node)
+      node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == :uid
+    end
+
+    def scoped_source(node, ancestors)
+      base = base_edit_for(node)
+      return base[2] if base
+      return scoped_uid_source(node, ancestors) if uid_call_node?(node)
+      return scoped_direct_source(node, ancestors) if scoped_direct_call?(node, ancestors)
+
+      scoped_children_source(node, ancestors)
+    end
+
+    def scoped_uid_source(node, ancestors)
+      edits = scoped_child_edits(node, ancestors)
+      location = node.message_loc
+      edits << [location.start_offset, location.length, '::HTML.uid']
+      edited_source(node.location, edits)
+    end
+
+    def scoped_direct_call?(node, ancestors)
+      node.is_a?(Prism::CallNode) && !component_invocation_target?(node, ancestors) &&
+        direct_invocation_target(node, @scope_helpers)
+    end
+
+    def scoped_direct_source(node, ancestors)
+      direct_invocation_replacement(node, ancestors, direct_invocation_target(node, @scope_helpers))
+    end
+
+    def scoped_children_source(node, ancestors)
+      edits = scoped_child_edits(node, ancestors)
+      edits.empty? ? node.location.slice : edited_source(node.location, edits)
+    end
+
+    def scoped_child_edits(node, ancestors)
+      edits = []
+      node.compact_child_nodes.each do |child|
+        source = scoped_source(child, ancestors + [node])
+        next if source == child.location.slice
+
+        location = child.location
+        edits << [location.start_offset, location.length, source]
+      end
+      edits
+    end
+
+    def direct_invocation_replacement(node, ancestors, target)
+      context = CallRewrite.new(node: node, ancestors: ancestors, offset: node.location.start_offset,
+                                index: 0, assignments: [], call_edits: [])
+      (node.arguments&.arguments || []).each { |argument| record_call_argument(argument, context) }
+      record_block_argument(node.block, context)
+      record_block_body(node, context)
+      invocation_replacement(node, context, target)
+    end
+
+    def invocation_replacement(node, context, target)
+      call_source = edited_source(node.location, context.call_edits)
+      call_site = "#{@path}:c#{context.offset}"
+      replacement = if @scope_helpers.include?(node.name)
+                      helper_invocation_source(call_site, call_source, context.assignments)
+                    else
+                      component_invocation_source(call_site, target, call_source, context.assignments, context.offset)
+                    end
+      pad_replacement_newlines(replacement, node.location)
+    end
+
+    def record_call_argument(argument, context)
+      case argument
+      when Prism::SplatNode
+        record_operand(argument.expression, context)
+      when Prism::KeywordHashNode
+        argument.elements.each { |element| record_keyword_element(element, context) }
+      else
+        record_operand(argument, context)
+      end
+    end
+
+    def record_keyword_element(element, context)
+      case element
+      when Prism::AssocSplatNode
+        record_operand(element.value, context)
+      when Prism::AssocNode
+        record_assoc_element(element, context)
+      end
+    end
+
+    def record_assoc_element(element, context)
+      if element.value.is_a?(Prism::ImplicitNode)
+        record_implicit_keyword_argument(element, context)
+      else
+        record_operand(element.value, context)
+      end
+    end
+
+    def record_implicit_keyword_argument(element, context)
+      local = "__facet_call_arg_#{context.offset}_#{context.index}"
+      context.index += 1
+      expression = element.key.slice.sub(/:\z/, '')
+      context.assignments << "#{local} = #{expression}"
+      location = element.location
+      context.call_edits << [location.start_offset, location.length, "#{location.slice} #{local}"]
+    end
+
+    def record_operand(expression, context)
+      local = "__facet_call_arg_#{context.offset}_#{context.index}"
+      context.index += 1
+      source = scoped_source(expression, context.ancestors + [context.node])
+      context.assignments << "#{local} = #{source}"
+      location = expression.location
+      context.call_edits << [location.start_offset, location.length, local]
+    end
+
+    def record_block_argument(block, context)
+      record_operand(block.expression, context) if block.is_a?(Prism::BlockArgumentNode)
+    end
+
+    def record_block_body(node, context)
+      block = node.block
+      return unless block.is_a?(Prism::BlockNode)
+
+      source = scoped_source(block, context.ancestors + [node])
+      return if source == block.location.slice
+
+      location = block.location
+      context.call_edits << [location.start_offset, location.length, source]
+    end
+
+    def helper_invocation_source(call_site, call_source, assignments)
+      invocation = "HTML.helper_invocation(#{call_site.dump}) { (#{call_source}) }"
+      return "(#{invocation})" if assignments.empty?
+
+      "(begin; #{assignments.join('; ')}; #{invocation} end)"
+    end
+
+    def component_invocation_source(call_site, target, call_source, assignments, offset)
       token = "__facet_invocation_#{offset}"
       development = @development ? 'true' : 'false'
-      prefix = "(begin; #{token} = HTML.component_invocation(#{call_site.dump}, nil, #{target.dump}, " \
-               "development: #{development}); begin; "
-      suffix = "; ensure; HTML.finish_component_invocation(#{token}); end; end)"
-      [prefix, suffix]
+      activation = "#{token} = HTML.component_invocation(#{call_site.dump}, nil, #{target.dump}, " \
+                   "development: #{development}); begin; #{call_source}; " \
+                   "ensure; HTML.finish_component_invocation(#{token}); end"
+      return "(begin; #{activation}; end)" if assignments.empty?
+
+      "(begin; #{assignments.join('; ')}; #{activation}; end)"
     end
 
-    def helper_wrapper_parts(call_site)
-      ["(HTML.helper_invocation(#{call_site.dump}) { (", ') })']
-    end
+    def pad_replacement_newlines(replacement, location)
+      missing = location.slice.count("\n") - replacement.count("\n")
+      return replacement unless missing.positive?
 
-    def default_value_call?(node, ancestors)
-      parent = ancestors[-1]
-      return false unless default_parameter_node?(parent)
-
-      parent.value.equal?(node)
+      replacement.end_with?(')') ? "#{replacement[0...-1]}#{"\n" * missing})" : "#{replacement}#{"\n" * missing}"
     end
 
     def default_parameter_node?(node)
       node.is_a?(Prism::OptionalKeywordParameterNode) || node.is_a?(Prism::OptionalParameterNode)
+    end
+
+    def enclosing_def_node(ancestors)
+      ancestors.reverse_each.find { |ancestor| ancestor.is_a?(Prism::DefNode) }
+    end
+
+    def default_value_replacement(parameter, value, ancestors, def_node, wrappers)
+      ok_local = unique_local(def_node, '__facet_default_scope_ok')
+      result = unique_local(def_node, '__facet_default_scope_result')
+      source = scoped_source(value, ancestors + [parameter])
+      start = "(begin; #{scope_setup(wrappers)}; #{ok_local} = false; #{result} = nil; begin; #{result} = "
+      finish = "; #{ok_local} = true; ensure; #{scope_restore(wrappers)} unless #{ok_local}; end; #{result}; end)"
+      pad_replacement_newlines("#{start}#{source}#{finish}", value.location)
     end
 
     def direct_invocation_target(node, helpers)
@@ -152,16 +332,16 @@ class RBX
       receiver.is_a?(Prism::ConstantReadNode) && receiver.name == :HTML
     end
 
-    def method_scope_edits(program, helpers, mail: false)
+    def method_scope_edits(program, mail: false)
       edits = []
       each_node(program) do |node|
         next unless node.is_a?(Prism::DefNode)
 
-        wrap_render = node.name == :render || method_has_markup?(node)
-        wrap_mail = mail && node.name == :render
-        next unless wrap_render || wrap_mail
+        wrappers = method_wrappers(node, mail)
+        next if wrappers.empty?
 
-        edits.concat(method_scope_edits_for(node, wrap_render, wrap_mail, helpers))
+        edits.concat(method_body_edits(node, "; #{scope_setup(wrappers)}; begin; ",
+                                       "; end; ensure; #{scope_restore(wrappers)} "))
       end
       edits
     end
@@ -172,14 +352,13 @@ class RBX
       @markup_lines.any? { |line| line.between?(first, last) }
     end
 
-    def method_scope_edits_for(node, wrap_render, wrap_mail, helpers)
+    def method_wrappers(node, mail)
+      wrap_render = node.name == :render || method_has_markup?(node)
+      wrap_mail = mail && node.name == :render
       wrappers = []
       wrappers << render_scope_wrapper(node) if wrap_render
       wrappers << mail_scope_wrapper(node) if wrap_mail
-      start = "; #{scope_setup(wrappers)}; begin; "
-      finish = "; end; ensure; #{scope_restore(wrappers)} "
-      default_edits = default_wrappers(node, wrappers, helpers)
-      default_edits + method_body_edits(node, start, finish)
+      wrappers
     end
 
     def render_scope_wrapper(node)
@@ -242,38 +421,6 @@ class RBX
         @source.bytes.each_with_index { |byte, index| offsets << index + 1 if byte == 10 }
         offsets
       end
-    end
-
-    def default_wrappers(node, wrappers, helpers)
-      parameters = node.parameters
-      return [] unless parameters && !wrappers.empty?
-
-      defaults = parameters.optionals + parameters.keywords.grep(Prism::OptionalKeywordParameterNode)
-      defaults.flat_map { |parameter| default_wrapper_edits(node, parameter, wrappers, helpers) }
-    end
-
-    def default_wrapper_edits(node, parameter, wrappers, helpers)
-      value = parameter.value
-      target = value.is_a?(Prism::CallNode) && direct_invocation_target(value, helpers)
-      start, finish = default_wrapper_boundaries(node, wrappers, value, target, helpers)
-      location = value.location
-      [[location.start_offset, 0, start], [location.end_offset, 0, finish]]
-    end
-
-    def default_wrapper_boundaries(node, wrappers, value, target, helpers)
-      ok_local = unique_local(node, '__facet_default_scope_ok')
-      result = unique_local(node, '__facet_default_scope_result')
-      start = default_wrapper_start(wrappers, ok_local, result)
-      prefix, suffix = target ? invocation_wrapper_parts(value, target, helpers) : ['', '']
-      [start + prefix, "#{suffix}#{default_wrapper_finish(ok_local, wrappers, result)}"]
-    end
-
-    def default_wrapper_start(wrappers, ok_local, result)
-      "(begin; #{scope_setup(wrappers)}; #{ok_local} = false; #{result} = nil; begin; #{result} = "
-    end
-
-    def default_wrapper_finish(ok_local, wrappers, result)
-      "; #{ok_local} = true; ensure; #{scope_restore(wrappers)} unless #{ok_local}; end; #{result}; end)"
     end
 
     def method_body_edits(node, start, finish)

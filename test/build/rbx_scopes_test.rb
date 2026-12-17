@@ -1241,7 +1241,7 @@ class RBXScopesTest < Minitest::Test
       compiled = RBX.new(source, "counter.client.rbx")
                     .compile(client: "counter", browser_output: browser_output)
       browser_source = File.read(browser_output)
-      pattern = /\(begin; __facet_invocation_(\d+) = HTML\.component_invocation\("counter\.client\.rbx:c\1", nil, "Badge", development: false\); begin; Badge\.render\(text: "Hi"\); ensure; HTML\.finish_component_invocation\(__facet_invocation_\1\); end; end\)/
+      pattern = /\(begin; __facet_call_arg_(\d+)_0 = "Hi"; __facet_invocation_\1 = HTML\.component_invocation\("counter\.client\.rbx:c\1", nil, "Badge", development: false\); begin; Badge\.render\(text: __facet_call_arg_\1_0\); ensure; HTML\.finish_component_invocation\(__facet_invocation_\1\); end; end\)/
 
       assert_match pattern, compiled.server_source
       assert_match pattern, browser_source
@@ -1603,6 +1603,139 @@ class RBXScopesTest < Minitest::Test
     rows.each do |id, uid, label|
       assert_equal id, uid, label
     end
+  end
+
+  def test_component_tag_prop_expressions_evaluate_in_caller_scope
+    fragment = render(<<~'RBX')
+      module Field
+        def self.render(id:)
+          <input id={id} />
+        end
+      end
+
+      def self.view
+        <div><label for={uid(:field)}>Field</label><Field id={uid(:field)} /></div>
+      end
+    RBX
+
+    label_for = fragment.markup[/<label for="([^"]+)"/, 1]
+    input_id = fragment.markup[/<input id="([^"]+)"/, 1]
+    assert_equal label_for, input_id
+  end
+
+  def test_local_component_tag_prop_expressions_evaluate_in_caller_scope
+    fragment = render(<<~'RBX')
+      def self.field(id:)
+        <input id={id} />
+      end
+
+      def self.view
+        <div><label for={uid(:field)}>Field</label><.Field id={uid(:field)} /></div>
+      end
+    RBX
+
+    label_for = fragment.markup[/<label for="([^"]+)"/, 1]
+    input_id = fragment.markup[/<input id="([^"]+)"/, 1]
+    assert_equal label_for, input_id
+  end
+
+  def test_direct_helper_calls_evaluate_arguments_in_caller_scope
+    fragment = render(<<~'RBX')
+      def self.field(id:)
+        <input id={id} />
+      end
+
+      def self.view
+        <div><label for={uid(:field)}>Field</label>{field(id: uid(:field))}</div>
+      end
+    RBX
+
+    label_for = fragment.markup[/<label for="([^"]+)"/, 1]
+    input_id = fragment.markup[/<input id="([^"]+)"/, 1]
+    assert_equal label_for, input_id
+
+    positional = render(<<~'RBX')
+      module Field
+        def self.render(id)
+          <input id={id} />
+        end
+      end
+
+      def self.view
+        <div><label for={uid(:field)}>Field</label>{Field.render(uid(:field))}</div>
+      end
+    RBX
+
+    assert_equal positional.markup[/<label for="([^"]+)"/, 1],
+                 positional.markup[/<input id="([^"]+)"/, 1]
+  end
+
+  def test_direct_module_render_calls_evaluate_arguments_in_caller_scope
+    fragment = render(<<~'RBX')
+      module Field
+        def self.render(id:)
+          <input id={id} />
+        end
+      end
+
+      def self.view
+        <div><label for={uid(:field)}>Field</label>{Field.render(id: uid(:field))}</div>
+      end
+    RBX
+
+    label_for = fragment.markup[/<label for="([^"]+)"/, 1]
+    input_id = fragment.markup[/<input id="([^"]+)"/, 1]
+    assert_equal label_for, input_id
+  end
+
+  def test_paired_children_expressions_evaluate_in_caller_scope
+    fragment = render(<<~'RBX')
+      module Wrapper
+        def self.render(children:)
+          <section>{children}</section>
+        end
+      end
+
+      def self.local_wrapper(children:)
+        <aside>{children}</aside>
+      end
+
+      def self.view
+        <div>
+          <label for={uid(:field)}>Field</label>
+          <Wrapper><input id={uid(:field)} /></Wrapper>
+          <.LocalWrapper><input id={uid(:field)} /></.LocalWrapper>
+        </div>
+      end
+    RBX
+
+    label_for = fragment.markup[/<label for="([^"]+)"/, 1]
+    ids = fragment.markup.scan(/<input id="([^"]+)"/).flatten
+    assert_equal 2, ids.length, fragment.markup
+    assert_equal [label_for, label_for], ids
+  end
+
+  def test_caller_prop_uses_caller_scope_while_component_own_uid_uses_child_scope
+    fragment = render(<<~'RBX')
+      module Field
+        def self.render(caller_id:, own:)
+          <div><input id={caller_id} /><input id={own} /></div>
+        end
+      end
+
+      def self.view
+        <div>
+          <label for={uid(:field)}>Field</label>
+          <Field caller_id={uid(:field)} own={:field} />
+        </div>
+      end
+    RBX
+
+    label_for = fragment.markup[/<label for="([^"]+)"/, 1]
+    ids = fragment.markup.scan(/<input id="([^"]+)"/).flatten
+    assert_equal 2, ids.length, fragment.markup
+    assert_equal label_for, ids[0]
+    refute_equal label_for, ids[1]
   end
 
   private
