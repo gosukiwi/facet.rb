@@ -9,10 +9,10 @@ module HTML
 
   # Carries a keyed sibling's rendered value until its parent resolves duplicate keys and markers.
   class Keyed < Fragment
-    attr_accessor :value
-    attr_reader :key, :kind, :development, :call_site, :scope_segment
+    attr_accessor :value, :scope_segment
+    attr_reader :key, :kind, :development, :call_site
 
-    def initialize(value, key, kind, development, call_site: nil, scope_segment: nil)
+    def initialize(value, key, kind, development, call_site: nil, scope_segment: nil) # rubocop:disable Metrics/ParameterLists
       super('')
       @value = value
       @key = key
@@ -44,31 +44,45 @@ module HTML
   end
 
   # Resolves keyed direct siblings for each parent render.
-  module KeyedSupport
+  module KeyedSupport # rubocop:disable Metrics/ModuleLength
     def self.resolve_siblings(entries, development)
       duplicates = KeyedSupport.duplicate_keys(entries)
       KeyedSupport.warn_duplicate_keys(duplicates) if development && !duplicates.empty?
+      ordinals = {}
       entries.each_with_object([]) do |entry, output|
-        if entry.is_a?(Keyed)
-          KeyedSupport.append_keyed_entry(output, entry, duplicates.include?(entry.key), development)
-        else
-          output << entry
-        end
+        KeyedSupport.append_entry(output, entry, duplicates, ordinals, development)
       end
+    end
+
+    def self.append_entry(output, entry, duplicates, ordinals, development)
+      return output << entry unless entry.is_a?(Keyed)
+
+      duplicate = duplicates.include?(entry.key)
+      ordinal = KeyedSupport.next_duplicate_ordinal(ordinals, entry) if duplicate
+      KeyedSupport.append_keyed_entry(output, entry, duplicate, development, ordinal)
     end
 
     def self.duplicate_keys(entries)
-      counts = {}
-      entries.each do |entry|
-        next unless entry.is_a?(Keyed)
-
-        counts[entry.key] = counts.fetch(entry.key, 0) + 1
-      end
+      counts = Hash.new(0)
+      entries.each { |entry| counts[entry.key] += 1 if entry.is_a?(Keyed) }
       counts.filter_map { |key, count| key if count > 1 }
     end
 
-    def self.append_keyed_entry(output, entry, duplicate, development)
-      parts = KeyedSupport.materialize(entry.value, development || entry.development)
+    def self.next_duplicate_ordinal(ordinals, entry)
+      position = [entry.call_site, entry.key]
+      ordinal = ordinals.fetch(position, 0)
+      ordinals[position] = ordinal + 1
+      ordinal
+    end
+
+    def self.append_keyed_entry(output, entry, duplicate, development, ordinal = nil) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
+      value = entry.value
+      if duplicate && entry.scope_segment
+        replacement = Scope.segment(:u, entry.call_site, "duplicate:#{entry.key}:#{ordinal}")
+        value = ScopeRewrite.rewrite(value, entry.scope_segment, replacement)
+        entry.scope_segment = replacement
+      end
+      parts = KeyedSupport.materialize(value, development || entry.development)
       unless duplicate
         marker = HTML.attribute(KEY_ATTRIBUTE, entry.key)
         position = entry.kind == :element ? :before_close : :after_name
@@ -154,21 +168,6 @@ module HTML
       when Array then value.each { |item| KeyedSupport.check_keyed_mail(item) }
       end
     end
-  end
-
-  # Wraps an HTML element fragment so its parent can resolve duplicate sibling keys.
-  def self.keyed_element(key, development, value)
-    return value if key.nil?
-
-    Keyed.new(value, key, :element, development ? true : false)
-  end
-
-  # Applies a component call's key to every top-level element rendered by the component.
-  def self.component_key(value, key, tag_name, development: false)
-    normalized = normalize_rbx_key(tag_name, key)
-    return value if normalized.nil?
-
-    Keyed.new(value, normalized, :component, development ? true : false)
   end
 
   def self.normalize_rbx_key(tag_name, value)

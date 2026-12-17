@@ -40,6 +40,17 @@ module HTML
       end
     end
 
+    def self.with_segment(own_segment)
+      previous = Fiber[STORAGE_KEY]
+      parent = previous || Frame.new([].freeze, {})
+      Fiber[STORAGE_KEY] = Frame.new((parent.path + [own_segment]).freeze, {})
+      begin
+        yield
+      ensure
+        Fiber[STORAGE_KEY] = previous
+      end
+    end
+
     def self.invocation_segment(parent, call_site, normalized_key)
       if normalized_key.nil?
         occurrence = parent.counters.fetch(call_site, 0)
@@ -98,13 +109,131 @@ module HTML
     Scope.with_root_scope(call_site, &block)
   end
 
-  def self.component_invocation(call_site, key, tag_name, development: false)
+  def self.component_invocation(call_site, key, tag_name, development: false, &block)
     normalized = normalize_rbx_key(tag_name, key)
-    value, scope_segment = Scope.with_invocation(call_site, normalized) { yield }
+    value, scope_segment = Scope.with_invocation(call_site, normalized, &block)
     return value if normalized.nil?
 
     Keyed.new(value, normalized, :component, development ? true : false,
               call_site: call_site, scope_segment: scope_segment)
+  end
+
+  # rubocop:disable Metrics/ParameterLists, Lint/UnusedMethodArgument
+  def self.scoped_html_element(tag_name, normalized_key, call_site, development, script_location, opening, &children)
+    if normalized_key.nil?
+      parts = opening + children.call
+      return fragment(parts, script_location, development: development)
+    end
+
+    own_segment = Scope.segment('k', call_site, normalized_key)
+    parts = Scope.with_segment(own_segment) { opening + children.call }
+    value = fragment(parts, script_location, development: development)
+    Keyed.new(value, normalized_key, :element, development ? true : false,
+              call_site: call_site, scope_segment: own_segment)
+  end
+  # rubocop:enable Metrics/ParameterLists, Lint/UnusedMethodArgument
+
+  # Rewrites deterministic scope segment tokens inside rendered values.
+  module ScopeRewrite
+    def self.rewrite(value, old_segment, replacement_segment)
+      Rewriter.new(old_segment, replacement_segment).rewrite(value)
+    end
+
+    # Recursively replaces a scope segment token in render values.
+    class Rewriter
+      def initialize(old_segment, replacement_segment)
+        @old_segment = old_segment
+        @new_segment = replacement_segment
+        @token = "_#{old_segment}"
+        @replacement = replacement_segment ? "_#{replacement_segment}" : ''
+      end
+
+      def rewrite(value)
+        case value
+        when Keyed then rewrite_keyed(value)
+        when Fragment then rewrite_fragment(value)
+        when ClientMount then rewrite_mount(value)
+        when Array then rewrite_array(value)
+        when String then rewrite_string(value)
+        else value
+        end
+      end
+
+      private
+
+      def rewrite_string(value)
+        value.include?(@token) ? value.gsub(@token, @replacement) : value
+      end
+
+      def rewrite_array(value)
+        if value.frozen?
+          value.map { |item| rewrite(item) }
+        else
+          value.map! { |item| rewrite(item) }
+        end
+      end
+
+      def rewrite_fragment(value)
+        rewritten = value.parts.map { |part| rewrite(part) }
+        value.instance_variable_set(:@parts, rewritten) unless rewritten == value.parts
+        value
+      end
+
+      def rewrite_keyed(value)
+        value.value = rewrite(value.value)
+        value.scope_segment = @new_segment if value.scope_segment == @old_segment
+        value
+      end
+
+      def rewrite_mount(value)
+        value.parts = value.parts.map { |part| rewrite(part) }
+        value.instance_variable_set(:@props, rewrite_string(value.props)) if value.props.is_a?(String)
+        rewrite_mount_children(value)
+        rewrite_mount_scope(value)
+        value
+      end
+
+      def rewrite_mount_children(value)
+        children = value.children
+        return unless children
+
+        rewritten = rewrite(children)
+        value.instance_variable_set(:@children, rewritten) unless rewritten.equal?(children)
+      end
+
+      def rewrite_mount_scope(value)
+        return unless value.instance_variable_defined?(:@scope)
+
+        scope = value.instance_variable_get(:@scope)
+        rewritten = rewrite_scope(scope)
+        value.instance_variable_set(:@scope, rewritten) unless rewritten.equal?(scope)
+        value.scope = rewritten if value.respond_to?(:scope=)
+      end
+
+      def rewrite_scope(scope)
+        case scope
+        when Array then rewrite_scope_array(scope)
+        when String then rewrite_scope_string(scope)
+        when Symbol then rewrite_scope_symbol(scope)
+        else rewrite(scope)
+        end
+      end
+
+      def rewrite_scope_array(scope)
+        scope.filter_map { |entry| entry == @old_segment ? @new_segment : rewrite(entry) }
+      end
+
+      def rewrite_scope_string(scope)
+        scope == @old_segment ? @new_segment : rewrite_string(scope)
+      end
+
+      def rewrite_scope_symbol(scope)
+        rewritten = scope.to_s
+        return @new_segment&.to_sym if rewritten == @old_segment
+
+        rewrite_string(rewritten).to_sym
+      end
+    end
   end
 end
 

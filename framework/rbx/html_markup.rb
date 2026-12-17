@@ -6,34 +6,45 @@ class RBX
     private
 
     def render_html(tag, preserve_whitespace)
-      pieces = html_opening(tag)
-      append_html_children(tag, pieces, preserve_whitespace)
-      result = fragment(tag, pieces)
+      opening = html_opening(tag)
+      contents = html_contents(tag, preserve_whitespace)
       key = tag.attributes.find { |name,| name.casecmp?('key') }
-      prefix = keyed_prefix(tag, key)
-      result = "#{prefix}#{result})" if prefix
-      record_root_opening(pieces, prefix)
-      result
+      key ? render_keyed_html(tag, key, opening, contents) : render_plain_html(tag, opening, contents)
     end
 
-    def append_html_children(tag, pieces, preserve_whitespace)
-      return if Markup::VOID.include?(tag.name)
-
-      pieces.concat(html_children(tag, preserve_whitespace)) unless tag.closed
-      pieces << "</#{tag.name}>".dump
+    def render_plain_html(tag, opening, contents)
+      record_root_opening(opening, 'HTML.fragment(['.bytesize)
+      fragment(tag, opening + contents)
     end
 
-    def keyed_prefix(tag, key)
-      return unless key
+    def render_keyed_html(tag, key, opening, contents)
+      prefix = keyed_html_prefix(tag, key)
+      record_root_opening(opening, prefix.bytesize)
+      "#{prefix}#{opening.join(', ')}]) { [#{contents.join(', ')}] }"
+    end
 
+    def html_contents(tag, preserve_whitespace)
+      return [] if Markup::VOID.include?(tag.name)
+
+      contents = []
+      contents.concat(html_children(tag, preserve_whitespace)) unless tag.closed
+      contents << "</#{tag.name}>".dump
+      contents
+    end
+
+    def keyed_html_prefix(tag, key)
+      diagnostic = script_diagnostic(tag)
+      call_site = "#{@path}:t#{tag.offset}"
       development = @development ? 'true' : 'false'
-      "HTML.keyed_element(HTML.normalize_rbx_key(#{tag.name.dump}, #{key[1]}), #{development}, "
+      "HTML.scoped_html_element(#{tag.name.dump}, " \
+        "HTML.normalize_rbx_key(#{tag.name.dump}, #{key[1]}), " \
+        "#{call_site.dump}, #{development}, #{diagnostic ? diagnostic.dump : 'nil'}, ["
     end
 
-    def record_root_opening(pieces, prefix)
+    def record_root_opening(opening, base_bytesize)
       return unless @element_depth == 1
 
-      @root_opening = (prefix ? prefix.bytesize : 0) + 'HTML.fragment(['.bytesize + pieces.first.bytesize
+      @root_opening = base_bytesize + opening.first.bytesize
     end
 
     def html_children(tag, preserve_whitespace)
@@ -46,11 +57,15 @@ class RBX
     end
 
     def fragment(tag, pieces)
-      if !@client && script_tag?(tag.name)
-        diagnostic = "#{@path}:#{tag.line}: literal script is not allowed in mail views"
-      end
+      diagnostic = script_diagnostic(tag)
       development = @development ? ', development: true' : ''
       "HTML.fragment([#{pieces.join(', ')}], #{diagnostic ? diagnostic.dump : 'nil'}#{development})"
+    end
+
+    def script_diagnostic(tag)
+      return unless !@client && script_tag?(tag.name)
+
+      "#{@path}:#{tag.line}: literal script is not allowed in mail views"
     end
 
     def children(name, preserve_whitespace)

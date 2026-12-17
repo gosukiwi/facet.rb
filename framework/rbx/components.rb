@@ -33,8 +33,8 @@ class RBX
       call_site = "#{@path}:t#{tag.offset}"
       tag_name = component_key_name(tag, closing_name)
       development = @development ? 'true' : 'false'
-      "HTML.component_invocation(#{call_site.dump}, #{key_expression}, #{tag_name.dump}, development: #{development}) " \
-        "{ #{call} }"
+      "HTML.component_invocation(#{call_site.dump}, #{key_expression}, #{tag_name.dump}, " \
+        "development: #{development}) { #{call} }"
     end
 
     def component_key_name(tag, closing_name)

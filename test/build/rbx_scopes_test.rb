@@ -508,6 +508,305 @@ class RBXScopesTest < Minitest::Test
     refute_equal mixed_ids["K1"], mixed_ids["U1"]
   end
 
+  def test_keyed_html_elements_scope_descendants_and_preserve_ids_across_reorders
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.leaf(label)
+        <span id={:leaf}>{label}</span>
+      end
+
+      def self.row(item)
+        <li key={item[:id]}><span id={:row}>{item[:label]}</span>{leaf(item[:label])}</li>
+      end
+
+      def self.view(items)
+        <ul>{items.map { |item| row(item) }}</ul>
+      end
+    RBX
+
+    first = namespace.view([{ id: 1, label: "One" }, { id: 2, label: "Two" }]).markup
+    reordered = namespace.view([{ id: 2, label: "Two" }, { id: 1, label: "One" }]).markup
+    changed = namespace.view([{ id: 99, label: "One" }]).markup
+
+    extract = lambda do |markup|
+      markup.scan(
+        /<li(?: data-ruby-key="[^"]*")?><span id="([^"]+)">([^<]+)<\/span><span id="([^"]+)">([^<]+)<\/span><\/li>/
+      ).to_h do |row_id, label, leaf_id, other|
+        assert_equal label, other
+        [label, [row_id, leaf_id]]
+      end
+    end
+    first_ids = extract.call(first)
+    reordered_ids = extract.call(reordered)
+    changed_ids = extract.call(changed)
+
+    assert_equal %w[One Two], first_ids.keys
+    assert_equal first_ids, reordered_ids
+    first_ids.each_value { |row_id, leaf_id| refute_equal row_id, leaf_id }
+    refute_equal first_ids["One"][0], first_ids["Two"][0]
+    refute_equal first_ids["One"][1], first_ids["Two"][1]
+    refute_equal first_ids["One"], changed_ids["One"]
+  end
+
+  def test_unkeyed_html_loop_uses_enclosing_occurrence_numbers_for_repeated_component_calls
+    namespace = evaluate(compile(<<~'RBX'))
+      module Badge
+        def self.render(text:)
+          <span id={:field}>{text}</span>
+        end
+      end
+
+      def self.view(values)
+        values.map do |value|
+          <div><Badge text={value} /></div>
+        end
+      end
+    RBX
+
+    markup = namespace.view(%w[A B]).map(&:markup).join
+    rows = markup.scan(/<div><span id="([^"]+)">([^<]+)<\/span><\/div>/)
+    assert_equal %w[A B], rows.map(&:last), markup
+    refute_equal rows[0].first, rows[1].first, markup
+  end
+
+  def test_keyed_html_opening_attributes_use_enclosing_scope_while_children_use_keyed_scope
+    fragment = render(<<~'RBX')
+      def self.view
+        <div id={:spot} data-parent-uid={uid(:spot)}><span key="spot" id={:spot}><b id={:spot} data-child-uid={uid(:spot)}></b></span></div>
+      end
+    RBX
+
+    ids = fragment.markup.scan(/\bid="([^"]+)"/).flatten
+    assert_equal 3, ids.length, fragment.markup
+    assert_equal fragment.markup[/\bdata-parent-uid="([^"]+)"/, 1], ids[0]
+    assert_equal ids[0], ids[1]
+    assert_equal fragment.markup[/\bdata-child-uid="([^"]+)"/, 1], ids[2]
+    refute_equal ids[0], ids[2]
+  end
+
+  def test_keyed_client_component_root_passes_root_validation
+    source = <<~'RBX'
+      class KeyedRoot
+        def render
+          <div key="root" id={:field}><span id={:field}></span></div>
+        end
+      end
+    RBX
+    compiled = RBX.new(source, "keyed_root.client.rbx").compile(client: "keyed_root")
+    namespace = Module.new
+    namespace.module_eval(compiled.server_source, "keyed_root.client.rbx", 1)
+    markup = namespace.const_get(:KeyedRoot).new.render.markup
+    root = markup[/<div[^>]*>/]
+
+    assert_includes root, 'data-ruby-component="keyed_root"'
+    assert_includes root, 'data-ruby-key="root"'
+    assert_includes root, 'data-ruby-events=""'
+    refute_match(/(?<![-\w])key=/i, root)
+  end
+
+  def test_duplicate_keyed_components_get_distinct_scopes_and_change_when_duplicate_status_changes
+    namespace = evaluate(compile(<<~'RBX'))
+      module Row
+        def self.render(label:)
+          <p id={:field}>{label}</p>
+        end
+      end
+
+      def self.row(item)
+        <Row key={item[:key]} label={item[:label]} />
+      end
+
+      def self.view(items)
+        <main>{items.map { |item| row(item) }}</main>
+      end
+    RBX
+
+    extract = lambda do |items|
+      markup = namespace.view(items).markup
+      ids = markup.scan(/<p(?: data-ruby-key="[^"]*")? id="([^"]+)">([^<]+)<\/p>/)
+                 .to_h { |id, label| [label, id] }
+      [markup, ids]
+    end
+
+    duplicate_markup, duplicate = extract.call([
+      { key: "dup", label: "A" },
+      { key: "dup", label: "B" },
+      { key: "unique", label: "C" }
+    ])
+    assert_equal 3, duplicate.values.uniq.length, duplicate_markup
+    refute_includes duplicate_markup, 'data-ruby-key="dup"'
+    assert_includes duplicate_markup, 'data-ruby-key="unique"'
+
+    unique_markup, unique = extract.call([
+      { key: "dup", label: "A" },
+      { key: "unique", label: "C" }
+    ])
+    assert_includes unique_markup, 'data-ruby-key="dup"'
+    refute_equal duplicate["A"], unique["A"]
+
+    _, newly_duplicate = extract.call([
+      { key: "dup", label: "A" },
+      { key: "unique", label: "C" },
+      { key: "unique", label: "D" }
+    ])
+    assert_equal unique["A"], newly_duplicate["A"]
+    refute_equal unique["C"], newly_duplicate["C"]
+    refute_equal newly_duplicate["C"], newly_duplicate["D"]
+  end
+
+  def test_duplicate_keyed_component_resolution_does_not_shift_unkeyed_occurrences
+    namespace = evaluate(compile(<<~'RBX'))
+      module Row
+        def self.render(label:)
+          <p id={:field}>{label}</p>
+        end
+      end
+
+      def self.row(item)
+        <Row key={item[:key]} label={item[:label]} />
+      end
+
+      def self.view(items)
+        <main>{items.map { |item| row(item) }}</main>
+      end
+    RBX
+
+    extract = lambda do |items|
+      namespace.view(items).markup.scan(/<p(?: data-ruby-key="[^"]*")? id="([^"]+)">([^<]+)<\/p>/)
+               .to_h { |id, label| [label, id] }
+    end
+    plain = extract.call([{ key: nil, label: "U1" }, { key: nil, label: "U2" }])
+    mixed = extract.call([
+      { key: "dup", label: "D1" },
+      { key: nil, label: "U1" },
+      { key: "dup", label: "D2" },
+      { key: nil, label: "U2" }
+    ])
+
+    assert_equal plain["U1"], mixed["U1"]
+    assert_equal plain["U2"], mixed["U2"]
+    refute_equal mixed["U1"], mixed["U2"]
+    refute_equal mixed["D1"], mixed["D2"]
+    refute_equal mixed["D1"], mixed["U1"]
+  end
+
+  def test_duplicate_keyed_html_elements_get_distinct_descendant_scopes_and_fresh_duplicate_scopes
+    namespace = evaluate(compile(<<~'RBX'))
+      module Leaf
+        def self.render(text:)
+          <b id={:leaf}>{text}</b>
+        end
+      end
+
+      def self.row(item)
+        <div key={item[:key]} class="wrap"><Leaf text={item[:text]} /><span id={:inner}>{item[:text]}</span></div>
+      end
+
+      def self.view(items)
+        <section>{items.map { |item| row(item) }}</section>
+      end
+    RBX
+
+    extract = lambda do |items|
+      markup = namespace.view(items).markup
+      rows = markup.scan(
+        /<div class="wrap"( data-ruby-key="[^"]*")?><b id="([^"]+)">([^<]+)<\/b><span id="([^"]+)">([^<]+)<\/span><\/div>/
+      ).to_h do |_marker, leaf_id, text, inner_id, other|
+        assert_equal text, other
+        [text, [leaf_id, inner_id]]
+      end
+      [markup, rows]
+    end
+
+    duplicate_markup, duplicate = extract.call([
+      { key: "dup", text: "A" },
+      { key: "dup", text: "B" },
+      { key: "unique", text: "C" }
+    ])
+    assert_equal %w[A B C], duplicate.keys
+    refute_includes duplicate_markup, 'data-ruby-key="dup"'
+    assert_includes duplicate_markup, 'data-ruby-key="unique"'
+    duplicate.each_value { |leaf_id, inner_id| refute_equal leaf_id, inner_id }
+    assert_equal 3, duplicate.values.map(&:first).uniq.length, duplicate_markup
+    assert_equal 3, duplicate.values.map(&:last).uniq.length, duplicate_markup
+
+    unique_markup, unique = extract.call([
+      { key: "dup", text: "A" },
+      { key: "unique", text: "C" }
+    ])
+    assert_includes unique_markup, 'data-ruby-key="dup"'
+    refute_equal duplicate["A"], unique["A"]
+
+    _, newly_duplicate = extract.call([
+      { key: "dup", text: "A" },
+      { key: "unique", text: "C" },
+      { key: "unique", text: "D" }
+    ])
+    assert_equal unique["A"], newly_duplicate["A"]
+    refute_equal unique["C"], newly_duplicate["C"]
+    refute_equal newly_duplicate["C"], newly_duplicate["D"]
+  end
+
+  def test_duplicate_keyed_client_components_get_distinct_descendant_scopes
+    client = <<~'RBX'
+      class KeyedChild
+        def render(text:)
+          <button id={:field}>{text}</button>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.row(item)
+        <KeyedChild key={item[:key]} text={item[:text]} />
+      end
+
+      def self.view(items)
+        <section>{items.map { |item| row(item) }}</section>
+      end
+    RBX
+
+    namespace = Module.new
+    namespace.module_eval(RBX.new(client, "keyed_child.client.rbx").compile(client: "keyed_child").server_source,
+                          "keyed_child.client.rbx", 1)
+    namespace.module_eval(RBX.new(page, "fixture.rbx").compile.server_source, "fixture.rbx", 1)
+
+    duplicate = namespace.view([
+      { key: "dup", text: "A" },
+      { key: "dup", text: "B" },
+      { key: "unique", text: "C" }
+    ]).markup
+    buttons = duplicate.scan(/<button([^>]*)>([^<]+)<\/button>/).to_h do |attributes, text|
+      [text, [attributes[/\bid="([^"]+)"/, 1], attributes]]
+    end
+    assert_equal %w[A B C], buttons.keys, duplicate
+    assert_equal 3, buttons.values.map(&:first).uniq.length, duplicate
+    refute_includes buttons["A"][1], 'data-ruby-key="dup"'
+    refute_includes buttons["B"][1], 'data-ruby-key="dup"'
+    assert_includes buttons["C"][1], 'data-ruby-key="unique"'
+
+    unique = namespace.view([
+      { key: "dup", text: "A" },
+      { key: "unique", text: "C" }
+    ]).markup
+    unique_ids = unique.scan(/<button[^>]*\bid="([^"]+)"[^>]*>([^<]+)<\/button>/).to_h { |id, text| [text, id] }
+    refute_equal buttons["A"][0], unique_ids["A"]
+    assert_includes unique, 'data-ruby-key="dup"'
+  end
+
+  def test_scope_rewrite_replaces_and_removes_segment_tokens_and_preserves_identity
+    old_segment = "a" * 16
+    new_segment = "b" * 16
+    fragment = HTML::Fragment.new(["<p id=\"rbx_#{old_segment}__x\"></p>"])
+    keyed = HTML::Keyed.new(fragment, "k", :element, false, scope_segment: old_segment)
+
+    rewritten = HTML::ScopeRewrite.rewrite(keyed, old_segment, new_segment)
+    assert_same keyed, rewritten
+    assert_includes keyed.value.parts.join, "rbx_#{new_segment}__x"
+    assert_equal new_segment, keyed.scope_segment
+
+    removed = HTML::ScopeRewrite.rewrite(["rbx_#{new_segment}__x", ["rbx_#{new_segment}__y"]], new_segment, nil)
+    assert_equal ["rbx__x", ["rbx__y"]], removed
+  end
+
   private
 
   def compile(source, client: nil)
