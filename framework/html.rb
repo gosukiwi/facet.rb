@@ -7,6 +7,11 @@ module HTML
     formnovalidate inert ismap itemscope loop multiple muted nomodule novalidate
     open playsinline readonly required reversed selected
   ].freeze
+  SCOPED_REFERENCE_ATTRIBUTES = %w[
+    id for form list headers popovertarget commandfor
+    aria-labelledby aria-describedby aria-controls aria-owns
+    aria-flowto aria-details aria-errormessage aria-activedescendant
+  ].freeze
 
   # Rendered markup with optional metadata and script provenance.
   class Fragment
@@ -144,6 +149,7 @@ module HTML
       return '' if value.nil? || value == false
       return " #{name}" if value == true
     end
+    value = uid(value) if value.is_a?(Symbol) && SCOPED_REFERENCE_ATTRIBUTES.include?(name.downcase)
 
     " #{name}=\"#{escape(value.to_s)}\""
   end
@@ -179,3 +185,4 @@ end
 
 require_relative 'html_client_tree'
 require_relative 'html_keys'
+require_relative 'html_scopes'

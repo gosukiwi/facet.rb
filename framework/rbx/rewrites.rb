@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class RBX
-  # Resolves imports and establishes the mail-render scope without moving source locations.
+  # Resolves imports and establishes render and mail scopes without moving source locations.
   module Rewrites
     private
 
@@ -30,21 +30,76 @@ class RBX
       raise "#{@path}:#{node.location.start_line}: require_relative needs a literal path in RBX"
     end
 
-    def mail_render_edits(program)
+    def method_scope_edits(program, mail: false)
       edits = []
       each_node(program) do |node|
-        edits.concat(mail_scope(node)) if node.is_a?(Prism::DefNode) && node.name == :render
+        next unless node.is_a?(Prism::DefNode)
+
+        wrap_render = method_has_markup?(node)
+        wrap_mail = mail && node.name == :render
+        next unless wrap_render || wrap_mail
+
+        edits.concat(method_scope_edits_for(node, wrap_render, wrap_mail))
       end
       edits
     end
 
-    def mail_scope(node)
-      previous = '__facet_previous_mail_render'
+    def method_has_markup?(node)
+      first = node.location.start_line
+      last = node.location.end_line
+      @markup_lines.any? { |line| line.between?(first, last) }
+    end
+
+    def method_scope_edits_for(node, wrap_render, wrap_mail)
+      wrappers = []
+      wrappers << render_scope_wrapper(node) if wrap_render
+      wrappers << mail_scope_wrapper(node) if wrap_mail
+      start, finish = combine_wrappers(wrappers)
+      mail_edits = wrap_mail ? mail_defaults(node.parameters, wrappers.last[:start], wrappers.last[:finish]) : []
+      mail_edits + method_body_edits(node, start, finish)
+    end
+
+    def combine_wrappers(wrappers)
+      [wrappers.map { |wrapper| wrapper[:start] }.join,
+       wrappers.reverse.map { |wrapper| wrapper[:finish] }.join]
+    end
+
+    def render_scope_wrapper(node)
+      previous = unique_local(node, '__facet_previous_render_scope')
+      call_site = method_call_site(node)
+      {
+        start: "; #{previous} = ::Fiber[:facet_render_scope]; " \
+               "::Fiber[:facet_render_scope] = ::HTML::Scope.method_frame(#{previous}, #{call_site.dump}); begin; ",
+        finish: "; end; ensure; ::Fiber[:facet_render_scope] = #{previous}; "
+      }
+    end
+
+    def mail_scope_wrapper(node)
+      previous = unique_local(node, '__facet_previous_mail_render')
+      {
+        start: "; #{previous} = ::Fiber[:facet_mail_render]; ::Fiber[:facet_mail_render] = true; begin; ",
+        finish: "; end; ensure; ::Fiber[:facet_mail_render] = #{previous}; "
+      }
+    end
+
+    def unique_local(node, base)
+      previous = base
       previous += '_' while node.locals.include?(previous.to_sym)
-      # Preserve any rescue or ensure clauses already in the render body.
-      start = "; #{previous} = ::Fiber[:facet_mail_render]; ::Fiber[:facet_mail_render] = true; begin; "
-      finish = "; end; ensure; ::Fiber[:facet_mail_render] = #{previous}; "
-      mail_defaults(node.parameters, start, finish) + mail_body(node, start, finish)
+      previous
+    end
+
+    def method_call_site(node)
+      location = node.location
+      offset = (source_line_offsets[location.start_line - 1] || 0) + location.start_column
+      "#{@path}:#{offset}"
+    end
+
+    def source_line_offsets
+      @source_line_offsets ||= begin
+        offsets = [0]
+        @source.bytes.each_with_index { |byte, index| offsets << index + 1 if byte == 10 }
+        offsets
+      end
     end
 
     def mail_defaults(parameters, start, finish)
@@ -58,7 +113,7 @@ class RBX
       end
     end
 
-    def mail_body(node, start, finish)
+    def method_body_edits(node, start, finish)
       if node.equal_loc
         [[node.equal_loc.start_offset, node.equal_loc.length, start],
          [node.location.end_offset, 0, "#{finish}end"]]
