@@ -73,6 +73,33 @@ end
 - Unkeyed siblings match by position. Switching a sibling between keyed and unkeyed replaces it. Duplicate sibling keys are treated as unkeyed and warn in development builds (`facet dev`), not production builds.
 - Built-in tags (`Link`, `Metadata`, `FacetRuntime`, and `JavaScriptImportMap`) do not accept `key`. Component markup never receives a `key` prop, and no HTML `key` attribute is emitted. The explicit `data-ruby-key` attribute is reserved and rejected at build time. Key names and reserved attributes are matched case-insensitively.
 
+### Scoped IDs
+
+Use a symbol on an ID or ID-reference attribute to generate a scoped ID. `id={:email}` produces a scoped ID, while `id="email"` stays literal. Symbol values on `id`, `for`, `form`, `list`, `headers`, `popovertarget`, `commandfor`, and the ARIA ID-reference attributes (`aria-labelledby`, `aria-describedby`, `aria-controls`, `aria-owns`, `aria-flowto`, `aria-details`, `aria-errormessage`, and `aria-activedescendant`) resolve to the scoped ID of that name in the current render scope. String values on these attributes stay literal.
+
+```rbx
+<form>
+  <label for={:email}>Email</label>
+  <input id={:email} aria-describedby={:hint} />
+  <p id={:hint}>We only use this address for receipts.</p>
+</form>
+```
+
+Symbols on other HTML attributes keep their normal string rendering (`title={:name}` renders `title="name"`). Symbols passed as component props are not converted. Pass `uid(:name)` or `uid("name")` when a component needs a scoped ID string as a prop:
+
+```rbx
+<Row id={uid("row-#{index}")} item={item} />
+```
+
+`uid` accepts a Symbol or String. `uid(:name)`, `uid("name")`, and `id={:name}` produce the same string in the same scope. It works in server views, mail views, client components, local components, and helpers called during a render. Calling `uid` outside an active render scope raises an error. Treat scoped IDs as opaque implementation strings; do not depend on their exact format.
+
+- Repeated calls to a component or local component get distinct IDs, including calls inside loops.
+- Keyed component and keyed HTML siblings preserve their IDs and descendants when reordered. Changing a key creates a new scope.
+- Keyed HTML elements add a scope segment for their descendants. Unkeyed HTML elements do not.
+- Duplicate sibling keys use fresh positional scopes for each sibling, following the sibling-key rules.
+- Conditional component calls at other call sites do not shift IDs.
+- Initial server and browser renders with the same state produce matching IDs.
+
 ### Escaping
 
 RBX escapes interpolated text and attribute values. It preserves whitespace inside `<pre>` and escapes Ruby expressions there as it does in ordinary HTML. The bodies of `<script>` and `<style>` are literal source. For example, `<script>if (ready) { boot(); }</script>` keeps the JavaScript braces. Pass dynamic values through escaped HTML attributes and read them from JavaScript.
