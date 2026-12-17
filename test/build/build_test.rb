@@ -535,7 +535,7 @@ class BuildTest < Minitest::Test
     end
   end
 
-  def test_browser_mount_with_scope_passes_scope_through_the_wasi_host_export
+  def test_browser_mount_passes_props_and_scope_through_the_single_wasi_host_export
     skip "Set SPINEL_DIR and WASI_SDK to run the pinned browser scope test" unless ENV["SPINEL_DIR"] && ENV["WASI_SDK"]
 
     Dir.mktmpdir("facet-scope-browser") do |directory|
@@ -595,7 +595,10 @@ class BuildTest < Minitest::Test
         });
         wasi.initialize(instance);
         const ruby = instance.exports;
-        if (typeof ruby.mount_with_scope !== "function") throw new Error("missing mount_with_scope export");
+        if (typeof ruby.mount !== "function" || ruby.mount.length !== 3) {
+          throw new Error("missing three-argument mount export");
+        }
+        if (Object.hasOwn(ruby, "mount_with_scope")) throw new Error("unexpected mount_with_scope export");
         ruby.init();
 
         const decoder = new TextDecoder();
@@ -608,7 +611,7 @@ class BuildTest < Minitest::Test
           if (!buffer) throw new RangeError("Could not allocate component mount input.");
           try {
             new Uint8Array(ruby.memory.buffer, buffer, input.length).set(input.bytes);
-            const handle = ruby.mount_with_scope(buffer, input.length, input.scopeLength);
+            const handle = ruby.mount(buffer, input.length, input.scopeLength);
             try {
               return readOutput(ruby.value(handle));
             } finally {

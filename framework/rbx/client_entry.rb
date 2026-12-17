@@ -26,7 +26,7 @@ class RBX
     BROWSER = <<~'RUBY'
 
       class %<owner>s
-        def self.facet_mount(data, scope = nil)
+        def self.facet_mount(data, scope)
           props = HTML.revive_client_props(JSON.parse(data))
           props["children"] = HTML.unpack_client_children(props.fetch("children")) if props.key?("children")
           value = props.fetch("value")
@@ -36,7 +36,7 @@ class RBX
           instance
         end
 
-        def facet_attach(props, scope = nil)
+        def facet_attach(props, scope)
           @facet_request = FacetClientRequest.new
           @facet_focus = FacetClientFocus.new
           @facet_js = FacetClientJs.new

@@ -847,7 +847,7 @@ class ClientTest < Minitest::Test
       refute_includes server_label, "data-uid=\"#{server_id}\""
 
       browser = run_client(compiled.browser_component, <<~RUBY)
-        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        handle = FacetClient.mount(#{props.dump}, #{scope.dump})
         puts JSON.generate(FacetClient.value(handle))
       RUBY
       assert_equal server_id, browser[/<div[^>]*\bid="([^"]+)"/, 1]
@@ -858,7 +858,7 @@ class ClientTest < Minitest::Test
 
       other_scope = "_otherscope"
       other = run_client(compiled.browser_component, <<~RUBY)
-        handle = FacetClient.mount_with_scope(#{props.dump}, #{other_scope.dump})
+        handle = FacetClient.mount(#{props.dump}, #{other_scope.dump})
         puts JSON.generate(FacetClient.value(handle))
       RUBY
       refute_equal server_id, other[/<div[^>]*\bid="([^"]+)"/, 1]
@@ -897,7 +897,7 @@ class ClientTest < Minitest::Test
       props = client_props(markup)
 
       initial, updated, second = run_client(compiled.browser_component, <<~RUBY)
-        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        handle = FacetClient.mount(#{props.dump}, #{scope.dump})
         initial = FacetClient.value(handle)
         payload = {"type" => "click", "handler" => "increment", "value" => "", "checked" => false, "key" => ""}
         updated = JSON.parse(FacetClient.update(handle, JSON.generate(payload))).fetch("markup")
@@ -960,7 +960,7 @@ class ClientTest < Minitest::Test
       assert_equal server_id, server_uid
 
       initial, updated = run_client(compiled.browser_component, <<~RUBY)
-        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        handle = FacetClient.mount(#{props.dump}, #{scope.dump})
         initial = FacetClient.value(handle)
         payload = {"type" => "click", "handler" => "increment", "value" => "", "checked" => false, "key" => ""}
         updated = JSON.parse(FacetClient.update(handle, JSON.generate(payload))).fetch("markup")
@@ -1033,8 +1033,8 @@ class ClientTest < Minitest::Test
       end
 
       initial_a, initial_b, updated_a, updated_b = run_client(compiled.browser_component, <<~RUBY)
-        first = FacetClient.mount_with_scope(#{entries["a"][:props].dump}, #{entries["a"][:scope].dump})
-        second = FacetClient.mount_with_scope(#{entries["b"][:props].dump}, #{entries["b"][:scope].dump})
+        first = FacetClient.mount(#{entries["a"][:props].dump}, #{entries["a"][:scope].dump})
+        second = FacetClient.mount(#{entries["b"][:props].dump}, #{entries["b"][:scope].dump})
         initial_a = FacetClient.value(first)
         initial_b = FacetClient.value(second)
         payload = {"type" => "click", "handler" => "increment", "value" => "", "checked" => false, "key" => ""}
@@ -1106,7 +1106,7 @@ class ClientTest < Minitest::Test
       entries = records.map { |record| [record["props"], record["scope"]] }
       rendered = run_client(compiled.browser_component, <<~RUBY)
         entries = #{entries.inspect}
-        puts JSON.generate(entries.map { |props, scope| FacetClient.value(FacetClient.mount_with_scope(props, scope)) })
+        puts JSON.generate(entries.map { |props, scope| FacetClient.value(FacetClient.mount(props, scope)) })
       RUBY
       assert_equal 4, rendered.length
       rendered.each_with_index do |html, index|
@@ -1159,7 +1159,7 @@ class ClientTest < Minitest::Test
       assert_includes markup, 'data-count="7"'
 
       initial, updated = run_client(compiled.browser_component, <<~RUBY)
-        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        handle = FacetClient.mount(#{props.dump}, #{scope.dump})
         initial = FacetClient.value(handle)
         payload = {"type" => "click", "handler" => "increment", "value" => "", "checked" => false, "key" => ""}
         updated = JSON.parse(FacetClient.update(handle, JSON.generate(payload))).fetch("markup")
@@ -1178,7 +1178,7 @@ class ClientTest < Minitest::Test
       explicit_props = client_props(explicit)
       explicit_id = explicit[/<div[^>]*\bid="([^"]+)"/, 1]
       browser_explicit = run_client(compiled.browser_component, <<~RUBY)
-        handle = FacetClient.mount_with_scope(#{explicit_props.dump}, #{explicit_scope.dump})
+        handle = FacetClient.mount(#{explicit_props.dump}, #{explicit_scope.dump})
         puts JSON.generate(FacetClient.value(handle))
       RUBY
       assert_equal explicit_id, browser_explicit[/<div[^>]*\bid="([^"]+)"/, 1]
@@ -1221,7 +1221,7 @@ class ClientTest < Minitest::Test
       assert_includes server_div, 'data-count="3"'
 
       browser = run_client(compiled.browser_component, <<~RUBY)
-        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        handle = FacetClient.mount(#{props.dump}, #{scope.dump})
         puts JSON.generate(FacetClient.value(handle))
       RUBY
       browser_div = browser[/<div[^>]*>/]
@@ -1274,7 +1274,7 @@ class ClientTest < Minitest::Test
       assert_equal server_inner_id, server_inner_uid
 
       browser = run_client(inner.browser_component, <<~RUBY)
-        handle = FacetClient.mount_with_scope(#{inner_props.dump}, #{inner_scope.dump})
+        handle = FacetClient.mount(#{inner_props.dump}, #{inner_scope.dump})
         puts JSON.generate(FacetClient.value(handle))
       RUBY
       assert_equal server_inner_id, browser[/<button[^>]*\bid="([^"]+)"/, 1]
@@ -1326,7 +1326,7 @@ class ClientTest < Minitest::Test
 
       inner_server_id = markup[/<button[^>]*\bid="([^"]+)"/, 1]
       browser = run_client(inner.browser_component, <<~RUBY)
-        handle = FacetClient.mount_with_scope(#{inner_props.dump}, #{inner_scope.dump})
+        handle = FacetClient.mount(#{inner_props.dump}, #{inner_scope.dump})
         puts JSON.generate(FacetClient.value(handle))
       RUBY
       assert_equal inner_server_id, browser[/<button[^>]*\bid="([^"]+)"/, 1]
@@ -1365,7 +1365,7 @@ class ClientTest < Minitest::Test
       assert_includes server_label, %(aria-labelledby="#{server_id}")
 
       browser = run_client(compiled.browser_component, <<~RUBY)
-        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        handle = FacetClient.mount(#{props.dump}, #{scope.dump})
         puts JSON.generate(FacetClient.value(handle))
       RUBY
       browser_div = browser[/<div[^>]*>/]
@@ -1405,7 +1405,7 @@ class ClientTest < Minitest::Test
       assert_includes server_details, ":two"
 
       browser = run_client(compiled.browser_component, <<~RUBY)
-        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        handle = FacetClient.mount(#{props.dump}, #{scope.dump})
         puts JSON.generate(FacetClient.value(handle))
       RUBY
       browser_details = CGI.unescapeHTML(browser[/<div[^>]*\bdata-details="([^"]*)"/, 1])
@@ -1443,7 +1443,7 @@ class ClientTest < Minitest::Test
       server_details = CGI.unescapeHTML(markup[/<div[^>]*\bdata-details="([^"]*)"/, 1])
 
       browser = run_client(compiled.browser_component, <<~RUBY)
-        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        handle = FacetClient.mount(#{props.dump}, #{scope.dump})
         puts JSON.generate(FacetClient.value(handle))
       RUBY
       browser_details = CGI.unescapeHTML(browser[/<div[^>]*\bdata-details="([^"]*)"/, 1])
@@ -1492,7 +1492,7 @@ class ClientTest < Minitest::Test
       refute_equal "inner", server_id
 
       browser = run_client(inner.browser_component, <<~RUBY)
-        handle = FacetClient.mount_with_scope(#{inner_props.dump}, #{inner_scope.dump})
+        handle = FacetClient.mount(#{inner_props.dump}, #{inner_scope.dump})
         puts JSON.generate(FacetClient.value(handle))
       RUBY
       browser_button = browser[/<button[^>]*>/]

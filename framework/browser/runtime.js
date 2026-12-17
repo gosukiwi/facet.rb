@@ -52,8 +52,7 @@ function mountInstance(ruby, props, scope) {
   try {
     // The allocation can grow Wasm memory, so obtain the buffer afterward.
     new Uint8Array(ruby.memory.buffer, buffer, input.length).set(input.bytes);
-    if (ruby.mount_with_scope) return ruby.mount_with_scope(buffer, input.length, input.scopeLength);
-    return ruby.mount(buffer, input.propsLength);
+    return ruby.mount(buffer, input.length, input.scopeLength);
   } finally {
     ruby.release_mount_input(buffer);
   }

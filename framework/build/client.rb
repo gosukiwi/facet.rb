@@ -13,16 +13,11 @@ module Facet
         INSTANCES = {}
         NEXT_HANDLE = [0]
 
-        #: (String) -> Integer
-        def self.mount(text)
-          handle = NEXT_HANDLE.fetch(0)
-          NEXT_HANDLE[0] = handle + 1
-          INSTANCES[handle] = %<owner>s.facet_mount(text)
-          handle
-        end
-
-        #: (String, String) -> Integer
-        def self.mount_with_scope(text, scope)
+        # The optional positional signature keeps the exported Spinel C entry as
+        # sp_FacetClient_s_mount(String, String) for host.c while CRuby callers
+        # may omit scope.
+        #: (String, ?String) -> Integer
+        def self.mount(text, scope = nil)
           handle = NEXT_HANDLE.fetch(0)
           NEXT_HANDLE[0] = handle + 1
           INSTANCES[handle] = %<owner>s.facet_mount(text, scope)
