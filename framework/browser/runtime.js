@@ -4,7 +4,7 @@ import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript
 import { dispatchNativeEvent, effectQueue, scheduleTurn } from "./native_event.mjs";
 import { commitWithFocus } from "./focus_ref.mjs";
 import { jsInterop } from "./js_interop.mjs";
-import { mountProps, keepsMount, preserveMount } from "./client_tree.mjs";
+import { mountProps, mountScope, keepsMount, preserveMount } from "./client_tree.mjs";
 import { createNodeKey } from "./dom_keys.mjs";
 import { routeStderr } from "./stderr.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
@@ -45,14 +45,19 @@ function writeInput(ruby, value) {
   return bytes.length;
 }
 
-function mountInstance(ruby, props) {
-  const bytes = encoder.encode(props);
-  const buffer = ruby.allocate_mount_input(bytes.length);
+function mountInstance(ruby, props, scope) {
+  const propsBytes = encoder.encode(props);
+  const scopeBytes = encoder.encode(scope ?? "");
+  const total = propsBytes.length + scopeBytes.length;
+  const buffer = ruby.allocate_mount_input(total);
   if (!buffer) throw new RangeError("Could not allocate component mount input.");
   try {
     // The allocation can grow Wasm memory, so obtain the buffer afterward.
-    new Uint8Array(ruby.memory.buffer, buffer, bytes.length).set(bytes);
-    return ruby.mount(buffer, bytes.length);
+    const bytes = new Uint8Array(ruby.memory.buffer, buffer, total);
+    bytes.set(propsBytes, 0);
+    bytes.set(scopeBytes, propsBytes.length);
+    if (ruby.mount_with_scope) return ruby.mount_with_scope(buffer, total, scopeBytes.length);
+    return ruby.mount(buffer, propsBytes.length);
   } finally {
     ruby.release_mount_input(buffer);
   }
@@ -223,7 +228,7 @@ function mountEvents(root, signal) {
 
   const ready = Promise.all([componentFor(root), import("./morphdom.js")]).then(([ruby, library]) => {
     if (signal.aborted || !root.isConnected) return;
-    const handle = mountInstance(ruby, mountProps(root));
+    const handle = mountInstance(ruby, mountProps(root), mountScope(root));
     try {
       commit(readOutput(ruby, ruby.value(handle)), ruby, handle, library.default);
       connection = { ruby, handle, morphdom: library.default };

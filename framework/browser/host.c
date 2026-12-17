@@ -45,6 +45,17 @@ int mount(const char *buffer, int length) {
   return sp_FacetClient_s_mount(text);
 }
 
+__attribute__((export_name("mount_with_scope")))
+int mount_with_scope(const char *buffer, int length, int scope_length) {
+  if (length < 0 || scope_length < 0 || scope_length > length) return -1;
+  int props_length = length - scope_length;
+  sp_String *text = sp_String_new_len(buffer, props_length);
+  SP_GC_ROOT_STR(text);
+  sp_String *scope = sp_String_new_len(buffer + props_length, scope_length);
+  SP_GC_ROOT_STR(scope);
+  return sp_FacetClient_s_mount_with_scope(text, scope);
+}
+
 __attribute__((export_name("value")))
 const char *value(int handle) {
   return display(sp_FacetClient_s_value(handle));

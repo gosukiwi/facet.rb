@@ -820,6 +820,151 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_client_scope_serializes_and_matches_browser_scoped_ids
+    source = <<~'RBX'
+      class Field
+        def render
+          <div id={:field}><label for={:field} aria-labelledby={:field} data-uid={uid(:name)}>Name</label></div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "field.client.rbx")
+                          .compile(client: "field", browser_output: File.join(directory, "field.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "field.client.rbx", 1)
+      markup = namespace.const_get(:Field).render.markup
+      scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
+      refute_nil scope, markup
+      props = client_props(markup)
+      server_root = markup[/<div[^>]*>/]
+      server_label = markup[/<label[^>]*>/]
+      server_id = server_root[/\bid="([^"]+)"/, 1]
+      refute_equal "field", server_id
+      assert_includes server_label, %(for="#{server_id}")
+      assert_includes server_label, %(aria-labelledby="#{server_id}")
+      assert_includes server_label, 'data-uid="'
+      refute_includes server_label, "data-uid=\"#{server_id}\""
+
+      browser = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      assert_equal server_id, browser[/<div[^>]*\bid="([^"]+)"/, 1]
+      browser_label = browser[/<label[^>]*>/]
+      assert_includes browser_label, %(for="#{server_id}")
+      assert_includes browser_label, %(aria-labelledby="#{server_id}")
+      assert_equal server_label[/\bdata-uid="([^"]+)"/, 1], browser_label[/\bdata-uid="([^"]+)"/, 1]
+
+      other_scope = "_0123456789abcdef"
+      other = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount_with_scope(#{props.dump}, #{other_scope.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      refute_equal server_id, other[/<div[^>]*\bid="([^"]+)"/, 1]
+
+      plain = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount(#{props.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      assert_includes plain, 'data-ruby-component="field"'
+    end
+  end
+
+  def test_browser_updates_keep_scoped_ids_stable
+    source = <<~'RBX'
+      class ScopedCounter
+        def initialize(value = 0)
+          @count = value
+        end
+
+        def increment
+          @count += 1
+        end
+
+        def render
+          <div id={:counter}><label for={:counter} aria-labelledby={:counter}>{@count}</label><button on_click={:increment}>+</button></div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "scoped_counter.client.rbx")
+                          .compile(client: "scoped_counter", browser_output: File.join(directory, "scoped_counter.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "scoped_counter.client.rbx", 1)
+      markup = namespace.const_get(:ScopedCounter).render(value: 0).markup
+      scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
+      props = client_props(markup)
+
+      initial, updated, second = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        initial = FacetClient.value(handle)
+        payload = {"type" => "click", "handler" => "increment", "value" => "", "checked" => false, "key" => ""}
+        updated = JSON.parse(FacetClient.update(handle, JSON.generate(payload))).fetch("markup")
+        second = JSON.parse(FacetClient.update(handle, JSON.generate(payload))).fetch("markup")
+        puts JSON.generate([initial, updated, second])
+      RUBY
+
+      id = initial[/<div[^>]*\bid="([^"]+)"/, 1]
+      refute_equal "counter", id
+      assert_equal id, updated[/<div[^>]*\bid="([^"]+)"/, 1]
+      assert_equal id, second[/<div[^>]*\bid="([^"]+)"/, 1]
+      assert_includes updated, %(<label for="#{id}" aria-labelledby="#{id}">1</label>)
+      assert_includes second, %(<label for="#{id}" aria-labelledby="#{id}">2</label>)
+    end
+  end
+
+  def test_nested_client_tree_records_preserve_each_mount_scope
+    inner_source = <<~'RBX'
+      class Inner
+        def render
+          <button id={:inner} data-uid={uid(:inner)}>Inner</button>
+        end
+      end
+    RBX
+    outer_source = <<~'RBX'
+      class Outer
+        def render(children:)
+          <section id={:outer} data-uid={uid(:outer)}>{children}</section>
+        end
+      end
+    RBX
+    page_source = <<~'RBX'
+      def self.page
+        <Outer><Inner /></Outer>
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      inner = RBX.new(inner_source, "inner.client.rbx")
+               .compile(client: "inner", browser_output: File.join(directory, "inner.rb"))
+      outer = RBX.new(outer_source, "outer.client.rbx")
+               .compile(client: "outer", browser_output: File.join(directory, "outer.rb"))
+      namespace = Module.new
+      namespace.module_eval(inner.server_source, "inner.client.rbx", 1)
+      namespace.module_eval(outer.server_source, "outer.client.rbx", 1)
+      namespace.module_eval(RBX.new(page_source, "page.rbx").compile.server_source, "page.rbx", 1)
+
+      markup = namespace.page.markup
+      outer_scope = markup[/<section[^>]*\bdata-ruby-scope="([^"]+)"/, 1]
+      refute_nil outer_scope
+      _children, records = JSON.parse(CGI.unescapeHTML(markup[/\bdata-ruby-tree="([^"]+)"/, 1]))
+      assert_equal 1, records.length
+      inner_props = records[0][2]
+      inner_scope = records[0][4]
+      refute_nil inner_scope
+      refute_equal outer_scope, inner_scope
+      assert_includes markup, 'data-ruby-mount="0"'
+
+      inner_server_id = markup[/<button[^>]*\bid="([^"]+)"/, 1]
+      browser = run_client(inner.browser_component, <<~RUBY)
+        handle = FacetClient.mount_with_scope(#{inner_props.dump}, #{inner_scope.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      assert_equal inner_server_id, browser[/<button[^>]*\bid="([^"]+)"/, 1]
+      refute_equal "inner", inner_server_id
+    end
+  end
+
   private
 
   CLIENT_PROPS = /\bdata-ruby-props="([^"]+)"/

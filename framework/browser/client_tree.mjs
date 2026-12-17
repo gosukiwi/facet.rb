@@ -51,6 +51,15 @@ export function mountProps(root) {
   return `${props.slice(0, -1)},"children":${children}}`;
 }
 
+export function mountScope(root) {
+  const reference = referenceFor(root);
+  if (reference) {
+    const scope = reference.scope.records[reference.index][4];
+    return scope ?? null;
+  }
+  return root.dataset.rubyScope ?? null;
+}
+
 export function keepsMount(current, next) {
   if (current.dataset.rubyComponent !== next.dataset.rubyComponent) return false;
   const reference = referenceFor(current);
@@ -61,7 +70,7 @@ export function keepsMount(current, next) {
 
 export function preserveMount(current, next) {
   // The rendered root only supplies markup. Its mount data stays on the existing element.
-  for (const name of ["data-ruby-props", "data-ruby-tree", "data-ruby-mount", "data-ruby-key"]) {
+  for (const name of ["data-ruby-props", "data-ruby-tree", "data-ruby-mount", "data-ruby-key", "data-ruby-scope"]) {
     if (current.hasAttribute(name)) next.setAttribute(name, current.getAttribute(name));
   }
 }

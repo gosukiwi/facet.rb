@@ -10,7 +10,7 @@ module HTML
       props['children'] = [false, children] if props.key?('children')
       children = nil
     end
-    ClientMount.new(JSON.generate(props), children)
+    ClientMount.new(JSON.generate(props), children, Scope.current_path)
   end
 
   def self.client_fragment(mount, fragment)
@@ -20,13 +20,14 @@ module HTML
 
   # A rendered client root stays distinct from HTML strings during assembly.
   class ClientMount
-    attr_accessor :parts
+    attr_accessor :parts, :scope
     attr_reader :props, :children
 
-    def initialize(props, children)
+    def initialize(props, children, scope = nil)
       @parts = []
       @props = props
       @children = children
+      @scope = scope
     end
 
     def markup
@@ -43,9 +44,10 @@ module HTML
 
     def markup(root)
       children = child_template(root)
+      scope = root.scope ? HTML.attribute('data-ruby-scope', root.scope) : ''
       props = HTML.attribute('data-ruby-props', props_json(root, children))
       tree = children ? HTML.attribute('data-ruby-tree', JSON.generate([children, @records])) : ''
-      root.parts.first + props + tree + visible(root.parts.drop(1))
+      root.parts.first + scope + props + tree + visible(root.parts.drop(1))
     end
 
     private
@@ -84,7 +86,7 @@ module HTML
       @references[mount] = index
       @records << []
       children = child_template(mount)
-      @records[index] = [mount.parts.first, template(mount.parts.drop(1)), props_json(mount, children), children]
+      @records[index] = [mount.parts.first, template(mount.parts.drop(1)), props_json(mount, children), children, mount.scope]
       index
     end
 

@@ -25,7 +25,7 @@ class RBX
       keywords = render_keywords(render)
       name = owner.constant_path.slice
       component = write_browser(output, edits, name, keywords, handlers)
-      edits << [output.bytesize, 0, server_entry(name, keywords, edits)]
+      edits << [output.bytesize, 0, server_entry(name, keywords, edits, root_call_site(render))]
       component
     end
 
@@ -86,6 +86,10 @@ class RBX
       entry = browser_entry(name, keywords, @methods, handlers)
       File.write(target, apply_edits(output, edits + [[output.bytesize, 0, entry]]))
       Facet::BrowserComponent.new(@options.client, target, name)
+    end
+
+    def root_call_site(render)
+      "#{@path}:#{render.location.start_offset}"
     end
 
     def mount_edits(render, roots)

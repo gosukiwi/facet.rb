@@ -21,6 +21,14 @@ module Facet
           handle
         end
 
+        #: (String, String) -> Integer
+        def self.mount_with_scope(text, scope)
+          handle = NEXT_HANDLE[0]
+          NEXT_HANDLE[0] = handle + 1
+          INSTANCES[handle] = %<owner>s.facet_mount(text, scope)
+          handle
+        end
+
         #: (Integer) -> String
         def self.value(handle)
           INSTANCES.fetch(handle).facet_html

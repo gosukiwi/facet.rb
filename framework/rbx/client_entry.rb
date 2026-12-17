@@ -12,7 +12,9 @@ class RBX
 
         def self.render(value: nil, **props)
           instance = value.nil? ? new : new(value)
-          instance.facet_initial_render(value, **props)
+          HTML.with_root_scope(%<call_site>s) do
+            instance.facet_initial_render(value, **props)
+          end
         end
 
         def facet_initial_render(%<parameters>s)
@@ -24,21 +26,22 @@ class RBX
     BROWSER = <<~'RUBY'
 
       class %<owner>s
-        def self.facet_mount(data)
+        def self.facet_mount(data, scope = nil)
           props = JSON.parse(data)
           props["children"] = HTML.unpack_client_children(props.fetch("children")) if props.key?("children")
           value = props.fetch("value")
           instance = value.nil? ? new : new(value)
-          instance.facet_attach(props)
+          instance.facet_attach(props, scope)
           %<mounted>s
           instance
         end
 
-        def facet_attach(props)
+        def facet_attach(props, scope = nil)
           @facet_request = FacetClientRequest.new
           @facet_focus = FacetClientFocus.new
           @facet_js = FacetClientJs.new
           @facet_props = props
+          @facet_scope = scope
         end
 
         def request
@@ -66,7 +69,9 @@ class RBX
         end
 
         def facet_html
-          render(%<props>s).markup
+          HTML.with_scope_path(@facet_scope) do
+            render(%<props>s).markup
+          end
         end
 
         def facet_unmount
@@ -77,11 +82,12 @@ class RBX
 
     private
 
-    def server_entry(owner, keywords, edits)
+    def server_entry(owner, keywords, edits, call_site)
       initial_value = initial_value_name(keywords)
       parameters = [initial_value, *keywords.map { |prop| edited_source(prop.location, edits) }].join(', ')
       props = keywords.map { |prop| "#{prop.name}: #{prop.name}" }.join(', ')
-      format(SERVER, owner: owner, parameters: parameters, values: server_values(keywords, initial_value), props: props)
+      format(SERVER, owner: owner, parameters: parameters, values: server_values(keywords, initial_value), props: props,
+                    call_site: call_site.dump)
     end
 
     def server_values(keywords, initial_value)
