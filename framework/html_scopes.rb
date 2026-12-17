@@ -244,19 +244,35 @@ module HTML
     Scope.with_root_scope(call_site, &block)
   end
 
-  def self.component_invocation(call_site, key, tag_name, development: false, &block)
+  def self.component_invocation(call_site, key, tag_name, development: false, phased: false, &block)
     normalized = normalize_rbx_key(tag_name, key)
     unless block
       raise ArgumentError, 'component_invocation requires a block for keyed invocations' unless normalized.nil?
 
       return Scope.push_unkeyed_invocation(call_site)
     end
-    value, scope_segment = Scope.with_invocation(call_site, normalized, &block)
-    return value if normalized.nil?
+    return invoke_unkeyed_component(call_site, phased, &block) if normalized.nil?
 
-    Keyed.new(value, normalized, :component, development ? true : false,
+    invoke_keyed_component(call_site, normalized, development, phased, &block)
+  end
+
+  def self.invoke_unkeyed_component(call_site, phased, &block)
+    prepared = block.call(:prepare, nil) if phased
+    value, = Scope.with_invocation(call_site, nil) do
+      phased ? block.call(:render, prepared) : block.call
+    end
+    value
+  end
+
+  def self.invoke_keyed_component(call_site, normalized_key, development, phased, &block)
+    value, scope_segment = Scope.with_invocation(call_site, normalized_key) do
+      prepared = block.call(:prepare, nil) if phased
+      phased ? block.call(:render, prepared) : block.call
+    end
+    Keyed.new(value, normalized_key, :component, development ? true : false,
               call_site: call_site, scope_segment: scope_segment)
   end
+  private_class_method :invoke_unkeyed_component, :invoke_keyed_component
 
   def self.finish_component_invocation(previous)
     Scope.restore_scope(previous)

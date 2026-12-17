@@ -305,7 +305,9 @@ class RBX
       statements = ancestors[-1]
       block = ancestors[-2]
       call = ancestors[-3]
-      direct_block_call?(node, statements, block) && component_invocation_call?(call)
+      return true if direct_block_call?(node, statements, block) && component_invocation_call?(call)
+
+      phased_component_invocation_target?(node, ancestors)
     end
 
     def direct_block_call?(node, statements, block)
@@ -314,6 +316,30 @@ class RBX
         statements.body.first.equal?(node) &&
         block.is_a?(Prism::BlockNode) &&
         block.body.equal?(statements)
+    end
+
+    def phased_component_invocation_target?(node, ancestors)
+      call, block, block_statements, if_node, else_node, else_statements = ancestors[-6..]
+      phased_target_else?(node, else_statements, else_node) &&
+        phased_target_block?(if_node, block_statements, block) &&
+        component_invocation_call?(call)
+    end
+
+    def phased_target_else?(node, statements, else_node)
+      else_node.is_a?(Prism::ElseNode) && sole_statement?(statements, node)
+    end
+
+    def phased_target_block?(if_node, statements, block)
+      if_node.is_a?(Prism::IfNode) &&
+        block.is_a?(Prism::BlockNode) &&
+        block.body.equal?(statements) &&
+        sole_statement?(statements, if_node)
+    end
+
+    def sole_statement?(statements, node)
+      statements.is_a?(Prism::StatementsNode) &&
+        statements.body.length == 1 &&
+        statements.body.first.equal?(node)
     end
 
     def component_invocation_call?(node)

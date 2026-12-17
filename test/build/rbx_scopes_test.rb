@@ -2526,6 +2526,187 @@ class RBXScopesTest < Minitest::Test
     refute_equal first["One"], changed["One"]
   end
 
+  def test_keyed_component_tag_caller_children_follow_key_scope_across_reorders_and_changes
+    namespace = evaluate(compile(<<~'RBX'))
+      module Card
+        def self.render(label:, children:)
+          <article data-label={label}>{children}</article>
+        end
+      end
+
+      module Child
+        def self.render
+          <span class="child" id={:child} data-uid={uid(:child)}></span>
+        end
+      end
+
+      def self.view(items)
+        rows = items.map do |item|
+          <Card key={item[:id]} label={item[:label]}><Child /><span class="plain" id={:child} data-uid={uid(:child)}>{item[:label]}</span></Card>
+        end
+        <ul>{rows}</ul>
+      end
+    RBX
+
+    extract = lambda do |items|
+      markup = namespace.view(items).markup
+      rows = markup.scan(
+        /<article[^>]*\bdata-label="([^"]+)"[^>]*><span class="child" id="([^"]+)" data-uid="([^"]+)"><\/span><span class="plain" id="([^"]+)" data-uid="([^"]+)">[^<]*<\/span><\/article>/
+      ).to_h do |label, child_id, child_uid, plain_id, plain_uid|
+        assert_equal child_id, child_uid, label
+        assert_equal plain_id, plain_uid, label
+        [label, [child_id, plain_id]]
+      end
+      [markup, rows]
+    end
+
+    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
+    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
+    _, changed = extract.call([{ id: 99, label: "One" }])
+
+    assert_equal %w[One Two], first.keys, first_markup
+    assert_equal first, reordered
+    assert_equal 4, first.values.flatten.uniq.length, first_markup
+    refute_equal first["One"][0], changed["One"][0]
+    refute_equal first["One"][1], changed["One"][1]
+  end
+
+  def test_keyed_local_component_tag_caller_children_follow_key_scope_across_reorders_and_changes
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.child
+        <span class="child" id={:child} data-uid={uid(:child)}></span>
+      end
+
+      def self.card(label:, children:)
+        <article data-label={label}>{children}</article>
+      end
+
+      def self.view(items)
+        rows = items.map do |item|
+          <.Card key={item[:id]} label={item[:label]}><.Child /><span class="plain" id={:child} data-uid={uid(:child)}>{item[:label]}</span></.Card>
+        end
+        <ul>{rows}</ul>
+      end
+    RBX
+
+    extract = lambda do |items|
+      markup = namespace.view(items).markup
+      rows = markup.scan(
+        /<article[^>]*\bdata-label="([^"]+)"[^>]*><span class="child" id="([^"]+)" data-uid="([^"]+)"><\/span><span class="plain" id="([^"]+)" data-uid="([^"]+)">[^<]*<\/span><\/article>/
+      ).to_h do |label, child_id, child_uid, plain_id, plain_uid|
+        assert_equal child_id, child_uid, label
+        assert_equal plain_id, plain_uid, label
+        [label, [child_id, plain_id]]
+      end
+      [markup, rows]
+    end
+
+    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
+    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
+    _, changed = extract.call([{ id: 99, label: "One" }])
+
+    assert_equal %w[One Two], first.keys, first_markup
+    assert_equal first, reordered
+    assert_equal 4, first.values.flatten.uniq.length, first_markup
+    refute_equal first["One"][0], changed["One"][0]
+    refute_equal first["One"][1], changed["One"][1]
+  end
+
+  def test_keyed_component_tag_nested_client_child_mount_scope_follows_key
+    client = <<~'RBX'
+      class Badge
+        def render(label:)
+          <span id={:badge} data-uid={uid(:badge)}>{label}</span>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      module Card
+        def self.render(children:)
+          <article>{children}</article>
+        end
+      end
+
+      def self.view(items)
+        rows = items.map do |item|
+          <Card key={item[:id]}><Badge label={item[:label]} /></Card>
+        end
+        <ul>{rows}</ul>
+      end
+    RBX
+
+    namespace = Module.new
+    namespace.module_eval(RBX.new(client, "badge.client.rbx").compile(client: "badge").server_source,
+                          "badge.client.rbx", 1)
+    namespace.module_eval(compile(page), "fixture.rbx", 1)
+
+    extract = lambda do |items|
+      markup = namespace.view(items).markup
+      rows = markup.scan(/<article[^>]*>(.*?)<\/article>/m).to_h do |(body)|
+        label = body[/>([^<]+)<\/span>/, 1]
+        [label, [
+          body[/\bdata-ruby-scope="([^"]+)"/, 1],
+          body[/<span[^>]*\bid="([^"]+)"/, 1],
+          body[/\bdata-uid="([^"]+)"/, 1]
+        ]]
+      end
+      [markup, rows]
+    end
+
+    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
+    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
+    _, changed = extract.call([{ id: 99, label: "One" }])
+
+    assert_equal %w[One Two], first.keys, first_markup
+    assert_equal first, reordered
+    first.each do |label, (scope, id, uid)|
+      refute_nil scope, label
+      refute_equal "badge", id, label
+      assert_equal id, uid, label
+    end
+    assert_equal 2, first.values.map(&:first).uniq.length, first_markup
+    assert_equal 2, first.values.map { |entry| entry[1] }.uniq.length, first_markup
+    refute_equal first["One"][0], changed["One"][0]
+    refute_equal first["One"][1], changed["One"][1]
+  end
+
+  def test_dynamic_keyed_component_tag_nil_key_evaluates_caller_props_and_children_in_caller_scope
+    namespace = evaluate(compile(<<~'RBX'))
+      module Field
+        def self.render(id:, children:)
+          <div><input id={id} /><span>{children}</span></div>
+        end
+      end
+
+      def self.view(key)
+        <main>
+          <label for={uid(:field)}>Field</label>
+          <Field key={key} id={uid(:field)}><b id={uid(:field)}>child</b></Field>
+        </main>
+      end
+    RBX
+
+    extract = lambda do |key|
+      markup = namespace.view(key).markup
+      [
+        markup[/<label for="([^"]+)"/, 1],
+        markup[/<input id="([^"]+)"/, 1],
+        markup[/<b id="([^"]+)"/, 1]
+      ]
+    end
+
+    literal = extract.call(nil)
+    dynamic = extract.call(nil)
+    keyed = extract.call("keyed")
+
+    assert_equal literal[0], literal[1]
+    assert_equal literal[0], literal[2]
+    assert_equal literal, dynamic
+    refute_equal literal[0], keyed[1]
+    refute_equal literal[0], keyed[2]
+    assert_equal keyed[1], keyed[2]
+  end
+
   private
 
   def compile(source, client: nil)

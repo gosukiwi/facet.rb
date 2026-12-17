@@ -27,53 +27,59 @@ class RBX
     end
 
     def component_call(tag, target, preserve_whitespace, closing_name: tag.name)
-      assignments, args, key_expression = component_arguments(tag, preserve_whitespace, closing_name)
-      invocation = component_invocation_call(tag, target, args, key_expression, closing_name)
-      assignments.empty? ? invocation : "(begin; #{assignments.join('; ')}; #{invocation} end)"
+      key_expression, arguments = component_arguments(tag, preserve_whitespace, closing_name)
+      component_invocation_call(tag, target, arguments, key_expression, closing_name)
     end
 
     def component_arguments(tag, preserve_whitespace, closing_name)
-      assignments = []
-      args = []
-      key_expression = collect_component_props(tag, assignments, args)
-      add_component_children(tag, closing_name, preserve_whitespace, assignments, args) unless tag.closed
-      [assignments, args, key_expression]
+      arguments = []
+      key_expression = collect_component_props(tag, arguments)
+      add_component_children(tag, closing_name, preserve_whitespace, arguments) unless tag.closed
+      [key_expression, arguments]
     end
 
-    def collect_component_props(tag, assignments, args)
+    def collect_component_props(tag, arguments)
       key_expression = 'nil'
       tag.attributes.each do |name, value|
         if name.casecmp?('key')
-          key_expression = "__facet_key_#{tag.offset}"
-          assignments << "#{key_expression} = #{value}"
+          key_expression = value
         else
-          add_component_prop(tag, name, value, assignments, args)
+          add_component_prop(name, value, arguments)
         end
       end
       key_expression
     end
 
-    def add_component_prop(tag, name, value, assignments, args)
+    def add_component_prop(name, value, arguments)
       error("invalid component prop #{name}") unless name.match?(/\A[a-z_]\w*\z/)
-      local = "__facet_arg_#{tag.offset}_#{args.length}"
-      assignments << "#{local} = #{value}"
-      args << "#{name}: #{local}"
+      arguments << [name, value]
     end
 
-    def add_component_children(tag, closing_name, preserve_whitespace, assignments, args)
+    def add_component_children(tag, closing_name, preserve_whitespace, arguments)
       error('paired components cannot specify children') if tag.attributes.any? { |name,| name == 'children' }
-      local = "__facet_arg_#{tag.offset}_children"
-      assignments << "#{local} = #{fragment(tag, children(closing_name, preserve_whitespace))}"
-      args << "children: #{local}"
+      arguments << ['children', fragment(tag, children(closing_name, preserve_whitespace))]
     end
 
-    def component_invocation_call(tag, target, args, key_expression, closing_name)
-      call = "#{target}(#{args.join(', ')})"
+    def component_invocation_call(tag, target, arguments, key_expression, closing_name)
       call_site = "#{@path}:t#{tag.offset}"
       tag_name = component_key_name(tag, closing_name)
       development = @development ? 'true' : 'false'
-      "HTML.component_invocation(#{call_site.dump}, #{key_expression}, #{tag_name.dump}, " \
-        "development: #{development}) { #{call} }"
+      header = "HTML.component_invocation(#{call_site.dump}, #{key_expression}, #{tag_name.dump}, " \
+               "development: #{development}"
+      return "#{header}) { #{target}() }" if arguments.empty?
+
+      component_invocation_block(header, tag, target, arguments)
+    end
+
+    def component_invocation_block(header, tag, target, arguments)
+      phase = "__facet_phase_#{tag.offset}"
+      values = "__facet_values_#{tag.offset}"
+      prepared = arguments.map { |_name, expression| expression }.join(', ')
+      call_arguments = arguments.each_with_index.map do |(name, _expression), index|
+        "#{name}: #{values}[#{index}]"
+      end.join(', ')
+      "#{header}, phased: true) do |#{phase}, #{values}| " \
+        "if #{phase} == :prepare; [#{prepared}]; else; #{target}(#{call_arguments}); end; end"
     end
 
     def component_key_name(tag, closing_name)
