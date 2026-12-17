@@ -978,19 +978,47 @@ class ClientTest < Minitest::Test
       RBX.new(source, "field.client.rbx")
          .compile(client: "field", browser_output: browser_output)
       browser_source = File.read(browser_output)
-      refute_includes browser_source, "::Fiber"
-      assert_includes browser_source, "HTML::Scope.push_method_scope"
+      refute_match(/\bFiber\b/, browser_source)
+      assert_includes browser_source, "::HTML::Scope.push_method_scope"
+      assert_includes browser_source, "::HTML::Scope.restore_scope"
     end
 
-    browser_output, status = Open3.capture2e(
-      RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), "-e", <<~RUBY
+    framework = File.expand_path("../framework", __dir__)
+    output, error, status = Open3.capture3(
+      RbConfig.ruby, "-I", framework, "-e", <<~RUBY
+        require "json"
         require "facet/browser"
         abort "fiber storage loaded" if $LOADED_FEATURES.any? { |path| path.end_with?("html_scope_fiber.rb") }
-        puts HTML::Scope.with_root_scope("browser.rb:1") { HTML.uid(:field) }
+        uid = HTML::Scope.with_root_scope("browser.rb:1") { HTML.uid(:field) }
+        prefix = #{framework.dump} + File::SEPARATOR
+        files = $LOADED_FEATURES.filter_map do |path|
+          next unless path.end_with?(".rb")
+          absolute = File.expand_path(path)
+          absolute if absolute.start_with?(prefix)
+        end.uniq.sort
+        puts JSON.generate({"uid" => uid, "files" => files})
       RUBY
     )
-    assert status.success?, browser_output
-    assert_match(/\Arbx_[0-9a-f]{16}__6669656c64\z/, browser_output.strip)
+    assert status.success?, [output, error].join
+    result = JSON.parse(output)
+    assert_match(/\Arbx_[0-9a-f]{16}__6669656c64\z/, result.fetch("uid"))
+
+    files = result.fetch("files")
+    required = %w[
+      html.rb html_scopes.rb html_client_tree.rb html_keys.rb
+      facet/browser.rb browser/event.rb browser/form_response.rb
+      browser/client_request.rb browser/client_js.rb browser/client_ref.rb
+    ]
+    required.each do |relative|
+      assert_includes files, File.join(framework, relative), "missing browser-loaded framework Ruby file"
+    end
+
+    fiber_references = files.filter_map do |path|
+      source = File.read(path)
+      next unless source.match?(/\bFiber\b/)
+      "#{path.delete_prefix("#{framework}/")}: #{source[/^.*\bFiber\b.*$/]}"
+    end
+    assert_empty fiber_references, "browser-loaded framework Ruby must not reference Fiber:\n#{fiber_references.join("\n")}"
   end
 
   private
