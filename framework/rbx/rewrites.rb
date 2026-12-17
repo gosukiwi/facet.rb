@@ -178,18 +178,18 @@ class RBX
       edits
     end
 
-    def direct_invocation_replacement(node, ancestors, target)
+    def direct_invocation_replacement(node, ancestors, target, source: nil)
       context = CallRewrite.new(node: node, ancestors: ancestors, offset: node.location.start_offset,
                                 index: 0, assignments: [], call_edits: [])
       record_dynamic_receiver(node, context) if dynamic_render_receiver?(node)
       (node.arguments&.arguments || []).each { |argument| record_call_argument(argument, context) }
       record_block_argument(node.block, context)
       record_block_body(node, context)
-      invocation_replacement(node, context, target)
+      invocation_replacement(node, context, target, source)
     end
 
-    def invocation_replacement(node, context, target)
-      call_source = edited_source(node.location, context.call_edits)
+    def invocation_replacement(node, context, target, source = nil)
+      call_source = source || edited_source(node.location, context.call_edits)
       call_site = "#{@path}:c#{context.offset}"
       replacement = if helper_invocation_target?(node, @scope_helpers, context.ancestors)
                       helper_invocation_source(call_site, call_source, context.assignments)
@@ -247,10 +247,23 @@ class RBX
     def record_implicit_keyword_argument(element, context)
       local = "__facet_call_arg_#{context.offset}_#{context.index}"
       context.index += 1
-      expression = element.key.slice.sub(/:\z/, '')
+      expression = implicit_keyword_source(element, context)
       context.assignments << "#{local} = #{expression}"
       location = element.location
       context.call_edits << [location.start_offset, location.length, "#{location.slice} #{local}"]
+    end
+
+    def implicit_keyword_source(element, context)
+      value = element.value.value
+      ancestors = context.ancestors + [context.node]
+      if value.is_a?(Prism::CallNode) && !component_invocation_target?(value, ancestors)
+        target = direct_invocation_target(value, @scope_helpers, ancestors)
+        if target
+          return direct_invocation_replacement(value, ancestors, target,
+                                               source: "#{value.message_loc.slice}()")
+        end
+      end
+      element.key.slice.sub(/:\z/, '')
     end
 
     def record_operand(expression, context)

@@ -1331,6 +1331,64 @@ class RBXScopesTest < Minitest::Test
     end
   end
 
+  def test_implicit_keyword_shorthand_helper_calls_are_call_site_independent_and_repeat_unique
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.card
+        <span id={:field}></span>
+      end
+
+      def self.wrap(card:)
+        <section id={:panel}>{card}</section>
+      end
+
+      def self.view(flag)
+        a = flag ? wrap(card:) : ""
+        b = wrap(card:)
+        <main>{a}{b}</main>
+      end
+
+      def self.repeated
+        <main>{[1, 2].map { wrap(card:) }}</main>
+      end
+    RBX
+
+    extract = lambda do |markup|
+      markup.scan(/<section id="([^"]+)"><span id="([^"]+)"><\/span><\/section>/)
+    end
+    only = extract.call(namespace.view(false).markup)
+    both = extract.call(namespace.view(true).markup)
+
+    assert_equal 1, only.length
+    assert_equal 2, both.length
+    assert_equal only[0], both[1]
+    refute_equal both[0], both[1]
+
+    repeated = extract.call(namespace.repeated.markup)
+    assert_equal 2, repeated.length
+    assert_equal 2, repeated.uniq.length
+  end
+
+  def test_implicit_keyword_shorthand_local_variable_passes_value_without_helper_call
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.card
+        <span id={:field}></span>
+      end
+
+      def self.wrap(card:)
+        <section id={:panel}>{card}</section>
+      end
+
+      def self.view
+        card = "local"
+        <main>{wrap(card:)}</main>
+      end
+    RBX
+
+    markup = namespace.view.markup
+    assert_includes markup, ">local</section>"
+    refute_includes markup, "<span"
+  end
+
   def test_direct_local_helper_calls_in_loop_get_distinct_scoped_ids
     namespace = evaluate(compile(<<~'RBX'))
       def self.badge(text:)
