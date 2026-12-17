@@ -63,7 +63,7 @@ class RBX
     end
 
     def default_scope_start(wrappers, ok_local, result_local)
-      "(begin;#{scope_setup(wrappers, pending: true)};#{ok_local}=false;#{result_local}=nil;begin;#{result_local}="
+      "(begin;#{scope_setup(wrappers)};#{ok_local}=false;#{result_local}=nil;begin;#{result_local}="
     end
 
     def default_scope_finish(wrappers, ok_local, result_local)
@@ -81,17 +81,16 @@ class RBX
       wrappers
     end
 
-    def scope_setup(wrappers, pending: false)
-      wrappers.map { |wrapper| scope_enter(*wrapper, pending: pending) }.join('; ')
+    def scope_setup(wrappers)
+      wrappers.map { |wrapper| scope_enter(*wrapper) }.join('; ')
     end
 
-    def scope_enter(kind, state, call_site, pending:)
+    def scope_enter(kind, state, call_site)
       if kind == :mail
         "#{state} ||= []; if #{state}.empty?; #{state} << ::Fiber[:facet_mail_render]; " \
           '::Fiber[:facet_mail_render] = true; end'
       else
-        guard = pending ? "#{state}.empty? && !::HTML::Scope.pending_invocation?" : "#{state}.empty?"
-        "#{state} ||= []; if #{guard}; #{state} << ::HTML::Scope.push_method_scope(#{call_site.dump}); end"
+        "#{state} ||= []; if #{state}.empty?; #{state} << ::HTML::Scope.push_method_scope(#{call_site.dump}); end"
       end
     end
 

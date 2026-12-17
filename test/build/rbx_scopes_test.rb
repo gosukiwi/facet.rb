@@ -1,4 +1,6 @@
 require "minitest/autorun"
+require "cgi"
+require "json"
 require "tmpdir"
 require_relative "../../framework/rbx"
 require_relative "../../framework/html"
@@ -119,9 +121,9 @@ class RBXScopesTest < Minitest::Test
         end
       end
     RBX
-    plain = namespace.const_get(:Plain).render
+    plain = HTML::Scope.resolve_ids(namespace.const_get(:Plain).render)
     refute_equal "field", plain
-    assert_equal plain, namespace.const_get(:Plain).render
+    assert_equal plain, HTML::Scope.resolve_ids(namespace.const_get(:Plain).render)
 
     mail = evaluate(RBX.new(<<~'RBX', "mail.rbx").compile(mail: :template).server_source)
       module PlainMail
@@ -130,9 +132,9 @@ class RBXScopesTest < Minitest::Test
         end
       end
     RBX
-    mail_id = mail.const_get(:PlainMail).render
+    mail_id = HTML::Scope.resolve_ids(mail.const_get(:PlainMail).render)
     refute_equal "field", mail_id
-    assert_equal mail_id, mail.const_get(:PlainMail).render
+    assert_equal mail_id, HTML::Scope.resolve_ids(mail.const_get(:PlainMail).render)
   end
 
   def test_render_default_arguments_use_uid_in_server_and_mail_views
@@ -359,22 +361,137 @@ class RBXScopesTest < Minitest::Test
 
     outer = nil
     path = nil
+    resolved_path = nil
+    resolved_outer = nil
     HTML::Scope.with_root_scope("fixture.rbx:1") do
       path = HTML::Scope.current_path
-      assert_equal "_#{token}", path
+      assert_match(/\A__facet_scoped_path_\d+__\z/, path)
+      resolved_path = HTML::Scope.resolve_ids(path)
+      assert_equal "_#{token}", resolved_path
       outer = HTML.uid(:field)
-      refute_equal "field", outer
+      assert_match(/\A__facet_scoped_id_\d+__\z/, outer)
       assert_equal outer, HTML.uid("field")
-      HTML.with_scope_path(path) do
-        assert_equal path, HTML::Scope.current_path
-        assert_equal outer, HTML.uid(:field)
+      resolved_outer = HTML::Scope.resolve_ids(outer)
+      HTML.with_scope_path(resolved_path) do
+        assert_equal resolved_path, HTML::Scope.resolve_ids(HTML::Scope.current_path)
+        assert_equal resolved_outer, HTML::Scope.resolve_ids(HTML.uid(:field))
       end
       assert_equal outer, HTML.uid(:field)
     end
     assert_nil HTML::Scope.current_path
 
-    assert_equal outer, HTML.with_root_scope("fixture.rbx:1") { HTML.uid(:field) }
-    refute_equal outer, HTML.with_root_scope("fixture.rbx:2") { HTML.uid(:field) }
+    assert_equal resolved_outer, HTML::Scope.resolve_ids(HTML.with_root_scope("fixture.rbx:1") { HTML.uid(:field) })
+    refute_equal resolved_outer, HTML::Scope.resolve_ids(HTML.with_root_scope("fixture.rbx:2") { HTML.uid(:field) })
+  end
+
+  def test_deferred_uid_and_path_placeholders_resolve_at_final_boundaries
+    placeholder = nil
+    path_placeholder = nil
+    resolved_id = nil
+    resolved_path = nil
+    HTML.with_root_scope("deferred.rbx:1") do
+      placeholder = HTML.uid(:field)
+      assert_match(/\A__facet_scoped_id_\d+__\z/, placeholder)
+      assert_equal placeholder, HTML.uid("field")
+      path_placeholder = HTML::Scope.current_path
+      assert_match(/\A__facet_scoped_path_\d+__\z/, path_placeholder)
+
+      resolved_id = HTML::Scope.resolve_ids(placeholder)
+      resolved_path = HTML::Scope.resolve_ids(path_placeholder)
+      refute_includes resolved_id, "__facet_scoped_"
+      refute_includes resolved_path, "__facet_scoped_"
+      assert_match(/\Arbx_.+__[0-9a-f]+\z/, resolved_id)
+      assert_match(/\A_[0-9a-f]{16}\z/, resolved_path)
+
+      fragment = HTML.fragment(["<p id=\"#{placeholder}\" data-path=\"#{path_placeholder}\">#{placeholder}</p>"])
+      markup = fragment.markup
+      refute_includes markup, "__facet_scoped_"
+      assert_equal 2, markup.scan(resolved_id).length, markup
+      assert_includes markup, %(data-path="#{resolved_path}")
+
+      assert_equal resolved_id, HTML.child(placeholder)
+      assert_equal "&lt;b&gt;#{resolved_id}&lt;/b&gt;", HTML.child("<b>#{placeholder}</b>")
+    end
+    assert_nil HTML::Scope.current_path
+  end
+
+  def test_deferred_placeholders_resolve_in_client_props_tree_and_scope_serialization
+    client = <<~'RBX'
+      class Child
+        def render
+          <button id={:child} data-uid={uid(:child)}>Child</button>
+        end
+      end
+    RBX
+    wrapper = <<~'RBX'
+      class Wrapper
+        def render(children:)
+          <section id={:wrapper} data-uid={uid(:wrapper)}>{children}</section>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page
+        <Wrapper><Child /></Wrapper>
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(RBX.new(client, "child.client.rbx").compile(client: "child").server_source, "child.client.rbx", 1)
+    namespace.module_eval(RBX.new(wrapper, "wrapper.client.rbx").compile(client: "wrapper").server_source, "wrapper.client.rbx", 1)
+    namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source, "page.rbx", 1)
+
+    markup = namespace.page.markup
+    refute_includes markup, "__facet_scoped_", markup
+    scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
+    refute_nil scope, markup
+    refute_includes scope, "__facet_scoped_"
+    assert_match(/\A_[0-9a-f]{16}/, scope)
+
+    props = CGI.unescapeHTML(markup[/\bdata-ruby-props="([^"]+)"/, 1])
+    refute_includes props, "__facet_scoped_"
+    tree = CGI.unescapeHTML(markup[/\bdata-ruby-tree="([^"]+)"/, 1])
+    refute_includes tree, "__facet_scoped_"
+    _children, records = JSON.parse(tree)
+    assert_equal 1, records.length
+    inner_fragment, _template, inner_props, _inner_children, inner_scope = records[0]
+    refute_nil inner_scope
+    refute_includes inner_scope, "__facet_scoped_"
+    assert_match(/\A_/, inner_scope)
+    refute_includes inner_props, "__facet_scoped_"
+    assert_includes inner_fragment, "data-ruby-component"
+  end
+
+  def test_replacing_segment_updates_deferred_descendant_ids_and_paths_without_string_rewriting
+    fragment = nil
+    segment = nil
+    placeholder = nil
+    path_placeholder = nil
+    value, segment = HTML.with_root_scope("mutation.rbx:1") do
+      HTML::Scope.with_invocation("mutation.rbx:2", nil) do
+        placeholder = HTML.uid(:field)
+        path_placeholder = HTML::Scope.current_path
+        HTML::Fragment.new(["<span id=\"#{placeholder}\" data-path=\"#{path_placeholder}\"></span>"])
+      end
+    end
+    fragment = value
+    refute_includes fragment.parts.join, "replacement-token"
+
+    HTML::Scope.replace_segment(segment, "replacement-token")
+    markup = fragment.markup
+    refute_includes markup, "__facet_scoped_"
+    assert_includes markup, "_replacement-token__"
+    assert_match(/data-path="_[0-9a-f]{16}_replacement-token"/, markup)
+  end
+
+  def test_scope_rewriting_and_legacy_helper_entry_points_are_removed
+    refute HTML.const_defined?(:ScopeRewrite, false)
+    %i[Rewriter PathRewriter ScopePrefixRewriter KeyedRebaser].each do |name|
+      refute HTML::Scope.const_defined?(name, false), name.to_s
+    end
+    refute_respond_to HTML, :helper_invocation
+    refute_respond_to HTML, :with_client_scope
+    refute_respond_to HTML::Scope, :pending_invocation?
+    refute_respond_to HTML::Scope, :with_client_scope
   end
 
   def test_module_component_calls_at_distinct_sites_and_loop_sites_get_distinct_scopes
@@ -1111,7 +1228,7 @@ class RBXScopesTest < Minitest::Test
     assert_includes unique, 'data-ruby-key="dup"'
   end
 
-  def test_plain_ruby_helper_render_calls_during_active_render_get_distinct_scopes
+  def test_plain_ruby_helper_render_calls_during_active_render_inherit_caller_scope
     namespace = evaluate(compile(<<~'RBX'))
       module Child
         def self.render(label:)
@@ -1139,10 +1256,9 @@ class RBXScopesTest < Minitest::Test
 
     rows = markup.scan(/<span id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/span>/)
     assert_equal %w[A B], rows.map { |row| row[2] }, markup
-    assert_equal 2, rows.map(&:first).uniq.length, markup
     rows.each do |id, uid, label|
       assert_equal id, uid, label
-      refute_equal parent_id, id, label
+      assert_equal parent_id, id, label
     end
   end
 
@@ -1357,24 +1473,6 @@ class RBXScopesTest < Minitest::Test
     end
   end
 
-  def test_scope_rewrite_replaces_and_removes_segment_tokens_without_mutating_original
-    old_segment = "old-segment-token"
-    new_segment = "new-segment-token"
-    fragment = HTML::Fragment.new(["<p id=\"rbx_#{old_segment}__x\"></p>"])
-    keyed = HTML::Keyed.new(fragment, "k", :element, false, scope_segment: old_segment)
-
-    rewritten = HTML::ScopeRewrite.rewrite(keyed, old_segment, new_segment)
-    refute_same keyed, rewritten
-    assert_includes keyed.value.parts.join, "rbx_#{old_segment}__x"
-    assert_equal old_segment, keyed.scope_segment
-    assert_includes rewritten.value.parts.join, "rbx_#{new_segment}__x"
-    assert_equal new_segment, rewritten.scope_segment
-    assert_same keyed, HTML::ScopeRewrite.rewrite(keyed, "absent-segment", new_segment)
-
-    removed = HTML::ScopeRewrite.rewrite(["rbx_#{new_segment}__x", ["rbx_#{new_segment}__y"]], new_segment, nil)
-    assert_equal ["rbx__x", ["rbx__y"]], removed
-  end
-
   def test_duplicate_keyed_component_calls_in_separate_unkeyed_parents_in_one_frame_get_distinct_scopes
     namespace = evaluate(compile(<<~'RBX'))
       module Item
@@ -1519,8 +1617,8 @@ class RBXScopesTest < Minitest::Test
     label_for = markup[/<label for="([^"]+)"/, 1]
     assert_equal label_for, markup[/<input id="([^"]+)"/, 1]
     assert_equal label_for, markup[/<span id="([^"]+)"/, 1]
-    refute_equal label_for, markup[/<input[^>]*\bdata-own="([^"]+)"/, 1]
-    refute_equal label_for, markup[/<span[^>]*\bdata-own="([^"]+)"/, 1]
+    assert_equal label_for, markup[/<input[^>]*\bdata-own="([^"]+)"/, 1]
+    assert_equal label_for, markup[/<span[^>]*\bdata-own="([^"]+)"/, 1]
   end
 
   def test_paired_children_expressions_evaluate_in_caller_scope
@@ -1754,48 +1852,55 @@ class RBXScopesTest < Minitest::Test
     assert_equal keyed[1], keyed[2]
   end
 
-  def test_keyed_html_rebases_prerendered_helper_content_across_reorders_and_key_changes
+  def test_keyed_html_keeps_prerendered_caller_content_in_caller_scope_and_fresh_markup_in_key_scope
     namespace = evaluate(compile(<<~'RBX'))
       def self.label(text)
         <span class="label" id={:label} data-uid={uid(:label)}>{text}</span>
       end
 
       def self.view(items)
+        caller_label = label("Caller")
         rows = items.map do |item|
           content = label(item[:label])
           <li key={item[:id]}><i id={:fresh}></i>{content}</li>
         end
-        <ul>{rows}</ul>
+        <main>
+          <div class="caller">{caller_label}</div>
+          <ul>{rows}</ul>
+        </main>
       end
     RBX
 
     extract = lambda do |items|
       markup = namespace.view(items).markup
+      caller_id = markup[/<div class="caller"><span class="label" id="([^"]+)" data-uid="([^"]+)">Caller<\/span><\/div>/, 1]
+      caller_uid = markup[/<div class="caller"><span class="label" id="([^"]+)" data-uid="([^"]+)">Caller<\/span><\/div>/, 2]
+      assert_equal caller_id, caller_uid
       rows = markup.scan(
-        /<li[^>]*><i id="([^"]+)"><\/i><span class="label" id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/span><\/li>/
+        /<li(?: data-ruby-key="[^"]*")?><i id="([^"]+)"><\/i><span class="label" id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/span><\/li>/
       ).to_h do |fresh_id, id, uid, label|
         assert_equal id, uid, label
-        [label, [id, fresh_id]]
+        [label, [fresh_id, id]]
       end
-      [markup, rows]
+      [markup, caller_id, rows]
     end
 
-    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
-    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
-    _, changed = extract.call([{ id: 99, label: "One" }])
-
+    first_markup, caller_id, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
     assert_equal %w[One Two], first.keys, first_markup
+    assert_equal caller_id, first["One"][1], first_markup
+    assert_equal caller_id, first["Two"][1], first_markup
+    refute_equal caller_id, first["One"][0], first_markup
+    refute_equal first["One"][0], first["Two"][0], first_markup
+
+    _, _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
     assert_equal first, reordered
-    assert_equal 4, first.values.flatten.uniq.length, first_markup
+
+    _, _, changed = extract.call([{ id: 99, label: "One" }])
+    assert_equal caller_id, changed["One"][1]
     refute_equal first["One"][0], changed["One"][0]
-    refute_equal first["One"][1], changed["One"][1]
-    first.values.each do |_, fresh_id|
-      tokens = fresh_id.split("__").first.delete_prefix("rbx").split("_").reject(&:empty?)
-      tokens.each_cons(2) { |left, right| refute_equal left, right, fresh_id }
-    end
   end
 
-  def test_keyed_component_tag_rebases_prerendered_children_and_props_across_reorders_and_key_changes
+  def test_keyed_component_tag_keeps_prerendered_children_and_props_in_caller_scope
     namespace = evaluate(compile(<<~'RBX'))
       module Card
         def self.render(caption:, children:)
@@ -1808,17 +1913,22 @@ class RBXScopesTest < Minitest::Test
       end
 
       def self.view(items)
+        caller_label = label("Caller")
         rows = items.map do |item|
           content = label(item[:label])
           caption = label(item[:label] + "-cap")
           <Card key={item[:id]} caption={caption}>{content}</Card>
         end
-        <ul>{rows}</ul>
+        <main>
+          <div class="caller">{caller_label}</div>
+          <ul>{rows}</ul>
+        </main>
       end
     RBX
 
     extract = lambda do |items|
       markup = namespace.view(items).markup
+      caller_id = markup[/<div class="caller"><span class="label" id="([^"]+)" data-uid="[^"]+">Caller<\/span><\/div>/, 1]
       rows = markup.scan(/<article[^>]*>(.*?)<\/article>/m).to_h do |(body)|
         caption_attrs = body[/<p[^>]*><span class="label"([^>]*)>/, 1]
         caption_id = caption_attrs[/\bid="([^"]+)"/, 1]
@@ -1834,27 +1944,32 @@ class RBXScopesTest < Minitest::Test
         assert_equal child_id, child_uid, child
         [child, [caption_id, child_id, slot_id, fresh_id]]
       end
-      [markup, rows]
+      [markup, caller_id, rows]
     end
 
-    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
-    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
-    _, changed = extract.call([{ id: 99, label: "One" }])
-
+    first_markup, caller_id, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
     assert_equal %w[One Two], first.keys, first_markup
+    first.each_value do |caption_id, child_id, slot_id, fresh_id|
+      assert_equal caller_id, caption_id, first_markup
+      assert_equal caller_id, child_id, first_markup
+      refute_equal caller_id, slot_id, first_markup
+      refute_equal caller_id, fresh_id, first_markup
+      refute_equal slot_id, fresh_id, first_markup
+    end
+    refute_equal first["One"][2], first["Two"][2]
+    refute_equal first["One"][3], first["Two"][3]
+
+    _, _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
     assert_equal first, reordered
-    assert_equal 8, first.values.flatten.uniq.length, first_markup
-    refute_equal first["One"][0], changed["One"][0]
-    refute_equal first["One"][1], changed["One"][1]
+
+    _, _, changed = extract.call([{ id: 99, label: "One" }])
+    assert_equal caller_id, changed["One"][0]
+    assert_equal caller_id, changed["One"][1]
     refute_equal first["One"][2], changed["One"][2]
     refute_equal first["One"][3], changed["One"][3]
-    first.each_value do |_caption_id, _child_id, _slot_id, fresh_id|
-      tokens = fresh_id.split("__").first.delete_prefix("rbx").split("_").reject(&:empty?)
-      tokens.each_cons(2) { |left, right| refute_equal left, right, fresh_id }
-    end
   end
 
-  def test_keyed_local_component_tag_rebases_prerendered_children_and_props
+  def test_keyed_local_component_tag_keeps_prerendered_children_and_props_in_caller_scope
     namespace = evaluate(compile(<<~'RBX'))
       def self.label(text)
         <span class="label" id={:label} data-uid={uid(:label)}>{text}</span>
@@ -1865,45 +1980,58 @@ class RBXScopesTest < Minitest::Test
       end
 
       def self.view(items)
+        caller_label = label("Caller")
         rows = items.map do |item|
           content = label(item[:label])
           caption = label(item[:label] + "-cap")
           <.Card key={item[:id]} caption={caption}>{content}</.Card>
         end
-        <ul>{rows}</ul>
+        <main>
+          <div class="caller">{caller_label}</div>
+          <ul>{rows}</ul>
+        </main>
       end
     RBX
 
     extract = lambda do |items|
       markup = namespace.view(items).markup
+      caller_id = markup[/<div class="caller"><span class="label" id="([^"]+)" data-uid="[^"]+">Caller<\/span><\/div>/, 1]
       rows = markup.scan(/<article[^>]*>(.*?)<\/article>/m).to_h do |(body)|
         caption_attrs = body[/<p[^>]*><span class="label"([^>]*)>/, 1]
         caption_id = caption_attrs[/\bid="([^"]+)"/, 1]
         caption_uid = caption_attrs[/\bdata-uid="([^"]+)"/, 1]
         caption = body[/<p[^>]*><span class="label"[^>]*>([^<]+)<\/span>/, 1]
+        slot_id = body[/<p id="([^"]+)">/, 1]
         child_attrs = body[/<div><span class="label"([^>]*)>/, 1]
         child_id = child_attrs[/\bid="([^"]+)"/, 1]
         child_uid = child_attrs[/\bdata-uid="([^"]+)"/, 1]
         child = body[/<div><span class="label"[^>]*>([^<]+)<\/span><\/div>/, 1]
         assert_equal caption_id, caption_uid, caption
         assert_equal child_id, child_uid, child
-        [child, [caption_id, child_id]]
+        [child, [caption_id, child_id, slot_id]]
       end
-      [markup, rows]
+      [markup, caller_id, rows]
     end
 
-    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
-    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
-    _, changed = extract.call([{ id: 99, label: "One" }])
-
+    first_markup, caller_id, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
     assert_equal %w[One Two], first.keys, first_markup
+    first.each_value do |caption_id, child_id, slot_id|
+      assert_equal caller_id, caption_id, first_markup
+      assert_equal caller_id, child_id, first_markup
+      refute_equal caller_id, slot_id, first_markup
+    end
+    refute_equal first["One"][2], first["Two"][2]
+
+    _, _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
     assert_equal first, reordered
-    assert_equal 4, first.values.flatten.uniq.length, first_markup
-    refute_equal first["One"][0], changed["One"][0]
-    refute_equal first["One"][1], changed["One"][1]
+
+    _, _, changed = extract.call([{ id: 99, label: "One" }])
+    assert_equal caller_id, changed["One"][0]
+    assert_equal caller_id, changed["One"][1]
+    refute_equal first["One"][2], changed["One"][2]
   end
 
-  def test_keyed_html_rebases_prerendered_client_mount_scope_and_ids
+  def test_keyed_html_keeps_prerendered_client_mount_in_caller_scope_and_fresh_markup_in_key_scope
     client = <<~'RBX'
       class Badge
         def render(label:)
@@ -1917,9 +2045,9 @@ class RBXScopesTest < Minitest::Test
       end
 
       def self.view(items)
+        content = badge("Same")
         rows = items.map do |item|
-          content = badge(item[:label])
-          <li key={item[:id]}>{content}</li>
+          <li key={item[:id]}><i id={:fresh}></i>{content}</li>
         end
         <ul>{rows}</ul>
       end
@@ -1932,9 +2060,10 @@ class RBXScopesTest < Minitest::Test
 
     extract = lambda do |items|
       markup = namespace.view(items).markup
-      rows = markup.scan(/<li[^>]*>(.*?)<\/li>/m).to_h do |(body)|
+      rows = markup.scan(/<li([^>]*)><i id="([^"]+)"><\/i>(.*?)<\/li>/m).map do |_attributes, fresh_id, body|
         label = body[/>([^<]+)<\/span>/, 1]
         [label, [
+          fresh_id,
           body[/\bdata-ruby-scope="([^"]+)"/, 1],
           body[/<span[^>]*\bid="([^"]+)"/, 1],
           body[/\bdata-uid="([^"]+)"/, 1]
@@ -1943,24 +2072,32 @@ class RBXScopesTest < Minitest::Test
       [markup, rows]
     end
 
-    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
-    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
-    _, changed = extract.call([{ id: 99, label: "One" }])
-
-    assert_equal %w[One Two], first.keys, first_markup
-    assert_equal first, reordered
-    first.each do |label, (scope, id, uid)|
-      refute_nil scope, label
-      refute_equal "badge", id, label
-      assert_equal id, uid, label
+    first_markup, first = extract.call([{ id: 1 }, { id: 2 }])
+    assert_equal %w[Same Same], first.map(&:first), first_markup
+    scopes = first.map { |_label, entry| entry[1] }
+    ids = first.map { |_label, entry| entry[2] }
+    assert_equal 1, scopes.uniq.length, first_markup
+    assert_equal 1, ids.uniq.length, first_markup
+    first.each do |_label, (fresh_id, scope, id, uid)|
+      refute_nil scope, first_markup
+      refute_match(/_k[0-9a-f]{16}v/, scope, first_markup)
+      refute_equal "badge", id, first_markup
+      assert_equal id, uid, first_markup
+      refute_nil fresh_id, first_markup
     end
-    assert_equal 2, first.values.map(&:first).uniq.length, first_markup
-    assert_equal 2, first.values.map { |entry| entry[1] }.uniq.length, first_markup
-    refute_equal first["One"][0], changed["One"][0]
-    refute_equal first["One"][1], changed["One"][1]
+    refute_equal first[0][1][0], first[1][1][0], first_markup
+
+    _, reordered = extract.call([{ id: 2 }, { id: 1 }])
+    assert_equal first[1], reordered[0]
+    assert_equal first[0], reordered[1]
+
+    _, changed = extract.call([{ id: 99 }])
+    assert_equal first[0][1][1], changed[0][1][1]
+    assert_equal first[0][1][2], changed[0][1][2]
+    refute_equal first[0][1][0], changed[0][1][0]
   end
 
-  def test_reused_prerendered_client_fragment_under_keyed_siblings_gets_independent_scopes
+  def test_reused_prerendered_client_fragment_under_keyed_siblings_keeps_caller_scope_without_cross_key_mutation
     client = <<~'RBX'
       class SharedCard
         def render(caption:, children:)
@@ -2015,39 +2152,35 @@ class RBXScopesTest < Minitest::Test
 
     first_markup, first = extract.call(%i[a b])
     assert_equal %w[a b], first.keys, first_markup
+    assert_equal first["a"], first["b"], first_markup
     first.each_value do |entry|
       refute_nil entry[:scope], first_markup
-      assert_equal 1, entry[:scope].scan(/_k[0-9a-f]{16}v[0-9a-z]+/).length, first_markup
+      refute_match(/_k[0-9a-f]{16}v/, entry[:scope], first_markup)
       refute_nil entry[:props], first_markup
       refute_nil entry[:card_id], first_markup
       assert_equal entry[:card_id], entry[:card_uid], first_markup
       refute_nil entry[:child_id], first_markup
       assert_equal entry[:child_id], entry[:child_uid], first_markup
     end
-    %i[scope props card_id child_id].each do |field|
-      refute_equal first["a"][field], first["b"][field], field.to_s
-    end
 
     _, reordered = extract.call(%i[b a])
-    assert_equal first, reordered
+    assert_equal first["a"], reordered["a"]
+    assert_equal first["b"], reordered["b"]
 
     _, changed = extract.call(%i[a c])
     assert_equal first["a"], changed["a"]
-    %i[scope props card_id child_id].each do |field|
-      refute_equal first["a"][field], changed["c"][field], field.to_s
-    end
+    assert_equal first["a"], changed["c"]
 
     duplicate_markup = namespace.view(%i[dup dup]).markup
-    duplicate = duplicate_markup.scan(/<section\b[^>]*>(.*?)<\/section>/m).flatten.map do |body|
+    refute_includes duplicate_markup, 'data-ruby-key="dup"'
+    duplicate_sections = duplicate_markup.scan(/<section\b[^>]*>(.*?)<\/section>/m).flatten.map do |body|
       parse_body.call(body)
     end
-    assert_equal 2, duplicate.length, duplicate_markup
-    %i[scope props card_id child_id].each do |field|
-      refute_equal duplicate[0][field], duplicate[1][field], field.to_s
-    end
+    assert_equal 2, duplicate_sections.length, duplicate_markup
+    assert_equal [first["a"], first["a"]], duplicate_sections, duplicate_markup
   end
 
-  def test_keyed_client_component_tag_rebases_prerendered_children_and_mount_scope
+  def test_keyed_client_component_tag_keeps_prerendered_children_in_caller_scope_and_mount_in_key_scope
     client = <<~'RBX'
       class Panel
         def render(children:)
@@ -2061,11 +2194,12 @@ class RBXScopesTest < Minitest::Test
       end
 
       def self.view(items)
+        caller_label = label("Caller")
         rows = items.map do |item|
           content = label(item[:label])
           <Panel key={item[:id]}>{content}</Panel>
         end
-        <main>{rows}</main>
+        <main><div class="caller">{caller_label}</div>{rows}</main>
       end
     RBX
 
@@ -2076,55 +2210,68 @@ class RBXScopesTest < Minitest::Test
 
     extract = lambda do |items|
       markup = namespace.view(items).markup
+      caller_id = markup[/<div class="caller"><span id="([^"]+)" data-uid="([^"]+)">Caller<\/span><\/div>/, 1]
       rows = markup.scan(/<section([^>]*)>(.*?)<\/section>/m).to_h do |attributes, body|
         label = body[/>([^<]+)<\/span>/, 1]
         [label, [
           attributes[/\bdata-ruby-scope="([^"]+)"/, 1],
+          attributes[/\bid="([^"]+)"/, 1],
           body[/<span[^>]*\bid="([^"]+)"/, 1],
           body[/\bdata-uid="([^"]+)"/, 1]
         ]]
       end
-      [markup, rows]
+      [markup, caller_id, rows]
     end
 
-    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
-    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
-    _, changed = extract.call([{ id: 99, label: "One" }])
-
+    first_markup, caller_id, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
     assert_equal %w[One Two], first.keys, first_markup
-    assert_equal first, reordered
-    first.each do |label, (scope, id, uid)|
-      refute_nil scope, label
-      refute_equal "label", id, label
-      assert_equal id, uid, label
+    first.each do |label, (_scope, _panel_id, child_id, child_uid)|
+      assert_equal caller_id, child_id, label
+      assert_equal child_id, child_uid, label
+      refute_nil first[label][0], first_markup
+      refute_nil first[label][1], first_markup
+      refute_equal "panel", first[label][1], label
     end
-    assert_equal 2, first.values.map(&:first).uniq.length, first_markup
+    assert_equal 2, first.values.map { |entry| entry[0] }.uniq.length, first_markup
     assert_equal 2, first.values.map { |entry| entry[1] }.uniq.length, first_markup
+
+    _, _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
+    assert_equal first, reordered
+
+    _, _, changed = extract.call([{ id: 99, label: "One" }, { id: 2, label: "Two" }])
+    assert_equal caller_id, changed["One"][2]
+    assert_equal caller_id, changed["One"][3]
     refute_equal first["One"][0], changed["One"][0]
     refute_equal first["One"][1], changed["One"][1]
+    assert_equal first["Two"], changed["Two"]
   end
 
-  def test_duplicate_keyed_html_rebases_prerendered_descendant_content
+  def test_duplicate_keyed_html_updates_fresh_descendants_and_keeps_prerendered_content_in_caller_scope
     namespace = evaluate(compile(<<~'RBX'))
       def self.label(text)
         <span class="label" id={:label} data-uid={uid(:label)}>{text}</span>
       end
 
       def self.view(items)
+        caller_label = label("Caller")
         rows = items.map do |item|
           content = label(item[:text])
-          <div key={item[:key]} class="wrap">{content}</div>
+          <div key={item[:key]} class="wrap"><b id={:fresh} data-uid={uid(:fresh)}></b>{content}</div>
         end
-        <section>{rows}</section>
+        <section><div class="caller">{caller_label}</div>{rows}</section>
       end
     RBX
 
     extract = lambda do |items|
       markup = namespace.view(items).markup
-      rows = markup.scan(/<div([^>]*)><span class="label" id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/span><\/div>/)
-                   .to_h do |attributes, id, uid, text|
+      caller_id = markup[/<div class="caller"><span class="label" id="([^"]+)" data-uid="[^"]+">Caller<\/span><\/div>/, 1]
+      rows = markup.scan(
+        /<div([^>]*)><b id="([^"]+)" data-uid="([^"]+)"><\/b><span class="label" id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/span><\/div>/
+      ).to_h do |attributes, fresh_id, fresh_uid, id, uid, text|
+        assert_equal fresh_id, fresh_uid, text
         assert_equal id, uid, text
-        [text, [id, attributes]]
+        assert_equal caller_id, id, text
+        [text, [fresh_id, attributes]]
       end
       [markup, rows]
     end
@@ -2185,16 +2332,16 @@ class RBXScopesTest < Minitest::Test
     assert_equal 1, rows.map(&:first).uniq.length, markup
   end
 
-  def test_keyed_html_rebases_prerendered_nested_keyed_caller_content
+  def test_keyed_html_keeps_prerendered_nested_keyed_content_in_its_own_scope
     namespace = evaluate(compile(<<~'RBX'))
       def self.badge(key, label)
         <span key={key} id={:badge} data-uid={uid(:badge)}>{label}</span>
       end
 
       def self.view(items)
+        content = badge("sub", "One")
         rows = items.map do |item|
-          content = badge(item[:sub], item[:label])
-          <div key={item[:id]}>{content}</div>
+          <div key={item[:id]}><i id={:fresh}></i>{content}</div>
         end
         <section>{rows}</section>
       end
@@ -2202,32 +2349,27 @@ class RBXScopesTest < Minitest::Test
 
     extract = lambda do |items|
       markup = namespace.view(items).markup
-      rows = markup.scan(
-        /<span[^>]*\bid="([^"]+)"[^>]*\bdata-uid="([^"]+)"[^>]*>([^<]+)<\/span>/
-      ).to_h do |id, uid, label|
-        assert_equal id, uid, label
-        [label, id]
+      rows = markup.scan(/<div[^>]*\bdata-ruby-key="([^"]*)"[^>]*><i id="([^"]+)"><\/i>(<span[^>]*>One<\/span>)<\/div>/).to_h do |key, fresh_id, span|
+        id = span[/\bid="([^"]+)"/, 1]
+        uid = span[/\bdata-uid="([^"]+)"/, 1]
+        assert_equal id, uid, key
+        [key, [fresh_id, id]]
       end
       [markup, rows]
     end
 
-    first_markup, first = extract.call([
-      { id: "row1", sub: "s1", label: "One" },
-      { id: "row2", sub: "s1", label: "Two" }
-    ])
-    _, reordered = extract.call([
-      { id: "row2", sub: "s1", label: "Two" },
-      { id: "row1", sub: "s1", label: "One" }
-    ])
-    _, changed = extract.call([
-      { id: "row1", sub: "s2", label: "One" },
-      { id: "row2", sub: "s1", label: "Two" }
-    ])
+    first_markup, first = extract.call([{ id: "row1" }, { id: "row2" }])
+    assert_equal %w[row1 row2], first.keys, first_markup
+    assert_equal first["row1"][1], first["row2"][1], first_markup
+    refute_equal first["row1"][0], first["row2"][0], first_markup
 
-    assert_equal %w[One Two], first.keys, first_markup
-    assert_equal first, reordered
-    assert_equal first["Two"], changed["Two"]
-    refute_equal first["One"], changed["One"]
+    _, reordered = extract.call([{ id: "row2" }, { id: "row1" }])
+    assert_equal first["row1"], reordered["row1"]
+    assert_equal first["row2"], reordered["row2"]
+
+    _, changed = extract.call([{ id: "row3" }])
+    assert_equal first["row1"][1], changed["row3"][1]
+    refute_equal first["row1"][0], changed["row3"][0]
   end
 
   private

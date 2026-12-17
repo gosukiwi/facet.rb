@@ -75,12 +75,11 @@ module HTML
     end
 
     def self.append_keyed_entry(output, entry, duplicate, development, ordinal = nil) # rubocop:disable Metrics/MethodLength
-      value = entry.value
       if duplicate && entry.scope_segment
-        replacement = Scope.duplicate_segment(entry.key, ordinal)
-        value = ScopeRewrite.rewrite(value, entry.scope_segment, replacement)
+        replacement = Scope.duplicate_token(entry.key, ordinal)
+        Scope.replace_segment(entry.scope_segment, replacement)
       end
-      parts = KeyedSupport.materialize(value, development || entry.development)
+      parts = KeyedSupport.materialize(entry.value, development || entry.development)
       unless duplicate
         marker = HTML.attribute(KEY_ATTRIBUTE, entry.key)
         position = entry.kind == :element ? :before_close : :after_name

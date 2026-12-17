@@ -97,10 +97,6 @@ module HTML
       @scope = scope
     end
 
-    def copy(parts: @parts, props: @props, children: @children, scope: @scope)
-      self.class.new(props, children, scope, parts: parts)
-    end
-
     def markup
       ClientTree.new.markup(self)
     end

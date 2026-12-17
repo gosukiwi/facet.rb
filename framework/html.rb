@@ -26,7 +26,7 @@ module HTML
 
     def markup
       check_mail!
-      @parts.map { |part| part.is_a?(ClientMount) ? part.markup : part }.join
+      Scope.resolve_ids(@parts.map { |part| part.is_a?(ClientMount) ? part.markup : part }.join)
     end
 
     def check_mail!; end
@@ -173,13 +173,14 @@ module HTML
   end
 
   def self.child(value)
-    case value
-    when Keyed then KeyedSupport.markup(value)
-    when Fragment then value.markup
-    when Array then value.map { |item| child(item) }.join
-    when nil then ''
-    else escape(value.to_s)
-    end
+    result = case value
+             when Keyed then KeyedSupport.markup(value)
+             when Fragment then value.markup
+             when Array then value.map { |item| child(item) }.join
+             when nil then ''
+             else escape(value.to_s)
+             end
+    Scope.resolve_ids(result)
   end
 end
 

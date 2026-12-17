@@ -91,14 +91,14 @@ Symbols on other HTML attributes keep their normal string rendering (`title={:na
 <Row id={uid("row-#{index}")} item={item} />
 ```
 
-`uid` accepts a Symbol or String. `uid(:name)`, `uid("name")`, and `id={:name}` produce the same string in the same scope. It works in server views, mail views, client components, local components, and RBX helper methods, including helpers called during a render. In plain Ruby helper files compiled by Spinel, especially module singleton helpers, call `HTML.uid` directly. Calling `uid` outside an active render scope raises an error. Treat scoped IDs as opaque implementation strings; do not depend on their exact format.
+`uid` accepts a Symbol or String. `uid(:name)`, `uid("name")`, and `id={:name}` produce the same string in the same scope. It works in server views, mail views, client components, local components, and RBX helper methods, including helpers called during a render. In plain Ruby helper files compiled by Spinel, especially module singleton helpers, call `HTML.uid` directly. Calling `uid` outside an active render scope raises an error. Scoped IDs are resolved when final markup is serialized and are always opaque implementation strings; do not depend on their exact format.
 
-Render, markup-bearing methods, component and local component tags, keyed HTML elements, and keyed component or local tags with a non-nil runtime key create render scopes. Unkeyed tag props and children evaluate in the caller scope; keyed tag props and children evaluate inside the keyed scope. Direct Ruby calls in RBX or plain Ruby files, such as `Item.render(...)`, local or qualified helpers, dynamic receivers, `self.render`, imported RBX helper calls, and forwarding arguments, do not create component or local invocation scopes. They inherit the active render scope, so pass `uid(:name)` explicitly when a custom ID is needed there.
+Render, markup-bearing methods, component and local component tags, keyed HTML elements, and keyed component or local tags with a non-nil runtime key create render scopes. Unkeyed tag props and children evaluate in the caller scope; props and children written inline inside a keyed tag evaluate inside the keyed scope, while fragments, variables, and client mounts rendered before the keyed tag keep the scope where they were created. Direct Ruby calls in RBX or plain Ruby files, such as `Item.render(...)`, local or qualified helpers, dynamic receivers, `self.render`, imported RBX helper calls, and forwarding arguments, do not create component or local invocation scopes. They inherit the active render scope, so pass `uid(:name)` explicitly when a custom ID is needed there.
 
 - Repeated component or local component tags get distinct IDs, including tags inside loops.
-- Keyed component, keyed local component, and keyed HTML siblings preserve their IDs and descendants when reordered. Changing a key creates a new scope.
+- Keyed component, keyed local component, and keyed HTML siblings preserve their IDs and descendants when reordered. Changing a key creates a new scope. Only values rendered inside the keyed block on each render follow the key.
 - Keyed HTML elements add a scope segment for their own attributes and descendants. Unkeyed HTML elements do not.
-- Duplicate sibling keys use fresh positional scopes for each sibling, following the sibling-key rules.
+- Duplicate sibling keys use fresh positional scopes for each sibling, following the sibling-key rules; pre-rendered caller content is not rebound to a duplicate sibling's scope.
 - Component tags at other call sites do not shift IDs.
 - Initial server and browser renders with the same state produce matching IDs.
 

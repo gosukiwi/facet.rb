@@ -976,7 +976,7 @@ class ClientTest < Minitest::Test
     end
   end
 
-  def test_reused_prerendered_client_fragment_under_keyed_sections_matches_browser_scopes
+  def test_reused_prerendered_client_fragment_under_keyed_sections_keeps_caller_scope_and_matches_browser
     source = <<~'RBX'
       class SharedCounter
         def initialize(value = 0)
@@ -1026,8 +1026,10 @@ class ClientTest < Minitest::Test
         }]
       end
       assert_equal %w[a b], entries.keys, markup
+      assert_equal entries["a"], entries["b"], markup
+      refute_match(/_k[0-9a-f]{16}v/, entries["a"][:scope], markup)
       %i[scope props id child_id].each do |field|
-        refute_equal entries["a"][field], entries["b"][field], field.to_s
+        refute_nil entries["a"][field], field.to_s
       end
 
       initial_a, initial_b, updated_a, updated_b = run_client(compiled.browser_component, <<~RUBY)
@@ -1462,8 +1464,8 @@ class ClientTest < Minitest::Test
         require "json"
         require "facet/browser"
         abort "fiber storage loaded" if $LOADED_FEATURES.any? { |path| path.end_with?("html_scope_fiber.rb") }
-        uid = HTML::Scope.with_root_scope("browser.rb:1") { HTML.uid(:field) }
-        again = HTML::Scope.with_root_scope("browser.rb:1") { HTML.uid(:field) }
+        uid = HTML::Scope.resolve_ids(HTML::Scope.with_root_scope("browser.rb:1") { HTML.uid(:field) })
+        again = HTML::Scope.resolve_ids(HTML::Scope.with_root_scope("browser.rb:1") { HTML.uid(:field) })
         prefix = #{framework.dump} + File::SEPARATOR
         files = $LOADED_FEATURES.filter_map do |path|
           next unless path.end_with?(".rb")
