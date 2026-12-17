@@ -106,7 +106,7 @@ module HTML
       parent = previous || Frame.new([].freeze, {})
       occurrence = parent.counters.fetch(call_site, 0)
       scope_segment = segment(:u, call_site, occurrence)
-      self.current = Frame.new((parent.path + [scope_segment]).freeze, {})
+      self.current = Frame.new((parent.path + [scope_segment]).freeze, {}, parent.keyed_counters)
       value = with_restored_scope(previous, &block)
       [value, scope_segment, parent, occurrence]
     end
@@ -249,9 +249,9 @@ module HTML
 
   def self.helper_invocation(call_site, &block)
     value, scope_segment, parent, occurrence = Scope.with_helper_invocation(call_site, &block)
-    stripped = ScopeRewrite.strip_keyed(value, scope_segment)
-    parent.counters[call_site] = occurrence + 1 unless ScopeRewrite.keyed_only?(stripped)
-    stripped
+    rebased = ScopeRewrite.rebase_keyed(value, scope_segment)
+    parent.counters[call_site] = occurrence + 1 unless ScopeRewrite.keyed_only?(rebased)
+    rebased
   end
 
   # rubocop:disable Lint/UnusedMethodArgument
@@ -273,8 +273,8 @@ module HTML
       Rewriter.new(old_segment, replacement_segment).rewrite(value)
     end
 
-    def self.strip_keyed(value, segment)
-      KeyedStripper.new(segment).strip(value)
+    def self.rebase_keyed(value, segment)
+      KeyedRebaser.new(segment).rebase(value)
     end
 
     def self.keyed_only?(value)
@@ -381,41 +381,99 @@ module HTML
       end
     end
 
-    # Removes a direct-helper invocation segment from keyed roots while keeping it on unkeyed markup.
-    class KeyedStripper
-      def initialize(segment)
-        @segment = segment
-        @rewriter = Rewriter.new(segment, nil)
+    # Replaces a direct-helper invocation segment with a keyed root's own segment.
+    class KeyedScopeRewriter < Rewriter
+      def initialize(old_segment, keyed_segment)
+        super(old_segment, keyed_segment)
+        @key_segment = keyed_segment
+        @key_token = "_#{keyed_segment}"
+        @keyed_old_pattern = /#{Regexp.escape(@token)}(?=#{Regexp.escape(@key_token)})/
       end
 
-      def strip(value)
+      private
+
+      def rewrite_string(value)
+        return value unless value.include?(@token)
+
+        value.gsub(@keyed_old_pattern, '').gsub(@token, @key_token)
+      end
+
+      def rewrite_keyed(value)
+        value.value = rewrite(value.value)
+        value.scope_segment = @key_segment if value.scope_segment == @old_segment
+        value
+      end
+
+      def rewrite_scope_string(scope)
+        scope == @old_segment ? @key_segment : rewrite_string(scope)
+      end
+
+      def rewrite_scope_symbol(scope)
+        rewritten = scope.to_s
+        return @key_segment&.to_sym if rewritten == @old_segment
+
+        rewrite_string(rewritten).to_sym
+      end
+
+      def rewrite_scope_array(scope)
+        rewritten = []
+        index = 0
+        while index < scope.length
+          value = rewrite_scope_entry(scope, index)
+          rewritten << value if value
+          index += 1
+        end
+        rewritten
+      end
+
+      def rewrite_scope_entry(scope, index)
+        entry = scope[index]
+        return rewrite(entry) unless entry == @old_segment
+
+        @key_segment unless scope[index + 1] == @key_segment
+      end
+    end
+
+    # Moves a keyed helper root and its caller-scope values onto the keyed root's segment.
+    class KeyedRebaser
+      def initialize(segment)
+        @segment = segment
+        @stripper = Rewriter.new(segment, nil)
+      end
+
+      def rebase(value)
         case value
-        when Keyed then strip_keyed(value)
-        when Fragment then strip_fragment(value)
-        when Array then strip_array(value)
+        when Keyed then rebase_keyed(value)
+        when Fragment then rebase_fragment(value)
+        when Array then rebase_array(value)
         else value
         end
       end
 
       private
 
-      def strip_keyed(value)
-        value.value = @rewriter.rewrite(value.value)
-        value.scope_segment = nil if value.scope_segment == @segment
+      def rebase_keyed(value)
+        keyed_segment = value.scope_segment
+        if keyed_segment.nil? || keyed_segment == @segment
+          value.value = @stripper.rewrite(value.value)
+          value.scope_segment = nil if keyed_segment == @segment
+        else
+          value.value = KeyedScopeRewriter.new(@segment, keyed_segment).rewrite(value.value)
+        end
         value
       end
 
-      def strip_fragment(value)
-        rewritten = value.parts.map { |part| strip(part) }
+      def rebase_fragment(value)
+        rewritten = value.parts.map { |part| rebase(part) }
         value.instance_variable_set(:@parts, rewritten) unless rewritten == value.parts
         value
       end
 
-      def strip_array(value)
+      def rebase_array(value)
         if value.frozen?
-          value.map { |item| strip(item) }
+          value.map { |item| rebase(item) }
         else
-          value.map! { |item| strip(item) }
+          value.map! { |item| rebase(item) }
         end
       end
     end

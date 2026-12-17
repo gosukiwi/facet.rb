@@ -1786,6 +1786,259 @@ class RBXScopesTest < Minitest::Test
     refute_equal label_for, ids[1]
   end
 
+  def test_keyed_helper_root_caller_children_follow_key_scope_and_stay_stable_across_reorder
+    namespace = evaluate(compile(<<~'RBX'))
+      module Outer
+        def self.render(children:)
+          <div id={:outer} data-uid={uid(:outer)}>{children}</div>
+        end
+      end
+
+      def self.row(item)
+        <Outer key={item[:id]}>
+          <b id={:child} data-uid={uid(:child)}>{item[:label]}</b>
+        </Outer>
+      end
+
+      def self.view(items)
+        <ul>{items.map { |item| row(item) }}</ul>
+      end
+    RBX
+
+    extract = lambda do |items|
+      markup = namespace.view(items).markup
+      rows = markup.scan(/<div([^>]*)><b([^>]*)>([^<]+)<\/b><\/div>/).to_h do |div_attrs, child_attrs, label|
+        [label, [
+          div_attrs[/\bid="([^"]+)"/, 1],
+          div_attrs[/\bdata-uid="([^"]+)"/, 1],
+          child_attrs[/\bid="([^"]+)"/, 1],
+          child_attrs[/\bdata-uid="([^"]+)"/, 1]
+        ]]
+      end
+      [markup, rows]
+    end
+
+    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
+    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
+    _, changed = extract.call([{ id: 99, label: "One" }])
+
+    assert_equal %w[One Two], first.keys, first_markup
+    assert_equal first, reordered
+    first.each do |label, (root_id, root_uid, child_id, child_uid)|
+      assert_equal root_id, root_uid, label
+      assert_equal child_id, child_uid, label
+      refute_equal root_id, child_id, label
+      refute_equal "child", child_id, label
+    end
+    assert_equal 4, first.values.flatten.uniq.length, first_markup
+    assert_equal 2, first.values.map { |entry| entry[2] }.uniq.length, first_markup
+    refute_equal first["One"][0], changed["One"][0]
+    refute_equal first["One"][2], changed["One"][2]
+  end
+
+  def test_repeated_same_key_keyed_helper_roots_under_separate_unkeyed_parents_get_distinct_scopes
+    namespace = evaluate(compile(<<~'RBX'))
+      module Outer
+        def self.render(children:)
+          <div id={:outer} data-uid={uid(:outer)}>{children}</div>
+        end
+      end
+
+      def self.row(label)
+        <Outer key="same">
+          <b id={:child} data-uid={uid(:child)}>{label}</b>
+        </Outer>
+      end
+
+      def self.view
+        <main><section><div>{row("A")}</div></section><section><div>{row("B")}</div></section></main>
+      end
+    RBX
+
+    markup = namespace.view.markup
+    rows = markup.scan(/<div([^>]*)><b([^>]*)>([^<]+)<\/b><\/div>/).to_h do |div_attrs, child_attrs, label|
+      [label, [
+        div_attrs[/\bid="([^"]+)"/, 1],
+        div_attrs[/\bdata-uid="([^"]+)"/, 1],
+        child_attrs[/\bid="([^"]+)"/, 1],
+        child_attrs[/\bdata-uid="([^"]+)"/, 1]
+      ]]
+    end
+
+    assert_equal %w[A B], rows.keys, markup
+    rows.each_value do |root_id, root_uid, child_id, child_uid|
+      assert_equal root_id, root_uid
+      assert_equal child_id, child_uid
+      refute_equal root_id, child_id
+    end
+    assert_equal 2, rows.values.map(&:first).uniq.length, markup
+    assert_equal 2, rows.values.map { |entry| entry[2] }.uniq.length, markup
+  end
+
+  def test_keyed_helper_root_caller_prop_uids_follow_key_scope
+    namespace = evaluate(compile(<<~'RBX'))
+      module Outer
+        def self.render(caller_id:)
+          <div id={:outer} data-caller={caller_id}></div>
+        end
+      end
+
+      def self.row(item)
+        <Outer key={item[:id]} caller_id={uid(:x)} />
+      end
+
+      def self.view(items)
+        <ul>{items.map { |item| row(item) }}</ul>
+      end
+    RBX
+
+    extract = lambda do |items|
+      markup = namespace.view(items).markup
+      rows = markup.scan(/<div([^>]*)>/).to_h do |(attributes)|
+        id = attributes[/\bid="([^"]+)"/, 1]
+        [attributes[/\bdata-ruby-key="([^"]+)"/, 1], [id, attributes[/\bdata-caller="([^"]+)"/, 1]]]
+      end
+      [markup, rows]
+    end
+
+    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
+    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
+    _, changed = extract.call([{ id: 99, label: "One" }])
+
+    assert_equal first, reordered
+    assert_equal 2, first.values.map(&:last).uniq.length, first_markup
+    first.each_value do |root_id, caller_id|
+      refute_equal "x", caller_id
+      refute_equal root_id, caller_id
+    end
+    refute_equal first["1"][1], changed["99"][1]
+    refute_equal first["1"][0], changed["99"][0]
+  end
+
+  def test_keyed_helper_root_client_child_mount_scope_and_ids_follow_key_scope
+    client = <<~'RBX'
+      class Badge
+        def render(label:)
+          <span id={:badge} data-uid={uid(:badge)}>{label}</span>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      module Outer
+        def self.render(children:)
+          <div id={:outer}>{children}</div>
+        end
+      end
+
+      def self.row(item)
+        <Outer key={item[:id]}>
+          <Badge label={item[:label]} />
+        </Outer>
+      end
+
+      def self.view(items)
+        <ul>{items.map { |item| row(item) }}</ul>
+      end
+    RBX
+
+    namespace = Module.new
+    namespace.module_eval(RBX.new(client, "badge.client.rbx").compile(client: "badge").server_source,
+                          "badge.client.rbx", 1)
+    namespace.module_eval(compile(page), "fixture.rbx", 1)
+
+    extract = lambda do |items|
+      markup = namespace.view(items).markup
+      rows = markup.scan(/<div[^>]*>(.*?)<\/div>/m).to_h do |(body)|
+        label = body[/>([^<]+)<\/span>/, 1]
+        [label, [
+          body[/\bdata-ruby-scope="([^"]+)"/, 1],
+          body[/<span[^>]*\bid="([^"]+)"/, 1],
+          body[/\bdata-uid="([^"]+)"/, 1]
+        ]]
+      end
+      [markup, rows]
+    end
+
+    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
+    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
+    _, changed = extract.call([{ id: 99, label: "One" }])
+
+    assert_equal %w[One Two], first.keys, first_markup
+    assert_equal first, reordered
+    first.each do |label, (scope, id, uid)|
+      refute_nil scope, label
+      refute_equal "badge", id, label
+      assert_equal id, uid, label
+    end
+    assert_equal 2, first.values.map(&:first).uniq.length, first_markup
+    assert_equal 2, first.values.map { |entry| entry[1] }.uniq.length, first_markup
+    refute_equal first["One"][0], changed["One"][0]
+    refute_equal first["One"][1], changed["One"][1]
+  end
+
+  def test_direct_invocation_forwarding_arguments_compile_and_preserve_scope
+    compiled = compile(<<~'RBX')
+      module Item
+        def self.render(label:)
+          <span id={:field} data-uid={uid(:field)}>{label}</span>
+        end
+      end
+
+      module Forwarding
+        def self.show(...)
+          <main>{Item.render(...)}</main>
+        end
+      end
+    RBX
+
+    RubyVM::InstructionSequence.compile(compiled)
+    assert_includes compiled, "Item.render(...)"
+    assert_includes compiled, "HTML.component_invocation"
+
+    namespace = evaluate(compiled)
+    markup = namespace.const_get(:Forwarding).show(label: "Forwarded").markup
+    assert_includes markup, ">Forwarded</span>"
+    assert_equal markup[/\bid="([^"]+)"/, 1], markup[/\bdata-uid="([^"]+)"/, 1]
+    refute_equal "field", markup[/\bid="([^"]+)"/, 1]
+  end
+
+  def test_direct_invocation_anonymous_block_forwarding_compiles_and_renders
+    compiled = compile(<<~'RBX')
+      module Item
+        def self.render(label:)
+          <span id={:field} data-uid={uid(:field)}>{label}</span>
+        end
+      end
+
+      module Caller
+        def self.show(&)
+          <main>{Item.render(label: "Block", &)}</main>
+        end
+
+        def self.local_helper(label:)
+          <b id={:local}>{label}</b>
+        end
+
+        def self.local(&)
+          <section>{local_helper(label: "Local", &)}</section>
+        end
+      end
+    RBX
+
+    RubyVM::InstructionSequence.compile(compiled)
+    assert_match(/Item\.render\(label: __facet_call_arg_\d+_\d+, &\)/, compiled)
+    assert_match(/local_helper\(label: __facet_call_arg_\d+_\d+, &\)/, compiled)
+
+    namespace = evaluate(compiled)
+    caller_constant = namespace.const_get(:Caller)
+    item_markup = caller_constant.show { nil }.markup
+    assert_includes item_markup, ">Block</span>"
+    assert_equal item_markup[/\bid="([^"]+)"/, 1], item_markup[/\bdata-uid="([^"]+)"/, 1]
+    local_markup = caller_constant.local { nil }.markup
+    assert_includes local_markup, ">Local</b>"
+    refute_equal "local", local_markup[/\bid="([^"]+)"/, 1]
+  end
+
   private
 
   def compile(source, client: nil)

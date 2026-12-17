@@ -175,6 +175,8 @@ class RBX
 
     def record_call_argument(argument, context)
       case argument
+      when Prism::ForwardingArgumentsNode
+        nil
       when Prism::SplatNode
         record_operand(argument.expression, context)
       when Prism::KeywordHashNode
@@ -211,6 +213,9 @@ class RBX
     end
 
     def record_operand(expression, context)
+      return unless expression
+      return if expression.is_a?(Prism::ForwardingArgumentsNode)
+
       local = "__facet_call_arg_#{context.offset}_#{context.index}"
       context.index += 1
       source = scoped_source(expression, context.ancestors + [context.node])
