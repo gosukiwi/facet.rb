@@ -187,20 +187,16 @@ module HTML
               call_site: call_site, scope_segment: scope_segment)
   end
 
-  # rubocop:disable Metrics/ParameterLists, Lint/UnusedMethodArgument
-  def self.scoped_html_element(tag_name, normalized_key, call_site, development, script_location, opening, &children)
-    if normalized_key.nil?
-      parts = opening + children.call
-      return fragment(parts, script_location, development: development)
-    end
+  # rubocop:disable Lint/UnusedMethodArgument
+  def self.scoped_html_element(tag_name, normalized_key, call_site, development, script_location, &parts)
+    return fragment(parts.call, script_location, development: development) if normalized_key.nil?
 
     own_segment = Scope.segment('k', call_site, normalized_key)
-    parts = Scope.with_segment(own_segment) { opening + children.call }
-    value = fragment(parts, script_location, development: development)
+    value = fragment(Scope.with_segment(own_segment) { parts.call }, script_location, development: development)
     Keyed.new(value, normalized_key, :element, development ? true : false,
               call_site: call_site, scope_segment: own_segment)
   end
-  # rubocop:enable Metrics/ParameterLists, Lint/UnusedMethodArgument
+  # rubocop:enable Lint/UnusedMethodArgument
 
   # Rewrites deterministic scope segment tokens inside rendered values.
   module ScopeRewrite

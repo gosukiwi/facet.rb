@@ -111,6 +111,57 @@ class RBXScopesTest < Minitest::Test
     assert_includes error.message, "uid requires an active render scope"
   end
 
+  def test_uid_works_in_markupless_render_methods
+    namespace = evaluate(compile(<<~'RBX'))
+      module Plain
+        def self.render
+          uid(:field)
+        end
+      end
+    RBX
+    plain = namespace.const_get(:Plain).render
+    refute_equal "field", plain
+    assert_equal plain, namespace.const_get(:Plain).render
+
+    mail = evaluate(RBX.new(<<~'RBX', "mail.rbx").compile(mail: :template).server_source)
+      module PlainMail
+        def self.render
+          uid(:field)
+        end
+      end
+    RBX
+    mail_id = mail.const_get(:PlainMail).render
+    refute_equal "field", mail_id
+    assert_equal mail_id, mail.const_get(:PlainMail).render
+  end
+
+  def test_render_default_arguments_use_uid_in_server_and_mail_views
+    namespace = evaluate(compile(<<~'RBX'))
+      module ServerMessage
+        def self.render(field: uid(:field))
+          <p id={:field}>{field}</p>
+        end
+      end
+    RBX
+    server = namespace.const_get(:ServerMessage)
+    markup = server.render.markup
+    id = markup[/<p id="([^"]+)"/, 1]
+    assert_equal id, markup[/<p[^>]*>([^<]+)</, 1]
+    literal_markup = server.render(field: "literal").markup
+    assert_equal id, literal_markup[/<p id="([^"]+)"/, 1]
+    assert_includes literal_markup, ">literal</p>"
+
+    mail = evaluate(RBX.new(<<~'RBX', "mail.rbx").compile(mail: :template).server_source)
+      module MailMessage
+        def self.render(field: uid(:field))
+          <p id={:field}>{field}</p>
+        end
+      end
+    RBX
+    mail_markup = mail.const_get(:MailMessage).render.markup
+    assert_equal mail_markup[/<p id="([^"]+)"/, 1], mail_markup[/<p[^>]*>([^<]+)</, 1]
+  end
+
   def test_uid_works_in_helpers_local_components_and_mail_views
     source = <<~'RBX'
       module Message
@@ -264,16 +315,19 @@ class RBXScopesTest < Minitest::Test
 
   def test_scope_helpers_expose_opaque_segments_paths_and_scope_wrappers
     token = HTML::Scope.segment(:method, "fixture.rbx:1", nil)
-    assert_match(/\A[0-9a-f]{16}\z/, token)
+    refute_empty token
     assert_equal token, HTML::Scope.segment(:method, "fixture.rbx:1", nil)
     refute_equal token, HTML::Scope.segment(:method, "fixture.rbx:2", nil)
+    refute_equal token, HTML::Scope.segment(:method, "fixture.rbx:1", "value")
 
     outer = nil
     path = nil
     HTML::Scope.with_root_scope("fixture.rbx:1") do
       path = HTML::Scope.current_path
-      assert_match(/\A_[0-9a-f]{16}\z/, path)
+      assert_equal "_#{token}", path
       outer = HTML.uid(:field)
+      refute_equal "field", outer
+      assert_equal outer, HTML.uid("field")
       HTML.with_scope_path(path) do
         assert_equal path, HTML::Scope.current_path
         assert_equal outer, HTML.uid(:field)
@@ -283,6 +337,7 @@ class RBXScopesTest < Minitest::Test
     assert_nil HTML::Scope.current_path
 
     assert_equal outer, HTML.with_root_scope("fixture.rbx:1") { HTML.uid(:field) }
+    refute_equal outer, HTML.with_root_scope("fixture.rbx:2") { HTML.uid(:field) }
   end
 
   def test_module_component_calls_at_distinct_sites_and_loop_sites_get_distinct_scopes
@@ -611,19 +666,65 @@ class RBXScopesTest < Minitest::Test
     refute_equal rows[0].first, rows[1].first, markup
   end
 
-  def test_keyed_html_opening_attributes_use_enclosing_scope_while_children_use_keyed_scope
+  def test_keyed_html_own_attributes_and_descendants_use_keyed_scope
     fragment = render(<<~'RBX')
       def self.view
-        <div id={:spot} data-parent-uid={uid(:spot)}><span key="spot" id={:spot}><b id={:spot} data-child-uid={uid(:spot)}></b></span></div>
+        <div id={:spot} data-parent-uid={uid(:spot)}><span key="spot" id={:spot} data-span-uid={uid(:spot)}><b id={:spot} data-child-uid={uid(:spot)}></b></span></div>
       end
     RBX
 
     ids = fragment.markup.scan(/\bid="([^"]+)"/).flatten
     assert_equal 3, ids.length, fragment.markup
-    assert_equal fragment.markup[/\bdata-parent-uid="([^"]+)"/, 1], ids[0]
-    assert_equal ids[0], ids[1]
-    assert_equal fragment.markup[/\bdata-child-uid="([^"]+)"/, 1], ids[2]
-    refute_equal ids[0], ids[2]
+    parent = fragment.markup[/\bdata-parent-uid="([^"]+)"/, 1]
+    span_uid = fragment.markup[/\bdata-span-uid="([^"]+)"/, 1]
+    child_uid = fragment.markup[/\bdata-child-uid="([^"]+)"/, 1]
+    assert_equal parent, ids[0]
+    assert_equal span_uid, ids[1]
+    assert_equal child_uid, ids[2]
+    refute_equal ids[0], ids[1]
+    assert_equal ids[1], ids[2]
+  end
+
+  def test_keyed_and_duplicate_keyed_html_siblings_get_distinct_own_ids
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.row(item)
+        <li key={item[:key]} id={:row} data-uid={uid(:row)}>{item[:label]}</li>
+      end
+
+      def self.view(items)
+        <ul>{items.map { |item| row(item) }}</ul>
+      end
+    RBX
+
+    extract = lambda do |items|
+      markup = namespace.view(items).markup
+      rows = markup.scan(/<li([^>]*)>([^<]+)<\/li>/).to_h do |attributes, label|
+        [label, [attributes[/\bid="([^"]+)"/, 1], attributes[/\bdata-uid="([^"]+)"/, 1], attributes]]
+      end
+      [markup, rows]
+    end
+
+    _, keyed = extract.call([{ key: "a", label: "A" }, { key: "b", label: "B" }])
+    assert_equal %w[A B], keyed.keys
+    refute_equal keyed["A"][0], keyed["B"][0]
+    keyed.each_value do |id, uid, _attributes|
+      refute_equal "row", id
+      assert_equal id, uid
+    end
+
+    duplicate_markup, duplicate = extract.call([
+      { key: "dup", label: "A" },
+      { key: "dup", label: "B" },
+      { key: "unique", label: "C" }
+    ])
+    assert_equal %w[A B C], duplicate.keys
+    assert_equal 3, duplicate.values.map(&:first).uniq.length, duplicate_markup
+    duplicate.each_value do |id, uid, _attributes|
+      refute_equal "row", id
+      assert_equal id, uid
+    end
+    refute_includes duplicate_markup, 'data-ruby-key="dup"'
+    assert_includes duplicate_markup, 'data-ruby-key="unique"'
   end
 
   def test_keyed_client_component_root_passes_root_validation
@@ -836,8 +937,8 @@ class RBXScopesTest < Minitest::Test
   end
 
   def test_scope_rewrite_replaces_and_removes_segment_tokens_and_preserves_identity
-    old_segment = "a" * 16
-    new_segment = "b" * 16
+    old_segment = "old-segment-token"
+    new_segment = "new-segment-token"
     fragment = HTML::Fragment.new(["<p id=\"rbx_#{old_segment}__x\"></p>"])
     keyed = HTML::Keyed.new(fragment, "k", :element, false, scope_segment: old_segment)
 

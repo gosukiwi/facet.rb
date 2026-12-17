@@ -46,7 +46,7 @@ class RBX
       each_node(program) do |node|
         next unless node.is_a?(Prism::DefNode)
 
-        wrap_render = method_has_markup?(node)
+        wrap_render = node.name == :render || method_has_markup?(node)
         wrap_mail = mail && node.name == :render
         next unless wrap_render || wrap_mail
 
@@ -66,8 +66,8 @@ class RBX
       wrappers << render_scope_wrapper(node) if wrap_render
       wrappers << mail_scope_wrapper(node) if wrap_mail
       start, finish = combine_wrappers(wrappers)
-      mail_edits = wrap_mail ? mail_defaults(node.parameters, wrappers.last[:start], wrappers.last[:finish]) : []
-      mail_edits + method_body_edits(node, start, finish)
+      default_edits = default_wrappers(node.parameters, start, finish)
+      default_edits + method_body_edits(node, start, finish)
     end
 
     def combine_wrappers(wrappers)
@@ -112,10 +112,10 @@ class RBX
       end
     end
 
-    def mail_defaults(parameters, start, finish)
+    def default_wrappers(parameters, start, finish)
       return [] unless parameters
 
-      # Default arguments run before the method body establishes the mail scope.
+      # Default arguments run before the method body establishes its render and mail scopes.
       defaults = parameters.optionals + parameters.keywords.grep(Prism::OptionalKeywordParameterNode)
       defaults.flat_map do |parameter|
         location = parameter.value.location

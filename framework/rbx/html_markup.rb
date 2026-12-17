@@ -20,7 +20,7 @@ class RBX
     def render_keyed_html(tag, key, opening, contents)
       prefix = keyed_html_prefix(tag, key)
       record_root_opening(opening, prefix.bytesize)
-      "#{prefix}#{opening.join(', ')}]) { [#{contents.join(', ')}] }"
+      "#{prefix}#{opening.join(', ')}] + [#{contents.join(', ')}] }"
     end
 
     def html_contents(tag, preserve_whitespace)
@@ -38,7 +38,7 @@ class RBX
       development = @development ? 'true' : 'false'
       "HTML.scoped_html_element(#{tag.name.dump}, " \
         "HTML.normalize_rbx_key(#{tag.name.dump}, #{key[1]}), " \
-        "#{call_site.dump}, #{development}, #{diagnostic ? diagnostic.dump : 'nil'}, ["
+        "#{call_site.dump}, #{development}, #{diagnostic ? diagnostic.dump : 'nil'}) { ["
     end
 
     def record_root_opening(opening, base_bytesize)

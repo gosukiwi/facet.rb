@@ -91,11 +91,11 @@ Symbols on other HTML attributes keep their normal string rendering (`title={:na
 <Row id={uid("row-#{index}")} item={item} />
 ```
 
-`uid` accepts a Symbol or String. `uid(:name)`, `uid("name")`, and `id={:name}` produce the same string in the same scope. It works in server views, mail views, client components, local components, and helpers called during a render. Calling `uid` outside an active render scope raises an error. Treat scoped IDs as opaque implementation strings; do not depend on their exact format.
+`uid` accepts a Symbol or String. `uid(:name)`, `uid("name")`, and `id={:name}` produce the same string in the same scope. It works in server views, mail views, client components, local components, and RBX helper methods, including helpers called during a render. In plain Ruby helper files compiled by Spinel, especially module singleton helpers, call `HTML.uid` directly. Calling `uid` outside an active render scope raises an error. Treat scoped IDs as opaque implementation strings; do not depend on their exact format.
 
 - Repeated calls to a component or local component get distinct IDs, including calls inside loops.
 - Keyed component and keyed HTML siblings preserve their IDs and descendants when reordered. Changing a key creates a new scope.
-- Keyed HTML elements add a scope segment for their descendants. Unkeyed HTML elements do not.
+- Keyed HTML elements add a scope segment for their own attributes and descendants. Unkeyed HTML elements do not.
 - Duplicate sibling keys use fresh positional scopes for each sibling, following the sibling-key rules.
 - Conditional component calls at other call sites do not shift IDs.
 - Initial server and browser renders with the same state produce matching IDs.

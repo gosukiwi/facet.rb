@@ -856,7 +856,7 @@ class ClientTest < Minitest::Test
       assert_includes browser_label, %(aria-labelledby="#{server_id}")
       assert_equal server_label[/\bdata-uid="([^"]+)"/, 1], browser_label[/\bdata-uid="([^"]+)"/, 1]
 
-      other_scope = "_0123456789abcdef"
+      other_scope = "_otherscope"
       other = run_client(compiled.browser_component, <<~RUBY)
         handle = FacetClient.mount_with_scope(#{props.dump}, #{other_scope.dump})
         puts JSON.generate(FacetClient.value(handle))
@@ -990,18 +990,22 @@ class ClientTest < Minitest::Test
         require "facet/browser"
         abort "fiber storage loaded" if $LOADED_FEATURES.any? { |path| path.end_with?("html_scope_fiber.rb") }
         uid = HTML::Scope.with_root_scope("browser.rb:1") { HTML.uid(:field) }
+        again = HTML::Scope.with_root_scope("browser.rb:1") { HTML.uid(:field) }
         prefix = #{framework.dump} + File::SEPARATOR
         files = $LOADED_FEATURES.filter_map do |path|
           next unless path.end_with?(".rb")
           absolute = File.expand_path(path)
           absolute if absolute.start_with?(prefix)
         end.uniq.sort
-        puts JSON.generate({"uid" => uid, "files" => files})
+        puts JSON.generate({"uid" => uid, "repeat" => again, "files" => files})
       RUBY
     )
     assert status.success?, [output, error].join
     result = JSON.parse(output)
-    assert_match(/\Arbx_[0-9a-f]{16}__6669656c64\z/, result.fetch("uid"))
+    uid = result.fetch("uid")
+    refute_empty uid
+    refute_equal "field", uid
+    assert_equal uid, result.fetch("repeat")
 
     files = result.fetch("files")
     required = %w[
