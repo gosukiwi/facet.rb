@@ -914,6 +914,146 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_client_component_rendered_from_plain_ruby_helper_matches_browser_scopes_and_updates
+    source = <<~'RBX'
+      class HelperWidget
+        def initialize(value = 0)
+          @count = value
+        end
+
+        def increment
+          @count += 1
+        end
+
+        def render
+          <div id={:widget} data-uid={uid(:widget)}><label for={:widget}>{@count}</label><button on_click={:increment}>+</button></div>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page
+        <main>{PlainHelper.render_widget}</main>
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "helper_widget.client.rbx")
+                          .compile(client: "helper_widget", browser_output: File.join(directory, "helper_widget.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "helper_widget.client.rbx", 1)
+      namespace.module_eval(RBX.new(page, "helper_page.rbx").compile.server_source, "helper_page.rbx", 1)
+      namespace.module_eval(<<~'RUBY', "plain_helper.rb", 1)
+        module PlainHelper
+          def self.render_widget
+            HelperWidget.render(value: 0)
+          end
+        end
+      RUBY
+
+      markup = namespace.page.markup
+      scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
+      refute_nil scope, markup
+      props = client_props(markup)
+      server_div = markup[/<div[^>]*>/]
+      server_id = server_div[/\bid="([^"]+)"/, 1]
+      server_uid = server_div[/\bdata-uid="([^"]+)"/, 1]
+      refute_equal "widget", server_id
+      assert_equal server_id, server_uid
+
+      initial, updated = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        initial = FacetClient.value(handle)
+        payload = {"type" => "click", "handler" => "increment", "value" => "", "checked" => false, "key" => ""}
+        updated = JSON.parse(FacetClient.update(handle, JSON.generate(payload))).fetch("markup")
+        puts JSON.generate([initial, updated])
+      RUBY
+
+      assert_equal server_id, initial[/<div[^>]*\bid="([^"]+)"/, 1]
+      assert_equal server_uid, initial[/<div[^>]*\bdata-uid="([^"]+)"/, 1]
+      assert_includes initial, %(<label for="#{server_id}">0</label>)
+      assert_equal server_id, updated[/<div[^>]*\bid="([^"]+)"/, 1]
+      assert_equal server_uid, updated[/<div[^>]*\bdata-uid="([^"]+)"/, 1]
+      assert_includes updated, %(<label for="#{server_id}">1</label>)
+    end
+  end
+
+  def test_reused_prerendered_client_fragment_under_keyed_sections_matches_browser_scopes
+    source = <<~'RBX'
+      class SharedCounter
+        def initialize(value = 0)
+          @count = value
+        end
+
+        def increment
+          @count += 1
+        end
+
+        def render(caption:, children:)
+          <article id={:card} data-uid={uid(:card)} data-caption={caption}><label for={:card}>{@count}</label>{children}</article>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.child_label(text)
+        <span id={:label} data-uid={uid(:label)}>{text}</span>
+      end
+
+      def self.card(text)
+        caption = uid(:caption)
+        <SharedCounter caption={caption}>{child_label(text)}</SharedCounter>
+      end
+
+      def self.view
+        content = card("Same")
+        <main>
+          <section key={:a}>{content}</section>
+          <section key={:b}>{content}</section>
+        </main>
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "shared_counter.client.rbx")
+                          .compile(client: "shared_counter", browser_output: File.join(directory, "shared_counter.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "shared_counter.client.rbx", 1)
+      namespace.module_eval(RBX.new(page, "shared_page.rbx").compile.server_source, "shared_page.rbx", 1)
+      markup = namespace.view.markup
+      entries = markup.scan(/<section\b[^>]*\bdata-ruby-key="([^"]*)"[^>]*>(.*?)<\/section>/m).to_h do |key, body|
+        [key, {
+          scope: body[/\bdata-ruby-scope="([^"]+)"/, 1],
+          props: CGI.unescapeHTML(body[/\bdata-ruby-props="([^"]+)"/, 1]),
+          id: body[/<article[^>]*\bid="([^"]+)"/, 1],
+          child_id: body[/<span[^>]*\bid="([^"]+)"/, 1]
+        }]
+      end
+      assert_equal %w[a b], entries.keys, markup
+      %i[scope props id child_id].each do |field|
+        refute_equal entries["a"][field], entries["b"][field], field.to_s
+      end
+
+      initial_a, initial_b, updated_a, updated_b = run_client(compiled.browser_component, <<~RUBY)
+        first = FacetClient.mount_with_scope(#{entries["a"][:props].dump}, #{entries["a"][:scope].dump})
+        second = FacetClient.mount_with_scope(#{entries["b"][:props].dump}, #{entries["b"][:scope].dump})
+        initial_a = FacetClient.value(first)
+        initial_b = FacetClient.value(second)
+        payload = {"type" => "click", "handler" => "increment", "value" => "", "checked" => false, "key" => ""}
+        updated_a = JSON.parse(FacetClient.update(first, JSON.generate(payload))).fetch("markup")
+        updated_b = JSON.parse(FacetClient.update(second, JSON.generate(payload))).fetch("markup")
+        puts JSON.generate([initial_a, initial_b, updated_a, updated_b])
+      RUBY
+
+      assert_equal entries["a"][:id], initial_a[/<article[^>]*\bid="([^"]+)"/, 1]
+      assert_equal entries["b"][:id], initial_b[/<article[^>]*\bid="([^"]+)"/, 1]
+      assert_equal entries["a"][:child_id], initial_a[/<span[^>]*\bid="([^"]+)"/, 1]
+      assert_equal entries["b"][:child_id], initial_b[/<span[^>]*\bid="([^"]+)"/, 1]
+      assert_includes initial_a, %(<label for="#{entries["a"][:id]}">0</label>)
+      assert_includes initial_b, %(<label for="#{entries["b"][:id]}">0</label>)
+      assert_equal entries["a"][:id], updated_a[/<article[^>]*\bid="([^"]+)"/, 1]
+      assert_equal entries["b"][:id], updated_b[/<article[^>]*\bid="([^"]+)"/, 1]
+      assert_includes updated_a, %(<label for="#{entries["a"][:id]}">1</label>)
+      assert_includes updated_b, %(<label for="#{entries["b"][:id]}">1</label>)
+    end
+  end
+
   def test_client_component_keyword_defaults_match_browser_scoped_ids_and_updates
     source = <<~'RBX'
       class DefaultCounter

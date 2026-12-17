@@ -90,11 +90,15 @@ module HTML
     attr_accessor :parts, :scope
     attr_reader :props, :children
 
-    def initialize(props, children, scope = nil)
-      @parts = []
+    def initialize(props, children, scope = nil, parts: [])
+      @parts = parts
       @props = props
       @children = children
       @scope = scope
+    end
+
+    def copy(parts: @parts, props: @props, children: @children, scope: @scope)
+      self.class.new(props, children, scope, parts: parts)
     end
 
     def markup

@@ -12,7 +12,7 @@ class RBX
 
         def self.render(value: nil, **props)
           instance = value.nil? ? new : new(value)
-          HTML.with_root_scope(%<call_site>s) do
+          HTML.with_client_scope(%<call_site>s) do
             instance.facet_initial_render(value, **props)
           end
         end

@@ -74,12 +74,11 @@ module HTML
       ordinal
     end
 
-    def self.append_keyed_entry(output, entry, duplicate, development, ordinal = nil) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
+    def self.append_keyed_entry(output, entry, duplicate, development, ordinal = nil) # rubocop:disable Metrics/MethodLength
       value = entry.value
       if duplicate && entry.scope_segment
         replacement = Scope.duplicate_segment(entry.key, ordinal)
         value = ScopeRewrite.rewrite(value, entry.scope_segment, replacement)
-        entry.scope_segment = replacement
       end
       parts = KeyedSupport.materialize(value, development || entry.development)
       unless duplicate

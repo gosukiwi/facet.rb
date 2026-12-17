@@ -1599,16 +1599,19 @@ class RBXScopesTest < Minitest::Test
     end
   end
 
-  def test_scope_rewrite_replaces_and_removes_segment_tokens_and_preserves_identity
+  def test_scope_rewrite_replaces_and_removes_segment_tokens_without_mutating_original
     old_segment = "old-segment-token"
     new_segment = "new-segment-token"
     fragment = HTML::Fragment.new(["<p id=\"rbx_#{old_segment}__x\"></p>"])
     keyed = HTML::Keyed.new(fragment, "k", :element, false, scope_segment: old_segment)
 
     rewritten = HTML::ScopeRewrite.rewrite(keyed, old_segment, new_segment)
-    assert_same keyed, rewritten
-    assert_includes keyed.value.parts.join, "rbx_#{new_segment}__x"
-    assert_equal new_segment, keyed.scope_segment
+    refute_same keyed, rewritten
+    assert_includes keyed.value.parts.join, "rbx_#{old_segment}__x"
+    assert_equal old_segment, keyed.scope_segment
+    assert_includes rewritten.value.parts.join, "rbx_#{new_segment}__x"
+    assert_equal new_segment, rewritten.scope_segment
+    assert_same keyed, HTML::ScopeRewrite.rewrite(keyed, "absent-segment", new_segment)
 
     removed = HTML::ScopeRewrite.rewrite(["rbx_#{new_segment}__x", ["rbx_#{new_segment}__y"]], new_segment, nil)
     assert_equal ["rbx__x", ["rbx__y"]], removed
@@ -3235,6 +3238,93 @@ class RBXScopesTest < Minitest::Test
     assert_equal 2, first.values.map { |entry| entry[1] }.uniq.length, first_markup
     refute_equal first["One"][0], changed["One"][0]
     refute_equal first["One"][1], changed["One"][1]
+  end
+
+  def test_reused_prerendered_client_fragment_under_keyed_siblings_gets_independent_scopes
+    client = <<~'RBX'
+      class SharedCard
+        def render(caption:, children:)
+          <article id={:card} data-uid={uid(:card)} data-caption={caption}>{children}</article>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.label(text)
+        <span id={:label} data-uid={uid(:label)}>{text}</span>
+      end
+
+      def self.card(text)
+        caption = uid(:caption)
+        <SharedCard caption={caption}>{label(text)}</SharedCard>
+      end
+
+      def self.view(keys)
+        content = card("Same")
+        rows = keys.map do |key|
+          <section key={key}>{content}</section>
+        end
+        <main>{rows}</main>
+      end
+    RBX
+
+    namespace = Module.new
+    namespace.module_eval(RBX.new(client, "shared_card.client.rbx").compile(client: "shared_card").server_source,
+                          "shared_card.client.rbx", 1)
+    namespace.module_eval(compile(page), "fixture.rbx", 1)
+
+    parse_body = lambda do |body|
+      card = body[/<article\b[^>]*>/]
+      child = body[/<span\b[^>]*>/]
+      {
+        scope: body[/\bdata-ruby-scope="([^"]+)"/, 1],
+        props: body[/\bdata-ruby-props="([^"]+)"/, 1],
+        card_id: card&.[](/\bid="([^"]+)"/, 1),
+        card_uid: card&.[](/\bdata-uid="([^"]+)"/, 1),
+        child_id: child&.[](/\bid="([^"]+)"/, 1),
+        child_uid: child&.[](/\bdata-uid="([^"]+)"/, 1)
+      }
+    end
+
+    extract = lambda do |keys|
+      markup = namespace.view(keys).markup
+      sections = markup.scan(/<section\b[^>]*\bdata-ruby-key="([^"]*)"[^>]*>(.*?)<\/section>/m).to_h do |key, body|
+        [key, parse_body.call(body)]
+      end
+      [markup, sections]
+    end
+
+    first_markup, first = extract.call(%i[a b])
+    assert_equal %w[a b], first.keys, first_markup
+    first.each_value do |entry|
+      refute_nil entry[:scope], first_markup
+      assert_equal 1, entry[:scope].scan(/_k[0-9a-f]{16}v[0-9a-z]+/).length, first_markup
+      refute_nil entry[:props], first_markup
+      refute_nil entry[:card_id], first_markup
+      assert_equal entry[:card_id], entry[:card_uid], first_markup
+      refute_nil entry[:child_id], first_markup
+      assert_equal entry[:child_id], entry[:child_uid], first_markup
+    end
+    %i[scope props card_id child_id].each do |field|
+      refute_equal first["a"][field], first["b"][field], field.to_s
+    end
+
+    _, reordered = extract.call(%i[b a])
+    assert_equal first, reordered
+
+    _, changed = extract.call(%i[a c])
+    assert_equal first["a"], changed["a"]
+    %i[scope props card_id child_id].each do |field|
+      refute_equal first["a"][field], changed["c"][field], field.to_s
+    end
+
+    duplicate_markup = namespace.view(%i[dup dup]).markup
+    duplicate = duplicate_markup.scan(/<section\b[^>]*>(.*?)<\/section>/m).flatten.map do |body|
+      parse_body.call(body)
+    end
+    assert_equal 2, duplicate.length, duplicate_markup
+    %i[scope props card_id child_id].each do |field|
+      refute_equal duplicate[0][field], duplicate[1][field], field.to_s
+    end
   end
 
   def test_keyed_client_component_tag_rebases_prerendered_children_and_mount_scope

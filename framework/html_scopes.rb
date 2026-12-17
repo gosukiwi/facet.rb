@@ -121,6 +121,26 @@ module HTML
       end
     end
 
+    def self.with_client_scope(call_site)
+      previous = current
+      enter_client_scope(previous, call_site)
+      begin
+        yield
+      ensure
+        restore_scope(previous)
+      end
+    end
+
+    def self.enter_client_scope(previous, call_site)
+      if previous.nil?
+        self.current = method_frame(call_site, pending: true)
+      elsif !previous.pending_invocation?
+        scope_segment = invocation_segment(previous, call_site, nil)
+        self.current = Frame.new((previous.path + [scope_segment]).freeze, {}, pending: true)
+      end
+    end
+    private_class_method :enter_client_scope
+
     def self.with_invocation(call_site, normalized_key)
       previous, scope_segment = push_invocation(call_site, normalized_key)
       begin
@@ -265,6 +285,10 @@ module HTML
     Scope.with_root_scope(call_site, &block)
   end
 
+  def self.with_client_scope(call_site, &block)
+    Scope.with_client_scope(call_site, &block)
+  end
+
   def self.component_invocation(call_site, key, tag_name, development: false, phased: false, &block)
     normalized = normalize_rbx_key(tag_name, key)
     unless block
@@ -377,48 +401,61 @@ module HTML
       end
 
       def rewrite_array(value)
-        if value.frozen?
-          value.map { |item| rewrite(item) }
-        else
-          value.map! { |item| rewrite(item) }
+        rewritten = value.map { |item| rewrite(item) }
+        return value if same_parts?(rewritten, value)
+
+        value.frozen? ? rewritten.freeze : rewritten
+      end
+
+      def same_parts?(new_parts, old_parts)
+        return false unless new_parts.length == old_parts.length
+
+        index = 0
+        while index < new_parts.length
+          return false unless new_parts[index].equal?(old_parts[index])
+
+          index += 1
         end
+        true
       end
 
       def rewrite_fragment(value)
         rewritten = value.parts.map { |part| rewrite(part) }
-        value.instance_variable_set(:@parts, rewritten) unless rewritten == value.parts
-        value
+        return value if same_parts?(rewritten, value.parts)
+
+        Fragment.new(rewritten, value.script_location, value.metadata)
       end
 
       def rewrite_keyed(value)
-        value.value = rewrite(value.value)
-        value.scope_segment = @new_segment if value.scope_segment == @old_segment
-        value
+        new_value = rewrite(value.value)
+        new_segment = value.scope_segment == @old_segment ? @new_segment : value.scope_segment
+        return value if new_value.equal?(value.value) && new_segment == value.scope_segment
+
+        Keyed.new(new_value, value.key, value.kind, value.development,
+                  call_site: value.call_site, scope_segment: new_segment)
       end
 
       def rewrite_mount(value)
-        value.parts = value.parts.map { |part| rewrite(part) }
-        value.instance_variable_set(:@props, rewrite_string(value.props)) if value.props.is_a?(String)
-        rewrite_mount_children(value)
-        rewrite_mount_scope(value)
-        value
+        parts = value.parts.map { |part| rewrite(part) }
+        props = rewrite_mount_props(value.props)
+        children = value.children ? rewrite(value.children) : value.children
+        scope = rewrite_scope(mount_scope(value))
+        return value if unchanged_mount?(value, parts, props, children, scope)
+
+        value.copy(parts: parts, props: props, children: children, scope: scope)
       end
 
-      def rewrite_mount_children(value)
-        children = value.children
-        return unless children
-
-        rewritten = rewrite(children)
-        value.instance_variable_set(:@children, rewritten) unless rewritten.equal?(children)
+      def rewrite_mount_props(props)
+        props.is_a?(String) ? rewrite_string(props) : props
       end
 
-      def rewrite_mount_scope(value)
-        return unless value.instance_variable_defined?(:@scope)
+      def mount_scope(value)
+        value.instance_variable_defined?(:@scope) ? value.instance_variable_get(:@scope) : nil
+      end
 
-        scope = value.instance_variable_get(:@scope)
-        rewritten = rewrite_scope(scope)
-        value.instance_variable_set(:@scope, rewritten) unless rewritten.equal?(scope)
-        value.scope = rewritten if value.respond_to?(:scope=)
+      def unchanged_mount?(value, parts, props, children, scope)
+        same_parts?(parts, value.parts) && props.equal?(value.props) &&
+          children.equal?(value.children) && scope.equal?(mount_scope(value))
       end
 
       def rewrite_scope(scope)
@@ -431,7 +468,10 @@ module HTML
       end
 
       def rewrite_scope_array(scope)
-        scope.filter_map { |entry| entry == @old_segment ? @new_segment : rewrite(entry) }
+        rewritten = scope.filter_map { |entry| entry == @old_segment ? @new_segment : rewrite(entry) }
+        return scope if same_parts?(rewritten, scope)
+
+        rewritten
       end
 
       def rewrite_scope_string(scope)
@@ -462,9 +502,12 @@ module HTML
       private
 
       def rewrite_keyed(value)
-        value.value = rewrite(value.value)
-        value.scope_segment = rewrite_keyed_scope_segment(value.scope_segment) if value.scope_segment
-        value
+        new_value = rewrite(value.value)
+        new_segment = value.scope_segment ? rewrite_keyed_scope_segment(value.scope_segment) : nil
+        return value if new_value.equal?(value.value) && new_segment == value.scope_segment
+
+        Keyed.new(new_value, value.key, value.kind, value.development,
+                  call_site: value.call_site, scope_segment: new_segment)
       end
 
       def rewrite_keyed_scope_segment(segment)
@@ -476,13 +519,16 @@ module HTML
       def rewrite_string(value)
         return value unless value.include?('rbx')
 
-        value.gsub(PATH_PATTERN) do |match|
+        changed = false
+        rewritten = value.gsub(PATH_PATTERN) do |match|
           tokens = match[3...-2].split('_').reject(&:empty?)
-          rewritten = transform_path(tokens)
-          next match if rewritten == tokens
+          transformed = transform_path(tokens)
+          next match if transformed == tokens
 
-          "rbx#{rewritten.map { |token| "_#{token}" }.join}__"
+          changed = true
+          "rbx#{transformed.map { |token| "_#{token}" }.join}__"
         end
+        changed ? rewritten : value
       end
 
       def rewrite_scope_string(scope)
@@ -590,17 +636,22 @@ module HTML
       def rebase_keyed(value)
         root_segment = value.scope_segment
         helper_segment = Scope.helper_keyed_segment(@parent, @call_site, value.key)
-        value.value = PathRewriter.new(@parent.path, @segment, helper_segment, root_segment).rewrite(value.value)
-        value.scope_segment = helper_segment
-        value
+        new_value = PathRewriter.new(@parent.path, @segment, helper_segment, root_segment).rewrite(value.value)
+        return value if helper_segment == value.scope_segment && new_value.equal?(value.value)
+
+        Keyed.new(new_value, value.key, value.kind, value.development,
+                  call_site: value.call_site, scope_segment: helper_segment)
       end
 
       def rebase_array(value)
-        if value.frozen?
-          value.map { |item| rebase(item) }
-        else
-          value.map! { |item| rebase(item) }
+        rewritten = value.map { |item| rebase(item) }
+        unchanged = true
+        rewritten.each_with_index do |item, index|
+          unchanged = false unless item.equal?(value[index])
         end
+        return value if unchanged
+
+        value.frozen? ? rewritten.freeze : rewritten
       end
     end
   end
