@@ -27,7 +27,7 @@ class RBX
 
       class %<owner>s
         def self.facet_mount(data, scope = nil)
-          props = JSON.parse(data)
+          props = HTML.revive_client_props(JSON.parse(data))
           props["children"] = HTML.unpack_client_children(props.fetch("children")) if props.key?("children")
           value = props.fetch("value")
           instance = value.nil? ? new : new(value)

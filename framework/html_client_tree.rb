@@ -2,6 +2,10 @@
 
 # Serializes browser component mounts carried by markup fragments.
 module HTML
+  CLIENT_SYMBOL_KEY = '__facet_client_symbol'
+  CLIENT_HASH_KEY = '__facet_client_hash'
+  private_constant :CLIENT_SYMBOL_KEY, :CLIENT_HASH_KEY
+
   def self.prepare_client_mount(props)
     children = props['children']
     if children.is_a?(Fragment)
@@ -10,8 +14,57 @@ module HTML
       props['children'] = [false, children] if props.key?('children')
       children = nil
     end
-    ClientMount.new(JSON.generate(props), children, Scope.current_path)
+    ClientMount.new(JSON.generate(encode_client_props(props)), children, Scope.current_path)
   end
+
+  def self.encode_client_props(value)
+    case value
+    when Symbol then { CLIENT_SYMBOL_KEY => value.to_s }
+    when Array then value.map { |item| encode_client_props(item) }
+    when Hash then encode_client_hash(value)
+    else value
+    end
+  end
+
+  def self.encode_client_hash(value)
+    unless value.keys.any? { |key| key.is_a?(Symbol) }
+      return value.transform_values { |item| encode_client_props(item) }
+    end
+
+    pairs = value.map { |key, item| [encode_client_props(key), encode_client_props(item)] }
+    { CLIENT_HASH_KEY => pairs }
+  end
+  private_class_method :encode_client_props, :encode_client_hash
+
+  def self.revive_client_props(value)
+    case value
+    when Array then value.map { |item| revive_client_props(item) }
+    when Hash then revive_client_hash(value)
+    else value
+    end
+  end
+
+  def self.revive_client_hash(value)
+    return value[CLIENT_SYMBOL_KEY].to_sym if client_symbol_hash?(value)
+    return revive_client_hash_pairs(value[CLIENT_HASH_KEY]) if client_hash_wrapper?(value)
+
+    value.transform_values { |item| revive_client_props(item) }
+  end
+
+  def self.client_symbol_hash?(value)
+    value.size == 1 && value.key?(CLIENT_SYMBOL_KEY) && value[CLIENT_SYMBOL_KEY].is_a?(String)
+  end
+
+  def self.client_hash_wrapper?(value)
+    value.size == 1 && value.key?(CLIENT_HASH_KEY) && value[CLIENT_HASH_KEY].is_a?(Array)
+  end
+
+  def self.revive_client_hash_pairs(pairs)
+    pairs.each_with_object({}) do |pair, result|
+      result[revive_client_props(pair[0])] = revive_client_props(pair[1])
+    end
+  end
+  private_class_method :revive_client_hash, :client_symbol_hash?, :client_hash_wrapper?, :revive_client_hash_pairs
 
   def self.client_fragment(mount, fragment)
     mount.parts = fragment.parts

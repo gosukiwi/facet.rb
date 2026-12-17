@@ -965,6 +965,132 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_client_component_symbol_props_revive_on_browser_and_match_scoped_server_ids
+    source = <<~'RBX'
+      class Field
+        def render(field:)
+          <div id={field}><label for={field} aria-labelledby={field} data-uid={uid(:label)}>Name</label></div>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page
+        <Field field={:email} />
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "field.client.rbx")
+                          .compile(client: "field", browser_output: File.join(directory, "field.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "field.client.rbx", 1)
+      namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source, "page.rbx", 1)
+      markup = namespace.page.markup
+      scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
+      refute_nil scope, markup
+      props = client_props(markup)
+      server_div = markup[/<div[^>]*>/]
+      server_id = server_div[/\bid="([^"]+)"/, 1]
+      refute_equal "email", server_id
+      server_label = markup[/<label[^>]*>/]
+      assert_includes server_label, %(for="#{server_id}")
+      assert_includes server_label, %(aria-labelledby="#{server_id}")
+
+      browser = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      browser_div = browser[/<div[^>]*>/]
+      assert_equal server_id, browser_div[/\bid="([^"]+)"/, 1]
+      browser_label = browser[/<label[^>]*>/]
+      assert_includes browser_label, %(for="#{server_id}")
+      assert_includes browser_label, %(aria-labelledby="#{server_id}")
+      assert_equal server_label[/\bdata-uid="([^"]+)"/, 1], browser_label[/\bdata-uid="([^"]+)"/, 1]
+    end
+  end
+
+  def test_client_component_nested_hash_and_array_symbol_props_revive_on_browser
+    source = <<~'RBX'
+      class SymbolPanel
+        def render(details:)
+          <div data-details={details.inspect}></div>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page
+        details = {"list" => [:one, ["nested", :two]], "map" => {"key" => :three}, "text" => "plain"}
+        <SymbolPanel details={details} />
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "symbol_panel.client.rbx")
+                          .compile(client: "symbol_panel", browser_output: File.join(directory, "symbol_panel.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "symbol_panel.client.rbx", 1)
+      namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source, "page.rbx", 1)
+      markup = namespace.page.markup
+      scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
+      props = client_props(markup)
+      server_details = CGI.unescapeHTML(markup[/<div[^>]*\bdata-details="([^"]*)"/, 1])
+      assert_includes server_details, ":three"
+      assert_includes server_details, ":two"
+
+      browser = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      browser_details = CGI.unescapeHTML(browser[/<div[^>]*\bdata-details="([^"]*)"/, 1])
+      assert_equal server_details, browser_details
+    end
+  end
+
+  def test_nested_client_tree_records_revive_symbol_props
+    inner_source = <<~'RBX'
+      class Inner
+        def render(field:)
+          <button id={field} data-uid={uid(field)}>Inner</button>
+        end
+      end
+    RBX
+    outer_source = <<~'RBX'
+      class Outer
+        def render(children:)
+          <section id={:outer}>{children}</section>
+        end
+      end
+    RBX
+    page_source = <<~'RBX'
+      def self.page
+        <Outer><Inner field={:inner} /></Outer>
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      inner = RBX.new(inner_source, "inner.client.rbx")
+                  .compile(client: "inner", browser_output: File.join(directory, "inner.rb"))
+      outer = RBX.new(outer_source, "outer.client.rbx")
+                  .compile(client: "outer", browser_output: File.join(directory, "outer.rb"))
+      namespace = Module.new
+      namespace.module_eval(inner.server_source, "inner.client.rbx", 1)
+      namespace.module_eval(outer.server_source, "outer.client.rbx", 1)
+      namespace.module_eval(RBX.new(page_source, "page.rbx").compile.server_source, "page.rbx", 1)
+
+      markup = namespace.page.markup
+      _children, records = JSON.parse(CGI.unescapeHTML(markup[/\bdata-ruby-tree="([^"]+)"/, 1]))
+      inner_props = records[0][2]
+      inner_scope = records[0][4]
+      server_id = markup[/<button[^>]*\bid="([^"]+)"/, 1]
+      refute_equal "inner", server_id
+
+      browser = run_client(inner.browser_component, <<~RUBY)
+        handle = FacetClient.mount_with_scope(#{inner_props.dump}, #{inner_scope.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      browser_button = browser[/<button[^>]*>/]
+      assert_equal server_id, browser_button[/\bid="([^"]+)"/, 1]
+      assert_equal server_id, browser_button[/\bdata-uid="([^"]+)"/, 1]
+    end
+  end
+
   def test_browser_components_do_not_depend_on_fiber_render_scopes
     source = <<~'RBX'
       class Field

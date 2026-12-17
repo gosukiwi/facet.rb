@@ -71,7 +71,7 @@ class RBX
     def record_direct_invocation_edit(node, ancestors, edits, replaced)
       return false unless node.is_a?(Prism::CallNode) && !component_invocation_target?(node, ancestors)
 
-      target = direct_invocation_target(node, @scope_helpers)
+      target = direct_invocation_target(node, @scope_helpers, ancestors)
       return false unless target
 
       location = node.location
@@ -129,11 +129,11 @@ class RBX
 
     def scoped_direct_call?(node, ancestors)
       node.is_a?(Prism::CallNode) && !component_invocation_target?(node, ancestors) &&
-        direct_invocation_target(node, @scope_helpers)
+        direct_invocation_target(node, @scope_helpers, ancestors)
     end
 
     def scoped_direct_source(node, ancestors)
-      direct_invocation_replacement(node, ancestors, direct_invocation_target(node, @scope_helpers))
+      direct_invocation_replacement(node, ancestors, direct_invocation_target(node, @scope_helpers, ancestors))
     end
 
     def scoped_children_source(node, ancestors)
@@ -165,7 +165,7 @@ class RBX
     def invocation_replacement(node, context, target)
       call_source = edited_source(node.location, context.call_edits)
       call_site = "#{@path}:c#{context.offset}"
-      replacement = if @scope_helpers.include?(node.name)
+      replacement = if helper_invocation_target?(node, @scope_helpers, context.ancestors)
                       helper_invocation_source(call_site, call_source, context.assignments)
                     else
                       component_invocation_source(call_site, target, call_source, context.assignments, context.offset)
@@ -281,12 +281,63 @@ class RBX
       pad_replacement_newlines("#{start}#{source}#{finish}", value.location)
     end
 
-    def direct_invocation_target(node, helpers)
-      return render_invocation_target(node) if node.name == :render
-      return unless helpers.include?(node.name)
-      return unless node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+    HelperDef = Struct.new(:node, :name, :namespace, :kind, :qualified_path, keyword_init: true)
+    private_constant :HelperDef
 
-      node.name.to_s
+    def direct_invocation_target(node, helpers, ancestors = [])
+      return render_invocation_target(node) if node.name == :render
+      return node.name.to_s if unqualified_helper_call?(node, helpers)
+      return unless qualified_local_helper_call?(node, helpers, ancestors)
+
+      "#{node.receiver.slice}.#{node.name}"
+    end
+
+    def helper_invocation_target?(node, helpers, ancestors)
+      return false unless node.is_a?(Prism::CallNode) && node.name != :render
+
+      unqualified_helper_call?(node, helpers) || qualified_local_helper_call?(node, helpers, ancestors)
+    end
+
+    def unqualified_helper_call?(node, helpers)
+      return false unless node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+
+      helpers[:names].key?(node.name)
+    end
+
+    def qualified_local_helper_call?(node, helpers, ancestors)
+      return false unless node.is_a?(Prism::CallNode) && constant_receiver?(node.receiver)
+
+      namespace = namespace_from_ancestors(ancestors)
+      qualified_local_helper?(node, helpers[:qualified], namespace)
+    end
+
+    def qualified_local_helper?(node, qualified, namespace)
+      helper_constant_candidates(node.receiver.slice, namespace).any? do |path|
+        qualified[path]&.key?(node.name)
+      end
+    end
+
+    def helper_constant_candidates(raw, namespace)
+      return [raw.delete_prefix('::')] if raw.start_with?('::')
+
+      candidates = []
+      if namespace && !namespace.empty?
+        parts = namespace.split('::')
+        parts.length.downto(1) { |length| candidates << "#{parts.first(length).join('::')}::#{raw}" }
+      end
+      candidates << raw
+      candidates.uniq
+    end
+
+    def namespace_from_ancestors(ancestors)
+      namespace = nil
+      ancestors.each do |ancestor|
+        next unless ancestor.is_a?(Prism::ModuleNode) || ancestor.is_a?(Prism::ClassNode)
+
+        path = ancestor.constant_path.slice.sub(/\A::/, '')
+        namespace = namespace ? "#{namespace}::#{path}" : path
+      end
+      namespace
     end
 
     def render_invocation_target(node)
@@ -349,14 +400,142 @@ class RBX
     end
 
     def local_helper_names(program)
-      names = {}
-      each_node(program) do |node|
-        next unless node.is_a?(Prism::DefNode)
-        next if %i[render uid].include?(node.name)
+      defs = collect_helper_defs(program)
+      detected = initial_helper_defs(defs)
+      detect_transitive_helpers(defs, detected)
+      names, qualified = helper_maps(detected)
+      { names: names, qualified: qualified }
+    end
 
-        names[node.name] = true if method_has_markup?(node)
+    def collect_helper_defs(program)
+      defs = []
+      walk_helper_defs(program, nil, defs)
+      defs
+    end
+
+    def walk_helper_defs(node, namespace, defs)
+      case node
+      when Prism::ModuleNode, Prism::ClassNode
+        walk_helper_namespace(node, namespace, defs)
+      when Prism::DefNode
+        defs << helper_def_info(node, namespace)
+        walk_helper_children(node, namespace, defs)
+      else
+        walk_helper_children(node, namespace, defs)
       end
-      names
+    end
+
+    def walk_helper_namespace(node, namespace, defs)
+      nested = join_namespace(namespace, node.constant_path.slice.sub(/\A::/, ''))
+      walk_helper_children(node, nested, defs)
+    end
+
+    def walk_helper_children(node, namespace, defs)
+      node.compact_child_nodes.each { |child| walk_helper_defs(child, namespace, defs) }
+    end
+
+    def join_namespace(parent, path)
+      return path if parent.nil? || parent.empty?
+      return parent if path.empty?
+
+      "#{parent}::#{path}"
+    end
+
+    def helper_def_info(node, namespace)
+      kind = helper_receiver_kind(node.receiver)
+      qualified_path = helper_qualified_path(node, namespace, kind)
+      HelperDef.new(node: node, name: node.name, namespace: namespace, kind: kind,
+                    qualified_path: qualified_path)
+    end
+
+    def helper_receiver_kind(receiver)
+      case receiver
+      when nil then :instance
+      when Prism::SelfNode then :singleton
+      when Prism::ConstantReadNode, Prism::ConstantPathNode then :constant
+      else :other
+      end
+    end
+
+    def helper_qualified_path(node, namespace, kind)
+      if kind == :constant
+        node.receiver.slice.sub(/\A::/, '')
+      elsif kind == :singleton && namespace && !namespace.empty?
+        namespace
+      end
+    end
+
+    def initial_helper_defs(defs)
+      defs.each_with_object({}) do |info, detected|
+        next if excluded_helper_name?(info.name)
+
+        detected[info] = true if method_has_markup?(info.node) || local_component_method?(info.name)
+      end
+    end
+
+    def excluded_helper_name?(name)
+      %i[render uid].include?(name)
+    end
+
+    def local_component_method?(name)
+      @local_component_methods&.include?(name.to_s)
+    end
+
+    def detect_transitive_helpers(defs, detected)
+      loop do
+        break unless detect_transitive_pass(defs, detected)
+      end
+    end
+
+    def detect_transitive_pass(defs, detected)
+      names, qualified = helper_maps(detected)
+      changed = false
+      defs.each do |info|
+        next if detected[info] || excluded_helper_name?(info.name)
+        next unless helper_body_produces_markup?(info, names, qualified)
+
+        detected[info] = true
+        changed = true
+      end
+      changed
+    end
+
+    def helper_maps(detected)
+      names = {}
+      qualified = {}
+      detected.each_key do |info|
+        names[info.name] = true
+        next unless info.qualified_path
+
+        (qualified[info.qualified_path] ||= {})[info.name] = true
+      end
+      [names, qualified]
+    end
+
+    def helper_body_produces_markup?(info, names, qualified)
+      each_helper_body_node(info.node) do |node|
+        return true if node.is_a?(Prism::CallNode) &&
+                       markup_producing_call?(node, info.namespace, names, qualified)
+      end
+      false
+    end
+
+    def markup_producing_call?(node, namespace, names, qualified)
+      return true if node.name == :render && render_invocation_target(node)
+      return names.key?(node.name) if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+      return false unless constant_receiver?(node.receiver)
+
+      qualified_local_helper?(node, qualified, namespace)
+    end
+
+    def each_helper_body_node(def_node)
+      pending = def_node.compact_child_nodes
+      while (node = pending.pop)
+        next if node.is_a?(Prism::DefNode) || node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+
+        yield node
+        pending.concat(node.compact_child_nodes)
+      end
     end
 
     def html_receiver?(receiver)

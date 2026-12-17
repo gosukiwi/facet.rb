@@ -16,6 +16,7 @@ class RBX
 
       method = name.gsub(/([A-Z]+)([A-Z][a-z])/, '\\1_\\2').gsub(/([a-z0-9])([A-Z])/, '\\1_\\2').downcase
       error("invalid local component name #{name}") if RUBY_KEYWORDS.include?(method)
+      @local_component_methods << method
 
       render = component_call(read_tag(name, offset), method, preserve_whitespace, closing_name: ".#{name}")
       @mail ? "HTML.mail_child(#{render})" : render
