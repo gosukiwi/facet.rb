@@ -914,6 +914,172 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_client_component_keyword_defaults_match_browser_scoped_ids_and_updates
+    source = <<~'RBX'
+      class DefaultCounter
+        def initialize(value = 0)
+          @count = value
+        end
+
+        def increment
+          @count += 1
+        end
+
+        def render(count: 7)
+          <div id={:field} data-uid={uid(:field)} data-count={count}><label for={:field}>{@count}</label><button on_click={:increment}>+</button></div>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page(count = nil)
+        if count.nil?
+          <DefaultCounter />
+        else
+          <DefaultCounter count={count} />
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "default_counter.client.rbx")
+                          .compile(client: "default_counter", browser_output: File.join(directory, "default_counter.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "default_counter.client.rbx", 1)
+      namespace.module_eval(RBX.new(page, "default_page.rbx").compile.server_source, "default_page.rbx", 1)
+      markup = namespace.page.markup
+      scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
+      refute_nil scope, markup
+      props = client_props(markup)
+      server_id = markup[/<div[^>]*\bid="([^"]+)"/, 1]
+      server_uid = markup[/<div[^>]*\bdata-uid="([^"]+)"/, 1]
+      refute_equal "field", server_id
+      assert_equal server_id, server_uid
+      assert_includes markup, 'data-count="7"'
+
+      initial, updated = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        initial = FacetClient.value(handle)
+        payload = {"type" => "click", "handler" => "increment", "value" => "", "checked" => false, "key" => ""}
+        updated = JSON.parse(FacetClient.update(handle, JSON.generate(payload))).fetch("markup")
+        puts JSON.generate([initial, updated])
+      RUBY
+      assert_equal server_id, initial[/<div[^>]*\bid="([^"]+)"/, 1]
+      assert_equal server_uid, initial[/<div[^>]*\bdata-uid="([^"]+)"/, 1]
+      assert_includes initial, 'data-count="7"'
+      assert_equal server_id, updated[/<div[^>]*\bid="([^"]+)"/, 1]
+      assert_equal server_uid, updated[/<div[^>]*\bdata-uid="([^"]+)"/, 1]
+      assert_includes updated, 'data-count="7"'
+
+      explicit = namespace.page(2).markup
+      assert_includes explicit, 'data-count="2"'
+      explicit_scope = explicit[/\bdata-ruby-scope="([^"]+)"/, 1]
+      explicit_props = client_props(explicit)
+      explicit_id = explicit[/<div[^>]*\bid="([^"]+)"/, 1]
+      browser_explicit = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount_with_scope(#{explicit_props.dump}, #{explicit_scope.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      assert_equal explicit_id, browser_explicit[/<div[^>]*\bid="([^"]+)"/, 1]
+      assert_includes browser_explicit, 'data-count="2"'
+    end
+  end
+
+  def test_client_component_defaults_using_uid_and_helpers_match_browser_scopes
+    source = <<~'RBX'
+      module DefaultValues
+        def self.count
+          3
+        end
+
+        def self.field_id
+          uid(:field)
+        end
+      end
+
+      class DerivedDefault
+        def render(count: DefaultValues.count, field: DefaultValues.field_id)
+          <div id={field} data-uid={uid(:field)} data-count={count}><span id={:extra} data-uid={uid(:extra)}></span></div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "derived_default.client.rbx")
+                          .compile(client: "derived_default", browser_output: File.join(directory, "derived_default.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "derived_default.client.rbx", 1)
+      markup = namespace.const_get(:DerivedDefault).render.markup
+      scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
+      refute_nil scope, markup
+      props = client_props(markup)
+      server_div = markup[/<div[^>]*>/]
+      server_span = markup[/<span[^>]*>/]
+      server_uid = server_div[/\bdata-uid="([^"]+)"/, 1]
+      server_field_id = server_div[/\bid="([^"]+)"/, 1]
+      assert_equal server_uid, server_field_id
+      assert_includes server_div, 'data-count="3"'
+
+      browser = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      browser_div = browser[/<div[^>]*>/]
+      browser_span = browser[/<span[^>]*>/]
+      assert_equal server_field_id, browser_div[/\bid="([^"]+)"/, 1]
+      assert_equal server_uid, browser_div[/\bdata-uid="([^"]+)"/, 1]
+      assert_includes browser_div, 'data-count="3"'
+      assert_equal server_span[/\bid="([^"]+)"/, 1], browser_span[/\bid="([^"]+)"/, 1]
+      assert_equal server_span[/\bdata-uid="([^"]+)"/, 1], browser_span[/\bdata-uid="([^"]+)"/, 1]
+    end
+  end
+
+  def test_nested_client_component_defaults_match_browser_scopes
+    inner_source = <<~'RBX'
+      class InnerDefault
+        def render(label: "Default inner")
+          <button id={:inner} data-uid={uid(:inner)}>{label}</button>
+        end
+      end
+    RBX
+    outer_source = <<~'RBX'
+      class OuterDefault
+        def render(children:, heading: "Default outer")
+          <section id={:outer} data-uid={uid(:outer)}><h1>{heading}</h1>{children}</section>
+        end
+      end
+    RBX
+    page_source = <<~'RBX'
+      def self.page
+        <OuterDefault><InnerDefault /></OuterDefault>
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      inner = RBX.new(inner_source, "inner_default.client.rbx")
+                 .compile(client: "inner_default", browser_output: File.join(directory, "inner_default.rb"))
+      outer = RBX.new(outer_source, "outer_default.client.rbx")
+                  .compile(client: "outer_default", browser_output: File.join(directory, "outer_default.rb"))
+      namespace = Module.new
+      namespace.module_eval(inner.server_source, "inner_default.client.rbx", 1)
+      namespace.module_eval(outer.server_source, "outer_default.client.rbx", 1)
+      namespace.module_eval(RBX.new(page_source, "default_nested_page.rbx").compile.server_source, "default_nested_page.rbx", 1)
+      markup = namespace.page.markup
+      assert_includes markup, "<h1>Default outer</h1>"
+      _children, records = JSON.parse(CGI.unescapeHTML(markup[/\bdata-ruby-tree="([^"]+)"/, 1]))
+      inner_props = records[0][2]
+      inner_scope = records[0][4]
+      server_inner_id = markup[/<button[^>]*\bid="([^"]+)"/, 1]
+      server_inner_uid = markup[/<button[^>]*\bdata-uid="([^"]+)"/, 1]
+      refute_equal "inner", server_inner_id
+      assert_equal server_inner_id, server_inner_uid
+
+      browser = run_client(inner.browser_component, <<~RUBY)
+        handle = FacetClient.mount_with_scope(#{inner_props.dump}, #{inner_scope.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      assert_equal server_inner_id, browser[/<button[^>]*\bid="([^"]+)"/, 1]
+      assert_equal server_inner_uid, browser[/<button[^>]*\bdata-uid="([^"]+)"/, 1]
+      assert_includes browser, ">Default inner</button>"
+    end
+  end
+
   def test_nested_client_tree_records_preserve_each_mount_scope
     inner_source = <<~'RBX'
       class Inner

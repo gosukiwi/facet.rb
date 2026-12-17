@@ -292,7 +292,7 @@ class RBX
       ok_local = unique_local(def_node, '__facet_default_scope_ok')
       result = unique_local(def_node, '__facet_default_scope_result')
       source = scoped_source(value, ancestors + [parameter])
-      start = "(begin; #{scope_setup(wrappers)}; #{ok_local} = false; #{result} = nil; begin; #{result} = "
+      start = "(begin; #{default_scope_setup(wrappers)}; #{ok_local} = false; #{result} = nil; begin; #{result} = "
       finish = "; #{ok_local} = true; ensure; unless #{ok_local}; #{scope_restore(wrappers)}; end; end; #{result}; end)"
       pad_replacement_newlines("#{start}#{source}#{finish}", value.location)
     end
@@ -631,6 +631,20 @@ class RBX
                  "#{state} << #{wrapper[:push]}"
                end
         "#{state} ||= []; if #{state}.empty?; #{push}; end"
+      end.join('; ')
+    end
+
+    def default_scope_setup(wrappers)
+      wrappers.map do |wrapper|
+        state = wrapper[:state]
+        if wrapper[:kind] == :mail
+          "#{state} ||= []; if #{state}.empty?; #{state} << ::Fiber[:facet_mail_render]; " \
+            '::Fiber[:facet_mail_render] = true; end'
+        else
+          # Leave a pending component invocation frame for the method body entry to consume.
+          "#{state} ||= []; if #{state}.empty? && !::HTML::Scope.pending_invocation?; " \
+            "#{state} << #{wrapper[:push]}; end"
+        end
       end.join('; ')
     end
 

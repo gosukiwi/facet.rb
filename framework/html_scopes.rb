@@ -106,6 +106,11 @@ module HTML
       self.current = previous
     end
 
+    def self.pending_invocation?
+      frame = current
+      frame ? frame.pending_invocation? : false
+    end
+
     def self.with_root_scope(call_site)
       previous = current
       self.current = method_frame(call_site, pending: true) unless previous
