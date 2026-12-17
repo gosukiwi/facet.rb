@@ -408,6 +408,40 @@ class RBXKeysTest < Minitest::Test
     assert_equal 1, markup.scan('data-ruby-key="unique"').length
   end
 
+  def test_mixed_case_explicit_data_ruby_key_is_rejected_at_compile_time
+    sources = [
+      '<div DATA-RUBY-KEY="x"></div>',
+      '<div data-ruby-key="a" DATA-RUBY-KEY="b"></div>',
+      '<Card DATA-RUBY-KEY="x" />',
+      '<.Card Data-Ruby-Key="x" />',
+      '<Link DATA-RUBY-KEY="x" to="/">Home</Link>',
+      '<Metadata Data-Ruby-Key="x" />',
+      '<FacetRuntime DATA-RUBY-KEY="x" />',
+      '<JavaScriptImportMap dAtA-rUbY-kEy="x" />'
+    ]
+
+    sources.each do |source|
+      error = assert_raises(RuntimeError) { compile(source) }
+      assert_match(/\Afixture\.rbx:1: .*data-ruby-key/i, error.message)
+    end
+  end
+
+  def test_builtins_reject_mixed_case_key_at_compile_time
+    sources = {
+      "Link" => ['<Link KEY="x" to="/">Home</Link>', '<Link Key="x" to="/">Home</Link>'],
+      "Metadata" => ['<Metadata KEY="x" />', '<Metadata Key="x" />'],
+      "FacetRuntime" => ['<FacetRuntime Key="x" />'],
+      "JavaScriptImportMap" => ['<JavaScriptImportMap KEY="x" />']
+    }
+
+    sources.each do |name, variants|
+      variants.each do |source|
+        error = assert_raises(RuntimeError) { compile(source) }
+        assert_match(/\Afixture\.rbx:1: #{Regexp.escape(name)}.*does not accept key/, error.message)
+      end
+    end
+  end
+
   def test_builtins_reject_key_at_compile_time
     sources = {
       "Link" => '<Link key="x" to="/">Home</Link>',
@@ -434,6 +468,49 @@ class RBXKeysTest < Minitest::Test
       error = assert_raises(RuntimeError) { compile(source) }
       assert_match(/\Afixture\.rbx:1: .*data-ruby-key/, error.message)
     end
+  end
+
+  def test_mixed_case_html_key_is_keyed_and_never_emitted_as_an_attribute
+    fragment = render(<<~'RBX')
+      def self.view
+        <main><div KEY="upper" class="row">A</div><span Key={:mixed}>B</span></main>
+      end
+    RBX
+
+    assert_equal '<main><div class="row" data-ruby-key="upper">A</div>' \
+                 '<span data-ruby-key="mixed">B</span></main>',
+                 fragment.markup
+    refute_match(/(?<![-\w])key=/i, fragment.markup)
+  end
+
+  def test_mixed_case_component_key_is_identity_not_a_prop
+    fragment = render(<<~'RBX')
+      module Card
+        def self.render(text:)
+          <article>{text}</article>
+        end
+      end
+
+      def self.local_card(text:)
+        <article>{text}</article>
+      end
+
+      def self.view
+        <main><Card KEY="upper" text="A" /><.LocalCard Key={:mixed} text="B" /></main>
+      end
+    RBX
+
+    assert_equal '<main><article data-ruby-key="upper">A</article>' \
+                 '<article data-ruby-key="mixed">B</article></main>',
+                 fragment.markup
+  end
+
+  def test_mixed_case_non_key_component_props_remain_invalid
+    error = assert_raises(RuntimeError) do
+      compile('<Card Other="x" />')
+    end
+
+    assert_includes error.message, "invalid component prop Other"
   end
 
   private

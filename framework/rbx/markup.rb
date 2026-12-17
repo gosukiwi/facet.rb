@@ -99,7 +99,7 @@ class RBX
     def read_attribute
       expect(/\s+/)
       name = expect(/[A-Za-z_][\w:-]*/)
-      error('data-ruby-key is reserved') if name == 'data-ruby-key'
+      error('data-ruby-key is reserved') if name.casecmp?('data-ruby-key')
       expect(/\s*=\s*/)
       quoted = @input.scan(/"[^"]*"/)
       literal = quoted&.slice(1...-1)

@@ -28,7 +28,7 @@ class RBX
 
     def component_call(tag, target, preserve_whitespace, closing_name: tag.name)
       call = "#{target}(#{component_arguments(tag, preserve_whitespace, closing_name).join(', ')})"
-      key = tag.attributes.find { |name,| name == 'key' }
+      key = tag.attributes.find { |name,| name.casecmp?('key') }
       key ? keyed_component_call(call, key[1], component_key_name(tag, closing_name)) : call
     end
 
@@ -42,7 +42,7 @@ class RBX
     end
 
     def component_arguments(tag, preserve_whitespace, closing_name)
-      args = tag.attributes.filter_map { |name, value| component_prop(name, value) unless name == 'key' }
+      args = tag.attributes.filter_map { |name, value| component_prop(name, value) unless name.casecmp?('key') }
       args << component_children(tag, closing_name, preserve_whitespace) unless tag.closed
       args
     end

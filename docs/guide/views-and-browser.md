@@ -71,7 +71,7 @@ end
 - Keys accept strings, symbols, numbers, and booleans, which coerce to strings. `nil` is unkeyed. Other values fail the render with an error naming the value.
 - Keys are sibling-local. Reordering keyed siblings preserves their DOM nodes, focus, input state, and client component state. Changing a key replaces the subtree and starts fresh state. When a keyed component renders several top-level elements, they move together.
 - Unkeyed siblings match by position. Switching a sibling between keyed and unkeyed replaces it. Duplicate sibling keys are treated as unkeyed and warn in development builds (`facet dev`), not production builds.
-- Built-in tags (`Link`, `Metadata`, `FacetRuntime`, and `JavaScriptImportMap`) do not accept `key`. Component markup never receives a `key` prop, and no HTML `key` attribute is emitted. The explicit `data-ruby-key` attribute is reserved and rejected at build time.
+- Built-in tags (`Link`, `Metadata`, `FacetRuntime`, and `JavaScriptImportMap`) do not accept `key`. Component markup never receives a `key` prop, and no HTML `key` attribute is emitted. The explicit `data-ruby-key` attribute is reserved and rejected at build time. Key names and reserved attributes are matched case-insensitively.
 
 ### Escaping
 

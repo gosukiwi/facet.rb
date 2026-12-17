@@ -33,9 +33,13 @@ class RBX
     end
 
     def reject_builtin_key(tag)
-      return unless tag.attributes.any? { |entry| entry.first == 'key' }
+      return unless tag.attributes.any? { |entry| reserved_key_attribute?(entry.first) }
 
       raise "#{@path}:#{tag.line}: #{tag.name} does not accept key"
+    end
+
+    def reserved_key_attribute?(name)
+      name.casecmp?('key') || name.casecmp?('data-ruby-key')
     end
 
     def builtin_link_marker(opening_line)

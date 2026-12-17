@@ -9,7 +9,7 @@ class RBX
       pieces = html_opening(tag)
       append_html_children(tag, pieces, preserve_whitespace)
       result = fragment(tag, pieces)
-      key = tag.attributes.find { |name,| name == 'key' }
+      key = tag.attributes.find { |name,| name.casecmp?('key') }
       prefix = keyed_prefix(tag, key)
       result = "#{prefix}#{result})" if prefix
       record_root_opening(pieces, prefix)
