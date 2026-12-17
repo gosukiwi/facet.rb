@@ -265,10 +265,13 @@ module HTML
   end
 
   def self.invoke_keyed_component(call_site, normalized_key, development, phased, &block)
+    parent = Scope.current
+    parent_path = parent ? parent.path : []
     value, scope_segment = Scope.with_invocation(call_site, normalized_key) do
       prepared = block.call(:prepare, nil) if phased
       phased ? block.call(:render, prepared) : block.call
     end
+    value = ScopeRewrite.rebase_scope(value, base_path: parent_path, segment: scope_segment)
     Keyed.new(value, normalized_key, :component, development ? true : false,
               call_site: call_site, scope_segment: scope_segment)
   end
@@ -292,10 +295,13 @@ module HTML
   def self.scoped_html_element(tag_name, normalized_key, call_site, development, script_location, &parts)
     return fragment(parts.call, script_location, development: development) if normalized_key.nil?
 
+    parent = Scope.current
+    parent_path = parent ? parent.path : []
     own_segment = Scope.keyed_segment(call_site, normalized_key)
     value = Scope.with_segment(own_segment) do
       fragment(parts.call, script_location, development: development)
     end
+    value = ScopeRewrite.rebase_scope(value, base_path: parent_path, segment: own_segment)
     Keyed.new(value, normalized_key, :element, development ? true : false,
               call_site: call_site, scope_segment: own_segment)
   end
@@ -309,6 +315,10 @@ module HTML
 
     def self.rebase_keyed(value, call_site:, segment:, parent:)
       KeyedRebaser.new(call_site, segment, parent).rebase(value)
+    end
+
+    def self.rebase_scope(value, base_path:, segment:)
+      ScopePrefixRewriter.new(base_path, segment).rewrite(value)
     end
 
     def self.keyed_only?(value)
@@ -430,6 +440,18 @@ module HTML
 
       private
 
+      def rewrite_keyed(value)
+        value.value = rewrite(value.value)
+        value.scope_segment = rewrite_keyed_scope_segment(value.scope_segment) if value.scope_segment
+        value
+      end
+
+      def rewrite_keyed_scope_segment(segment)
+        return @new_segment if segment == @old_segment
+
+        @normalized_segments.fetch(segment, segment)
+      end
+
       def rewrite_string(value)
         return value unless value.include?('rbx')
 
@@ -498,6 +520,31 @@ module HTML
           @segment_ordinals[position] = ordinal + 1
           "#{kind}#{base}v#{ordinal.to_s(36)}"
         end
+      end
+    end
+
+    # Rebases caller-scope rendered paths under a keyed element or component segment.
+    class ScopePrefixRewriter < PathRewriter
+      def initialize(base_path, segment)
+        super(base_path, nil, segment, nil)
+      end
+
+      private
+
+      def transform_path(tokens)
+        return tokens unless tokens.length >= @base_path.length
+        return tokens unless tokens[0, @base_path.length] == @base_path
+
+        rest = tokens[@base_path.length..] || []
+        return tokens if rest.first == @new_segment
+
+        @base_path + [@new_segment] + normalize_segments(rest)
+      end
+
+      def rewrite_keyed_scope_segment(segment)
+        return segment if segment == @new_segment
+
+        @normalized_segments.fetch(segment, segment)
       end
     end
 

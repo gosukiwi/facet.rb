@@ -281,7 +281,7 @@ class RBX
       pad_replacement_newlines("#{start}#{source}#{finish}", value.location)
     end
 
-    HelperDef = Struct.new(:node, :name, :namespace, :kind, :qualified_path, keyword_init: true)
+    HelperDef = Struct.new(:node, :name, :namespace, :kind, :qualified_paths, keyword_init: true)
     private_constant :HelperDef
 
     def direct_invocation_target(node, helpers, ancestors = [])
@@ -334,8 +334,7 @@ class RBX
       ancestors.each do |ancestor|
         next unless ancestor.is_a?(Prism::ModuleNode) || ancestor.is_a?(Prism::ClassNode)
 
-        path = ancestor.constant_path.slice.sub(/\A::/, '')
-        namespace = namespace ? "#{namespace}::#{path}" : path
+        namespace = join_helper_namespace(namespace, ancestor.constant_path.slice)
       end
       namespace
     end
@@ -426,8 +425,14 @@ class RBX
     end
 
     def walk_helper_namespace(node, namespace, defs)
-      nested = join_namespace(namespace, node.constant_path.slice.sub(/\A::/, ''))
+      nested = join_helper_namespace(namespace, node.constant_path.slice)
       walk_helper_children(node, nested, defs)
+    end
+
+    def join_helper_namespace(namespace, path)
+      return path.delete_prefix('::') if path.start_with?('::')
+
+      join_namespace(namespace, path)
     end
 
     def walk_helper_children(node, namespace, defs)
@@ -443,9 +448,9 @@ class RBX
 
     def helper_def_info(node, namespace)
       kind = helper_receiver_kind(node.receiver)
-      qualified_path = helper_qualified_path(node, namespace, kind)
+      qualified_paths = helper_qualified_paths(node, namespace, kind)
       HelperDef.new(node: node, name: node.name, namespace: namespace, kind: kind,
-                    qualified_path: qualified_path)
+                    qualified_paths: qualified_paths)
     end
 
     def helper_receiver_kind(receiver)
@@ -457,12 +462,27 @@ class RBX
       end
     end
 
-    def helper_qualified_path(node, namespace, kind)
+    def helper_qualified_paths(node, namespace, kind)
       if kind == :constant
-        node.receiver.slice.sub(/\A::/, '')
+        helper_constant_definition_paths(node.receiver.slice, namespace)
       elsif kind == :singleton && namespace && !namespace.empty?
-        namespace
+        [namespace]
+      else
+        []
       end
+    end
+
+    def helper_constant_definition_paths(raw, namespace)
+      return [raw.delete_prefix('::')] if raw.start_with?('::')
+      return [raw] if namespace.nil? || namespace.empty?
+
+      return [raw] if raw == namespace || raw.start_with?("#{namespace}::")
+
+      candidates = []
+      parts = namespace.split('::')
+      parts.length.downto(1) { |length| candidates << "#{parts.first(length).join('::')}::#{raw}" }
+      candidates << raw
+      candidates.uniq
     end
 
     def initial_helper_defs(defs)
@@ -505,9 +525,9 @@ class RBX
       qualified = {}
       detected.each_key do |info|
         names[info.name] = true
-        next unless info.qualified_path
-
-        (qualified[info.qualified_path] ||= {})[info.name] = true
+        info.qualified_paths.each do |path|
+          (qualified[path] ||= {})[info.name] = true
+        end
       end
       [names, qualified]
     end

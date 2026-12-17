@@ -1044,6 +1044,47 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_client_props_preserve_hashes_that_resemble_symbol_and_hash_sentinels
+    source = <<~'RBX'
+      class SentinelPanel
+        def render(details:)
+          <div data-details={details.inspect}></div>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.page
+        details = {
+          "collision_symbol" => {"__facet_client_symbol" => "literal"},
+          "collision_hash" => {"__facet_client_hash" => [["a", "b"]]},
+          "symbol" => :value
+        }
+        <SentinelPanel details={details} />
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "sentinel_panel.client.rbx")
+                          .compile(client: "sentinel_panel", browser_output: File.join(directory, "sentinel_panel.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "sentinel_panel.client.rbx", 1)
+      namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source, "page.rbx", 1)
+      markup = namespace.page.markup
+      scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
+      props = client_props(markup)
+      server_details = CGI.unescapeHTML(markup[/<div[^>]*\bdata-details="([^"]*)"/, 1])
+
+      browser = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount_with_scope(#{props.dump}, #{scope.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      browser_details = CGI.unescapeHTML(browser[/<div[^>]*\bdata-details="([^"]*)"/, 1])
+      assert_equal server_details, browser_details
+      assert_includes browser_details, '"__facet_client_symbol" => "literal"'
+      assert_includes browser_details, '"__facet_client_hash" => [["a", "b"]]'
+      assert_includes browser_details, ":value"
+    end
+  end
+
   def test_nested_client_tree_records_revive_symbol_props
     inner_source = <<~'RBX'
       class Inner

@@ -27,14 +27,28 @@ module HTML
   end
 
   def self.encode_client_hash(value)
-    unless value.keys.any? { |key| key.is_a?(Symbol) }
-      return value.transform_values { |item| encode_client_props(item) }
-    end
+    return encode_client_hash_pairs(value) if value.keys.any? { |key| key.is_a?(Symbol) }
 
+    encoded = encode_client_hash_values(value)
+    return { CLIENT_HASH_KEY => encoded.map { |key, item| [key, item] } } if sentinel_hash?(encoded)
+
+    encoded
+  end
+
+  def self.encode_client_hash_pairs(value)
     pairs = value.map { |key, item| [encode_client_props(key), encode_client_props(item)] }
     { CLIENT_HASH_KEY => pairs }
   end
-  private_class_method :encode_client_props, :encode_client_hash
+
+  def self.encode_client_hash_values(value)
+    value.transform_values { |item| encode_client_props(item) }
+  end
+
+  def self.sentinel_hash?(value)
+    client_symbol_hash?(value) || client_hash_wrapper?(value)
+  end
+  private_class_method :encode_client_props, :encode_client_hash, :encode_client_hash_pairs,
+                       :encode_client_hash_values, :sentinel_hash?
 
   def self.revive_client_props(value)
     case value
