@@ -365,11 +365,11 @@ class RBXScopesTest < Minitest::Test
     resolved_outer = nil
     HTML::Scope.with_root_scope("fixture.rbx:1") do
       path = HTML::Scope.current_path
-      assert_match(/\A__facet_scoped_path_\d+__\z/, path)
+      assert_match(/\A__facet_scoped_path_v2_[a-z0-9.]*__[0-9a-f]{8}__\z/, path)
       resolved_path = HTML::Scope.resolve_ids(path)
       assert_equal "_#{token}", resolved_path
       outer = HTML.uid(:field)
-      assert_match(/\A__facet_scoped_id_\d+__\z/, outer)
+      assert_match(/\A__facet_scoped_id_v2_[a-z0-9.]*__[0-9a-f]*__[0-9a-f]{8}__\z/, outer)
       assert_equal outer, HTML.uid("field")
       resolved_outer = HTML::Scope.resolve_ids(outer)
       HTML.with_scope_path(resolved_path) do
@@ -391,10 +391,10 @@ class RBXScopesTest < Minitest::Test
     resolved_path = nil
     HTML.with_root_scope("deferred.rbx:1") do
       placeholder = HTML.uid(:field)
-      assert_match(/\A__facet_scoped_id_\d+__\z/, placeholder)
+      assert_match(/\A__facet_scoped_id_v2_[a-z0-9.]*__[0-9a-f]*__[0-9a-f]{8}__\z/, placeholder)
       assert_equal placeholder, HTML.uid("field")
       path_placeholder = HTML::Scope.current_path
-      assert_match(/\A__facet_scoped_path_\d+__\z/, path_placeholder)
+      assert_match(/\A__facet_scoped_path_v2_[a-z0-9.]*__[0-9a-f]{8}__\z/, path_placeholder)
 
       resolved_id = HTML::Scope.resolve_ids(placeholder)
       resolved_path = HTML::Scope.resolve_ids(path_placeholder)
@@ -461,26 +461,24 @@ class RBXScopesTest < Minitest::Test
     assert_includes inner_fragment, "data-ruby-component"
   end
 
-  def test_replacing_segment_updates_deferred_descendant_ids_and_paths_without_string_rewriting
-    fragment = nil
-    segment = nil
-    placeholder = nil
-    path_placeholder = nil
-    value, segment = HTML.with_root_scope("mutation.rbx:1") do
-      HTML::Scope.with_invocation("mutation.rbx:2", nil) do
+  def test_deferred_descendant_ids_and_paths_resolve_from_self_contained_scope_snapshots
+    value, scope_path = HTML.with_root_scope("snapshot.rbx:1") do
+      HTML::Scope.with_invocation("snapshot.rbx:2", nil) do
         placeholder = HTML.uid(:field)
         path_placeholder = HTML::Scope.current_path
         HTML::Fragment.new(["<span id=\"#{placeholder}\" data-path=\"#{path_placeholder}\"></span>"])
       end
     end
     fragment = value
-    refute_includes fragment.parts.join, "replacement-token"
+    assert_kind_of Array, scope_path
+    refute_empty scope_path
 
-    HTML::Scope.replace_segment(segment, "replacement-token")
     markup = fragment.markup
     refute_includes markup, "__facet_scoped_"
-    assert_includes markup, "_replacement-token__"
-    assert_match(/data-path="_[0-9a-f]{16}_replacement-token"/, markup)
+    id = markup[/<span id="([^"]+)"/, 1]
+    assert_match(/\Arbx_[0-9a-z_]+__[0-9a-f]+\z/, id)
+    assert_includes markup, %(data-path="_)
+    assert_equal markup, fragment.markup
   end
 
   def test_scope_rewriting_and_legacy_helper_entry_points_are_removed
@@ -2370,6 +2368,161 @@ class RBXScopesTest < Minitest::Test
     _, changed = extract.call([{ id: "row3" }])
     assert_equal first["row1"][1], changed["row3"][1]
     refute_equal first["row1"][0], changed["row3"][0]
+  end
+
+  def test_reusing_same_prerendered_keyed_value_as_duplicate_siblings_gets_independent_scopes
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.row(label)
+        <span key="dup" id={:row} data-uid={uid(:row)}>{label}</span>
+      end
+
+      def self.view
+        shared = row("A")
+        <section>{shared}{shared}</section>
+      end
+    RBX
+
+    fragment = namespace.view
+    markup = fragment.markup
+    rows = markup.scan(/<span([^>]*)>([^<]+)<\/span>/)
+    assert_equal 2, rows.length, markup
+    assert_equal %w[A A], rows.map(&:last), markup
+    ids = rows.map { |attributes,| attributes[/\bid="([^"]+)"/, 1] }
+    uids = rows.map { |attributes,| attributes[/\bdata-uid="([^"]+)"/, 1] }
+    assert_equal ids, uids, markup
+    assert_equal 2, ids.uniq.length, markup
+    rows.each do |attributes, _label|
+      refute_includes attributes, 'data-ruby-key="dup"', markup
+    end
+    assert_equal markup, fragment.markup
+  end
+
+  def test_reusing_keyed_sibling_array_across_unkeyed_parent_groups_gets_independent_scopes
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.row(label)
+        <span key="dup" id={:row} data-uid={uid(:row)}>{label}</span>
+      end
+
+      def self.view
+        rows = [row("A"), row("B")]
+        <main><section>{rows}</section><section>{rows}</section></main>
+      end
+    RBX
+
+    markup = namespace.view.markup
+    sections = markup.scan(/<section>(.*?)<\/section>/m).map(&:first).map do |body|
+      body.scan(/<span([^>]*)>([^<]+)<\/span>/)
+    end
+    assert_equal 2, sections.length, markup
+    assert_equal %w[A B], sections[0].map(&:last), markup
+    assert_equal %w[A B], sections[1].map(&:last), markup
+    ids = sections.flatten(1).map { |attributes,| attributes[/\bid="([^"]+)"/, 1] }
+    uids = sections.flatten(1).map { |attributes,| attributes[/\bdata-uid="([^"]+)"/, 1] }
+    assert_equal ids, uids, markup
+    assert_equal 4, ids.uniq.length, markup
+  end
+
+  def test_reusing_keyed_sibling_array_across_keyed_parent_groups_gets_independent_scopes
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.row(label)
+        <span key="dup" id={:row} data-uid={uid(:row)}>{label}</span>
+      end
+
+      def self.view
+        rows = [row("A"), row("B")]
+        <main><section key="first">{rows}</section><section key="second">{rows}</section></main>
+      end
+    RBX
+
+    markup = namespace.view.markup
+    sections = markup.scan(/<section[^>]*>(.*?)<\/section>/m).map(&:first).map do |body|
+      body.scan(/<span([^>]*)>([^<]+)<\/span>/)
+    end
+    assert_equal 2, sections.length, markup
+    assert_equal %w[A B], sections[0].map(&:last), markup
+    assert_equal %w[A B], sections[1].map(&:last), markup
+    ids = sections.flatten(1).map { |attributes,| attributes[/\bid="([^"]+)"/, 1] }
+    uids = sections.flatten(1).map { |attributes,| attributes[/\bdata-uid="([^"]+)"/, 1] }
+    assert_equal ids, uids, markup
+    assert_equal 4, ids.uniq.length, markup
+  end
+
+  def test_literal_text_resembling_scope_placeholders_stays_literal
+    fragment = render(<<~'RBX')
+      def self.view
+        <div id={:field} data-uid={uid(:field)}>__facet_scoped_id_0__ __facet_scoped_path_0__</div>
+      end
+    RBX
+
+    markup = fragment.markup
+    assert_includes markup, ">__facet_scoped_id_0__ __facet_scoped_path_0__</div>", markup
+    assert_equal "__facet_scoped_id_0__ __facet_scoped_path_0__",
+                 HTML::Scope.resolve_ids("__facet_scoped_id_0__ __facet_scoped_path_0__")
+
+    plain = render(<<~'RBX')
+      def self.view
+        <p title="__facet_scoped_id_0__">__facet_scoped_path_0__</p>
+      end
+    RBX
+    assert_equal '<p title="__facet_scoped_id_0__">__facet_scoped_path_0__</p>', plain.markup
+  end
+
+  def test_repeated_renders_and_markup_calls_do_not_accumulate_global_registries
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.view(text)
+        <div id={:field} data-uid={uid(:field)} data-path={::HTML::Scope.current_path}>{text}</div>
+      end
+    RBX
+
+    fragment = namespace.view("one")
+    first = fragment.markup
+    assert_equal first, fragment.markup
+    refute_includes first, "__facet_scoped_"
+    assert_equal namespace.view("one").markup, first
+
+    20.times { namespace.view("x").markup }
+    assert_equal first, fragment.markup
+
+    %i[@id_entries @path_entries].each do |name|
+      entries = HTML::Scope.instance_variable_get(name)
+      assert(entries.nil? || entries.empty?, "#{name} retained #{entries&.length} entries")
+    end
+  end
+
+  def test_reusing_keyed_value_with_client_mount_as_duplicate_siblings_gets_independent_mount_scopes
+    client = <<~'RBX'
+      class SharedButton
+        def render(label:)
+          <button id={:btn} data-uid={uid(:btn)}>{label}</button>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.row(label)
+        <div key="dup"><SharedButton label={label} /></div>
+      end
+
+      def self.view
+        shared = row("A")
+        <section>{shared}{shared}</section>
+      end
+    RBX
+    namespace = Module.new
+    namespace.module_eval(RBX.new(client, "shared_button.client.rbx").compile(client: "shared_button").server_source,
+                          "shared_button.client.rbx", 1)
+    namespace.module_eval(compile(page), "fixture.rbx", 1)
+
+    markup = namespace.view.markup
+    buttons = markup.scan(/<button([^>]*)>([^<]+)<\/button>/)
+    assert_equal 2, buttons.length, markup
+    assert_equal %w[A A], buttons.map(&:last), markup
+    ids = buttons.map { |attributes,| attributes[/\bid="([^"]+)"/, 1] }
+    uids = buttons.map { |attributes,| attributes[/\bdata-uid="([^"]+)"/, 1] }
+    scopes = buttons.map { |attributes,| attributes[/\bdata-ruby-scope="([^"]+)"/, 1] }
+    assert_equal ids, uids, markup
+    assert_equal 2, ids.uniq.length, markup
+    assert_equal 2, scopes.uniq.length, markup
+    refute_includes markup, "__facet_scoped_"
   end
 
   private

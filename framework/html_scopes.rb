@@ -4,18 +4,9 @@
 module HTML
   # Runtime state for nested render scopes and their stable opaque path tokens.
   module Scope # rubocop:disable Metrics/ModuleLength
-    # A mutable path segment whose token can change before final markup resolution.
-    class Segment
-      attr_accessor :token
-
-      def initialize(token)
-        @token = token
-      end
-    end
-
     # One active render scope path and its per-frame occurrence counters.
     class Frame
-      attr_reader :path, :counters, :keyed_counters, :duplicate_counters, :ids
+      attr_reader :path, :counters, :keyed_counters, :duplicate_counters
       attr_accessor :path_placeholder
 
       def initialize(path)
@@ -23,7 +14,6 @@ module HTML
         @counters = {}
         @keyed_counters = {}
         @duplicate_counters = {}
-        @ids = {}
         @path_placeholder = nil
       end
     end
@@ -49,11 +39,12 @@ module HTML
       [0x4a5b, 32_693],
       [0xc2d1, 32_687]
     ].freeze
-    PLACEHOLDER_PATTERN = /__facet_scoped_(id|path)_(\d+)__/
-    private_constant :Frame, :LocalStorage, :HASH_LANES, :PLACEHOLDER_PATTERN
-
-    @id_entries = []
-    @path_entries = []
+    SCOPED_PREFIX = '__facet_scoped_'
+    ID_PLACEHOLDER_PATTERN = /__facet_scoped_id_v2_([a-z0-9.]*)__([0-9a-f]*)__([0-9a-f]{8})__/
+    PATH_PLACEHOLDER_PATTERN = /\A__facet_scoped_path_v2_([a-z0-9.]*)__([0-9a-f]{8})__\z/
+    PATH_PLACEHOLDER_SCAN = /__facet_scoped_path_v2_([a-z0-9.]*)__([0-9a-f]{8})__/
+    private_constant :Frame, :LocalStorage, :HASH_LANES, :SCOPED_PREFIX, :ID_PLACEHOLDER_PATTERN,
+                     :PATH_PLACEHOLDER_PATTERN, :PATH_PLACEHOLDER_SCAN
 
     def self.storage
       @storage ||= LocalStorage.new
@@ -120,9 +111,10 @@ module HTML
       previous = current
       parent = previous || Frame.new([].freeze)
       invocation_segment = spawn_segment(parent, call_site, normalized_key)
-      self.current = Frame.new(parent.path + [invocation_segment])
+      path = (parent.path + [invocation_segment]).freeze
+      self.current = Frame.new(path)
       begin
-        [yield, invocation_segment]
+        [yield, path]
       ensure
         restore_scope(previous)
       end
@@ -131,9 +123,10 @@ module HTML
     def self.with_segment(segment)
       previous = current
       parent = previous || Frame.new([].freeze)
-      self.current = Frame.new(parent.path + [segment])
+      path = (parent.path + [segment]).freeze
+      self.current = Frame.new(path)
       begin
-        yield
+        [yield, path]
       ensure
         restore_scope(previous)
       end
@@ -143,17 +136,17 @@ module HTML
       if normalized_key.nil?
         occurrence = parent.counters.fetch(call_site, 0)
         parent.counters[call_site] = occurrence + 1
-        Segment.new(unkeyed_segment(call_site, occurrence))
+        unkeyed_segment(call_site, occurrence)
       else
         occurrence = keyed_occurrence(parent, call_site, normalized_key)
-        Segment.new(keyed_segment_token(call_site, normalized_key, occurrence))
+        keyed_segment_token(call_site, normalized_key, occurrence)
       end
     end
     private_class_method :spawn_segment
 
     def self.keyed_segment(call_site, normalized_key)
       parent = current || Frame.new([].freeze)
-      Segment.new(keyed_segment_token(call_site, normalized_key, keyed_occurrence(parent, call_site, normalized_key)))
+      keyed_segment_token(call_site, normalized_key, keyed_occurrence(parent, call_site, normalized_key))
     end
 
     def self.keyed_occurrence(parent, call_site, normalized_key)
@@ -164,29 +157,28 @@ module HTML
     end
     private_class_method :keyed_occurrence
 
-    def self.duplicate_token(key, ordinal)
-      parent = current || Frame.new([].freeze)
-      position = [key, ordinal]
-      occurrence = parent.duplicate_counters.fetch(position, 0)
-      parent.duplicate_counters[position] = occurrence + 1
-      segment(:u, nil, "duplicate:#{key}:#{ordinal}:#{occurrence}")
+    def self.duplicate_scope_path(original_path, key, ordinal)
+      frame = current || Frame.new([].freeze)
+      parent_path = original_path[0...-1]
+      replacement = duplicate_token(frame, key, ordinal, parent_path)
+      (parent_path + [replacement]).freeze
     end
 
-    def self.replace_segment(segment, replacement_token)
-      segment.token = replacement_token
-      segment
+    def self.duplicate_token(frame, key, ordinal, parent_path)
+      position = [key, ordinal]
+      occurrence = frame.duplicate_counters.fetch(position, 0)
+      frame.duplicate_counters[position] = occurrence + 1
+      basis = "duplicate:#{key}:#{ordinal}:#{occurrence}"
+      basis = "#{basis}:parent:#{frame.path.join('.')}" unless frame.path == parent_path
+      segment(:u, nil, basis)
     end
+    private_class_method :duplicate_token
 
     def self.current_path
       frame = current
       return unless frame
 
-      frame.path_placeholder ||= begin
-        index = @path_entries.length
-        placeholder = "__facet_scoped_path_#{index}__"
-        @path_entries << frame.path
-        placeholder
-      end
+      frame.path_placeholder ||= path_placeholder(frame.path)
     end
 
     def self.with_scope_path(path)
@@ -201,20 +193,27 @@ module HTML
 
     def self.path_tokens(path)
       string = path.to_s
-      match = /\A__facet_scoped_path_(\d+)__\z/.match(string)
-      entries = @path_entries[match[1].to_i] if match
-      return entries.map { |entry| token(entry) }.freeze if entries
+      tokens = decode_path_placeholder(PATH_PLACEHOLDER_PATTERN.match(string))
+      return tokens.freeze if tokens
 
       string.split('_').reject(&:empty?).freeze
     end
     private_class_method :path_tokens
+
+    def self.decode_path_placeholder(match)
+      return unless match
+      return unless match[2] == placeholder_signature('path', match[1], '')
+
+      decode_path(match[1])
+    end
+    private_class_method :decode_path_placeholder
 
     def self.uid(name)
       string = uid_name(name)
       frame = current
       raise 'uid requires an active render scope' unless frame
 
-      frame.ids[string] ||= register_id_placeholder(frame, string)
+      id_placeholder(frame.path, string)
     end
 
     def self.uid_name(name)
@@ -225,49 +224,138 @@ module HTML
     end
     private_class_method :uid_name
 
-    def self.register_id_placeholder(frame, string)
-      index = @id_entries.length
-      placeholder = "__facet_scoped_id_#{index}__"
-      @id_entries << [frame, string]
-      placeholder
+    def self.id_placeholder(path, name)
+      id_placeholder_hex(path, hex_encode(name))
     end
-    private_class_method :register_id_placeholder
+
+    def self.id_placeholder_hex(path, name_hex)
+      encoded = path.join('.')
+      signature = placeholder_signature('id', encoded, name_hex)
+      "#{SCOPED_PREFIX}id_v2_#{encoded}__#{name_hex}__#{signature}__"
+    end
+
+    def self.path_placeholder(path)
+      encoded = path.join('.')
+      signature = placeholder_signature('path', encoded, '')
+      "#{SCOPED_PREFIX}path_v2_#{encoded}__#{signature}__"
+    end
+
+    def self.placeholder_signature(kind, encoded, name_hex)
+      segment(:sig, "#{kind}:#{encoded}", name_hex)[0, 8]
+    end
+    private_class_method :placeholder_signature
+
+    def self.decode_path(encoded)
+      encoded.empty? ? [] : encoded.split('.')
+    end
+    private_class_method :decode_path
 
     def self.resolve_ids(text)
       return text unless text.is_a?(String)
-      return text unless text.include?('__facet_scoped_')
+      return text unless text.include?(SCOPED_PREFIX)
 
-      text.gsub(PLACEHOLDER_PATTERN) do |placeholder|
-        match = Regexp.last_match
-        resolve_placeholder(match[1], match[2].to_i, placeholder)
+      text = text.gsub(ID_PLACEHOLDER_PATTERN) do |placeholder|
+        resolve_id_placeholder(Regexp.last_match, placeholder)
+      end
+      text.gsub(PATH_PLACEHOLDER_SCAN) do |placeholder|
+        resolve_path_placeholder(Regexp.last_match, placeholder)
       end
     end
 
-    def self.resolve_placeholder(kind, index, placeholder)
-      if kind == 'id'
-        entry = @id_entries[index]
-        entry ? resolved_id(entry[0], entry[1]) : placeholder
-      else
-        path = @path_entries[index]
-        path ? path_string(path) : placeholder
+    def self.resolve_id_placeholder(match, placeholder)
+      encoded = match[1]
+      name_hex = match[2]
+      return placeholder unless match[3] == placeholder_signature('id', encoded, name_hex)
+
+      resolved_id(decode_path(encoded), name_hex)
+    end
+    private_class_method :resolve_id_placeholder
+
+    def self.resolve_path_placeholder(match, placeholder)
+      encoded = match[1]
+      return placeholder unless match[2] == placeholder_signature('path', encoded, '')
+
+      path_string(decode_path(encoded))
+    end
+    private_class_method :resolve_path_placeholder
+
+    def self.remap_parts(parts, from_path, to_path)
+      parts.map do |part|
+        case part
+        when ClientMount
+          remap_mount(part, from_path, to_path)
+        when String
+          remap_path(part, from_path, to_path)
+        else
+          part
+        end
       end
     end
-    private_class_method :resolve_placeholder
 
-    def self.resolved_id(frame, name)
-      "rbx#{path_string(frame.path)}__#{hex_encode(name)}"
+    def self.remap_mount(mount, from_path, to_path)
+      props = remap_path(mount.props, from_path, to_path)
+      scope = remap_path(mount.scope, from_path, to_path)
+      children = remap_mount_children(mount.children, from_path, to_path)
+      parts = remap_parts(mount.parts, from_path, to_path)
+      ClientMount.new(props, children, scope, parts: parts)
+    end
+    private_class_method :remap_mount
+
+    def self.remap_mount_children(children, from_path, to_path)
+      return children unless children.is_a?(Fragment)
+
+      Fragment.new(remap_parts(children.parts, from_path, to_path),
+                   children.script_location, children.metadata)
+    end
+    private_class_method :remap_mount_children
+
+    def self.remap_path(text, from_path, to_path)
+      return text unless text.is_a?(String)
+      return text unless text.include?(SCOPED_PREFIX)
+
+      text = text.gsub(ID_PLACEHOLDER_PATTERN) do |original|
+        remap_id_placeholder(Regexp.last_match, original, from_path, to_path)
+      end
+      text.gsub(PATH_PLACEHOLDER_SCAN) do |original|
+        remap_path_placeholder(Regexp.last_match, original, from_path, to_path)
+      end
+    end
+
+    def self.remap_id_placeholder(match, original, from_path, to_path)
+      encoded = match[1]
+      name_hex = match[2]
+      return original unless match[3] == placeholder_signature('id', encoded, name_hex)
+
+      replacement = remap_placeholder_path(decode_path(encoded), from_path, to_path)
+      replacement ? id_placeholder_hex(replacement, name_hex) : original
+    end
+    private_class_method :remap_id_placeholder
+
+    def self.remap_path_placeholder(match, original, from_path, to_path)
+      encoded = match[1]
+      return original unless match[2] == placeholder_signature('path', encoded, '')
+
+      replacement = remap_placeholder_path(decode_path(encoded), from_path, to_path)
+      replacement ? path_placeholder(replacement) : original
+    end
+    private_class_method :remap_path_placeholder
+
+    def self.remap_placeholder_path(path, from_path, to_path)
+      return unless path[0, from_path.length] == from_path
+
+      to_path + path[from_path.length..]
+    end
+    private_class_method :remap_placeholder_path
+
+    def self.resolved_id(path, name_hex)
+      "rbx#{path_string(path)}__#{name_hex}"
     end
     private_class_method :resolved_id
 
     def self.path_string(path)
-      path.map { |entry| "_#{token(entry)}" }.join
+      path.map { |entry| "_#{entry}" }.join
     end
     private_class_method :path_string
-
-    def self.token(entry)
-      entry.is_a?(Segment) ? entry.token : entry
-    end
-    private_class_method :token
 
     def self.hex_encode(string)
       encoded = +''
@@ -307,12 +395,12 @@ module HTML
   private_class_method :invoke_unkeyed_component
 
   def self.invoke_keyed_component(call_site, normalized_key, development, phased, &block)
-    value, scope_segment = Scope.with_invocation(call_site, normalized_key) do
+    value, scope_path = Scope.with_invocation(call_site, normalized_key) do
       prepared = block.call(:prepare, nil) if phased
       phased ? block.call(:render, prepared) : block.call
     end
     Keyed.new(value, normalized_key, :component, development ? true : false,
-              call_site: call_site, scope_segment: scope_segment)
+              call_site: call_site, scope_path: scope_path)
   end
   private_class_method :invoke_keyed_component
 
@@ -320,11 +408,11 @@ module HTML
     return fragment(parts.call, script_location, development: development) if normalized_key.nil?
 
     own_segment = Scope.keyed_segment(call_site, normalized_key)
-    value = Scope.with_segment(own_segment) do
+    value, scope_path = Scope.with_segment(own_segment) do
       fragment(parts.call, script_location, development: development)
     end
     Keyed.new(value, normalized_key, :element, development ? true : false,
-              call_site: call_site, scope_segment: own_segment)
+              call_site: call_site, scope_path: scope_path)
   end
 end
 

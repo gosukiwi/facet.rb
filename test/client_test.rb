@@ -1056,6 +1056,67 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_reused_keyed_client_siblings_under_separate_parent_groups_get_independent_mount_scopes
+    source = <<~'RBX'
+      class SharedCounter
+        def render(caption:)
+          <button id={:btn} data-uid={uid(:btn)}>{caption}</button>
+        end
+      end
+    RBX
+    page = <<~'RBX'
+      def self.row(caption)
+        <div key="dup"><SharedCounter caption={caption} /></div>
+      end
+
+      def self.page
+        rows = [row("A"), row("B")]
+        <main><section>{rows}</section><section>{rows}</section></main>
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "shared_counter.client.rbx")
+                      .compile(client: "shared_counter", browser_output: File.join(directory, "shared_counter.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "shared_counter.client.rbx", 1)
+      namespace.module_eval(RBX.new(page, "reused_page.rbx").compile.server_source, "reused_page.rbx", 1)
+
+      markup = namespace.page.markup
+      refute_includes markup, "__facet_scoped_"
+      buttons = markup.scan(/<button([^>]*)>([^<]+)<\/button>/)
+      assert_equal 4, buttons.length, markup
+      records = buttons.map do |attributes, caption|
+        {
+          "caption" => caption,
+          "id" => attributes[/\bid="([^"]+)"/, 1],
+          "uid" => attributes[/\bdata-uid="([^"]+)"/, 1],
+          "scope" => attributes[/\bdata-ruby-scope="([^"]+)"/, 1],
+          "props" => CGI.unescapeHTML(attributes[/\bdata-ruby-props="([^"]+)"/, 1])
+        }
+      end
+      assert_equal %w[A B A B], records.map { |record| record["caption"] }, markup
+      assert_equal 4, records.map { |record| record["id"] }.uniq.length, markup
+      assert_equal 4, records.map { |record| record["scope"] }.uniq.length, markup
+      records.each do |record|
+        assert_equal record["id"], record["uid"], markup
+        refute_nil record["scope"], markup
+        refute_nil record["props"], markup
+      end
+
+      entries = records.map { |record| [record["props"], record["scope"]] }
+      rendered = run_client(compiled.browser_component, <<~RUBY)
+        entries = #{entries.inspect}
+        puts JSON.generate(entries.map { |props, scope| FacetClient.value(FacetClient.mount_with_scope(props, scope)) })
+      RUBY
+      assert_equal 4, rendered.length
+      rendered.each_with_index do |html, index|
+        button = html[/<button[^>]*>/]
+        assert_equal records[index]["id"], button[/\bid="([^"]+)"/, 1], html
+        assert_equal records[index]["id"], button[/\bdata-uid="([^"]+)"/, 1], html
+      end
+    end
+  end
+
   def test_client_component_keyword_defaults_match_browser_scoped_ids_and_updates
     source = <<~'RBX'
       class DefaultCounter

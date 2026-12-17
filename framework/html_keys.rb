@@ -9,17 +9,17 @@ module HTML
 
   # Carries a keyed sibling's rendered value until its parent resolves duplicate keys and markers.
   class Keyed < Fragment
-    attr_accessor :value, :scope_segment
+    attr_accessor :value, :scope_path
     attr_reader :key, :kind, :development, :call_site
 
-    def initialize(value, key, kind, development, call_site: nil, scope_segment: nil) # rubocop:disable Metrics/ParameterLists
+    def initialize(value, key, kind, development, call_site: nil, scope_path: nil) # rubocop:disable Metrics/ParameterLists
       super('')
       @value = value
       @key = key
       @kind = kind
       @development = development
       @call_site = call_site
-      @scope_segment = scope_segment
+      @scope_path = scope_path
     end
 
     def markup
@@ -74,18 +74,22 @@ module HTML
       ordinal
     end
 
-    def self.append_keyed_entry(output, entry, duplicate, development, ordinal = nil) # rubocop:disable Metrics/MethodLength
-      if duplicate && entry.scope_segment
-        replacement = Scope.duplicate_token(entry.key, ordinal)
-        Scope.replace_segment(entry.scope_segment, replacement)
-      end
+    def self.append_keyed_entry(output, entry, duplicate, development, ordinal = nil)
+      replacement_path = KeyedSupport.duplicate_replacement(entry, ordinal) if duplicate
       parts = KeyedSupport.materialize(entry.value, development || entry.development)
-      unless duplicate
-        marker = HTML.attribute(KEY_ATTRIBUTE, entry.key)
-        position = entry.kind == :element ? :before_close : :after_name
-        parts = KeyMarker.new(marker, position).mark(parts)
-      end
+      parts = Scope.remap_parts(parts, entry.scope_path, replacement_path) if replacement_path
+      parts = KeyedSupport.mark_keyed(entry, parts) unless duplicate
       output.concat(parts)
+    end
+
+    def self.duplicate_replacement(entry, ordinal)
+      entry.scope_path && Scope.duplicate_scope_path(entry.scope_path, entry.key, ordinal)
+    end
+
+    def self.mark_keyed(entry, parts)
+      marker = HTML.attribute(KEY_ATTRIBUTE, entry.key)
+      position = entry.kind == :element ? :before_close : :after_name
+      KeyMarker.new(marker, position).mark(parts)
     end
 
     def self.materialize(value, development)
