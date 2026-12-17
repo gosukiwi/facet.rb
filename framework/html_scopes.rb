@@ -92,16 +92,27 @@ module HTML
     end
 
     def self.with_invocation(call_site, normalized_key)
-      previous = current
-      parent = previous || Frame.new([].freeze, {})
-      scope_segment = invocation_segment(parent, call_site, normalized_key)
-      self.current = Frame.new((parent.path + [scope_segment]).freeze, {})
+      previous, scope_segment = push_invocation(call_site, normalized_key)
       begin
         [yield, scope_segment]
       ensure
         restore_scope(previous)
       end
     end
+
+    def self.push_unkeyed_invocation(call_site)
+      previous, = push_invocation(call_site, nil)
+      previous
+    end
+
+    def self.push_invocation(call_site, normalized_key)
+      previous = current
+      parent = previous || Frame.new([].freeze, {})
+      scope_segment = invocation_segment(parent, call_site, normalized_key)
+      self.current = Frame.new((parent.path + [scope_segment]).freeze, {})
+      [previous, scope_segment]
+    end
+    private_class_method :push_invocation
 
     def self.with_segment(own_segment)
       previous = current
@@ -194,11 +205,20 @@ module HTML
 
   def self.component_invocation(call_site, key, tag_name, development: false, &block)
     normalized = normalize_rbx_key(tag_name, key)
+    unless block
+      raise ArgumentError, 'component_invocation requires a block for keyed invocations' unless normalized.nil?
+
+      return Scope.push_unkeyed_invocation(call_site)
+    end
     value, scope_segment = Scope.with_invocation(call_site, normalized, &block)
     return value if normalized.nil?
 
     Keyed.new(value, normalized, :component, development ? true : false,
               call_site: call_site, scope_segment: scope_segment)
+  end
+
+  def self.finish_component_invocation(previous)
+    Scope.restore_scope(previous)
   end
 
   # rubocop:disable Lint/UnusedMethodArgument

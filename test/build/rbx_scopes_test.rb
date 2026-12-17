@@ -1068,6 +1068,304 @@ class RBXScopesTest < Minitest::Test
     assert_includes unique, 'data-ruby-key="dup"'
   end
 
+  def test_direct_module_render_calls_in_loop_get_distinct_scoped_ids_and_matching_refs
+    namespace = evaluate(compile(<<~'RBX'))
+      module Item
+        def self.render(label:)
+          <li id={:row} data-uid={uid(:row)}>{label}<span id={:nested}></span></li>
+        end
+      end
+
+      def self.view(labels)
+        <ul>{labels.map { |label| Item.render(label: label) }}</ul>
+      end
+    RBX
+    fragment = namespace.view(%w[A B])
+
+    rows = fragment.markup.scan(
+      /<li id="([^"]+)" data-uid="([^"]+)">([^<]+)<span id="([^"]+)"><\/span><\/li>/
+    )
+    assert_equal %w[A B], rows.map { |row| row[2] }, fragment.markup
+    assert_equal 2, rows.map { |row| row[0] }.uniq.length, fragment.markup
+    assert_equal 2, rows.map { |row| row[3] }.uniq.length, fragment.markup
+    rows.each do |id, uid, label, nested|
+      assert_equal id, uid, label
+      refute_equal id, nested, label
+    end
+  end
+
+  def test_direct_module_render_calls_at_distinct_sites_are_independent
+    namespace = evaluate(compile(<<~'RBX'))
+      module Item
+        def self.render(label:)
+          <span id={:field}>{label}</span>
+        end
+      end
+
+      def self.view(flag)
+        <main>{flag ? Item.render(label: "One") : ""}{Item.render(label: "Two")}</main>
+      end
+    RBX
+
+    both = namespace.view(true).markup.scan(/<span id="([^"]+)">([^<]+)<\/span>/)
+                         .to_h { |id, label| [label, id] }
+    only = namespace.view(false).markup.scan(/<span id="([^"]+)">([^<]+)<\/span>/)
+                          .to_h { |id, label| [label, id] }
+    assert_equal %w[One Two], both.keys
+    refute_equal both["One"], both["Two"]
+    assert_equal both["Two"], only["Two"]
+  end
+
+  def test_direct_module_render_call_beside_parent_symbol_id_does_not_collide
+    fragment = render(<<~'RBX')
+      module Item
+        def self.render
+          <span id={:field}></span>
+        end
+      end
+
+      def self.view
+        <div id={:field}>{Item.render}</div>
+      end
+    RBX
+
+    ids = fragment.markup.scan(/\bid="([^"]+)"/).flatten
+    assert_equal 2, ids.length, fragment.markup
+    refute_equal ids[0], ids[1], fragment.markup
+  end
+
+  def test_direct_module_render_calls_nest_under_parent_component_scope
+    namespace = evaluate(compile(<<~'RBX'))
+      module Leaf
+        def self.render
+          <span id={:leaf}></span>
+        end
+      end
+
+      module Parent
+        def self.render(label:)
+          <section id={:panel} data-label={label}><span id={:own}></span>{Leaf.render}</section>
+        end
+      end
+
+      def self.view
+        <main>{["A", "B"].map { |label| Parent.render(label: label) }}</main>
+      end
+    RBX
+
+    markup = namespace.view.markup
+    assert_equal markup, namespace.view.markup
+    sections = markup.scan(
+      /<section id="([^"]+)" data-label="([^"]+)"><span id="([^"]+)"><\/span><span id="([^"]+)"><\/span><\/section>/
+    )
+    assert_equal %w[A B], sections.map { |section| section[1] }, markup
+    assert_equal 2, sections.map { |section| section[0] }.uniq.length, markup
+    assert_equal 2, sections.map { |section| section[3] }.uniq.length, markup
+    sections.each do |panel_id, label, own_id, leaf_id|
+      refute_equal panel_id, own_id, label
+      refute_equal panel_id, leaf_id, label
+      refute_equal own_id, leaf_id, label
+    end
+  end
+
+  def test_direct_local_helper_calls_in_loop_get_distinct_scoped_ids
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.badge(text:)
+        <span id={:field}>{text}</span>
+      end
+
+      def self.view(values)
+        <main>{values.map { |value| badge(text: value) }}</main>
+      end
+    RBX
+
+    markup = namespace.view(%w[A B]).markup
+    rows = markup.scan(/<span id="([^"]+)">([^<]+)<\/span>/)
+    assert_equal %w[A B], rows.map { |row| row[1] }, markup
+    assert_equal 2, rows.map { |row| row[0] }.uniq.length, markup
+  end
+
+  def test_direct_self_local_helper_calls_at_distinct_sites_are_independent
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.badge(text:)
+        <span id={:field}>{text}</span>
+      end
+
+      def self.view(flag)
+        <main>{flag ? self.badge(text: "A") : ""}{self.badge(text: "B")}</main>
+      end
+    RBX
+
+    both = namespace.view(true).markup.scan(/<span id="([^"]+)">([^<]+)<\/span>/)
+                         .to_h { |id, label| [label, id] }
+    only = namespace.view(false).markup.scan(/<span id="([^"]+)">([^<]+)<\/span>/)
+                          .to_h { |id, label| [label, id] }
+    assert_equal %w[A B], both.keys
+    refute_equal both["A"], both["B"]
+    assert_equal both["B"], only["B"]
+  end
+
+  def test_local_component_tag_still_lowers_to_one_invocation_scope
+    source = <<~'RBX'
+      def self.badge(text:)
+        <span id={:field}>{text}</span>
+      end
+
+      def self.view
+        <main><.Badge text="A" /></main>
+      end
+    RBX
+    compiled = compile(source)
+
+    assert_equal 1, compiled.scan("HTML.component_invocation(").length, compiled
+    markup = evaluate(compiled).view.markup
+    assert_includes markup, '>A</span>'
+  end
+
+  def test_direct_calls_in_client_browser_source_get_invocation_wrappers
+    source = <<~'RBX'
+      module Badge
+        def self.render(text:)
+          <span id={:field}>{text}</span>
+        end
+      end
+
+      class Counter
+        def render
+          <div id={:field}>{Badge.render(text: "Hi")}</div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      browser_output = File.join(directory, "counter.browser.rb")
+      compiled = RBX.new(source, "counter.client.rbx")
+                    .compile(client: "counter", browser_output: browser_output)
+      browser_source = File.read(browser_output)
+      pattern = /\(begin; __facet_invocation_(\d+) = HTML\.component_invocation\("counter\.client\.rbx:c\1", nil, "Badge", development: false\); begin; Badge\.render\(text: "Hi"\); ensure; HTML\.finish_component_invocation\(__facet_invocation_\1\); end; end\)/
+
+      assert_match pattern, compiled.server_source
+      assert_match pattern, browser_source
+    end
+  end
+
+  def test_multiple_render_defaults_share_one_scope_and_occurrence_counters
+    namespace = evaluate(compile(<<~'RBX'))
+      module Child
+        def self.render
+          <span id={:field}></span>
+        end
+      end
+
+      module Wrapper
+        def self.helper
+          <Child />
+        end
+
+        def self.render(a: helper, b: helper)
+          <div>{a}{b}</div>
+        end
+      end
+
+      module FrameProbe
+        def self.current_frame
+          ::HTML::Scope.current
+        end
+
+        def self.render(a: current_frame, b: current_frame)
+          [a, b, current_frame]
+        end
+      end
+    RBX
+
+    ids = namespace.const_get(:Wrapper).render.markup.scan(/<span id="([^"]+)"><\/span>/).flatten
+    assert_equal 2, ids.length
+    refute_equal ids[0], ids[1]
+
+    frames = namespace.const_get(:FrameProbe).render
+    assert_equal 3, frames.length
+    assert_same frames[0], frames[1]
+    assert_same frames[1], frames[2]
+  end
+
+  def test_render_default_and_body_share_one_scope_and_occurrence_counters
+    namespace = evaluate(compile(<<~'RBX'))
+      module Child
+        def self.render
+          <span id={:field}></span>
+        end
+      end
+
+      module Wrapper
+        def self.helper
+          <Child />
+        end
+
+        def self.render(a: helper)
+          <div>{a}{helper}</div>
+        end
+      end
+
+      module FrameProbe
+        def self.current_frame
+          ::HTML::Scope.current
+        end
+
+        def self.render(a: current_frame)
+          [a, current_frame]
+        end
+      end
+    RBX
+
+    ids = namespace.const_get(:Wrapper).render.markup.scan(/<span id="([^"]+)"><\/span>/).flatten
+    assert_equal 2, ids.length
+    refute_equal ids[0], ids[1]
+
+    frames = namespace.const_get(:FrameProbe).render
+    assert_equal 2, frames.length
+    assert_same frames[0], frames[1]
+  end
+
+  def test_direct_module_render_defaults_get_distinct_scoped_ids
+    namespace = evaluate(compile(<<~'RBX'))
+      module Item
+        def self.render(label:)
+          <span id={:field}>{label}</span>
+        end
+      end
+
+      module Wrapper
+        def self.render(a: Item.render(label: "A"), b: Item.render(label: "B"))
+          <div>{a}{b}</div>
+        end
+      end
+    RBX
+
+    rows = namespace.const_get(:Wrapper).render.markup.scan(/<span id="([^"]+)">([^<]+)<\/span>/)
+    assert_equal %w[A B], rows.map { |row| row[1] }
+    refute_equal rows[0][0], rows[1][0]
+  end
+
+  def test_render_default_exception_restores_outer_render_scope
+    namespace = evaluate(compile(<<~'RBX'))
+      module Boom
+        def self.fail_default
+          raise "boom"
+        end
+
+        def self.render(a: "ok", b: fail_default)
+          <p>{a}{b}</p>
+        end
+      end
+    RBX
+    HTML::Scope.with_root_scope("outer.rbx:1") do
+      outer_frame = HTML::Scope.current
+      error = assert_raises(RuntimeError) { namespace.const_get(:Boom).render }
+      assert_equal "boom", error.message
+      assert_same outer_frame, HTML::Scope.current
+    end
+    assert_nil HTML::Scope.current
+  end
+
   def test_scope_rewrite_replaces_and_removes_segment_tokens_and_preserves_identity
     old_segment = "old-segment-token"
     new_segment = "new-segment-token"
