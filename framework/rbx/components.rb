@@ -10,14 +10,14 @@ class RBX
 
     private
 
-    def render_local_component(preserve_whitespace)
+    def render_local_component(preserve_whitespace, offset)
       name = expect(%r{[^\s/>]+})
       error("invalid local component name #{name}") unless name.match?(/\A[A-Z][A-Za-z0-9]*\z/)
 
       method = name.gsub(/([A-Z]+)([A-Z][a-z])/, '\\1_\\2').gsub(/([a-z0-9])([A-Z])/, '\\1_\\2').downcase
       error("invalid local component name #{name}") if RUBY_KEYWORDS.include?(method)
 
-      render = component_call(read_tag(name), method, preserve_whitespace, closing_name: ".#{name}")
+      render = component_call(read_tag(name, offset), method, preserve_whitespace, closing_name: ".#{name}")
       @mail ? "HTML.mail_child(#{render})" : render
     end
 
@@ -29,12 +29,12 @@ class RBX
     def component_call(tag, target, preserve_whitespace, closing_name: tag.name)
       call = "#{target}(#{component_arguments(tag, preserve_whitespace, closing_name).join(', ')})"
       key = tag.attributes.find { |name,| name.casecmp?('key') }
-      key ? keyed_component_call(call, key[1], component_key_name(tag, closing_name)) : call
-    end
-
-    def keyed_component_call(call, key, tag_name)
+      key_expression = key ? key[1] : 'nil'
+      call_site = "#{@path}:t#{tag.offset}"
+      tag_name = component_key_name(tag, closing_name)
       development = @development ? 'true' : 'false'
-      "HTML.component_key(#{call}, #{key}, #{tag_name.dump}, development: #{development})"
+      "HTML.component_invocation(#{call_site.dump}, #{key_expression}, #{tag_name.dump}, development: #{development}) " \
+        "{ #{call} }"
     end
 
     def component_key_name(tag, closing_name)

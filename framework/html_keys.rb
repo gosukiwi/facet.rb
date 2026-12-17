@@ -9,14 +9,17 @@ module HTML
 
   # Carries a keyed sibling's rendered value until its parent resolves duplicate keys and markers.
   class Keyed < Fragment
-    attr_reader :value, :key, :kind, :development
+    attr_accessor :value
+    attr_reader :key, :kind, :development, :call_site, :scope_segment
 
-    def initialize(value, key, kind, development)
+    def initialize(value, key, kind, development, call_site: nil, scope_segment: nil)
       super('')
       @value = value
       @key = key
       @kind = kind
       @development = development
+      @call_site = call_site
+      @scope_segment = scope_segment
     end
 
     def markup

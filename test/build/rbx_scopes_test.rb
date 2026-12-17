@@ -132,7 +132,9 @@ class RBXScopesTest < Minitest::Test
     id = markup[/<div id="([^"]+)"/, 1]
     refute_equal "field", id
     assert_equal id, markup[/data-helper="([^"]+)"/, 1]
-    assert_equal id, markup[/<label id="([^"]+)"/, 1]
+    label_id = markup[/<label id="([^"]+)"/, 1]
+    refute_equal "field", label_id
+    refute_equal id, label_id
   end
 
   def test_uid_works_in_client_component_render
@@ -238,6 +240,272 @@ class RBXScopesTest < Minitest::Test
     assert_nil HTML::Scope.current_path
 
     assert_equal outer, HTML.with_root_scope("fixture.rbx:1") { HTML.uid(:field) }
+  end
+
+  def test_module_component_calls_at_distinct_sites_and_loop_sites_get_distinct_scopes
+    fragment = render(<<~'RBX')
+      module Field
+        def self.render(text:)
+          <div class="field"><label for={:input}>{text}</label><input id={:input} aria-describedby={:input} popovertarget={:input} /></div>
+        end
+      end
+
+      def self.row(text)
+        <Field text={text} />
+      end
+
+      def self.rows
+        ["C", "D"].map { |text| row(text) }
+      end
+
+      def self.view
+        <main><Field text="A" /><Field text="B" />{rows}</main>
+      end
+    RBX
+
+    fields = fragment.markup.scan(
+      /<div class="field"><label for="([^"]+)">([^<]+)<\/label><input id="([^"]+)" aria-describedby="([^"]+)" popovertarget="([^"]+)">/
+    )
+    assert_equal %w[A B C D], fields.map { |entry| entry[1] }
+    ids = fields.map { |entry| entry[2] }
+    assert_equal 4, ids.uniq.length, fragment.markup
+    fields.each do |label_for, text, id, described_by, popover_target|
+      assert_equal id, label_for, text
+      assert_equal id, described_by, text
+      assert_equal id, popover_target, text
+    end
+  end
+
+  def test_local_component_calls_at_distinct_and_repeated_sites_get_distinct_scopes
+    fragment = render(<<~'RBX')
+      def self.badge(text:)
+        <div class="badge"><span id={:field}>{text}</span><label for={:field} aria-controls={:field} popovertarget={:field}>x</label></div>
+      end
+
+      def self.row(text)
+        <.Badge text={text} />
+      end
+
+      def self.view
+        <main><.Badge text="A" /><.Badge text="B" />{["C", "D"].map { |text| row(text) }}</main>
+      end
+    RBX
+
+    badges = fragment.markup.scan(
+      /<div class="badge"><span id="([^"]+)">([^<]+)<\/span><label for="([^"]+)" aria-controls="([^"]+)" popovertarget="([^"]+)">x<\/label><\/div>/
+    )
+    assert_equal %w[A B C D], badges.map { |entry| entry[1] }
+    ids = badges.map(&:first)
+    assert_equal 4, ids.uniq.length, fragment.markup
+    badges.each do |id, text, label_for, controls, popover_target|
+      assert_equal id, label_for, text
+      assert_equal id, controls, text
+      assert_equal id, popover_target, text
+    end
+  end
+
+  def test_repeated_child_component_calls_in_separate_parent_instances_get_distinct_ids
+    fragment = render(<<~'RBX')
+      module Child
+        def self.render
+          <span id={:field}></span>
+        end
+      end
+
+      module Parent
+        def self.render
+          <section><Child /></section>
+        end
+      end
+
+      def self.parent
+        <Parent />
+      end
+
+      def self.view
+        <main>{["A", "B"].map { |_| parent }}</main>
+      end
+    RBX
+
+    ids = fragment.markup.scan(/<span id="([^"]+)"><\/span>/).flatten
+    assert_equal 2, ids.length, fragment.markup
+    refute_equal ids[0], ids[1]
+  end
+
+  def test_component_symbol_props_and_paired_children_keep_working_with_invocation_scopes
+    fragment = render(<<~'RBX')
+      module Card
+        def self.render(id:, children:)
+          <article id={id} data-prop={id.inspect} data-uid={uid(:field)}>{children}</article>
+        end
+      end
+
+      module Wrapper
+        def self.render(children:)
+          <section>{children}</section>
+        end
+      end
+
+      def self.view
+        <main>
+          <Card id={:field}><b>One</b></Card>
+          <Card id={:field}><b>Two</b></Card>
+          <Wrapper><Card id={:field}><i>Nested</i></Card></Wrapper>
+          <Wrapper><Card id={:field}><i>Nested</i></Card></Wrapper>
+        </main>
+      end
+    RBX
+
+    cards = fragment.markup.scan(
+      /<article id="([^"]+)" data-prop="([^"]+)" data-uid="([^"]+)">/
+    )
+    assert_equal 4, cards.length, fragment.markup
+    cards.each do |id, prop, uid|
+      assert_equal ":field", prop
+      assert_equal uid, id
+    end
+    assert_equal 4, cards.map(&:first).uniq.length, fragment.markup
+    assert_includes fragment.markup, "<b>One</b>"
+    assert_includes fragment.markup, "<b>Two</b>"
+    assert_equal 2, fragment.markup.scan("<i>Nested</i>").length
+  end
+
+  def test_reordering_keyed_component_invocations_preserves_ids_and_changing_key_changes_ids
+    namespace = evaluate(compile(<<~'RBX'))
+      module Item
+        def self.render(label:)
+          <li id={:row} data-uid={uid(:row)}>{label}<span id={:nested}></span></li>
+        end
+      end
+
+      def self.row(item)
+        <Item key={item[:id]} label={item[:label]} />
+      end
+
+      def self.view(items)
+        <ul>{items.map { |item| row(item) }}</ul>
+      end
+    RBX
+
+    first = namespace.view([{ id: 1, label: "One" }, { id: 2, label: "Two" }]).markup
+    reordered = namespace.view([{ id: 2, label: "Two" }, { id: 1, label: "One" }]).markup
+    changed = namespace.view([{ id: 99, label: "One" }]).markup
+
+    by_label = lambda do |markup|
+      markup.scan(/<li(?: data-ruby-key="[^"]*")? id="([^"]+)" data-uid="([^"]+)">([^<]+)<span id="([^"]+)">/)
+    end
+    first_ids = by_label.call(first).to_h { |row_id, uid, label, nested| [label, [row_id, uid, nested]] }
+    reordered_ids = by_label.call(reordered).to_h { |row_id, uid, label, nested| [label, [row_id, uid, nested]] }
+    changed_ids = by_label.call(changed).to_h { |row_id, uid, label, nested| [label, [row_id, uid, nested]] }
+
+    assert_equal first_ids, reordered_ids
+    assert_equal first_ids["One"][0], first_ids["One"][1]
+    refute_equal first_ids["One"], changed_ids["One"]
+    refute_equal first_ids["One"][0], first_ids["Two"][0]
+    refute_equal first_ids["One"][2], first_ids["Two"][2]
+  end
+
+  def test_separate_parent_component_instances_scope_keyed_and_unkeyed_children
+    fragment = render(<<~'RBX')
+      module Leaf
+        def self.render(text:)
+          <b id={:leaf}>{text}</b>
+        end
+      end
+
+      module Panel
+        def self.render
+          <section><Leaf key="same" text="K" /><Leaf text="U" /></section>
+        end
+      end
+
+      def self.panel
+        <Panel />
+      end
+
+      def self.view
+        <main>{["A", "B"].map { |_| panel }}</main>
+      end
+    RBX
+
+    ids = fragment.markup.scan(/<b(?: data-ruby-key="[^"]*")? id="([^"]+)">(?:K|U)<\/b>/).flatten
+    assert_equal 4, ids.length, fragment.markup
+    assert_equal 4, ids.uniq.length, fragment.markup
+    assert_equal 2, fragment.markup.scan(">K<").length
+    assert_equal 2, fragment.markup.scan(">U<").length
+  end
+
+  def test_conditional_component_calls_at_another_site_do_not_shift_ids
+    namespace = evaluate(compile(<<~'RBX'))
+      module Stable
+        def self.render
+          <span id={:field}></span>
+        end
+      end
+
+      module Extra
+        def self.render
+          <i id={:field}></i>
+        end
+      end
+
+      def self.extra
+        <Extra />
+      end
+
+      def self.view(flag)
+        <main>{flag ? extra : ""}<Stable /></main>
+      end
+    RBX
+
+    without_extra = namespace.view(false).markup
+    with_extra = namespace.view(true).markup
+    stable_without = without_extra[/<span id="([^"]+)">/, 1]
+    stable_with = with_extra[/<span id="([^"]+)">/, 1]
+
+    assert_equal stable_without, stable_with
+    refute_nil with_extra[/<i id="([^"]+)">/, 1]
+  end
+
+  def test_keyed_sibling_calls_do_not_consume_unkeyed_occurrence_numbers
+    namespace = evaluate(compile(<<~'RBX'))
+      module Row
+        def self.render(label:)
+          <p id={:field}>{label}</p>
+        end
+      end
+
+      def self.row(item)
+        <Row key={item[:key]} label={item[:label]} />
+      end
+
+      def self.view(items)
+        <main>{items.map { |item| row(item) }}</main>
+      end
+    RBX
+
+    mixed = namespace.view([
+      { key: "k1", label: "K1" },
+      { key: nil, label: "U1" },
+      { key: "k2", label: "K2" },
+      { key: nil, label: "U2" }
+    ]).markup
+    plain = namespace.view([
+      { key: nil, label: "U1" },
+      { key: nil, label: "U2" }
+    ]).markup
+
+    extract = lambda do |markup|
+      markup.scan(/<p(?: data-ruby-key="[^"]*")? id="([^"]+)">([^<]+)<\/p>/).to_h { |id, label| [label, id] }
+    end
+    mixed_ids = extract.call(mixed)
+    plain_ids = extract.call(plain)
+
+    assert_equal plain_ids["U1"], mixed_ids["U1"]
+    assert_equal plain_ids["U2"], mixed_ids["U2"]
+    refute_equal mixed_ids["U1"], mixed_ids["U2"]
+    refute_equal mixed_ids["K1"], mixed_ids["K2"]
+    refute_equal mixed_ids["K1"], mixed_ids["U1"]
   end
 
   private

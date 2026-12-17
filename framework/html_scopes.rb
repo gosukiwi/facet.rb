@@ -28,6 +28,29 @@ module HTML
       end
     end
 
+    def self.with_invocation(call_site, normalized_key)
+      previous = Fiber[STORAGE_KEY]
+      parent = previous || Frame.new([].freeze, {})
+      scope_segment = invocation_segment(parent, call_site, normalized_key)
+      Fiber[STORAGE_KEY] = Frame.new((parent.path + [scope_segment]).freeze, {})
+      begin
+        [yield, scope_segment]
+      ensure
+        Fiber[STORAGE_KEY] = previous
+      end
+    end
+
+    def self.invocation_segment(parent, call_site, normalized_key)
+      if normalized_key.nil?
+        occurrence = parent.counters.fetch(call_site, 0)
+        parent.counters[call_site] = occurrence + 1
+        segment(:u, call_site, occurrence)
+      else
+        segment(:k, call_site, normalized_key)
+      end
+    end
+    private_class_method :invocation_segment
+
     def self.current_path
       frame = Fiber[STORAGE_KEY]
       return unless frame
@@ -73,6 +96,15 @@ module HTML
 
   def self.with_root_scope(call_site, &block)
     Scope.with_root_scope(call_site, &block)
+  end
+
+  def self.component_invocation(call_site, key, tag_name, development: false)
+    normalized = normalize_rbx_key(tag_name, key)
+    value, scope_segment = Scope.with_invocation(call_site, normalized) { yield }
+    return value if normalized.nil?
+
+    Keyed.new(value, normalized, :component, development ? true : false,
+              call_site: call_site, scope_segment: scope_segment)
   end
 end
 

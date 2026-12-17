@@ -3,7 +3,7 @@
 class RBX
   # Reads markup in the Ruby stream while keeping diagnostics on the original source lines.
   module Markup
-    Tag = Data.define(:name, :line, :attributes, :closed)
+    Tag = Data.define(:name, :line, :attributes, :closed, :offset)
     VOID = %w[area base br col embed hr img input link meta param source track wbr].freeze
     RAW_TEXT = %w[script style].freeze
 
@@ -61,32 +61,33 @@ class RBX
 
     def element(preserve_whitespace: false)
       @element_depth += 1
+      offset = @input.pos
       expect(/</)
-      return render_local_component(preserve_whitespace) if @input.scan(/\./)
+      return render_local_component(preserve_whitespace, offset) if @input.scan(/\./)
 
       name = expect(/[A-Za-z][\w-]*/)
-      named_element(name, preserve_whitespace)
+      named_element(name, preserve_whitespace, offset)
     ensure
       @element_depth -= 1
     end
 
-    def named_element(name, preserve_whitespace)
+    def named_element(name, preserve_whitespace, offset)
       builtin = builtin_handler(name)
       context = send(builtin.last) if builtin&.last
-      tag = read_tag(name)
+      tag = read_tag(name, offset)
       return render_builtin(builtin, tag, context, preserve_whitespace) if builtin
       return render_component(tag, preserve_whitespace) if component_tag?(name)
 
       render_html(tag, preserve_whitespace)
     end
 
-    def read_tag(name)
+    def read_tag(name, offset)
       script = script_tag?(name)
       tag_line = line
       error('literal script is not allowed in mail views') if script && @mail == :template
       attributes = read_attributes
       closed = expect(%r{\s*/?>}).end_with?('/>')
-      Tag.new(name, tag_line, attributes, closed)
+      Tag.new(name, tag_line, attributes, closed, offset)
     end
 
     def read_attributes
