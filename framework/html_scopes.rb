@@ -175,6 +175,12 @@ module HTML
     end
     private_class_method :keyed_occurrence
 
+    def self.helper_keyed_segment(parent, call_site, key)
+      normalized = key.nil? ? '' : key.to_s
+      occurrence = keyed_occurrence(parent, call_site, normalized)
+      segment(:k, call_site, "#{normalized}\0#{occurrence}")
+    end
+
     def self.current_path
       frame = current
       return unless frame
@@ -249,9 +255,12 @@ module HTML
 
   def self.helper_invocation(call_site, &block)
     value, scope_segment, parent, occurrence = Scope.with_helper_invocation(call_site, &block)
-    rebased = ScopeRewrite.rebase_keyed(value, scope_segment)
-    parent.counters[call_site] = occurrence + 1 unless ScopeRewrite.keyed_only?(rebased)
-    rebased
+    unless ScopeRewrite.keyed_only?(value)
+      parent.counters[call_site] = occurrence + 1
+      return value
+    end
+
+    ScopeRewrite.rebase_keyed(value, call_site: call_site, segment: scope_segment, parent: parent)
   end
 
   # rubocop:disable Lint/UnusedMethodArgument
@@ -273,8 +282,8 @@ module HTML
       Rewriter.new(old_segment, replacement_segment).rewrite(value)
     end
 
-    def self.rebase_keyed(value, segment)
-      KeyedRebaser.new(segment).rebase(value)
+    def self.rebase_keyed(value, call_site:, segment:, parent:)
+      KeyedRebaser.new(call_site, segment, parent).rebase(value)
     end
 
     def self.keyed_only?(value)
@@ -381,70 +390,79 @@ module HTML
       end
     end
 
-    # Replaces a direct-helper invocation segment with a keyed root's own segment.
-    class KeyedScopeRewriter < Rewriter
-      def initialize(old_segment, keyed_segment)
-        super(old_segment, keyed_segment)
-        @key_segment = keyed_segment
-        @key_token = "_#{keyed_segment}"
-        @keyed_old_pattern = /#{Regexp.escape(@token)}(?=#{Regexp.escape(@key_token)})/
+    # Rewrites helper-scoped and caller-scope paths onto a keyed helper root's segment.
+    class PathRewriter < Rewriter
+      PATH_PATTERN = /rbx((?:_[^_]+)*?)__/
+
+      def initialize(base_path, old_segment, new_segment, root_segment)
+        super(old_segment, new_segment)
+        @base_path = base_path
+        @root_segment = root_segment
       end
 
       private
 
       def rewrite_string(value)
-        return value unless value.include?(@token)
+        return value unless value.include?('rbx')
 
-        value.gsub(@keyed_old_pattern, '').gsub(@token, @key_token)
-      end
+        value.gsub(PATH_PATTERN) do |match|
+          tokens = match[3...-2].split('_').reject(&:empty?)
+          rewritten = transform_path(tokens)
+          next match if rewritten == tokens
 
-      def rewrite_keyed(value)
-        value.value = rewrite(value.value)
-        value.scope_segment = @key_segment if value.scope_segment == @old_segment
-        value
+          "rbx#{rewritten.map { |token| "_#{token}" }.join}__"
+        end
       end
 
       def rewrite_scope_string(scope)
-        scope == @old_segment ? @key_segment : rewrite_string(scope)
+        leading = scope.start_with?('_')
+        tokens = scope.split('_').reject(&:empty?)
+        rewritten = transform_path(tokens)
+        return scope if rewritten == tokens
+        return rewritten.first if !leading && tokens.length == 1 && rewritten.length == 1
+
+        rewritten.map { |token| "_#{token}" }.join
       end
 
       def rewrite_scope_symbol(scope)
-        rewritten = scope.to_s
-        return @key_segment&.to_sym if rewritten == @old_segment
-
-        rewrite_string(rewritten).to_sym
+        rewritten = rewrite_scope_string(scope.to_s)
+        rewritten == scope.to_s ? scope : rewritten.to_sym
       end
 
       def rewrite_scope_array(scope)
-        rewritten = []
-        index = 0
-        while index < scope.length
-          value = rewrite_scope_entry(scope, index)
-          rewritten << value if value
-          index += 1
-        end
-        rewritten
+        rewritten = transform_path(scope)
+        rewritten == scope ? scope : rewritten
       end
 
-      def rewrite_scope_entry(scope, index)
-        entry = scope[index]
-        return rewrite(entry) unless entry == @old_segment
+      def transform_path(tokens)
+        return tokens unless tokens.length >= @base_path.length
+        return tokens unless tokens[0, @base_path.length] == @base_path
 
-        @key_segment unless scope[index + 1] == @key_segment
+        rest = transform_rest(tokens[@base_path.length..] || [])
+        @base_path + [@new_segment] + rest
+      end
+
+      def transform_rest(rest)
+        return rest if rest.empty?
+
+        dropped = rest.drop(1)
+        return dropped.drop(1) if rest.first == @old_segment && dropped.first == @root_segment
+
+        dropped
       end
     end
 
-    # Moves a keyed helper root and its caller-scope values onto the keyed root's segment.
+    # Moves keyed helper roots and their caller-scope values onto helper keyed scopes.
     class KeyedRebaser
-      def initialize(segment)
+      def initialize(call_site, segment, parent)
+        @call_site = call_site
         @segment = segment
-        @stripper = Rewriter.new(segment, nil)
+        @parent = parent
       end
 
       def rebase(value)
         case value
         when Keyed then rebase_keyed(value)
-        when Fragment then rebase_fragment(value)
         when Array then rebase_array(value)
         else value
         end
@@ -453,19 +471,10 @@ module HTML
       private
 
       def rebase_keyed(value)
-        keyed_segment = value.scope_segment
-        if keyed_segment.nil? || keyed_segment == @segment
-          value.value = @stripper.rewrite(value.value)
-          value.scope_segment = nil if keyed_segment == @segment
-        else
-          value.value = KeyedScopeRewriter.new(@segment, keyed_segment).rewrite(value.value)
-        end
-        value
-      end
-
-      def rebase_fragment(value)
-        rewritten = value.parts.map { |part| rebase(part) }
-        value.instance_variable_set(:@parts, rewritten) unless rewritten == value.parts
+        root_segment = value.scope_segment
+        helper_segment = Scope.helper_keyed_segment(@parent, @call_site, value.key)
+        value.value = PathRewriter.new(@parent.path, @segment, helper_segment, root_segment).rewrite(value.value)
+        value.scope_segment = helper_segment
         value
       end
 

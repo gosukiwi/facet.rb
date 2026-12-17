@@ -149,7 +149,7 @@ module HTML
       return '' if value.nil? || value == false
       return " #{name}" if value == true
     end
-    value = uid(value) if value.is_a?(Symbol) && SCOPED_REFERENCE_ATTRIBUTES.include?(name.downcase)
+    value = ::HTML.uid(value) if value.is_a?(Symbol) && SCOPED_REFERENCE_ATTRIBUTES.include?(name.downcase)
 
     " #{name}=\"#{escape(value.to_s)}\""
   end
