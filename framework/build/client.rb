@@ -15,7 +15,7 @@ module Facet
 
         #: (String) -> Integer
         def self.mount(text)
-          handle = NEXT_HANDLE[0]
+          handle = NEXT_HANDLE.fetch(0)
           NEXT_HANDLE[0] = handle + 1
           INSTANCES[handle] = %<owner>s.facet_mount(text)
           handle
@@ -23,7 +23,7 @@ module Facet
 
         #: (String, String) -> Integer
         def self.mount_with_scope(text, scope)
-          handle = NEXT_HANDLE[0]
+          handle = NEXT_HANDLE.fetch(0)
           NEXT_HANDLE[0] = handle + 1
           INSTANCES[handle] = %<owner>s.facet_mount(text, scope)
           handle

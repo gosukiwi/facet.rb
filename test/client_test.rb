@@ -965,6 +965,34 @@ class ClientTest < Minitest::Test
     end
   end
 
+  def test_browser_components_do_not_depend_on_fiber_render_scopes
+    source = <<~'RBX'
+      class Field
+        def render
+          <div id={:field} data-uid={uid(:field)}></div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      browser_output = File.join(directory, "field.browser.rb")
+      RBX.new(source, "field.client.rbx")
+         .compile(client: "field", browser_output: browser_output)
+      browser_source = File.read(browser_output)
+      refute_includes browser_source, "::Fiber"
+      assert_includes browser_source, "HTML::Scope.push_method_scope"
+    end
+
+    browser_output, status = Open3.capture2e(
+      RbConfig.ruby, "-I", File.expand_path("../framework", __dir__), "-e", <<~RUBY
+        require "facet/browser"
+        abort "fiber storage loaded" if $LOADED_FEATURES.any? { |path| path.end_with?("html_scope_fiber.rb") }
+        puts HTML::Scope.with_root_scope("browser.rb:1") { HTML.uid(:field) }
+      RUBY
+    )
+    assert status.success?, browser_output
+    assert_match(/\Arbx_[0-9a-f]{16}__6669656c64\z/, browser_output.strip)
+  end
+
   private
 
   CLIENT_PROPS = /\bdata-ruby-props="([^"]+)"/

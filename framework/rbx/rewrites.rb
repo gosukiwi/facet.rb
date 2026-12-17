@@ -68,9 +68,8 @@ class RBX
       previous = unique_local(node, '__facet_previous_render_scope')
       call_site = method_call_site(node)
       {
-        start: "; #{previous} = ::Fiber[:facet_render_scope]; " \
-               "::Fiber[:facet_render_scope] = ::HTML::Scope.method_frame(#{previous}, #{call_site.dump}); begin; ",
-        finish: "; end; ensure; ::Fiber[:facet_render_scope] = #{previous}; "
+        start: "; #{previous} = ::HTML::Scope.push_method_scope(#{call_site.dump}); begin; ",
+        finish: "; end; ensure; ::HTML::Scope.restore_scope(#{previous}); "
       }
     end
 

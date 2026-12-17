@@ -1,53 +1,115 @@
 # frozen_string_literal: true
 
-require 'digest'
-
 # Tracks the active render invocation scope and derives opaque scoped IDs.
 module HTML
   # Runtime state for nested render scopes and their stable opaque path tokens.
-  module Scope
-    Frame = Data.define(:path, :counters)
-    STORAGE_KEY = :facet_render_scope
-    private_constant :Frame
+  module Scope # rubocop:disable Metrics/ModuleLength
+    # One active render scope path and its per-call-site occurrence counters.
+    class Frame
+      attr_reader :path, :counters
+
+      def initialize(path, counters)
+        @path = path
+        @counters = counters
+      end
+    end
+
+    # Browser-safe in-memory scope frame storage.
+    class LocalStorage
+      def initialize
+        @frame = nil
+      end
+
+      def current
+        @frame
+      end
+
+      def store(frame)
+        @frame = frame
+      end
+    end
+
+    HASH_LANES = [
+      [0x1f3d, 32_749],
+      [0x9e37, 32_719],
+      [0x4a5b, 32_693],
+      [0xc2d1, 32_687]
+    ].freeze
+    private_constant :Frame, :LocalStorage, :HASH_LANES
+
+    def self.storage
+      @storage ||= LocalStorage.new
+    end
+
+    def self.storage=(storage)
+      @storage = storage
+    end
+
+    def self.current
+      storage.current
+    end
+
+    def self.current=(frame)
+      storage.store(frame)
+    end
 
     def self.segment(kind, call_site, value)
-      Digest::SHA256.hexdigest("#{kind}\0#{call_site}\0#{value}")[0, 16]
+      data = "#{kind}\0#{call_site}\0#{value}"
+      hashes = []
+      HASH_LANES.each do |seed, prime|
+        hash = seed
+        data.each_byte do |byte|
+          hash = ((hash ^ byte) * prime) & 0xffff
+        end
+        hashes << hash.to_s(16).rjust(4, '0')
+      end
+      hashes.join
     end
 
     def self.method_frame(previous, call_site)
       previous || Frame.new([segment(:method, call_site, nil)].freeze, {})
     end
 
+    def self.push_method_scope(call_site)
+      previous = current
+      self.current = method_frame(previous, call_site)
+      previous
+    end
+
+    def self.restore_scope(previous)
+      self.current = previous
+    end
+
     def self.with_root_scope(call_site)
-      previous = Fiber[STORAGE_KEY]
-      Fiber[STORAGE_KEY] = method_frame(nil, call_site) unless previous
+      previous = current
+      self.current = method_frame(nil, call_site) unless previous
       begin
         yield
       ensure
-        Fiber[STORAGE_KEY] = previous
+        restore_scope(previous)
       end
     end
 
     def self.with_invocation(call_site, normalized_key)
-      previous = Fiber[STORAGE_KEY]
+      previous = current
       parent = previous || Frame.new([].freeze, {})
       scope_segment = invocation_segment(parent, call_site, normalized_key)
-      Fiber[STORAGE_KEY] = Frame.new((parent.path + [scope_segment]).freeze, {})
+      self.current = Frame.new((parent.path + [scope_segment]).freeze, {})
       begin
         [yield, scope_segment]
       ensure
-        Fiber[STORAGE_KEY] = previous
+        restore_scope(previous)
       end
     end
 
     def self.with_segment(own_segment)
-      previous = Fiber[STORAGE_KEY]
+      previous = current
       parent = previous || Frame.new([].freeze, {})
-      Fiber[STORAGE_KEY] = Frame.new((parent.path + [own_segment]).freeze, {})
+      self.current = Frame.new((parent.path + [own_segment]).freeze, {})
       begin
         yield
       ensure
-        Fiber[STORAGE_KEY] = previous
+        restore_scope(previous)
       end
     end
 
@@ -63,19 +125,19 @@ module HTML
     private_class_method :invocation_segment
 
     def self.current_path
-      frame = Fiber[STORAGE_KEY]
+      frame = current
       return unless frame
 
       frame.path.map { |token| "_#{token}" }.join
     end
 
     def self.with_scope_path(path)
-      previous = Fiber[STORAGE_KEY]
-      Fiber[STORAGE_KEY] = Frame.new(tokens_to_path(path), {})
+      previous = current
+      self.current = Frame.new(tokens_to_path(path), {})
       begin
         yield
       ensure
-        Fiber[STORAGE_KEY] = previous
+        restore_scope(previous)
       end
     end
 
@@ -85,11 +147,18 @@ module HTML
                when Symbol then name.to_s
                else raise ArgumentError, "uid expects a String or Symbol, got #{name.class}"
                end
-      frame = Fiber[STORAGE_KEY]
+      frame = current
       raise 'uid requires an active render scope' unless frame
 
-      "rbx#{frame.path.map { |token| "_#{token}" }.join}__#{string.unpack1('H*')}"
+      "rbx#{frame.path.map { |token| "_#{token}" }.join}__#{hex_encode(string)}"
     end
+
+    def self.hex_encode(string)
+      encoded = +''
+      string.each_byte { |byte| encoded << byte.to_s(16).rjust(2, '0') }
+      encoded
+    end
+    private_class_method :hex_encode
 
     def self.tokens_to_path(path)
       path.to_s.split('_').reject(&:empty?).freeze
