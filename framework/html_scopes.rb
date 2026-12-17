@@ -68,6 +68,14 @@ module HTML
       hashes.join
     end
 
+    def self.unkeyed_segment(call_site, occurrence)
+      "u#{segment(:u, call_site, nil)}v#{occurrence.to_s(36)}"
+    end
+
+    def self.keyed_segment_token(call_site, normalized_key, occurrence)
+      "k#{segment(:k, call_site, normalized_key)}v#{occurrence.to_s(36)}"
+    end
+
     def self.method_frame(previous, call_site)
       previous || Frame.new([segment(:method, call_site, nil)].freeze, {})
     end
@@ -105,7 +113,7 @@ module HTML
       previous = current
       parent = previous || Frame.new([].freeze, {})
       occurrence = parent.counters.fetch(call_site, 0)
-      scope_segment = segment(:u, call_site, occurrence)
+      scope_segment = unkeyed_segment(call_site, occurrence)
       self.current = Frame.new((parent.path + [scope_segment]).freeze, {}, parent.keyed_counters)
       value = with_restored_scope(previous, &block)
       [value, scope_segment, parent, occurrence]
@@ -147,16 +155,17 @@ module HTML
       if normalized_key.nil?
         occurrence = parent.counters.fetch(call_site, 0)
         parent.counters[call_site] = occurrence + 1
-        segment(:u, call_site, occurrence)
+        unkeyed_segment(call_site, occurrence)
       else
-        segment(:k, call_site, "#{normalized_key}\0#{keyed_occurrence(parent, call_site, normalized_key)}")
+        occurrence = keyed_occurrence(parent, call_site, normalized_key)
+        keyed_segment_token(call_site, normalized_key, occurrence)
       end
     end
     private_class_method :invocation_segment
 
     def self.keyed_segment(call_site, normalized_key)
       parent = current || Frame.new([].freeze, {})
-      segment(:k, call_site, "#{normalized_key}\0#{keyed_occurrence(parent, call_site, normalized_key)}")
+      keyed_segment_token(call_site, normalized_key, keyed_occurrence(parent, call_site, normalized_key))
     end
 
     def self.duplicate_segment(key, ordinal)
@@ -178,7 +187,7 @@ module HTML
     def self.helper_keyed_segment(parent, call_site, key)
       normalized = key.nil? ? '' : key.to_s
       occurrence = keyed_occurrence(parent, call_site, normalized)
-      segment(:k, call_site, "#{normalized}\0#{occurrence}")
+      keyed_segment_token(call_site, normalized, occurrence)
     end
 
     def self.current_path
@@ -393,11 +402,14 @@ module HTML
     # Rewrites helper-scoped and caller-scope paths onto a keyed helper root's segment.
     class PathRewriter < Rewriter
       PATH_PATTERN = /rbx((?:_[^_]+)*?)__/
+      SEGMENT_PATTERN = /\A([uk])([0-9a-f]{16})v[0-9a-z]+\z/
 
       def initialize(base_path, old_segment, new_segment, root_segment)
         super(old_segment, new_segment)
         @base_path = base_path
         @root_segment = root_segment
+        @normalized_segments = {}
+        @segment_ordinals = Hash.new(0)
       end
 
       private
@@ -445,10 +457,31 @@ module HTML
       def transform_rest(rest)
         return rest if rest.empty?
 
-        dropped = rest.drop(1)
-        return dropped.drop(1) if rest.first == @old_segment && dropped.first == @root_segment
+        if rest.first == @old_segment
+          remaining = rest.drop(1)
+          remaining = remaining.drop(1) if remaining.first == @root_segment
+          return normalize_segments(remaining)
+        end
 
-        dropped
+        normalize_segments(rest)
+      end
+
+      def normalize_segments(tokens)
+        tokens.map { |token| normalize_segment(token) }
+      end
+
+      def normalize_segment(token)
+        match = SEGMENT_PATTERN.match(token)
+        return token unless match
+
+        @normalized_segments[token] ||= begin
+          kind = match[1]
+          base = match[2]
+          position = "#{kind}#{base}"
+          ordinal = @segment_ordinals[position]
+          @segment_ordinals[position] = ordinal + 1
+          "#{kind}#{base}v#{ordinal.to_s(36)}"
+        end
       end
     end
 

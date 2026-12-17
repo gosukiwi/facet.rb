@@ -2459,6 +2459,73 @@ class RBXScopesTest < Minitest::Test
     refute_equal first["One"][1], changed["One"][1]
   end
 
+  def test_keyed_helper_root_preserves_distinct_caller_value_scopes
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.a
+        <span id={:x}>A</span>
+      end
+
+      def self.b
+        <span id={:x}>B</span>
+      end
+
+      def self.row(x, y)
+        <div key={:r}>{x}{y}</div>
+      end
+
+      def self.view
+        <section>{row(a, b)}</section>
+      end
+    RBX
+
+    markup = namespace.view.markup
+    rows = markup.scan(/<span id="([^"]+)">([^<]+)<\/span>/).to_h { |id, label| [label, id] }
+    assert_equal %w[A B], rows.keys, markup
+    refute_equal rows["A"], rows["B"], markup
+  end
+
+  def test_keyed_helper_root_preserves_nested_keyed_caller_value_scopes_across_reorders_and_key_changes
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.badge(key, label)
+        <span key={key} id={:badge}>{label}</span>
+      end
+
+      def self.row(item, content)
+        <div key={item[:id]}>{content}</div>
+      end
+
+      def self.view(items)
+        <section>{items.map { |item| row(item, badge(item[:sub], item[:label])) }}</section>
+      end
+    RBX
+
+    extract = lambda do |items|
+      markup = namespace.view(items).markup
+      rows = markup.scan(/<span[^>]*\bid="([^"]+)"[^>]*>([^<]+)<\/span>/).to_h do |id, label|
+        [label, id]
+      end
+      [markup, rows]
+    end
+
+    first_markup, first = extract.call([
+      { id: "row1", sub: "s1", label: "One" },
+      { id: "row2", sub: "s1", label: "Two" }
+    ])
+    _, reordered = extract.call([
+      { id: "row2", sub: "s1", label: "Two" },
+      { id: "row1", sub: "s1", label: "One" }
+    ])
+    _, changed = extract.call([
+      { id: "row1", sub: "s2", label: "One" },
+      { id: "row2", sub: "s1", label: "Two" }
+    ])
+
+    assert_equal %w[One Two], first.keys, first_markup
+    assert_equal first, reordered
+    assert_equal first["Two"], changed["Two"]
+    refute_equal first["One"], changed["One"]
+  end
+
   private
 
   def compile(source, client: nil)
