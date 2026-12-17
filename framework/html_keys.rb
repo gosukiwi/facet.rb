@@ -69,16 +69,15 @@ module HTML
     end
 
     def self.next_duplicate_ordinal(ordinals, entry)
-      position = [entry.call_site, entry.key]
-      ordinal = ordinals.fetch(position, 0)
-      ordinals[position] = ordinal + 1
+      ordinal = ordinals.fetch(entry.key, 0)
+      ordinals[entry.key] = ordinal + 1
       ordinal
     end
 
     def self.append_keyed_entry(output, entry, duplicate, development, ordinal = nil) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
       value = entry.value
       if duplicate && entry.scope_segment
-        replacement = Scope.duplicate_segment(entry.call_site, entry.key, ordinal)
+        replacement = Scope.duplicate_segment(entry.key, ordinal)
         value = ScopeRewrite.rewrite(value, entry.scope_segment, replacement)
         entry.scope_segment = replacement
       end

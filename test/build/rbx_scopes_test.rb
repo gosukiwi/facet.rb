@@ -1335,6 +1335,48 @@ class RBXScopesTest < Minitest::Test
     assert_same frames[1], frames[2]
   end
 
+  def test_mail_render_defaults_and_body_share_one_scope_and_occurrence_counters
+    source = <<~'RBX'
+      module Child
+        def self.render
+          <span id={:field}></span>
+        end
+      end
+
+      module Wrapper
+        def self.helper
+          <Child />
+        end
+
+        def self.render(a: helper, b: helper)
+          <div>{a}{b}{helper}</div>
+        end
+      end
+
+      module FrameProbe
+        def self.current_frame
+          ::HTML::Scope.current
+        end
+
+        def self.render(a: current_frame, b: current_frame)
+          [a, b, current_frame]
+        end
+      end
+    RBX
+    server = evaluate(compile(source))
+    mail = evaluate(RBX.new(source, "fixture.rbx").compile(mail: :template).server_source)
+    [server, mail].each do |namespace|
+      ids = namespace.const_get(:Wrapper).render.markup.scan(/<span id="([^"]+)"><\/span>/).flatten
+      assert_equal 3, ids.length
+      assert_equal 3, ids.uniq.length
+
+      frames = namespace.const_get(:FrameProbe).render
+      assert_equal 3, frames.length
+      assert_same frames[0], frames[1]
+      assert_same frames[1], frames[2]
+    end
+  end
+
   def test_render_default_and_body_share_one_scope_and_occurrence_counters
     namespace = evaluate(compile(<<~'RBX'))
       module Child
@@ -1412,6 +1454,39 @@ class RBXScopesTest < Minitest::Test
       assert_same outer_frame, HTML::Scope.current
     end
     assert_nil HTML::Scope.current
+  end
+
+  def test_mail_render_default_exception_restores_outer_render_and_mail_scope
+    mail = evaluate(RBX.new(<<~'RBX', "mail.rbx").compile(mail: :template).server_source)
+      module Boom
+        def self.ok_default
+          "ok"
+        end
+
+        def self.fail_default
+          raise "boom"
+        end
+
+        def self.render(a: ok_default, b: fail_default)
+          <p>{a}{b}</p>
+        end
+      end
+    RBX
+    previous_mail = Fiber[:facet_mail_render]
+    Fiber[:facet_mail_render] = false
+    begin
+      HTML::Scope.with_root_scope("outer.rbx:1") do
+        outer_frame = HTML::Scope.current
+        error = assert_raises(RuntimeError) { mail.const_get(:Boom).render }
+        assert_equal "boom", error.message
+        assert_same outer_frame, HTML::Scope.current
+        assert_equal false, Fiber[:facet_mail_render]
+      end
+      assert_nil HTML::Scope.current
+      assert_equal false, Fiber[:facet_mail_render]
+    ensure
+      Fiber[:facet_mail_render] = previous_mail
+    end
   end
 
   def test_scope_rewrite_replaces_and_removes_segment_tokens_and_preserves_identity
@@ -1509,6 +1584,88 @@ class RBXScopesTest < Minitest::Test
 
     assert_equal duplicate, duplicate_again
     refute_equal duplicate["A"], unique["A"]
+  end
+
+  def test_duplicate_keyed_component_siblings_from_different_helper_branches_use_positional_scopes
+    namespace = evaluate(compile(<<~'RBX'))
+      module Item
+        def self.render(label:)
+          <p id={:field} data-uid={uid(:field)}>{label}</p>
+        end
+      end
+
+      def self.first_item(label)
+        <Item key="dup" label={label} />
+      end
+
+      def self.second_item(label)
+        <Item key="dup" label={label} />
+      end
+
+      def self.view(swap)
+        entries = if swap
+          [second_item("One"), first_item("Two")]
+        else
+          [first_item("One"), second_item("Two")]
+        end
+        <main>{entries}</main>
+      end
+    RBX
+
+    extract = lambda do |swap|
+      namespace.view(swap).markup.scan(
+        /<p(?: data-ruby-key="[^"]*")? id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/p>/
+      ).to_h { |id, uid, label| [label, [id, uid]] }
+    end
+    normal = extract.call(false)
+    swapped = extract.call(true)
+
+    assert_equal %w[One Two], normal.keys
+    normal.each_value do |id, uid|
+      refute_equal "field", id
+      assert_equal id, uid
+    end
+    refute_equal normal["One"][0], normal["Two"][0]
+    assert_equal normal, swapped
+  end
+
+  def test_duplicate_keyed_html_siblings_from_different_helper_branches_use_positional_scopes
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.first_row(text)
+        <li key="same" id={:row} data-uid={uid(:row)}>{text}<span id={:nested}></span></li>
+      end
+
+      def self.second_row(text)
+        <li key="same" id={:row} data-uid={uid(:row)}>{text}<span id={:nested}></span></li>
+      end
+
+      def self.view(swap)
+        entries = if swap
+          [second_row("One"), first_row("Two")]
+        else
+          [first_row("One"), second_row("Two")]
+        end
+        <main>{entries}</main>
+      end
+    RBX
+
+    extract = lambda do |swap|
+      namespace.view(swap).markup.scan(
+        /<li(?: data-ruby-key="[^"]*")? id="([^"]+)" data-uid="([^"]+)">([^<]+)<span id="([^"]+)"><\/span><\/li>/
+      ).to_h { |id, uid, text, nested| [text, [id, uid, nested]] }
+    end
+    normal = extract.call(false)
+    swapped = extract.call(true)
+
+    assert_equal %w[One Two], normal.keys
+    normal.each_value do |id, uid, nested|
+      refute_equal "row", id
+      assert_equal id, uid
+      refute_equal id, nested
+    end
+    refute_equal normal["One"][0], normal["Two"][0]
+    refute_equal normal["One"][2], normal["Two"][2]
+    assert_equal normal, swapped
   end
 
   def test_direct_helper_ending_in_keyed_html_with_nil_runtime_key_gets_distinct_scopes

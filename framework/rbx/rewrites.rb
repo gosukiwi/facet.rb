@@ -277,7 +277,7 @@ class RBX
       result = unique_local(def_node, '__facet_default_scope_result')
       source = scoped_source(value, ancestors + [parameter])
       start = "(begin; #{scope_setup(wrappers)}; #{ok_local} = false; #{result} = nil; begin; #{result} = "
-      finish = "; #{ok_local} = true; ensure; #{scope_restore(wrappers)} unless #{ok_local}; end; #{result}; end)"
+      finish = "; #{ok_local} = true; ensure; unless #{ok_local}; #{scope_restore(wrappers)}; end; end; #{result}; end)"
       pad_replacement_newlines("#{start}#{source}#{finish}", value.location)
     end
 

@@ -159,12 +159,12 @@ module HTML
       segment(:k, call_site, "#{normalized_key}\0#{keyed_occurrence(parent, call_site, normalized_key)}")
     end
 
-    def self.duplicate_segment(call_site, key, ordinal)
+    def self.duplicate_segment(key, ordinal)
       parent = current || Frame.new([].freeze, {})
-      position = [call_site, key, ordinal]
+      position = [key, ordinal]
       occurrence = parent.duplicate_counters.fetch(position, 0)
       parent.duplicate_counters[position] = occurrence + 1
-      segment(:u, call_site, "duplicate:#{key}:#{ordinal}:#{occurrence}")
+      segment(:u, nil, "duplicate:#{key}:#{ordinal}:#{occurrence}")
     end
 
     def self.keyed_occurrence(parent, call_site, normalized_key)
