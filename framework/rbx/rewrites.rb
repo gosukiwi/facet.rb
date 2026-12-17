@@ -156,6 +156,7 @@ class RBX
     def direct_invocation_replacement(node, ancestors, target)
       context = CallRewrite.new(node: node, ancestors: ancestors, offset: node.location.start_offset,
                                 index: 0, assignments: [], call_edits: [])
+      record_dynamic_receiver(node, context) if dynamic_render_receiver?(node)
       (node.arguments&.arguments || []).each { |argument| record_call_argument(argument, context) }
       record_block_argument(node.block, context)
       record_block_body(node, context)
@@ -171,6 +172,21 @@ class RBX
                       component_invocation_source(call_site, target, call_source, context.assignments, context.offset)
                     end
       pad_replacement_newlines(replacement, node.location)
+    end
+
+    def dynamic_render_receiver?(node)
+      return false unless node.name == :render
+
+      receiver = node.receiver
+      !receiver.nil? && !receiver.is_a?(Prism::SelfNode) && !constant_receiver?(receiver)
+    end
+
+    def record_dynamic_receiver(node, context)
+      receiver = node.receiver
+      local = "__facet_receiver_#{context.offset}"
+      context.assignments << "#{local} = #{scoped_source(receiver, context.ancestors + [node])}"
+      location = receiver.location
+      context.call_edits << [location.start_offset, location.length, local]
     end
 
     def record_call_argument(argument, context)
@@ -341,8 +357,7 @@ class RBX
 
     def render_invocation_target(node)
       receiver = node.receiver
-      return receiver.slice if constant_receiver?(receiver)
-      return unless receiver.nil? || receiver.is_a?(Prism::SelfNode)
+      return receiver.slice unless receiver.nil? || receiver.is_a?(Prism::SelfNode)
 
       receiver ? 'self.render' : 'render'
     end

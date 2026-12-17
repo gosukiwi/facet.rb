@@ -8,11 +8,20 @@ module HTML
     class Frame
       attr_reader :path, :counters, :keyed_counters, :duplicate_counters
 
-      def initialize(path, counters, keyed_counters = {}, duplicate_counters = {})
+      def initialize(path, counters, keyed_counters = {}, duplicate_counters = {}, pending: false)
         @path = path
         @counters = counters
         @keyed_counters = keyed_counters
         @duplicate_counters = duplicate_counters
+        @pending = pending
+      end
+
+      def pending_invocation?
+        @pending
+      end
+
+      def consume_invocation
+        @pending = false
       end
     end
 
@@ -76,13 +85,20 @@ module HTML
       "k#{segment(:k, call_site, normalized_key)}v#{occurrence.to_s(36)}"
     end
 
-    def self.method_frame(previous, call_site)
-      previous || Frame.new([segment(:method, call_site, nil)].freeze, {})
+    def self.method_frame(call_site, pending: false)
+      Frame.new([segment(:method, call_site, nil)].freeze, {}, pending: pending)
     end
 
     def self.push_method_scope(call_site)
       previous = current
-      self.current = method_frame(previous, call_site)
+      if previous.nil?
+        self.current = method_frame(call_site)
+      elsif previous.pending_invocation?
+        previous.consume_invocation
+      else
+        scope_segment = invocation_segment(previous, call_site, nil)
+        self.current = Frame.new((previous.path + [scope_segment]).freeze, {})
+      end
       previous
     end
 
@@ -92,7 +108,7 @@ module HTML
 
     def self.with_root_scope(call_site)
       previous = current
-      self.current = method_frame(nil, call_site) unless previous
+      self.current = method_frame(call_site, pending: true) unless previous
       begin
         yield
       ensure
@@ -114,7 +130,7 @@ module HTML
       parent = previous || Frame.new([].freeze, {})
       occurrence = parent.counters.fetch(call_site, 0)
       scope_segment = unkeyed_segment(call_site, occurrence)
-      self.current = Frame.new((parent.path + [scope_segment]).freeze, {}, parent.keyed_counters)
+      self.current = Frame.new((parent.path + [scope_segment]).freeze, {}, parent.keyed_counters, pending: true)
       value = with_restored_scope(previous, &block)
       [value, scope_segment, parent, occurrence]
     end
@@ -135,7 +151,7 @@ module HTML
       previous = current
       parent = previous || Frame.new([].freeze, {})
       scope_segment = invocation_segment(parent, call_site, normalized_key)
-      self.current = Frame.new((parent.path + [scope_segment]).freeze, {})
+      self.current = Frame.new((parent.path + [scope_segment]).freeze, {}, pending: true)
       [previous, scope_segment]
     end
     private_class_method :push_invocation
@@ -199,7 +215,7 @@ module HTML
 
     def self.with_scope_path(path)
       previous = current
-      self.current = Frame.new(tokens_to_path(path), {})
+      self.current = Frame.new(tokens_to_path(path), {}, pending: true)
       begin
         yield
       ensure

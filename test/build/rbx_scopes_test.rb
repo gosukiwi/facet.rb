@@ -1182,6 +1182,116 @@ class RBXScopesTest < Minitest::Test
     refute_equal ids[0], ids[1], fragment.markup
   end
 
+  def test_dynamic_receiver_render_calls_in_loop_get_distinct_scoped_ids
+    namespace = evaluate(compile(<<~'RBX'))
+      module Child
+        def self.render(label:)
+          <span id={:field} data-uid={uid(:field)}>{label}</span>
+        end
+      end
+
+      def self.view(labels)
+        kids = labels.map { |label| [Child, label] }
+        <div id={:field} data-uid={uid(:field)}>{kids.map { |k, label| k.render(label: label) }}</div>
+      end
+    RBX
+
+    markup = namespace.view(%w[A B]).markup
+    parent_id = markup[/<div id="([^"]+)"/, 1]
+    parent_uid = markup[/<div[^>]*data-uid="([^"]+)"/, 1]
+    assert_equal parent_id, parent_uid, markup
+    refute_equal "field", parent_id, markup
+
+    rows = markup.scan(/<span id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/span>/)
+    assert_equal %w[A B], rows.map { |row| row[2] }, markup
+    assert_equal 2, rows.map(&:first).uniq.length, markup
+    rows.each do |id, uid, label|
+      assert_equal id, uid, label
+      refute_equal parent_id, id, label
+    end
+  end
+
+  def test_dynamic_receiver_render_evaluates_receiver_once_in_caller_scope_before_arguments
+    namespace = evaluate(compile(<<~'RBX'))
+      module Child
+        def self.render(id:)
+          <input id={id} />
+        end
+      end
+
+      def self.receiver(id)
+        Probe.events << :receiver
+        Probe.ids << id
+        Child
+      end
+
+      def self.argument(id)
+        Probe.events << :argument
+        Probe.ids << id
+        id
+      end
+
+      def self.view
+        <div>
+          <label for={uid(:field)}>Field</label>
+          {receiver(uid(:field)).render(id: argument(uid(:field)))}
+        </div>
+      end
+    RBX
+    namespace.module_eval(<<~'RUBY', "plain_probe.rb", 1)
+      module Probe
+        def self.events
+          @events ||= []
+        end
+
+        def self.ids
+          @ids ||= []
+        end
+      end
+    RUBY
+
+    markup = namespace.view.markup
+    field_id = markup[/<label for="([^"]+)"/, 1]
+    assert_equal field_id, markup[/<input id="([^"]+)"/, 1]
+    assert_equal %i[receiver argument], namespace.const_get(:Probe).events
+    assert_equal [field_id, field_id], namespace.const_get(:Probe).ids
+  end
+
+  def test_plain_ruby_helper_render_calls_during_active_render_get_distinct_scopes
+    namespace = evaluate(compile(<<~'RBX'))
+      module Child
+        def self.render(label:)
+          <span id={:field} data-uid={uid(:field)}>{label}</span>
+        end
+      end
+
+      def self.view
+        <div id={:field} data-uid={uid(:field)}>{PlainHelper.render_two}</div>
+      end
+    RBX
+    namespace.module_eval(<<~'RUBY', "plain_helper.rb", 1)
+      module PlainHelper
+        def self.render_two
+          [Child.render(label: "A"), Child.render(label: "B")]
+        end
+      end
+    RUBY
+
+    markup = namespace.view.markup
+    parent_id = markup[/<div id="([^"]+)"/, 1]
+    parent_uid = markup[/<div[^>]*data-uid="([^"]+)"/, 1]
+    assert_equal parent_id, parent_uid, markup
+    refute_equal "field", parent_id, markup
+
+    rows = markup.scan(/<span id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/span>/)
+    assert_equal %w[A B], rows.map { |row| row[2] }, markup
+    assert_equal 2, rows.map(&:first).uniq.length, markup
+    rows.each do |id, uid, label|
+      assert_equal id, uid, label
+      refute_equal parent_id, id, label
+    end
+  end
+
   def test_direct_module_render_calls_nest_under_parent_component_scope
     namespace = evaluate(compile(<<~'RBX'))
       module Leaf
