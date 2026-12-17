@@ -78,7 +78,7 @@ module HTML
     def self.append_keyed_entry(output, entry, duplicate, development, ordinal = nil) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
       value = entry.value
       if duplicate && entry.scope_segment
-        replacement = Scope.segment(:u, entry.call_site, "duplicate:#{entry.key}:#{ordinal}")
+        replacement = Scope.duplicate_segment(entry.call_site, entry.key, ordinal)
         value = ScopeRewrite.rewrite(value, entry.scope_segment, replacement)
         entry.scope_segment = replacement
       end

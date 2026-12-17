@@ -63,20 +63,26 @@ class RBX
       return unless target
 
       location = node.location
-      prefix, suffix = invocation_wrapper_parts(node, target)
+      prefix, suffix = invocation_wrapper_parts(node, target, helpers)
       edits << [location.start_offset, 0, prefix]
       edits << [location.end_offset, 0, suffix]
     end
 
-    def invocation_wrapper_parts(node, target)
+    def invocation_wrapper_parts(node, target, helpers = nil)
       offset = node.location.start_offset
-      token = "__facet_invocation_#{offset}"
       call_site = "#{@path}:c#{offset}"
+      return helper_wrapper_parts(call_site) if helpers&.include?(node.name)
+
+      token = "__facet_invocation_#{offset}"
       development = @development ? 'true' : 'false'
       prefix = "(begin; #{token} = HTML.component_invocation(#{call_site.dump}, nil, #{target.dump}, " \
                "development: #{development}); begin; "
       suffix = "; ensure; HTML.finish_component_invocation(#{token}); end; end)"
       [prefix, suffix]
+    end
+
+    def helper_wrapper_parts(call_site)
+      ["(HTML.helper_invocation(#{call_site.dump}) { (", ') })']
     end
 
     def default_value_call?(node, ancestors)
@@ -91,11 +97,19 @@ class RBX
     end
 
     def direct_invocation_target(node, helpers)
-      return node.receiver.slice if node.name == :render && constant_receiver?(node.receiver)
+      return render_invocation_target(node) if node.name == :render
       return unless helpers.include?(node.name)
       return unless node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
 
       node.name.to_s
+    end
+
+    def render_invocation_target(node)
+      receiver = node.receiver
+      return receiver.slice if constant_receiver?(receiver)
+      return unless receiver.nil? || receiver.is_a?(Prism::SelfNode)
+
+      receiver ? 'self.render' : 'render'
     end
 
     def constant_receiver?(receiver)
@@ -129,34 +143,9 @@ class RBX
         next unless node.is_a?(Prism::DefNode)
         next if %i[render uid].include?(node.name)
 
-        names[node.name] = true if method_has_markup?(node) && !keyed_root_helper?(node)
+        names[node.name] = true if method_has_markup?(node)
       end
       names
-    end
-
-    def keyed_root_helper?(node)
-      expression = node.body
-      expression = expression.body.last if expression.is_a?(Prism::StatementsNode)
-      expression = expression.arguments&.arguments&.first if expression.is_a?(Prism::ReturnNode)
-      keyed_markup_call?(expression)
-    end
-
-    def keyed_markup_call?(node)
-      return false unless node.is_a?(Prism::CallNode) && html_receiver?(node.receiver)
-      return true if node.name == :scoped_html_element
-      return keyed_component_call?(node) if node.name == :component_invocation
-      return keyed_markup_call?(first_argument(node)) if node.name == :mail_child
-
-      false
-    end
-
-    def keyed_component_call?(node)
-      key = node.arguments&.arguments&.[](1)
-      !key.nil? && !key.is_a?(Prism::NilNode)
-    end
-
-    def first_argument(node)
-      node.arguments&.arguments&.first
     end
 
     def html_receiver?(receiver)
@@ -266,16 +255,16 @@ class RBX
     def default_wrapper_edits(node, parameter, wrappers, helpers)
       value = parameter.value
       target = value.is_a?(Prism::CallNode) && direct_invocation_target(value, helpers)
-      start, finish = default_wrapper_boundaries(node, wrappers, value, target)
+      start, finish = default_wrapper_boundaries(node, wrappers, value, target, helpers)
       location = value.location
       [[location.start_offset, 0, start], [location.end_offset, 0, finish]]
     end
 
-    def default_wrapper_boundaries(node, wrappers, value, target)
+    def default_wrapper_boundaries(node, wrappers, value, target, helpers)
       ok_local = unique_local(node, '__facet_default_scope_ok')
       result = unique_local(node, '__facet_default_scope_result')
       start = default_wrapper_start(wrappers, ok_local, result)
-      prefix, suffix = target ? invocation_wrapper_parts(value, target) : ['', '']
+      prefix, suffix = target ? invocation_wrapper_parts(value, target, helpers) : ['', '']
       [start + prefix, "#{suffix}#{default_wrapper_finish(ok_local, wrappers, result)}"]
     end
 

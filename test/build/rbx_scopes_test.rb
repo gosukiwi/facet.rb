@@ -1381,6 +1381,230 @@ class RBXScopesTest < Minitest::Test
     assert_equal ["rbx__x", ["rbx__y"]], removed
   end
 
+  def test_duplicate_keyed_component_calls_in_separate_unkeyed_parents_in_one_frame_get_distinct_scopes
+    namespace = evaluate(compile(<<~'RBX'))
+      module Item
+        def self.render(label:)
+          <div class="item"><span id={:field} data-uid={uid(:field)}>{label}</span><label for={:field} aria-controls={:field}>x</label></div>
+        end
+      end
+
+      def self.view(groups)
+        groups.map do |group|
+          <section><Item key="dup" label={group[0]} /><Item key="dup" label={group[1]} /></section>
+        end
+      end
+    RBX
+
+    markup = namespace.view([%w[A B], %w[C D]]).map(&:markup).join
+    assert_equal 2, markup.scan(/<section>/).length, markup
+    rows = markup.scan(
+      /<div(?: data-ruby-key="[^"]*")? class="item"><span id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/span><label for="([^"]+)" aria-controls="([^"]+)">x<\/label><\/div>/
+    )
+    assert_equal %w[A B C D], rows.map { |row| row[2] }, markup
+    assert_equal 4, rows.map(&:first).uniq.length, markup
+    rows.each do |id, uid, label, label_for, controls|
+      assert_equal id, uid, label
+      assert_equal id, label_for, label
+      assert_equal id, controls, label
+    end
+  end
+
+  def test_duplicate_keyed_html_calls_in_separate_unkeyed_parents_in_one_frame_get_distinct_scopes
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.view(groups)
+        groups.map do |group|
+          <section>
+            <div key="dup" class="wrap"><span id={:inner} data-uid={uid(:inner)}>{group[0]}</span></div>
+            <div key="dup" class="wrap"><span id={:inner} data-uid={uid(:inner)}>{group[1]}</span></div>
+          </section>
+        end
+      end
+    RBX
+
+    markup = namespace.view([%w[A B], %w[C D]]).map(&:markup).join
+    assert_equal 2, markup.scan(/<section>/).length, markup
+    rows = markup.scan(
+      /<div(?: data-ruby-key="[^"]*")? class="wrap"><span id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/span><\/div>/
+    )
+    assert_equal %w[A B C D], rows.map { |row| row[2] }, markup
+    assert_equal 4, rows.map(&:first).uniq.length, markup
+    rows.each do |id, uid, label|
+      assert_equal id, uid, label
+    end
+  end
+
+  def test_duplicate_scopes_change_when_keys_toggle_between_duplicate_and_unique
+    namespace = evaluate(compile(<<~'RBX'))
+      module Row
+        def self.render(label:)
+          <p id={:field}>{label}</p>
+        end
+      end
+
+      def self.row(item)
+        <Row key={item[:key]} label={item[:label]} />
+      end
+
+      def self.view(items)
+        <main>{items.map { |item| row(item) }}</main>
+      end
+    RBX
+
+    extract = lambda do |items|
+      namespace.view(items).markup.scan(/<p(?: data-ruby-key="[^"]*")? id="([^"]+)">([^<]+)<\/p>/)
+               .to_h { |id, label| [label, id] }
+    end
+    duplicate = extract.call([{ key: "dup", label: "A" }, { key: "dup", label: "B" }])
+    unique = extract.call([{ key: "dup", label: "A" }, { key: "other", label: "C" }])
+    duplicate_again = extract.call([{ key: "dup", label: "A" }, { key: "dup", label: "B" }])
+
+    assert_equal duplicate, duplicate_again
+    refute_equal duplicate["A"], unique["A"]
+  end
+
+  def test_direct_helper_ending_in_keyed_html_with_nil_runtime_key_gets_distinct_scopes
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.row(item)
+        <li key={item[:key]} id={:row} data-uid={uid(:row)}>{item[:label]}</li>
+      end
+
+      def self.view(items)
+        <ul>{items.map { |item| row(item) }}</ul>
+      end
+    RBX
+
+    markup = namespace.view([{ key: nil, label: "A" }, { key: nil, label: "B" }]).markup
+    rows = markup.scan(/<li([^>]*)>([^<]+)<\/li>/).to_h do |attributes, label|
+      [label, [attributes[/\bid="([^"]+)"/, 1], attributes[/\bdata-uid="([^"]+)"/, 1]]]
+    end
+    assert_equal %w[A B], rows.keys, markup
+    refute_equal rows["A"][0], rows["B"][0], markup
+    rows.each_value do |id, uid|
+      refute_equal "row", id
+      assert_equal id, uid
+    end
+  end
+
+  def test_conditional_helper_returning_keyed_component_preserves_ids_and_scopes_unkeyed_branch
+    namespace = evaluate(compile(<<~'RBX'))
+      module Item
+        def self.render(label:)
+          <li id={:row} data-uid={uid(:row)}>{label}<span id={:nested}></span></li>
+        end
+      end
+
+      def self.row(item)
+        if item[:keyed]
+          <Item key={item[:id]} label={item[:label]} />
+        else
+          <span id={:plain}>{item[:label]}</span>
+        end
+      end
+
+      def self.view(items)
+        <main>{items.map { |item| row(item) }}</main>
+      end
+    RBX
+
+    extract = lambda do |items|
+      markup = namespace.view(items).markup
+      rows = markup.scan(
+        /<li(?: data-ruby-key="[^"]*")? id="([^"]+)" data-uid="([^"]+)">([^<]+)<span id="([^"]+)">/
+      ).to_h { |row_id, uid, label, nested| [label, [row_id, uid, nested]] }
+      [markup, rows]
+    end
+    _, first = extract.call([{ keyed: true, id: 1, label: "One" }, { keyed: true, id: 2, label: "Two" }])
+    _, reordered = extract.call([{ keyed: true, id: 2, label: "Two" }, { keyed: true, id: 1, label: "One" }])
+    assert_equal first, reordered
+
+    plain_markup = namespace.view([{ keyed: false, label: "X" }, { keyed: false, label: "Y" }]).markup
+    plain_ids = plain_markup.scan(/<span id="([^"]+)">([^<]+)<\/span>/).to_h { |id, label| [label, id] }
+    assert_equal %w[X Y], plain_ids.keys, plain_markup
+    refute_equal plain_ids["X"], plain_ids["Y"], plain_markup
+  end
+
+  def test_case_helper_returning_keyed_html_preserves_ids_and_scopes_unkeyed_branch
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.row(item)
+        case item[:kind]
+        when :keyed
+          <li key={item[:id]} id={:row} data-uid={uid(:row)}>{item[:label]}<span id={:nested}></span></li>
+        else
+          <li id={:plain}>{item[:label]}</li>
+        end
+      end
+
+      def self.view(items)
+        <ul>{items.map { |item| row(item) }}</ul>
+      end
+    RBX
+
+    extract = lambda do |items|
+      markup = namespace.view(items).markup
+      rows = markup.scan(
+        /<li(?: data-ruby-key="[^"]*")? id="([^"]+)" data-uid="([^"]+)">([^<]+)<span id="([^"]+)">/
+      ).to_h { |row_id, uid, label, nested| [label, [row_id, uid, nested]] }
+      [markup, rows]
+    end
+    _, first = extract.call([{ kind: :keyed, id: 1, label: "One" }, { kind: :keyed, id: 2, label: "Two" }])
+    _, reordered = extract.call([{ kind: :keyed, id: 2, label: "Two" }, { kind: :keyed, id: 1, label: "One" }])
+    assert_equal first, reordered
+    first.each_value do |id, uid, nested|
+      assert_equal id, uid
+      refute_equal id, nested
+    end
+
+    plain_markup = namespace.view([{ kind: :plain, label: "X" }, { kind: :plain, label: "Y" }]).markup
+    plain_ids = plain_markup.scan(/<li id="([^"]+)">([^<]+)<\/li>/).to_h { |id, label| [label, id] }
+    assert_equal %w[X Y], plain_ids.keys, plain_markup
+    refute_equal plain_ids["X"], plain_ids["Y"], plain_markup
+  end
+
+  def test_direct_self_render_calls_in_loop_get_distinct_scoped_ids
+    namespace = evaluate(compile(<<~'RBX'))
+      module Row
+        def self.render(label:)
+          <span id={:field} data-uid={uid(:field)}>{label}</span>
+        end
+
+        def self.view(labels)
+          <main>{labels.map { |label| self.render(label: label) }}</main>
+        end
+      end
+    RBX
+
+    markup = namespace.const_get(:Row).view(%w[A B]).markup
+    rows = markup.scan(/<span id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/span>/)
+    assert_equal %w[A B], rows.map { |row| row[2] }, markup
+    assert_equal 2, rows.map(&:first).uniq.length, markup
+    rows.each do |id, uid, label|
+      assert_equal id, uid, label
+    end
+  end
+
+  def test_direct_receiverless_render_calls_in_loop_get_distinct_scoped_ids
+    namespace = evaluate(compile(<<~'RBX'))
+      module Row
+        def self.render(label:)
+          <span id={:field} data-uid={uid(:field)}>{label}</span>
+        end
+
+        def self.view(labels)
+          <main>{labels.map { |label| render(label: label) }}</main>
+        end
+      end
+    RBX
+
+    markup = namespace.const_get(:Row).view(%w[A B]).markup
+    rows = markup.scan(/<span id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/span>/)
+    assert_equal %w[A B], rows.map { |row| row[2] }, markup
+    assert_equal 2, rows.map(&:first).uniq.length, markup
+    rows.each do |id, uid, label|
+      assert_equal id, uid, label
+    end
+  end
+
   private
 
   def compile(source, client: nil)

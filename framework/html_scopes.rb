@@ -6,12 +6,13 @@ module HTML
   module Scope # rubocop:disable Metrics/ModuleLength
     # One active render scope path and its per-call-site occurrence counters.
     class Frame
-      attr_reader :path, :counters, :keyed_counters
+      attr_reader :path, :counters, :keyed_counters, :duplicate_counters
 
-      def initialize(path, counters, keyed_counters = {})
+      def initialize(path, counters, keyed_counters = {}, duplicate_counters = {})
         @path = path
         @counters = counters
         @keyed_counters = keyed_counters
+        @duplicate_counters = duplicate_counters
       end
     end
 
@@ -100,6 +101,23 @@ module HTML
       end
     end
 
+    def self.with_helper_invocation(call_site, &block)
+      previous = current
+      parent = previous || Frame.new([].freeze, {})
+      occurrence = parent.counters.fetch(call_site, 0)
+      scope_segment = segment(:u, call_site, occurrence)
+      self.current = Frame.new((parent.path + [scope_segment]).freeze, {})
+      value = with_restored_scope(previous, &block)
+      [value, scope_segment, parent, occurrence]
+    end
+
+    def self.with_restored_scope(previous)
+      yield
+    ensure
+      restore_scope(previous)
+    end
+    private_class_method :with_restored_scope
+
     def self.push_unkeyed_invocation(call_site)
       previous, = push_invocation(call_site, nil)
       previous
@@ -139,6 +157,14 @@ module HTML
     def self.keyed_segment(call_site, normalized_key)
       parent = current || Frame.new([].freeze, {})
       segment(:k, call_site, "#{normalized_key}\0#{keyed_occurrence(parent, call_site, normalized_key)}")
+    end
+
+    def self.duplicate_segment(call_site, key, ordinal)
+      parent = current || Frame.new([].freeze, {})
+      position = [call_site, key, ordinal]
+      occurrence = parent.duplicate_counters.fetch(position, 0)
+      parent.duplicate_counters[position] = occurrence + 1
+      segment(:u, call_site, "duplicate:#{key}:#{ordinal}:#{occurrence}")
     end
 
     def self.keyed_occurrence(parent, call_site, normalized_key)
@@ -221,6 +247,13 @@ module HTML
     Scope.restore_scope(previous)
   end
 
+  def self.helper_invocation(call_site, &block)
+    value, scope_segment, parent, occurrence = Scope.with_helper_invocation(call_site, &block)
+    stripped = ScopeRewrite.strip_keyed(value, scope_segment)
+    parent.counters[call_site] = occurrence + 1 unless ScopeRewrite.keyed_only?(stripped)
+    stripped
+  end
+
   # rubocop:disable Lint/UnusedMethodArgument
   def self.scoped_html_element(tag_name, normalized_key, call_site, development, script_location, &parts)
     return fragment(parts.call, script_location, development: development) if normalized_key.nil?
@@ -236,6 +269,18 @@ module HTML
   module ScopeRewrite
     def self.rewrite(value, old_segment, replacement_segment)
       Rewriter.new(old_segment, replacement_segment).rewrite(value)
+    end
+
+    def self.strip_keyed(value, segment)
+      KeyedStripper.new(segment).strip(value)
+    end
+
+    def self.keyed_only?(value)
+      case value
+      when Keyed then true
+      when Array then value.all? { |item| keyed_only?(item) }
+      else false
+      end
     end
 
     # Recursively replaces a scope segment token in render values.
@@ -331,6 +376,45 @@ module HTML
         return @new_segment&.to_sym if rewritten == @old_segment
 
         rewrite_string(rewritten).to_sym
+      end
+    end
+
+    # Removes a direct-helper invocation segment from keyed roots while keeping it on unkeyed markup.
+    class KeyedStripper
+      def initialize(segment)
+        @segment = segment
+        @rewriter = Rewriter.new(segment, nil)
+      end
+
+      def strip(value)
+        case value
+        when Keyed then strip_keyed(value)
+        when Fragment then strip_fragment(value)
+        when Array then strip_array(value)
+        else value
+        end
+      end
+
+      private
+
+      def strip_keyed(value)
+        value.value = @rewriter.rewrite(value.value)
+        value.scope_segment = nil if value.scope_segment == @segment
+        value
+      end
+
+      def strip_fragment(value)
+        rewritten = value.parts.map { |part| strip(part) }
+        value.instance_variable_set(:@parts, rewritten) unless rewritten == value.parts
+        value
+      end
+
+      def strip_array(value)
+        if value.frozen?
+          value.map { |item| strip(item) }
+        else
+          value.map! { |item| strip(item) }
+        end
       end
     end
   end
