@@ -7,7 +7,7 @@ require_relative '../css_modules'
 require_relative '../javascript_pins'
 
 # Compiles RBX views and collects their server and browser assets.
-class BuildViews # rubocop:disable Metrics/ClassLength
+class BuildViews
   attr_reader :javascript_import_map
 
   def initialize(root, build, mail_only: false, route_paths: nil, development: false)
@@ -16,7 +16,6 @@ class BuildViews # rubocop:disable Metrics/ClassLength
     @root = File.realpath(root)
     @build = File.realpath(build)
     @compiled_views = {}
-    @compiled_helpers = {}
     @client_views = {}
     @styles = CSSModules.new(@root, @build)
     @javascript_import_map = Facet::JavaScriptPins.new(@root).import_map_html unless mail_only
@@ -60,7 +59,6 @@ class BuildViews # rubocop:disable Metrics/ClassLength
     @client_views[client] = nil if client # Reserve the name while resolving nested imports.
     compiled = compile_rbx(source, output, client, mail: mail)
     @client_views[client] = compiled.browser_component if client
-    @compiled_helpers[source] = compiled.helpers
     File.write(output, compiled.server_source)
     output
   end
@@ -108,13 +106,8 @@ class BuildViews # rubocop:disable Metrics/ClassLength
 
   def resolve_view_import(source, output, requested, line, mail:)
     target = import_target(source, requested, line)
-    helpers = nil
-    if target.end_with?('.rbx')
-      helpers = import_helpers(target, source, line, requested, mail: mail)
-      target = @compiled_views.fetch(target)
-    end
-    path = relative_path(target, output)
-    helpers ? RBX::ImportResolution.new(path: path, helpers: helpers) : path
+    target = compile_import(target, source, line, requested, mail: mail) if target.end_with?('.rbx')
+    relative_path(target, output)
   end
 
   def import_target(source, requested, line)
@@ -123,11 +116,6 @@ class BuildViews # rubocop:disable Metrics/ClassLength
     raise "#{source}:#{line}: cannot find require_relative #{requested.inspect}" unless target
 
     File.realpath(target)
-  end
-
-  def import_helpers(target, source, line, requested, mail:)
-    compile_import(target, source, line, requested, mail: mail)
-    @compiled_helpers[target] || { names: {}, qualified: {} }
   end
 
   def relative_path(target, output)

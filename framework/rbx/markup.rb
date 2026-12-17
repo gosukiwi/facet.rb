@@ -13,7 +13,6 @@ class RBX
       output = +''
       roots = {}
       @markup_lines = []
-      @local_component_methods = []
       lexer = MarkupLexer.new(@source) do |stream|
         lower_line(stream, output, roots) until @input.eos?
       end
