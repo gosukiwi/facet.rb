@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mountScope, preserveMount } from "../../framework/browser/client_tree.mjs";
+import { encodeMountInput, mountScope, preserveMount } from "../../framework/browser/client_tree.mjs";
 
 function attributes(values) {
   return {
@@ -57,6 +57,26 @@ test("mountScope reads the scope from a nested mount tree record", () => {
   const root = { dataset: { rubyMount: "0" }, parentElement: parent };
 
   assert.equal(mountScope(root), "_nested");
+});
+
+test("encodeMountInput appends scope bytes after multibyte props", () => {
+  const input = encodeMountInput('{"value":"é"}', "_scope");
+  const encoder = new TextEncoder();
+  const props = encoder.encode('{"value":"é"}');
+  const scope = encoder.encode("_scope");
+
+  assert.equal(input.propsLength, props.length);
+  assert.equal(input.scopeLength, scope.length);
+  assert.equal(input.length, props.length + scope.length);
+  assert.deepEqual(input.bytes, Uint8Array.from([...props, ...scope]));
+});
+
+test("encodeMountInput encodes a missing scope as zero bytes", () => {
+  const input = encodeMountInput('{"value":null}', null);
+
+  assert.equal(input.scopeLength, 0);
+  assert.equal(input.length, input.propsLength);
+  assert.deepEqual(input.bytes, new TextEncoder().encode('{"value":null}'));
 });
 
 test("mountScope returns null when no scope is present", () => {

@@ -7,7 +7,9 @@ class RBX
 
     def apply_edits(output, edits)
       bytes = output.b
-      edits.sort_by { |offset, length, _replacement| [offset, length] }.reverse_each do |offset, length, replacement|
+      edits.each_with_index
+           .sort_by { |(offset, length, _replacement), index| [offset, length.zero? ? 0 : 1, index] }
+           .reverse_each do |(offset, length, replacement), _index|
         bytes[offset, length] = replacement.b
       end
       bytes.force_encoding(output.encoding)

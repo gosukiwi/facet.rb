@@ -4,7 +4,7 @@ import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript
 import { dispatchNativeEvent, effectQueue, scheduleTurn } from "./native_event.mjs";
 import { commitWithFocus } from "./focus_ref.mjs";
 import { jsInterop } from "./js_interop.mjs";
-import { mountProps, mountScope, keepsMount, preserveMount } from "./client_tree.mjs";
+import { encodeMountInput, mountProps, mountScope, keepsMount, preserveMount } from "./client_tree.mjs";
 import { createNodeKey } from "./dom_keys.mjs";
 import { routeStderr } from "./stderr.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
@@ -46,18 +46,14 @@ function writeInput(ruby, value) {
 }
 
 function mountInstance(ruby, props, scope) {
-  const propsBytes = encoder.encode(props);
-  const scopeBytes = encoder.encode(scope ?? "");
-  const total = propsBytes.length + scopeBytes.length;
-  const buffer = ruby.allocate_mount_input(total);
+  const input = encodeMountInput(props, scope);
+  const buffer = ruby.allocate_mount_input(input.length);
   if (!buffer) throw new RangeError("Could not allocate component mount input.");
   try {
     // The allocation can grow Wasm memory, so obtain the buffer afterward.
-    const bytes = new Uint8Array(ruby.memory.buffer, buffer, total);
-    bytes.set(propsBytes, 0);
-    bytes.set(scopeBytes, propsBytes.length);
-    if (ruby.mount_with_scope) return ruby.mount_with_scope(buffer, total, scopeBytes.length);
-    return ruby.mount(buffer, propsBytes.length);
+    new Uint8Array(ruby.memory.buffer, buffer, input.length).set(input.bytes);
+    if (ruby.mount_with_scope) return ruby.mount_with_scope(buffer, input.length, input.scopeLength);
+    return ruby.mount(buffer, input.propsLength);
   } finally {
     ruby.release_mount_input(buffer);
   }

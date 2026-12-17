@@ -162,6 +162,43 @@ class RBXScopesTest < Minitest::Test
     assert_equal mail_markup[/<p id="([^"]+)"/, 1], mail_markup[/<p[^>]*>([^<]+)</, 1]
   end
 
+  def test_render_methods_with_unparenthesized_default_arguments_compile_and_render
+    namespace = evaluate(compile(<<~'RBX'))
+      module ServerDefaults
+        def self.render title = "Hi"
+          <p>{title}</p>
+        end
+      end
+
+      module ServerFieldDefaults
+        def self.render field = uid(:field)
+          <p id={:field}>{field}</p>
+        end
+      end
+
+      module ServerKeywordDefaults
+        def self.render title: "Hi"
+          <p>{title}</p>
+        end
+      end
+    RBX
+
+    assert_equal "<p>Hi</p>", namespace.const_get(:ServerDefaults).render.markup
+    field = namespace.const_get(:ServerFieldDefaults).render.markup
+    assert_equal field[/<p id="([^"]+)"/, 1], field[/<p[^>]*>([^<]+)</, 1]
+    assert_equal "<p>Hi</p>", namespace.const_get(:ServerKeywordDefaults).render.markup
+
+    mail = evaluate(RBX.new(<<~'RBX', "mail.rbx").compile(mail: :template).server_source)
+      module MailDefaults
+        def self.render title = "Hi"
+          <p id={:field}>{title} {uid(:field)}</p>
+        end
+      end
+    RBX
+    mail_markup = mail.const_get(:MailDefaults).render.markup
+    assert_equal mail_markup[/<p id="([^"]+)"/, 1], mail_markup[/<p[^>]*>Hi ([^<]+)</, 1]
+  end
+
   def test_uid_works_in_helpers_local_components_and_mail_views
     source = <<~'RBX'
       module Message
