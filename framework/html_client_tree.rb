@@ -44,13 +44,21 @@ module HTML
 
     def markup(root)
       children = child_template(root)
-      scope = root.scope ? HTML.attribute('data-ruby-scope', root.scope) : ''
+      scope = scope_attribute(root)
       props = HTML.attribute('data-ruby-props', props_json(root, children))
-      tree = children ? HTML.attribute('data-ruby-tree', JSON.generate([children, @records])) : ''
+      tree = tree_attribute(children)
       root.parts.first + scope + props + tree + visible(root.parts.drop(1))
     end
 
     private
+
+    def scope_attribute(root)
+      root.scope ? HTML.attribute('data-ruby-scope', root.scope) : ''
+    end
+
+    def tree_attribute(children)
+      children ? HTML.attribute('data-ruby-tree', JSON.generate([children, @records])) : ''
+    end
 
     def props_json(mount, children)
       return mount.props if children || !mount.children
@@ -86,7 +94,8 @@ module HTML
       @references[mount] = index
       @records << []
       children = child_template(mount)
-      @records[index] = [mount.parts.first, template(mount.parts.drop(1)), props_json(mount, children), children, mount.scope]
+      @records[index] = [mount.parts.first, template(mount.parts.drop(1)), props_json(mount, children), children,
+                         mount.scope]
       index
     end
 

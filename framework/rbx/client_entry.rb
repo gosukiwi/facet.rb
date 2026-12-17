@@ -87,12 +87,11 @@ class RBX
       parameters = [initial_value, *keywords.map { |prop| edited_source(prop.location, edits) }].join(', ')
       props = keywords.map { |prop| "#{prop.name}: #{prop.name}" }.join(', ')
       format(SERVER, owner: owner, parameters: parameters, values: server_values(keywords, initial_value), props: props,
-                    call_site: call_site.dump)
+                     call_site: call_site.dump)
     end
 
-    def server_values(keywords, initial_value)
-      keywords.map { |prop| "#{prop.name.to_s.dump} => #{prop.name}" }
-              .prepend("\"value\" => #{initial_value}").join(', ')
+    def server_values(keywords, value)
+      keywords.map { |prop| "#{prop.name.to_s.dump} => #{prop.name}" }.prepend("\"value\" => #{value}").join(', ')
     end
 
     def initial_value_name(keywords)
@@ -103,10 +102,9 @@ class RBX
 
     def browser_entry(owner, keywords, methods, handlers)
       props = keywords.map { |prop| "#{prop.name}: @facet_props.fetch(#{prop.name.to_s.dump})" }.join(', ')
-      mounted = 'instance.mounted' if methods.key?(:mounted)
-      unmounted = 'unmounted' if methods.key?(:unmounted)
-      dispatch = browser_dispatch(methods, handlers)
-      format(BROWSER, owner: owner, props: props, mounted: mounted, unmounted: unmounted, dispatch: dispatch)
+      format(BROWSER, owner: owner, props: props, mounted: methods.key?(:mounted) ? 'instance.mounted' : nil,
+                      unmounted: methods.key?(:unmounted) ? 'unmounted' : nil,
+                      dispatch: browser_dispatch(methods, handlers))
     end
 
     def browser_dispatch(methods, handlers)

@@ -25,11 +25,15 @@ class RBX
       keywords = render_keywords(render)
       name = owner.constant_path.slice
       component = write_browser(output, edits, name, keywords, handlers)
-      edits << [output.bytesize, 0, server_entry(name, keywords, edits, root_call_site(render))]
+      append_server_entry(output, edits, name, keywords, render)
       component
     end
 
     private
+
+    def append_server_entry(output, edits, name, keywords, render)
+      edits << [output.bytesize, 0, server_entry(name, keywords, edits, root_call_site(render))]
+    end
 
     def render_method
       renders = @program.statements.body.grep(Prism::ClassNode).flat_map do |owner|
