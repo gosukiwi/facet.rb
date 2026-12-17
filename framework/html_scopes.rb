@@ -330,7 +330,7 @@ module HTML
     value, scope_segment, parent, occurrence = Scope.with_helper_invocation(call_site, &block)
     unless ScopeRewrite.keyed_only?(value)
       parent.counters[call_site] = occurrence + 1
-      return value
+      return value unless ScopeRewrite.contains_keyed?(value)
     end
 
     ScopeRewrite.rebase_keyed(value, call_site: call_site, segment: scope_segment, parent: parent)
@@ -370,6 +370,14 @@ module HTML
       case value
       when Keyed then true
       when Array then value.all? { |item| keyed_only?(item) }
+      else false
+      end
+    end
+
+    def self.contains_keyed?(value)
+      case value
+      when Keyed then true
+      when Array then value.any? { |item| contains_keyed?(item) }
       else false
       end
     end

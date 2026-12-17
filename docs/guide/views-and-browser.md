@@ -97,7 +97,7 @@ Symbols on other HTML attributes keep their normal string rendering (`title={:na
 - Keyed component and keyed HTML siblings preserve their IDs and descendants when reordered. Changing a key creates a new scope.
 - Keyed HTML elements add a scope segment for their own attributes and descendants. Unkeyed HTML elements do not.
 - Duplicate sibling keys use fresh positional scopes for each sibling, following the sibling-key rules.
-- Conditional component calls at other call sites do not shift IDs.
+- Conditional component calls at other call sites do not shift IDs, including calls to markup helpers imported from another RBX view.
 - Initial server and browser renders with the same state produce matching IDs.
 
 ### Escaping

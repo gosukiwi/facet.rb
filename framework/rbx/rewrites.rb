@@ -12,10 +12,35 @@ class RBX
 
         literal = import_argument(node)
         location = literal.location
-        resolved = yield(literal.unescaped, location.start_line)
-        replacements << [location.start_offset, location.length, resolved.dump]
+        path, helpers = import_resolution(yield(literal.unescaped, location.start_line))
+        merge_helper_maps!(@imported_helpers, helpers)
+        replacements << [location.start_offset, location.length, path.dump]
       end
       replacements
+    end
+
+    def import_resolution(resolved)
+      if resolved.is_a?(ImportResolution)
+        [resolved.path, resolved.helpers]
+      elsif resolved.is_a?(Array)
+        [resolved[0], resolved[1]]
+      else
+        [resolved, nil]
+      end
+    end
+
+    def empty_helper_map
+      { names: {}, qualified: {} }
+    end
+
+    def merge_helper_maps!(target, source)
+      return target unless source
+
+      target[:names].merge!(source[:names] || {})
+      (source[:qualified] || {}).each do |path, methods|
+        (target[:qualified][path] ||= {}).merge!(methods)
+      end
+      target
     end
 
     def import_call?(node)
@@ -417,8 +442,12 @@ class RBX
       defs = collect_helper_defs(program)
       detected = initial_helper_defs(defs)
       detect_transitive_helpers(defs, detected)
+      combined_helper_maps(detected)
+    end
+
+    def combined_helper_maps(detected)
       names, qualified = helper_maps(detected)
-      { names: names, qualified: qualified }
+      merge_helper_maps!({ names: names, qualified: qualified }, @imported_helpers)
     end
 
     def collect_helper_defs(program)
@@ -523,11 +552,11 @@ class RBX
     end
 
     def detect_transitive_pass(defs, detected)
-      names, qualified = helper_maps(detected)
+      maps = combined_helper_maps(detected)
       changed = false
       defs.each do |info|
         next if detected[info] || excluded_helper_name?(info.name)
-        next unless helper_body_produces_markup?(info, names, qualified)
+        next unless helper_body_produces_markup?(info, maps[:names], maps[:qualified])
 
         detected[info] = true
         changed = true

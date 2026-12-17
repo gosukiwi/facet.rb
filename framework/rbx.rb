@@ -32,7 +32,8 @@ class RBX
   include HTMLAttributes
   include Expression
 
-  Compilation = Data.define(:server_source, :browser_component)
+  Compilation = Data.define(:server_source, :browser_component, :helpers)
+  ImportResolution = Data.define(:path, :helpers)
   Options = Struct.new(:client, :browser_output, :resolve_css, :javascript_import_map, :mail, :route_paths,
                        :development, keyword_init: true)
   private_constant :Options
@@ -56,7 +57,7 @@ class RBX
     edits = source_edits(program, options, &resolve_import)
     client = client_view(program, options)
     component = client&.rewrite(output, roots, edits)
-    Compilation.new(apply_edits(output, edits), component)
+    Compilation.new(apply_edits(output, edits), component, @exported_helpers || empty_helper_map)
   end
 
   private
@@ -81,6 +82,8 @@ class RBX
 
   def source_edits(program, options, &resolve_import)
     @route_paths&.validate(program, @path, links: @builtin_link_locations)
+    @imported_helpers = empty_helper_map
+    @exported_helpers = nil
     edits = Styles.new(@path, options.resolve_css).edits(program)
     edits.concat(import_edits(program, &resolve_import)) if resolve_import
     edits = merge_scope_edits(program, edits, options)
@@ -90,6 +93,7 @@ class RBX
 
   def merge_scope_edits(program, base_edits, options)
     helpers = local_helper_names(program)
+    @exported_helpers = helpers
     scope, consumed = scope_edits(program, helpers, mail: options.mail == :template, base_edits: base_edits)
     consumed_ids = consumed.map(&:object_id)
     base_edits.reject { |edit| consumed_ids.include?(edit.object_id) } + scope

@@ -1,7 +1,12 @@
+require "fileutils"
+require "json"
 require "minitest/autorun"
+require "open3"
+require "rbconfig"
 require "tmpdir"
 require_relative "../../framework/rbx"
 require_relative "../../framework/html"
+require_relative "../../framework/build/views"
 
 class RBXScopesTest < Minitest::Test
   REFERENCE_ATTRIBUTES = %w[
@@ -3563,7 +3568,243 @@ class RBXScopesTest < Minitest::Test
     refute_equal first["One"], changed["One"]
   end
 
+  def test_mixed_array_helper_rebases_keyed_roots_and_keeps_plain_siblings_distinct
+    namespace = evaluate(compile(<<~'RBX'))
+      module MixedRow
+        def self.render(label:)
+          <li id={:row} data-uid={uid(:row)}>{label}<span id={:nested}></span></li>
+        end
+      end
+
+      def self.keyed_row(item)
+        <MixedRow key={item[:id]} label={item[:label]} />
+      end
+
+      def self.plain_row(item)
+        <span class="plain" id={:plain} data-uid={uid(:plain)}>{item[:label]}</span>
+      end
+
+      def self.row(item)
+        [keyed_row(item), plain_row(item)]
+      end
+
+      def self.view(items)
+        <ul>{items.map { |item| row(item) }}</ul>
+      end
+    RBX
+
+    extract = lambda do |items|
+      markup = namespace.view(items).markup
+      pattern = /<li( data-ruby-key="([^"]*)")? id="([^"]+)" data-uid="([^"]+)">([^<]+)<span id="([^"]+)"><\/span><\/li><span class="plain" id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/span>/
+      rows = markup.scan(pattern).to_h do |marker, key, row_id, uid, label, nested, plain_id, plain_uid, plain_label|
+        assert_equal label, plain_label
+        [label, {
+          marker: marker,
+          key: key,
+          row_id: row_id,
+          uid: uid,
+          nested: nested,
+          plain_id: plain_id,
+          plain_uid: plain_uid
+        }]
+      end
+      [markup, rows]
+    end
+
+    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
+    assert_equal %w[One Two], first.keys, first_markup
+    assert_equal %w[1 2], first.values.map { |row| row[:key] }
+    first.each_value do |row|
+      refute_nil row[:marker]
+      assert_equal row[:row_id], row[:uid]
+      assert_equal row[:plain_id], row[:plain_uid]
+      refute_equal row[:row_id], row[:nested]
+      refute_equal row[:row_id], row[:plain_id]
+    end
+    refute_equal first["One"][:row_id], first["Two"][:row_id]
+    refute_equal first["One"][:nested], first["Two"][:nested]
+    refute_equal first["One"][:plain_id], first["Two"][:plain_id]
+
+    _, again = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
+    assert_equal first, again
+
+    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
+    assert_equal %w[Two One], reordered.keys
+    assert_equal %w[2 1], reordered.values.map { |row| row[:key] }
+    %w[One Two].each do |label|
+      assert_equal first[label][:row_id], reordered[label][:row_id], label
+      assert_equal first[label][:uid], reordered[label][:uid], label
+      assert_equal first[label][:nested], reordered[label][:nested], label
+    end
+
+    changed_markup, changed = extract.call([{ id: 99, label: "One" }])
+    assert_equal "99", changed["One"][:key]
+    assert_includes changed_markup, 'data-ruby-key="99"'
+    refute_equal first["One"][:row_id], changed["One"][:row_id]
+    refute_equal first["One"][:uid], changed["One"][:uid]
+    refute_equal first["One"][:nested], changed["One"][:nested]
+    assert_equal first["One"][:plain_id], changed["One"][:plain_id]
+  end
+
+  def test_imported_helper_conditional_call_does_not_shift_ids_at_another_call_site
+    helper_source = <<~'RBX'
+      module ImportedScopesHelper
+        def self.badge(text:)
+          <span class="badge" id={:field} data-uid={uid(:field)}>{text}</span>
+        end
+      end
+    RBX
+    page_source = <<~'RBX'
+      require_relative "helper.rbx"
+
+      module ImportedScopesHelperPage
+        def self.view(flag)
+          <main>{flag ? ImportedScopesHelper.badge(text: "A") : ""}{ImportedScopesHelper.badge(text: "B")}</main>
+        end
+      end
+    RBX
+
+    build_views_app({ "helper.rbx" => helper_source, "page.rbx" => page_source }, "page.rbx") do |output|
+      result = render_compiled_in_subprocess(output, <<~'RUBY')
+        without = ImportedScopesHelperPage.view(false).markup
+        with = ImportedScopesHelperPage.view(true).markup
+        puts JSON.generate({ "without" => without, "with" => with })
+      RUBY
+      without_ids = result.fetch("without").scan(/<span class="badge" id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/span>/)
+                            .to_h { |id, uid, text| [text, [id, uid]] }
+      with_ids = result.fetch("with").scan(/<span class="badge" id="([^"]+)" data-uid="([^"]+)">([^<]+)<\/span>/)
+                          .to_h { |id, uid, text| [text, [id, uid]] }
+
+      assert_equal %w[B], without_ids.keys
+      assert_equal %w[A B], with_ids.keys
+      assert_equal without_ids["B"], with_ids["B"]
+      refute_equal with_ids["A"], with_ids["B"]
+      (without_ids.values + with_ids.values).each do |id, uid|
+        refute_equal "field", id
+        assert_equal id, uid
+      end
+      assert_includes File.read(output), "HTML.helper_invocation("
+      assert_includes File.read(File.join(File.dirname(output), "helper.rb")), "def self.badge"
+    end
+  end
+
+  def test_imported_keyed_helper_reordering_preserves_keyed_root_and_descendant_ids
+    helper_source = <<~'RBX'
+      module ImportedKeyedRow
+        def self.render(label:)
+          <li id={:row} data-uid={uid(:row)}>{label}<span id={:nested}></span></li>
+        end
+      end
+
+      module ImportedScopesHelper
+        def self.keyed_row(item)
+          <ImportedKeyedRow key={item[:id]} label={item[:label]} />
+        end
+      end
+    RBX
+    page_source = <<~'RBX'
+      require_relative "helper.rbx"
+
+      module ImportedKeyedHelperPage
+        def self.view(items)
+          <ul>{items.map { |item| ImportedScopesHelper.keyed_row(item) }}</ul>
+        end
+      end
+    RBX
+
+    build_views_app({ "helper.rbx" => helper_source, "page.rbx" => page_source }, "page.rbx") do |output|
+      result = render_compiled_in_subprocess(output, <<~'RUBY')
+        first = ImportedKeyedHelperPage.view([{ id: 1, label: "One" }, { id: 2, label: "Two" }]).markup
+        reordered = ImportedKeyedHelperPage.view([{ id: 2, label: "Two" }, { id: 1, label: "One" }]).markup
+        changed = ImportedKeyedHelperPage.view([{ id: 99, label: "One" }]).markup
+        puts JSON.generate({ "first" => first, "reordered" => reordered, "changed" => changed })
+      RUBY
+      extract = lambda do |markup|
+        markup.scan(
+          /<li( data-ruby-key="([^"]*)")? id="([^"]+)" data-uid="([^"]+)">([^<]+)<span id="([^"]+)"><\/span><\/li>/
+        ).to_h do |marker, key, row_id, uid, label, nested|
+          [label, { marker: marker, key: key, row_id: row_id, uid: uid, nested: nested }]
+        end
+      end
+      first = extract.call(result.fetch("first"))
+      reordered = extract.call(result.fetch("reordered"))
+      changed = extract.call(result.fetch("changed"))
+
+      assert_equal %w[One Two], first.keys
+      assert_equal %w[1 2], first.values.map { |row| row[:key] }
+      assert_equal first, reordered
+      assert_equal "99", changed["One"][:key]
+      refute_equal first["One"][:row_id], changed["One"][:row_id]
+      refute_equal first["One"][:nested], changed["One"][:nested]
+      first.each_value do |row|
+        assert_equal row[:row_id], row[:uid]
+        refute_equal row[:row_id], row[:nested]
+      end
+    end
+  end
+
+  def test_imported_helper_call_in_client_component_gets_call_site_wrappers_in_server_and_browser_sources
+    helper_source = <<~'RBX'
+      module ImportedClientHelper
+        def self.badge(text:)
+          <span class="badge" id={:field} data-uid={uid(:field)}>{text}</span>
+        end
+      end
+    RBX
+    widget_source = <<~'RBX'
+      require_relative "helper.rbx"
+
+      class ImportedClientWidget
+        def render
+          <div id={:widget} data-uid={uid(:widget)}>{ImportedClientHelper.badge(text: "Hi")}</div>
+        end
+      end
+    RBX
+
+    build_views_app({ "helper.rbx" => helper_source, "widget.client.rbx" => widget_source }, "widget.client.rbx") do |output|
+      browser_output = "#{output}.browser.rb"
+      assert File.file?(browser_output)
+      [output, browser_output].each do |path|
+        source = File.read(path)
+        assert_includes source, "HTML.helper_invocation("
+        assert_match(
+          /HTML\.helper_invocation\("[^"]*widget\.client\.rbx:c\d+"\) \{ \(ImportedClientHelper\.badge\(text:/,
+          source
+        )
+      end
+      refute_includes File.read(File.join(File.dirname(output), "helper.rb")), "HTML.helper_invocation("
+    end
+  end
+
   private
+
+  FRAMEWORK_PATH = File.expand_path("../../framework", __dir__)
+
+  def build_views_app(files, source)
+    Dir.mktmpdir("facet-rbx-imported-helper") do |root|
+      app = File.join(root, "app")
+      build = File.join(root, "build")
+      FileUtils.mkdir_p([app, build])
+      files.each do |relative, contents|
+        path = File.join(app, relative)
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, contents)
+      end
+      yield BuildViews.new(File.realpath(app), File.realpath(build)).compile(File.realpath(File.join(app, source)))
+    end
+  end
+
+  def render_compiled_in_subprocess(output, script)
+    program = <<~RUBY
+      require "json"
+      require "rbx"
+      require #{output.dump}
+      #{script}
+    RUBY
+    stdout, status = Open3.capture2e(RbConfig.ruby, "-I", FRAMEWORK_PATH, "-e", program)
+    assert status.success?, stdout
+    JSON.parse(stdout)
+  end
 
   def compile(source, client: nil)
     RBX.new(source, "fixture.rbx").compile(client: client).server_source
