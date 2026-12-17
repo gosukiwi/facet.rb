@@ -711,6 +711,54 @@ class RBXScopesTest < Minitest::Test
     refute_equal first_ids["One"], changed_ids["One"]
   end
 
+  def test_duplicate_keyed_children_of_keyed_html_sections_keep_ids_stable_across_section_reorders
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.view(items)
+        items.map do |item|
+          <section key={item[:id]} data-label={item[:label]}>
+            <span key="dup" id={:child} data-uid={uid(:child)}>{item[:label]}-a</span>
+            <span key="dup" id={:child} data-uid={uid(:child)}>{item[:label]}-b</span>
+          </section>
+        end
+      end
+    RBX
+
+    extract = lambda do |items|
+      markup = namespace.view(items).map(&:markup).join
+      sections = markup.scan(/<section([^>]*)>(.*?)<\/section>/m).to_h do |attributes, body|
+        label = attributes[/\bdata-label="([^"]+)"/, 1]
+        spans = body.scan(/<span([^>]*)>([^<]+)<\/span>/).to_h do |span_attributes, text|
+          id = span_attributes[/\bid="([^"]+)"/, 1]
+          uid = span_attributes[/\bdata-uid="([^"]+)"/, 1]
+          assert_equal id, uid, text
+          refute_equal "child", id, text
+          [text, id]
+        end
+        [label, spans]
+      end
+      [markup, sections]
+    end
+
+    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
+    second_markup, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
+
+    assert_equal %w[One Two], first.keys
+    assert_equal %w[Two One], reordered.keys
+    assert_equal first, reordered
+
+    first.each do |label, spans|
+      assert_equal ["#{label}-a", "#{label}-b"], spans.keys
+      refute_equal spans["#{label}-a"], spans["#{label}-b"], first_markup
+    end
+    all_ids = first.values.flat_map(&:values)
+    assert_equal 4, all_ids.uniq.length, first_markup
+
+    ordered_first = first_markup.scan(/<span[^>]*\bid="([^"]+)"/).flatten
+    ordered_second = second_markup.scan(/<span[^>]*\bid="([^"]+)"/).flatten
+    refute_equal ordered_first, ordered_second
+    assert_equal first["Two"].values + first["One"].values, ordered_second
+  end
+
   def test_repeated_keyed_html_elements_same_key_under_unkeyed_html_parents_get_distinct_scopes
     namespace = evaluate(compile(<<~'RBX'))
       def self.group(label)

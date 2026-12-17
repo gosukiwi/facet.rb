@@ -259,7 +259,9 @@ module HTML
     return fragment(parts.call, script_location, development: development) if normalized_key.nil?
 
     own_segment = Scope.keyed_segment(call_site, normalized_key)
-    value = fragment(Scope.with_segment(own_segment) { parts.call }, script_location, development: development)
+    value = Scope.with_segment(own_segment) do
+      fragment(parts.call, script_location, development: development)
+    end
     Keyed.new(value, normalized_key, :element, development ? true : false,
               call_site: call_site, scope_segment: own_segment)
   end
