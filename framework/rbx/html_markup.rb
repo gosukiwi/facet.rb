@@ -7,12 +7,33 @@ class RBX
 
     def render_html(tag, preserve_whitespace)
       pieces = html_opening(tag)
-      @root_opening = 'HTML.fragment(['.bytesize + pieces.first.bytesize if @element_depth == 1
-      unless Markup::VOID.include?(tag.name)
-        pieces.concat(html_children(tag, preserve_whitespace)) unless tag.closed
-        pieces << "</#{tag.name}>".dump
-      end
-      fragment(tag, pieces)
+      append_html_children(tag, pieces, preserve_whitespace)
+      result = fragment(tag, pieces)
+      key = tag.attributes.find { |name,| name.casecmp?('key') }
+      prefix = keyed_prefix(tag, key)
+      result = "#{prefix}#{result})" if prefix
+      record_root_opening(pieces, prefix)
+      result
+    end
+
+    def append_html_children(tag, pieces, preserve_whitespace)
+      return if Markup::VOID.include?(tag.name)
+
+      pieces.concat(html_children(tag, preserve_whitespace)) unless tag.closed
+      pieces << "</#{tag.name}>".dump
+    end
+
+    def keyed_prefix(tag, key)
+      return unless key
+
+      development = @development ? 'true' : 'false'
+      "HTML.keyed_element(HTML.normalize_rbx_key(#{tag.name.dump}, #{key[1]}), #{development}, "
+    end
+
+    def record_root_opening(pieces, prefix)
+      return unless @element_depth == 1
+
+      @root_opening = (prefix ? prefix.bytesize : 0) + 'HTML.fragment(['.bytesize + pieces.first.bytesize
     end
 
     def html_children(tag, preserve_whitespace)
@@ -28,7 +49,8 @@ class RBX
       if !@client && script_tag?(tag.name)
         diagnostic = "#{@path}:#{tag.line}: literal script is not allowed in mail views"
       end
-      "HTML.fragment([#{pieces.join(', ')}], #{diagnostic ? diagnostic.dump : 'nil'})"
+      development = @development ? ', development: true' : ''
+      "HTML.fragment([#{pieces.join(', ')}], #{diagnostic ? diagnostic.dump : 'nil'}#{development})"
     end
 
     def children(name, preserve_whitespace)

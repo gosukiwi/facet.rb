@@ -22,7 +22,8 @@ class RBX
         opening = "::HTML.link_open({#{entries.join(', ')}})"
         opening = "#{marker}#{opening}" if marker
         pieces = [opening, *children('Link', preserve_whitespace), '</a>'.dump]
-        "#{link_padding}HTML.fragment([#{pieces.join(', ')}], nil)"
+        development = @development ? ', development: true' : ''
+        "#{link_padding}HTML.fragment([#{pieces.join(', ')}], nil#{development})"
       end
 
       def validate_link_tag(names, closed, line)

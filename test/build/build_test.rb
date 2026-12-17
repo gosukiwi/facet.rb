@@ -336,6 +336,68 @@ class BuildTest < Minitest::Test
     end
   end
 
+  def test_build_wires_development_flag_into_view_warning_compilation
+    Dir.mktmpdir do |app|
+      write_stub_spin(app, app)
+      write(app, "spinel", <<~SCRIPT)
+        #!#{RbConfig.ruby}
+        if ARGV == ["--version"]
+          puts #{Facet::Build::VERSION.dump}
+        else
+          File.write(ARGV.last, "server")
+        end
+      SCRIPT
+      File.chmod(0755, File.join(app, "spinel"))
+      write(app, "app/page.rbx", <<~RBX)
+        module Page
+          def self.render(_request = nil)
+            <main><p key="dup">A</p><p key="dup">B</p><p key="ok">C</p></main>
+          end
+        end
+      RBX
+      build = Facet::Build.new(app, {"SPINEL_DIR" => app})
+      development = File.join(app, "development")
+      release = File.join(app, "release")
+
+      build.run(development, dev_version: "dev")
+      build.run(release)
+
+      _out, dev_err = capture_io { load_view(development, "app/page.rb").render(nil) }
+      assert_includes dev_err, "Facet warning:"
+      assert_includes dev_err, "duplicate sibling keys"
+      assert_includes dev_err, "dup"
+
+      _out, release_err = capture_io { load_view(release, "app/page.rb").render(nil) }
+      assert_empty release_err
+    end
+  end
+
+  def test_build_views_passes_development_to_client_compilation
+    Dir.mktmpdir do |app|
+      app = File.realpath(app)
+      build_directory = File.join(app, "build")
+      FileUtils.mkdir_p(build_directory)
+      write(app, "app/widget.client.rbx", <<~RBX)
+        class Widget
+          def render
+            <div><p key="dup">A</p><p key="dup">B</p></div>
+          end
+        end
+      RBX
+      views = BuildViews.new(app, build_directory, development: true)
+      output = views.compile(File.join(app, "app/widget.client.rbx"))
+
+      assert_includes File.read(output), ", development: true)"
+      assert_includes File.read("#{output}.browser.rb"), ", development: true)"
+
+      namespace = Module.new
+      namespace.module_eval(File.read(output), output, 1)
+      _out, err = capture_io { namespace.const_get(:Widget).new.render }
+      assert_includes err, "duplicate sibling keys"
+      assert_includes err, "dup"
+    end
+  end
+
   def test_compiled_operation_uses_the_pinned_sqlite_engine
     skip "Set SPINEL_DIR and FACET_SQLITE_LIBDIR to run the pinned SQLite link test" unless ENV["SPINEL_DIR"] && ENV["FACET_SQLITE_LIBDIR"]
 
@@ -452,6 +514,7 @@ class BuildTest < Minitest::Test
       assert_equal File.read(File.join(runtime, "browser/enhanced_form.mjs")), File.read(File.join(output, "assets/enhanced_form.mjs"))
       assert_equal File.read(File.join(runtime, "browser/js_interop.mjs")), File.read(File.join(output, "assets/js_interop.mjs"))
       assert_equal File.read(File.join(runtime, "browser/client_tree.mjs")), File.read(File.join(output, "assets/client_tree.mjs"))
+      assert_equal File.read(File.join(runtime, "browser/dom_keys.mjs")), File.read(File.join(output, "assets/dom_keys.mjs"))
       write(root, "app/build/posts.sqlite3", "data")
       artifacts = Dir.glob("**/*", base: output).select { |path| File.file?(File.join(output, path)) }
       before = artifacts.to_h { |path| [path, File.binread(File.join(output, path))] }
@@ -472,6 +535,12 @@ class BuildTest < Minitest::Test
   end
 
   private
+
+  def load_view(output, relative)
+    namespace = Module.new
+    namespace.module_eval(File.read(File.join(output, "views", relative)), relative, 1)
+    namespace.const_get(File.basename(relative, ".rb").split("_").map(&:capitalize).join)
+  end
 
   def write_stub_spin(app, toolchain, flags = "--strict-require")
     write(app, "spin.toml", "[package]\nname = \"fixture\"\n")

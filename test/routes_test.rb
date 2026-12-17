@@ -52,6 +52,28 @@ class RoutesTest < Minitest::Test
     assert_equal "<!doctype html>\n<p>Unwrapped</p>", dispatch("GET", "/")[2]
   end
 
+  def test_keyed_page_root_still_passes_metadata_to_layouts
+    write("app/layout.rbx", <<~RBX)
+      module RootLayout
+        def self.render(content, _request, metadata: {"title" => "Default"})
+          <main><h1>{metadata.fetch("title")}</h1>{content}</main>
+        end
+      end
+    RBX
+    write("app/page.rbx", <<~RBX)
+      module KeyedPage
+        def self.render(_request)
+          <p key="page"><Metadata title="Keyed page title" />Content</p>
+        end
+      end
+    RBX
+    build!
+
+    response = dispatch("GET", "/")
+    assert_equal "<!doctype html>\n<main><h1>Keyed page title</h1><p data-ruby-key=\"page\">Content</p></main>",
+                 response[2]
+  end
+
   def test_route_settings_inherit_override_clear_and_apply_to_responses
     write("app/route.rb", "module RootRoute\n  SETTINGS = {cache_control: \"public, max-age=60\"}\nend\n")
     page("app/page.rbx", "HomePage", "<p>Home</p>")

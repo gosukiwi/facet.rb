@@ -53,7 +53,7 @@ class BuildRoutes
     end
     route_paths = BuildRoutePaths.new(patterns)
     route_paths.validate_ruby_sources(@root, excluded_paths)
-    BuildViews.new(@root, @build, route_paths: route_paths)
+    BuildViews.new(@root, @build, route_paths: route_paths, development: !@dev_version.nil?)
   end
 
   def excluded_paths
