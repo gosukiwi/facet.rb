@@ -9,13 +9,12 @@ module HTML
 
   # Carries a keyed sibling's rendered value until its parent resolves duplicate keys and markers.
   class Keyed < Fragment
-    attr_reader :value, :key, :tag_name, :kind, :development
+    attr_reader :value, :key, :kind, :development
 
-    def initialize(value, key, tag_name, kind, development)
+    def initialize(value, key, kind, development)
       super('')
       @value = value
       @key = key
-      @tag_name = tag_name
       @kind = kind
       @development = development
     end
@@ -154,19 +153,11 @@ module HTML
     end
   end
 
-  # Normalizes an RBX key and returns its HTML marker attribute, or an empty string when unkeyed.
-  def self.rbx_key_attribute(tag_name, value)
-    key = normalize_rbx_key(tag_name, value)
-    return '' if key.nil?
-
-    attribute(KEY_ATTRIBUTE, key)
-  end
-
   # Wraps an HTML element fragment so its parent can resolve duplicate sibling keys.
   def self.keyed_element(key, development, value)
     return value if key.nil?
 
-    Keyed.new(value, key, nil, :element, development ? true : false)
+    Keyed.new(value, key, :element, development ? true : false)
   end
 
   # Applies a component call's key to every top-level element rendered by the component.
@@ -174,7 +165,7 @@ module HTML
     normalized = normalize_rbx_key(tag_name, key)
     return value if normalized.nil?
 
-    Keyed.new(value, normalized, tag_name, :component, development ? true : false)
+    Keyed.new(value, normalized, :component, development ? true : false)
   end
 
   def self.normalize_rbx_key(tag_name, value)
