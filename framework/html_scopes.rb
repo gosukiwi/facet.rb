@@ -6,11 +6,12 @@ module HTML
   module Scope # rubocop:disable Metrics/ModuleLength
     # One active render scope path and its per-call-site occurrence counters.
     class Frame
-      attr_reader :path, :counters
+      attr_reader :path, :counters, :keyed_counters
 
-      def initialize(path, counters)
+      def initialize(path, counters, keyed_counters = {})
         @path = path
         @counters = counters
+        @keyed_counters = keyed_counters
       end
     end
 
@@ -119,10 +120,23 @@ module HTML
         parent.counters[call_site] = occurrence + 1
         segment(:u, call_site, occurrence)
       else
-        segment(:k, call_site, normalized_key)
+        segment(:k, call_site, "#{normalized_key}\0#{keyed_occurrence(parent, call_site, normalized_key)}")
       end
     end
     private_class_method :invocation_segment
+
+    def self.keyed_segment(call_site, normalized_key)
+      parent = current || Frame.new([].freeze, {})
+      segment(:k, call_site, "#{normalized_key}\0#{keyed_occurrence(parent, call_site, normalized_key)}")
+    end
+
+    def self.keyed_occurrence(parent, call_site, normalized_key)
+      position = [call_site, normalized_key]
+      occurrence = parent.keyed_counters.fetch(position, 0)
+      parent.keyed_counters[position] = occurrence + 1
+      occurrence
+    end
+    private_class_method :keyed_occurrence
 
     def self.current_path
       frame = current
@@ -191,7 +205,7 @@ module HTML
   def self.scoped_html_element(tag_name, normalized_key, call_site, development, script_location, &parts)
     return fragment(parts.call, script_location, development: development) if normalized_key.nil?
 
-    own_segment = Scope.segment('k', call_site, normalized_key)
+    own_segment = Scope.keyed_segment(call_site, normalized_key)
     value = fragment(Scope.with_segment(own_segment) { parts.call }, script_location, development: development)
     Keyed.new(value, normalized_key, :element, development ? true : false,
               call_site: call_site, scope_segment: own_segment)

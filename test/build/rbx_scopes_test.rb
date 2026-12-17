@@ -533,6 +533,35 @@ class RBXScopesTest < Minitest::Test
     assert_equal 2, fragment.markup.scan(">U<").length
   end
 
+  def test_repeated_keyed_component_calls_same_key_under_unkeyed_html_parents_get_distinct_scopes
+    namespace = evaluate(compile(<<~'RBX'))
+      module Item
+        def self.render(label:)
+          <div class="item"><span id={:field}>{label}</span><label for={:field} aria-controls={:field}>x</label></div>
+        end
+      end
+
+      def self.group(label)
+        <section class="group"><Item key="same" label={label} /></section>
+      end
+
+      def self.view(labels)
+        <main>{labels.map { |label| group(label) }}</main>
+      end
+    RBX
+
+    markup = namespace.view(%w[A B]).markup
+    rows = markup.scan(
+      /<section class="group"><div(?: data-ruby-key="[^"]*")? class="item"><span id="([^"]+)">([^<]+)<\/span><label for="([^"]+)" aria-controls="([^"]+)">x<\/label><\/div><\/section>/
+    )
+    assert_equal %w[A B], rows.map { |row| row[1] }, markup
+    assert_equal 2, rows.map(&:first).uniq.length, markup
+    rows.each do |id, label, label_for, controls|
+      assert_equal id, label_for, label
+      assert_equal id, controls, label
+    end
+  end
+
   def test_conditional_component_calls_at_another_site_do_not_shift_ids
     namespace = evaluate(compile(<<~'RBX'))
       module Stable
@@ -643,6 +672,72 @@ class RBXScopesTest < Minitest::Test
     refute_equal first_ids["One"][0], first_ids["Two"][0]
     refute_equal first_ids["One"][1], first_ids["Two"][1]
     refute_equal first_ids["One"], changed_ids["One"]
+  end
+
+  def test_repeated_keyed_html_elements_same_key_under_unkeyed_html_parents_get_distinct_scopes
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.group(label)
+        <div class="wrap"><section key="same" id={:panel} data-uid={uid(:panel)}><span id={:child}>{label}</span></section></div>
+      end
+
+      def self.view(labels)
+        <main>{labels.map { |label| group(label) }}</main>
+      end
+    RBX
+
+    markup = namespace.view(%w[A B]).markup
+    rows = markup.scan(/<section([^>]*)><span id="([^"]+)">([^<]+)<\/span><\/section>/)
+    assert_equal %w[A B], rows.map { |row| row[2] }, markup
+    panel_ids = rows.map { |attributes,| attributes[/\bid="([^"]+)"/, 1] }
+    panel_uids = rows.map { |attributes,| attributes[/\bdata-uid="([^"]+)"/, 1] }
+    child_ids = rows.map { |row| row[1] }
+    assert_equal 2, panel_ids.uniq.length, markup
+    assert_equal panel_ids, panel_uids
+    assert_equal 2, child_ids.uniq.length, markup
+  end
+
+  def test_keyed_html_inside_repeated_keyed_html_parents_stays_unique_and_stable_across_reorders
+    namespace = evaluate(compile(<<~'RBX'))
+      module Leaf
+        def self.render(label:)
+          <b id={:leaf}>{label}</b>
+        end
+      end
+
+      def self.card(item)
+        <section key={item[:id]} id={:panel}>
+          <div><span key="same" id={:child}>{item[:label]}</span><Leaf key="leaf" label={item[:label]} /></div>
+        </section>
+      end
+
+      def self.view(items)
+        <main>{items.map { |item| card(item) }}</main>
+      end
+    RBX
+
+    extract = lambda do |items|
+      markup = namespace.view(items).markup
+      rows = markup.scan(
+        /<section([^>]*)><div><span([^>]*)>([^<]+)<\/span><b([^>]*)>([^<]+)<\/b><\/div><\/section>/
+      ).to_h do |section_attrs, span_attrs, label, leaf_attrs, leaf_label|
+        assert_equal label, leaf_label
+        panel_id = section_attrs[/\bid="([^"]+)"/, 1]
+        child_id = span_attrs[/\bid="([^"]+)"/, 1]
+        leaf_id = leaf_attrs[/\bid="([^"]+)"/, 1]
+        [label, [panel_id, child_id, leaf_id]]
+      end
+      [markup, rows]
+    end
+
+    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
+    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
+
+    assert_equal %w[One Two], first.keys
+    assert_equal first, reordered
+    assert_equal 6, first.values.flatten.uniq.length, first_markup
+    [0, 1, 2].each do |index|
+      assert_equal 2, first.values.map { |entry| entry[index] }.uniq.length, first_markup
+    end
   end
 
   def test_unkeyed_html_loop_uses_enclosing_occurrence_numbers_for_repeated_component_calls
