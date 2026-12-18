@@ -1,6 +1,7 @@
 const componentSelector = "[data-ruby-component]";
 const portalOwners = new WeakMap();
 const elementsByOwner = new WeakMap();
+const componentScopes = new WeakMap();
 
 function elementChildren(node) {
   if (!node) return [];
@@ -25,6 +26,61 @@ function matchesSelector(node, selector) {
 
 export function portalOwner(element) {
   return element ? portalOwners.get(element) : undefined;
+}
+
+export function setComponentScope(root, scope) {
+  if (!root) return;
+  if (typeof scope === "string" && scope.length > 0) componentScopes.set(root, scope);
+  else componentScopes.delete(root);
+}
+
+export function componentScope(root) {
+  if (!root) return undefined;
+  const stored = componentScopes.get(root);
+  if (stored !== undefined) return stored;
+  const attribute = typeof root.getAttribute === "function" ? root.getAttribute("data-ruby-scope") : null;
+  return attribute ?? undefined;
+}
+
+function scopeIncludes(scope, key) {
+  if (typeof scope !== "string" || scope.length === 0 || typeof key !== "string") return false;
+  return key === scope || (key.startsWith(scope) && key.charAt(scope.length) === "_");
+}
+
+function parentElementOf(node) {
+  if (!node) return null;
+  if (node.parentElement) return node.parentElement;
+  return node.parentNode?.nodeType === 1 ? node.parentNode : null;
+}
+
+function nearestScopedRoot(element, key, selector) {
+  let current = parentElementOf(element);
+  while (current) {
+    if (matchesSelector(current, selector) && scopeIncludes(componentScope(current), key)) return current;
+    current = parentElementOf(current);
+  }
+  return null;
+}
+
+function hasScopedRoot(element, selector) {
+  let current = parentElementOf(element);
+  while (current) {
+    if (matchesSelector(current, selector) &&
+        typeof componentScope(current) === "string" && componentScope(current).length > 0) return true;
+    current = parentElementOf(current);
+  }
+  return false;
+}
+
+export function ownsPortalPlaceholder(root, placeholder, selector = componentSelector) {
+  if (!root || !placeholder) return false;
+  const marked = portalOwner(placeholder);
+  if (marked) return marked === root;
+  const key = typeof placeholder.getAttribute === "function" ? placeholder.getAttribute("data-ruby-portal") : null;
+  const scoped = nearestScopedRoot(placeholder, key, selector);
+  if (scoped) return scoped === root;
+  if (hasScopedRoot(placeholder, selector)) return scopeIncludes(componentScope(root), key);
+  return ownedBy(root, placeholder, selector);
 }
 
 export function markPortalElement(root, element) {

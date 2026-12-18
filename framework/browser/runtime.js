@@ -6,8 +6,9 @@ import { commitWithFocus } from "./focus_ref.mjs";
 import { jsInterop } from "./js_interop.mjs";
 import { mountPayload, mountProps, mountScope, keepsMount, preserveMount } from "./client_tree.mjs";
 import { createNodeKey } from "./dom_keys.mjs";
-import { ownedBy, portalOwner } from "./ownership.mjs";
+import { ownedBy, releaseComponentScope, setComponentScope } from "./ownership.mjs";
 import { createPortalManager } from "./portal.mjs";
+import { createPortalTargetListeners } from "./portal_runtime.mjs";
 import { routeStderr } from "./stderr.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
@@ -85,8 +86,13 @@ function mountEvents(root, signal) {
   let connection;
   let activeMorphdom;
   const handledNativeEvents = new WeakSet();
-  const attachedPortalTargets = new Set();
   const eventTypes = root.dataset.rubyEvents.split(" ").filter(Boolean);
+  const portalTargets = createPortalTargetListeners({
+    root,
+    eventTypes,
+    handledEvents: handledNativeEvents,
+    onEvent: dispatch,
+  });
   const prepareRequest = componentRequest(root, signal, deliver);
   const handleSubmit = enhancedForm({
     signal, owns: form => ownsNativeElement(root, form),
@@ -101,15 +107,13 @@ function mountEvents(root, signal) {
     hooks: {
       patchElement,
       detachSubtree,
-      onPortalTargetMounted: attachPortalTarget,
-      onPortalTargetUnmounted: detachPortalTarget,
+      onPortalTargetMounted: portalTargets.attach,
+      onPortalTargetUnmounted: portalTargets.detach,
     },
   });
   portalManagers.add(portals);
   signal.addEventListener("abort", () => portalManagers.delete(portals), { once: true });
-  signal.addEventListener("abort", () => {
-    for (const target of [...attachedPortalTargets]) detachPortalTarget(target);
-  }, { once: true });
+  signal.addEventListener("abort", () => portalTargets.clear(), { once: true });
   const enqueue = effectQueue(() => !signal.aborted && root.isConnected);
 
   function drainCommands() {
@@ -222,30 +226,8 @@ function mountEvents(root, signal) {
 
   function detachSubtree(node) {
     if (!node) return;
-    adapters.remove(node);
+    adapters.removeSubtree(node);
     for (const child of componentRoots(node)) detach(child);
-  }
-
-  function isExternalPortalTarget(target) {
-    if (!target || target === root) return false;
-    if (typeof root.contains === "function" && root.contains(target)) return false;
-    return typeof target.addEventListener === "function";
-  }
-
-  function attachPortalTarget(target) {
-    if (!isExternalPortalTarget(target) || attachedPortalTargets.has(target)) return;
-    for (const type of eventTypes) {
-      target.addEventListener(type, dispatchPortalTarget, { capture: type !== "submit", passive: false });
-    }
-    attachedPortalTargets.add(target);
-  }
-
-  function detachPortalTarget(target) {
-    if (!attachedPortalTargets.has(target)) return;
-    for (const type of eventTypes) {
-      target.removeEventListener(type, dispatchPortalTarget, { capture: type !== "submit" });
-    }
-    attachedPortalTargets.delete(target);
   }
 
   function patch(markup, morphdom) {
@@ -271,20 +253,6 @@ function mountEvents(root, signal) {
 
   function dispatchPayload(payload) {
     turn(payload);
-  }
-
-  function portalContentTouched(event) {
-    const path = typeof event.composedPath === "function" ? event.composedPath() : [];
-    for (const node of path) {
-      if (node && node.nodeType === 1 && portalOwner(node) === root) return true;
-    }
-    return false;
-  }
-
-  function dispatchPortalTarget(event) {
-    if (handledNativeEvents.has(event)) return;
-    if (!portalContentTouched(event)) return;
-    dispatch(event);
   }
 
   function dispatch(event) {
@@ -348,6 +316,11 @@ function mountEvents(root, signal) {
 
 function mount(root) {
   if (mounted.has(root) || !root.isConnected) return;
+  try {
+    setComponentScope(root, mountScope(root));
+  } catch {
+    // The ready path reports malformed mount trees after listeners are wired.
+  }
   const controller = new AbortController();
   const { ready, sweepAdapters, release } = mountEvents(root, controller.signal);
   mounted.set(root, {
@@ -365,6 +338,7 @@ function detach(root) {
   if (!state) return;
   mounted.delete(root);
   state.detach();
+  releaseComponentScope(root);
 }
 
 function componentRoots(node) {

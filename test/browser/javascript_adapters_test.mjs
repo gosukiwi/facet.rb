@@ -101,6 +101,63 @@ test("ignores a late import after its container disappears and mounts when it re
   assert.deepEqual(calls, ["mount", "destroy"]);
 });
 
+function adapterTreeFixture() {
+  const mounted = [];
+  const destroyed = [];
+  const controller = new AbortController();
+  const root = { matches: () => false, querySelectorAll: () => [] };
+  const make = (name, query = () => []) => {
+    const attributes = new Map([
+      ["data-ruby-adapter", name],
+      ["data-ruby-adapter-options", "{}"],
+    ]);
+    return {
+      isConnected: true,
+      parentElement: null,
+      getAttribute: attribute => attributes.get(attribute) ?? null,
+      setAttribute(attribute, value) { attributes.set(attribute, String(value)); },
+      closest: selector => (selector === "[data-ruby-component]" ? root : null),
+      querySelectorAll: selector => (selector === "[data-ruby-adapter]" ? query() : []),
+    };
+  };
+  const descendant = make("inner");
+  const container = make("outer", () => [descendant]);
+  root.querySelectorAll = selector => (selector === "[data-ruby-adapter]" ? [container, descendant] : []);
+  const adapters = javascriptAdapters(root, "[data-ruby-component]", controller.signal, () => {}, async name => ({
+    mount() {
+      mounted.push(name);
+      return { update() {}, destroy() { destroyed.push(name); } };
+    },
+  }));
+  return { adapters, container, controller, descendant, destroyed, mounted };
+}
+
+test("changing an adapter name destroys only that adapter and keeps descendant adapters", async () => {
+  const { adapters, container, controller, destroyed, mounted } = adapterTreeFixture();
+  adapters.sync();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(mounted, ["outer", "inner"]);
+
+  container.setAttribute("data-ruby-adapter", "renamed");
+  adapters.prepare(container, container);
+  assert.deepEqual(destroyed, ["outer"]);
+
+  controller.abort();
+  assert.deepEqual(destroyed, ["outer", "inner"]);
+});
+
+test("removeSubtree destroys adapters across a torn down subtree", async () => {
+  const { adapters, container, destroyed, mounted } = adapterTreeFixture();
+  adapters.sync();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(mounted, ["outer", "inner"]);
+
+  adapters.removeSubtree(container);
+  assert.deepEqual(destroyed, ["outer", "inner"]);
+});
+
 test("sync discovers owned portal content adapters and destroys them when removed", async () => {
   const otherOwner = {};
   const attributes = new Map([

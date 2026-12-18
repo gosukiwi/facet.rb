@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createPortalManager, resolvePortalTarget } from "../../framework/browser/portal.mjs";
-import { ownedBy, ownedElements, portalOwner } from "../../framework/browser/ownership.mjs";
+import { commitWithFocus } from "../../framework/browser/focus_ref.mjs";
+import { ownedBy, ownedElements, ownsPortalPlaceholder, portalOwner, setComponentScope } from "../../framework/browser/ownership.mjs";
 import { FakeDocument } from "./fake_dom.mjs";
 
 function placeholder(doc, key, { kind = "body", target, content = "", development = false } = {}) {
@@ -279,6 +280,77 @@ test("target changes and replacement mounts fresh content and removes old anchor
   assert.equal(recreated.textContent, "Again");
 });
 
+test("textual target changes to the same element patch in place while a different element remounts", () => {
+  const { doc, root, hooks, manager, mountPlaceholder } = fixture();
+  const target = doc.createElement("div");
+  target.setAttribute("id", "modal");
+  target.setAttribute("class", "modal");
+  doc.body.appendChild(target);
+  const template = mountPlaceholder("ambiguous", {
+    kind: "selector",
+    target: "#modal",
+    content:
+      "<button data-ruby-key='field'>old</button>" +
+      "<section data-ruby-component='nested'><b>Nested</b></section>",
+  });
+  manager.reconcile();
+  const [button, nested] = contentBetweenAnchors(target);
+  assert.equal(portalOwner(button), root);
+  assert.equal(portalOwner(nested), undefined);
+  assert.equal(hooks.mounted.length, 1);
+
+  let focusCalls = 0;
+  button.focus = () => {
+    focusCalls++;
+    button.focused = true;
+  };
+  button.focused = false;
+  doc.activeElement = button;
+  template.setAttribute("data-ruby-portal-target", ".modal");
+  commitWithFocus(root, { aborted: false }, () => "", () => manager.reconcile(), button);
+
+  assert.equal(contentBetweenAnchors(target)[0], button);
+  assert.equal(contentBetweenAnchors(target)[1], nested);
+  assert.equal(button.focused, true);
+  assert.equal(focusCalls, 1);
+  assert.equal(hooks.detached.length, 0);
+  assert.equal(hooks.unmounted.length, 0);
+  assert.equal(hooks.mounted.length, 1);
+
+  template.setAttribute("data-ruby-portal-kind", "id");
+  template.setAttribute("data-ruby-portal-target", "modal");
+  template.setAttribute(
+    "data-ruby-portal-content",
+    "<button data-ruby-key='field'>new</button>" +
+      "<section data-ruby-component='nested'><b>Nested updated</b></section>",
+  );
+  manager.reconcile();
+
+  assert.equal(contentBetweenAnchors(target)[0], button);
+  assert.equal(contentBetweenAnchors(target)[1], nested);
+  assert.equal(button.textContent, "new");
+  assert.equal(nested.children[0].textContent, "Nested updated");
+  assert.equal(hooks.detached.length, 0);
+  assert.equal(hooks.unmounted.length, 0);
+  assert.equal(hooks.mounted.length, 1);
+
+  const other = addTarget(doc, ".other");
+  template.setAttribute("data-ruby-portal-kind", "selector");
+  template.setAttribute("data-ruby-portal-target", ".other");
+  template.setAttribute("data-ruby-portal-content", "<button data-ruby-key='field'>fresh</button>");
+  manager.reconcile();
+
+  assert.equal(target.childNodes.length, 0);
+  assert.equal(portalOwner(button), undefined);
+  assert.equal(hooks.detached.includes(button), true);
+  assert.equal(hooks.detached.includes(nested), true);
+  assert.equal(hooks.unmounted.includes(target), true);
+  const fresh = contentBetweenAnchors(other)[0];
+  assert.notEqual(fresh, button);
+  assert.equal(fresh.textContent, "fresh");
+  assert.equal(portalOwner(fresh), root);
+});
+
 test("body and id targets mount direct content", () => {
   const { doc, root, manager, mountPlaceholder } = fixture();
   const slot = doc.createElement("section");
@@ -551,6 +623,90 @@ test("outer portal content patches preserve portals owned by a nested component 
   controller.abort();
   assert.deepEqual(innerTarget.childNodes, []);
   assert.equal(portalOwner(innerContent), undefined);
+});
+
+test("portal placeholders belong to the component scope that authored them across nested component roots", () => {
+  const doc = new FakeDocument();
+  const outsideTarget = addTarget(doc, ".modal-outside");
+  const wrapperTarget = addTarget(doc, ".wrapper-own");
+  const modalRoot = doc.createElement("section");
+  modalRoot.setAttribute("data-ruby-component", "modal");
+  const wrapperRoot = doc.createElement("div");
+  wrapperRoot.setAttribute("data-ruby-component", "wrapper");
+  modalRoot.appendChild(wrapperRoot);
+  doc.body.appendChild(modalRoot);
+  const insideTarget = doc.createElement("div");
+  insideTarget.setAttribute("class", "inside-wrapper");
+  wrapperRoot.appendChild(insideTarget);
+  setComponentScope(modalRoot, "_modal");
+  setComponentScope(wrapperRoot, "_modal_wrapper");
+
+  const modalOutside = placeholder(doc, "_modal_outside", {
+    kind: "selector",
+    target: ".modal-outside",
+    content: "<span>Modal outside</span>",
+  });
+  const modalInside = placeholder(doc, "_modal_inside", {
+    kind: "selector",
+    target: ".inside-wrapper",
+    content: "<span>Modal inside</span>",
+  });
+  const wrapperOwn = placeholder(doc, "_modal_wrapper_own", {
+    kind: "selector",
+    target: ".wrapper-own",
+    content: "<span>Wrapper own</span>",
+  });
+  wrapperRoot.appendChild(modalOutside);
+  wrapperRoot.appendChild(modalInside);
+  wrapperRoot.appendChild(wrapperOwn);
+
+  const modalHooks = { patched: [], detached: [], mounted: [], unmounted: [] };
+  modalHooks.patchElement = patchHook(modalHooks);
+  const wrapperHooks = { patched: [], detached: [], mounted: [], unmounted: [] };
+  wrapperHooks.patchElement = patchHook(wrapperHooks);
+  const modalManager = createPortalManager({ root: modalRoot, document: doc, hooks: modalHooks });
+  const wrapperManager = createPortalManager({ root: wrapperRoot, document: doc, hooks: wrapperHooks });
+
+  assert.equal(ownsPortalPlaceholder(modalRoot, modalOutside), true);
+  assert.equal(ownsPortalPlaceholder(wrapperRoot, modalOutside), false);
+  assert.equal(ownsPortalPlaceholder(modalRoot, wrapperOwn), false);
+  assert.equal(ownsPortalPlaceholder(wrapperRoot, wrapperOwn), true);
+
+  wrapperManager.reconcile();
+  assert.equal(contentBetweenAnchors(outsideTarget).length, 0);
+  assert.equal(contentBetweenAnchors(insideTarget).length, 0);
+  const wrapperContent = contentBetweenAnchors(wrapperTarget);
+  assert.equal(wrapperContent.length, 1);
+  assert.equal(wrapperContent[0].textContent, "Wrapper own");
+  assert.equal(portalOwner(wrapperContent[0]), wrapperRoot);
+
+  modalManager.reconcile();
+  const outsideContent = contentBetweenAnchors(outsideTarget);
+  assert.equal(outsideContent.length, 1);
+  assert.equal(outsideContent[0].textContent, "Modal outside");
+  assert.equal(portalOwner(outsideContent[0]), modalRoot);
+  assert.equal(ownedBy(modalRoot, outsideContent[0]), true);
+  assert.equal(ownedBy(wrapperRoot, outsideContent[0]), false);
+
+  const insideContent = contentBetweenAnchors(insideTarget);
+  assert.equal(insideContent.length, 1);
+  assert.equal(insideContent[0].textContent, "Modal inside");
+  assert.equal(portalOwner(insideContent[0]), modalRoot);
+  assert.equal(ownedBy(modalRoot, insideContent[0]), true);
+  assert.equal(ownedBy(wrapperRoot, insideContent[0]), false);
+  assert.equal(insideTarget.parentNode, wrapperRoot);
+
+  wrapperManager.reconcile();
+  assert.equal(contentBetweenAnchors(wrapperTarget)[0], wrapperContent[0]);
+  assert.equal(contentBetweenAnchors(outsideTarget)[0], outsideContent[0]);
+  assert.equal(portalOwner(outsideContent[0]), modalRoot);
+
+  wrapperManager.unmountAll();
+  assert.equal(contentBetweenAnchors(wrapperTarget).length, 0);
+  assert.equal(contentBetweenAnchors(outsideTarget)[0], outsideContent[0]);
+  modalManager.unmountAll();
+  assert.equal(contentBetweenAnchors(outsideTarget).length, 0);
+  assert.equal(contentBetweenAnchors(insideTarget).length, 0);
 });
 
 test("suspendTargets and resumeTargets park mounted content without losing identity or ownership", () => {

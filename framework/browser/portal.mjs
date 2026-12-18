@@ -1,6 +1,7 @@
 import {
   markPortalElements,
   ownedBy,
+  ownsPortalPlaceholder,
   portalOwner,
   releaseOwner,
   unmarkPortalElement,
@@ -379,7 +380,7 @@ export function createPortalManager({
 
   function processContent(state, parentVisited, activeMorphdom) {
     for (const placeholder of placeholderChildren(state)) {
-      if (!ownedBy(root, placeholder, componentSelector)) continue;
+      if (!ownsPortalPlaceholder(root, placeholder, componentSelector)) continue;
       processPlaceholder(placeholder, state, parentVisited, activeMorphdom);
     }
   }
@@ -422,7 +423,6 @@ export function createPortalManager({
       : placeholder.getAttribute("data-ruby-portal-development") !== null;
     const descriptor = `${kind}\u0000${kind === "body" ? "" : targetValue ?? ""}`;
     if (state.descriptor !== undefined && state.descriptor !== descriptor) {
-      unmountStateContent(state, { destroyChildren: true });
       state.warnedMissing = false;
     }
     state.descriptor = descriptor;
@@ -548,7 +548,7 @@ export function createPortalManager({
       : [];
     for (const placeholder of candidates) {
       if (insideMountedContent(placeholder)) continue;
-      if (!ownedBy(root, placeholder, componentSelector)) continue;
+      if (!ownsPortalPlaceholder(root, placeholder, componentSelector)) continue;
       processPlaceholder(placeholder, null, visited, managerMorphdom);
     }
     for (const state of [...states.values()]) {

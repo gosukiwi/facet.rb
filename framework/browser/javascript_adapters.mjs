@@ -23,21 +23,29 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
       container.getAttribute(nameAttribute) === state.name;
   }
 
+  function destroy(container) {
+    if (!container) return;
+    const state = active.get(container);
+    if (!state) return;
+    active.delete(container);
+    try {
+      state.instance?.destroy();
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
   function remove(container) {
+    destroy(container);
+  }
+
+  function removeSubtree(container) {
+    if (!container) return;
     const targets = [container];
-    if (container && typeof container.querySelectorAll === "function") {
+    if (typeof container.querySelectorAll === "function") {
       for (const descendant of container.querySelectorAll(adapterSelector)) targets.push(descendant);
     }
-    for (const target of targets) {
-      const state = active.get(target);
-      if (!state) continue;
-      active.delete(target);
-      try {
-        state.instance?.destroy();
-      } catch (error) {
-        console.error(error);
-      }
-    }
+    for (const target of targets) destroy(target);
   }
 
   function sweep() {
@@ -121,6 +129,7 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
     sync,
     sweep,
     remove,
+    removeSubtree,
     prepare(container, next) {
       const state = active.get(container);
       if (state && state.name !== next.getAttribute(nameAttribute)) remove(container);

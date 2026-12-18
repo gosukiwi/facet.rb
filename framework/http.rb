@@ -68,8 +68,8 @@ module HTTP # rubocop:disable Metrics/ModuleLength
 
   JAVASCRIPT_ASSETS = %w[
     facet.js enhanced_form.mjs component_request.mjs native_event.mjs focus_ref.mjs client_tree.mjs dom_keys.mjs
-    stderr.mjs javascript_adapters.mjs js_interop.mjs ownership.mjs portal.mjs morphdom.js wasi/index.js wasi/wasi.js
-    wasi/wasi_defs.js wasi/fd.js wasi/fs_mem.js wasi/fs_opfs.js wasi/debug.js wasi/strace.js
+    stderr.mjs javascript_adapters.mjs js_interop.mjs ownership.mjs portal.mjs portal_runtime.mjs morphdom.js
+    wasi/index.js wasi/wasi.js wasi/wasi_defs.js wasi/fd.js wasi/fs_mem.js wasi/fs_opfs.js wasi/debug.js wasi/strace.js
   ].freeze
 
   def self.asset(build, name)

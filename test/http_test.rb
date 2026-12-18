@@ -266,6 +266,7 @@ class HTTPTest < Minitest::Test
       File.write(File.join(build, "assets", "dom_keys.mjs"), "export function nodeKey() {}\n")
       File.write(File.join(build, "assets", "ownership.mjs"), "export function ownedBy() {}\n")
       File.write(File.join(build, "assets", "portal.mjs"), "export function createPortalManager() {}\n")
+      File.write(File.join(build, "assets", "portal_runtime.mjs"), "export function createPortalTargetListeners() {}\n")
 
       request = ->(path) { HTTP.read_request(StringIO.new("GET #{path} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"), build, ORIGIN, "fixture") }
       script = request.call("/assets/facet.js")
@@ -304,6 +305,10 @@ class HTTPTest < Minitest::Test
       assert_equal 200, portal.code
       assert_equal "text/javascript; charset=utf-8", portal.type
       assert_equal "export function createPortalManager() {}\n", portal.body
+      portal_runtime = request.call("/assets/portal_runtime.mjs")
+      assert_equal 200, portal_runtime.code
+      assert_equal "text/javascript; charset=utf-8", portal_runtime.type
+      assert_equal "export function createPortalTargetListeners() {}\n", portal_runtime.body
       assert_equal 404, request.call("/assets/ruby-jsx.js").code
 
       asset = HTTP.asset(build, "client/component.wasm")
