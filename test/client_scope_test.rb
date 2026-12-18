@@ -441,6 +441,162 @@ class ClientScopeTest < Minitest::Test
     end
   end
 
+  def test_unparenthesized_required_keyword_prop_matches_browser_scoped_ids
+    source = <<~'RBX'
+      class Field
+        def render field:
+          <div id={uid(:field)}>{field.inspect}</div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "field.client.rbx")
+                          .compile(client: "field", browser_output: File.join(directory, "field.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "field.client.rbx", 1)
+      markup = namespace.const_get(:Field).render(field: "x").markup
+      scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
+      refute_nil scope, markup
+      props = client_props(markup)
+      server_id = markup[/<div[^>]*\bid="([^"]+)"/, 1]
+      refute_equal "field", server_id
+      assert_includes markup, "x"
+
+      browser = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount(#{props.dump}, #{scope.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      assert_equal server_id, browser[/<div[^>]*\bid="([^"]+)"/, 1]
+      assert_includes browser, "x"
+    end
+  end
+
+  def test_unparenthesized_optional_keyword_default_matches_browser_scopes_and_updates
+    source = <<~'RBX'
+      class DefaultCounter
+        def initialize(value = 0)
+          @count = value
+        end
+
+        def increment
+          @count += 1
+        end
+
+        def render count: 7
+          <div id={uid(:field)} data-uid={uid(:field)} data-count={count}><label for={uid(:field)}>{@count}</label><button on_click={:increment}>+</button></div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "default_counter.client.rbx")
+                          .compile(client: "default_counter", browser_output: File.join(directory, "default_counter.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "default_counter.client.rbx", 1)
+      markup = namespace.const_get(:DefaultCounter).render.markup
+      scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
+      refute_nil scope, markup
+      props = client_props(markup)
+      server_id = markup[/<div[^>]*\bid="([^"]+)"/, 1]
+      server_uid = markup[/<div[^>]*\bdata-uid="([^"]+)"/, 1]
+      refute_equal "field", server_id
+      assert_equal server_id, server_uid
+      assert_includes markup, 'data-count="7"'
+
+      initial, updated = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount(#{props.dump}, #{scope.dump})
+        initial = FacetClient.value(handle)
+        payload = {"type" => "click", "handler" => "increment", "value" => "", "checked" => false, "key" => ""}
+        updated = JSON.parse(FacetClient.update(handle, JSON.generate(payload))).fetch("markup")
+        puts JSON.generate([initial, updated])
+      RUBY
+      assert_equal server_id, initial[/<div[^>]*\bid="([^"]+)"/, 1]
+      assert_equal server_uid, initial[/<div[^>]*\bdata-uid="([^"]+)"/, 1]
+      assert_includes initial, 'data-count="7"'
+      assert_equal server_id, updated[/<div[^>]*\bid="([^"]+)"/, 1]
+      assert_equal server_uid, updated[/<div[^>]*\bdata-uid="([^"]+)"/, 1]
+      assert_includes updated, %(<label for="#{server_id}">1</label>)
+      assert_includes updated, 'data-count="7"'
+
+      explicit = namespace.const_get(:DefaultCounter).render(count: 2).markup
+      assert_includes explicit, 'data-count="2"'
+      explicit_scope = explicit[/\bdata-ruby-scope="([^"]+)"/, 1]
+      explicit_props = client_props(explicit)
+      explicit_id = explicit[/<div[^>]*\bid="([^"]+)"/, 1]
+      browser_explicit = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount(#{explicit_props.dump}, #{explicit_scope.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      assert_equal explicit_id, browser_explicit[/<div[^>]*\bid="([^"]+)"/, 1]
+      assert_includes browser_explicit, 'data-count="2"'
+    end
+  end
+
+  def test_unparenthesized_keyword_default_using_uid_matches_browser_scoped_ids
+    source = <<~'RBX'
+      class DerivedDefault
+        def render field: uid(:field)
+          <div id={field} data-uid={uid(:field)}></div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "derived_default.client.rbx")
+                          .compile(client: "derived_default", browser_output: File.join(directory, "derived_default.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "derived_default.client.rbx", 1)
+      markup = namespace.const_get(:DerivedDefault).render.markup
+      scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
+      refute_nil scope, markup
+      props = client_props(markup)
+      server_id = markup[/<div[^>]*\bid="([^"]+)"/, 1]
+      server_uid = markup[/<div[^>]*\bdata-uid="([^"]+)"/, 1]
+      refute_equal "field", server_id
+      assert_equal server_id, server_uid
+
+      browser = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount(#{props.dump}, #{scope.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      assert_equal server_id, browser[/<div[^>]*\bid="([^"]+)"/, 1]
+      assert_equal server_uid, browser[/<div[^>]*\bdata-uid="([^"]+)"/, 1]
+    end
+  end
+
+  def test_unparenthesized_multiple_keyword_props_match_browser_scoped_ids
+    source = <<~'RBX'
+      class Field
+        def render name:, field: uid(:field), count: 7
+          <div id={field} data-uid={uid(:field)} data-count={count}>{name}</div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "field.client.rbx")
+                          .compile(client: "field", browser_output: File.join(directory, "field.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "field.client.rbx", 1)
+      markup = namespace.const_get(:Field).render(name: "x").markup
+      scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
+      refute_nil scope, markup
+      props = client_props(markup)
+      server_id = markup[/<div[^>]*\bid="([^"]+)"/, 1]
+      server_uid = markup[/<div[^>]*\bdata-uid="([^"]+)"/, 1]
+      refute_equal "field", server_id
+      assert_equal server_id, server_uid
+      assert_includes markup, 'data-count="7"'
+      assert_includes markup, ">x</div>"
+
+      browser = run_client(compiled.browser_component, <<~RUBY)
+        handle = FacetClient.mount(#{props.dump}, #{scope.dump})
+        puts JSON.generate(FacetClient.value(handle))
+      RUBY
+      assert_equal server_id, browser[/<div[^>]*\bid="([^"]+)"/, 1]
+      assert_equal server_uid, browser[/<div[^>]*\bdata-uid="([^"]+)"/, 1]
+      assert_includes browser, 'data-count="7"'
+      assert_includes browser, ">x</div>"
+    end
+  end
+
   def test_browser_components_do_not_depend_on_fiber_render_scopes
     Dir.mktmpdir do |directory|
       browser_output = File.join(directory, "field.browser.rb")

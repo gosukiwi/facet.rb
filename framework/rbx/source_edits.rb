@@ -18,7 +18,9 @@ class RBX
     def edited_source(location, edits)
       start = location.start_offset
       replacements = edits.filter_map do |offset, length, replacement|
-        [offset - start, length, replacement] if offset >= start && offset + length <= location.end_offset
+        within = offset >= start && offset + length <= location.end_offset
+        boundary_insertion = length.zero? && offset == location.end_offset
+        [offset - start, length, replacement] if within && !boundary_insertion
       end
       apply_edits(location.slice, replacements)
     end

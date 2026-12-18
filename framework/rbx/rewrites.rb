@@ -53,7 +53,7 @@ class RBX
       def_node = ancestors[-2]
       return unless ancestors[-1].is_a?(Prism::ParametersNode) && def_node.is_a?(Prism::DefNode)
 
-      wrappers = method_wrappers(def_node, mail)
+      wrappers = method_wrappers(def_node, mail, default_expression: true)
       return if wrappers.empty?
 
       ok_local, result_local = %w[ok result].map { |name| unique_local(def_node, "__facet_default_scope_#{name}") }
@@ -74,16 +74,18 @@ class RBX
       @markup_lines.any? { |line| line.between?(node.location.start_line, node.location.end_line) }
     end
 
-    def method_wrappers(node, mail)
-      render = node.name == :render || method_has_markup?(node)
+    def render_method?(node) = node.name == :render || method_has_markup?(node)
+
+    def method_wrappers(node, mail, default_expression: false)
+      render = render_method?(node)
+      return [] if default_expression && @client && node.name == :render
+
       wrappers = render ? [[:render, unique_local(node, '__facet_render_scope_state'), method_call_site(node)]] : []
       wrappers << [:mail, unique_local(node, '__facet_mail_render_state'), nil] if mail && node.name == :render
       wrappers
     end
 
-    def scope_setup(wrappers)
-      wrappers.map { |wrapper| scope_enter(*wrapper) }.join('; ')
-    end
+    def scope_setup(wrappers) = wrappers.map { |wrapper| scope_enter(*wrapper) }.join('; ')
 
     def scope_enter(kind, state, call_site)
       if kind == :mail
