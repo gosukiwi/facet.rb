@@ -124,30 +124,3 @@ export function createNodeKey(root, excluded) {
     return computeNodeKey(node, root, context);
   };
 }
-
-export function createRangeNodeKey(nodes) {
-  const keys = new Map();
-  const markerCounts = new Map();
-  let unkeyedCount = 0;
-  for (const node of nodes) {
-    if (!isElementNode(node)) continue;
-    const marker = markerFor(node);
-    const id = idFor(node);
-    const adapterInternal = insideAdapter(node);
-    const keyed = !adapterInternal && (marker !== undefined || !!id);
-    if (!adapterInternal) {
-      if (marker !== undefined) {
-        keys.set(node, keyToken(rootScope, marker, markerCounts.get(marker) ?? 0));
-      } else if (id) {
-        keys.set(node, idToken(id));
-      } else {
-        keys.set(node, unkeyedToken(rootScope, unkeyedCount, nodeNameFor(node)));
-      }
-    }
-    if (marker !== undefined) {
-      markerCounts.set(marker, (markerCounts.get(marker) ?? 0) + 1);
-    }
-    if (!keyed) unkeyedCount++;
-  }
-  return node => keys.get(node);
-}
