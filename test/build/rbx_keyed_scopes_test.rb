@@ -6,12 +6,12 @@ class RBXKeyedScopesTest < Minitest::Test
   def test_keyed_html_elements_scope_descendants_and_preserve_ids_across_reorders
     namespace = evaluate(compile(<<~'RBX'))
       def self.leaf(label)
-        <span id={:leaf}>{label}</span>
+        <span id={uid(:leaf)}>{label}</span>
       end
 
       def self.view(items)
         rows = items.map do |item|
-          <li key={item[:id]}><span id={:row}>{item[:label]}</span>{leaf(item[:label])}</li>
+          <li key={item[:id]}><span id={uid(:row)}>{item[:label]}</span>{leaf(item[:label])}</li>
         end
         <ul>{rows}</ul>
       end
@@ -46,8 +46,8 @@ class RBXKeyedScopesTest < Minitest::Test
       def self.view(items)
         items.map do |item|
           <section key={item[:id]} data-label={item[:label]}>
-            <span key="dup" id={:child} data-uid={uid(:child)}>{item[:label]}-a</span>
-            <span key="dup" id={:child} data-uid={uid(:child)}>{item[:label]}-b</span>
+            <span key="dup" id={uid(:child)} data-uid={uid(:child)}>{item[:label]}-a</span>
+            <span key="dup" id={uid(:child)} data-uid={uid(:child)}>{item[:label]}-b</span>
           </section>
         end
       end
@@ -92,7 +92,7 @@ class RBXKeyedScopesTest < Minitest::Test
   def test_repeated_keyed_html_elements_same_key_under_unkeyed_html_parents_get_distinct_scopes
     namespace = evaluate(compile(<<~'RBX'))
       def self.group(label)
-        <div class="wrap"><section key="same" id={:panel} data-uid={uid(:panel)}><span id={:child}>{label}</span></section></div>
+        <div class="wrap"><section key="same" id={uid(:panel)} data-uid={uid(:panel)}><span id={uid(:child)}>{label}</span></section></div>
       end
 
       def self.view(labels)
@@ -115,14 +115,14 @@ class RBXKeyedScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Leaf
         def self.render(label:)
-          <b id={:leaf}>{label}</b>
+          <b id={uid(:leaf)}>{label}</b>
         end
       end
 
       def self.view(items)
         rows = items.map do |item|
-          <section key={item[:id]} id={:panel}>
-            <div><span key="same" id={:child}>{item[:label]}</span><Leaf key="leaf" label={item[:label]} /></div>
+          <section key={item[:id]} id={uid(:panel)}>
+            <div><span key="same" id={uid(:child)}>{item[:label]}</span><Leaf key="leaf" label={item[:label]} /></div>
           </section>
         end
         <main>{rows}</main>
@@ -157,7 +157,7 @@ class RBXKeyedScopesTest < Minitest::Test
   def test_keyed_html_own_attributes_and_descendants_use_keyed_scope
     fragment = render(<<~'RBX')
       def self.view
-        <div id={:spot} data-parent-uid={uid(:spot)}><span key="spot" id={:spot} data-span-uid={uid(:spot)}><b id={:spot} data-child-uid={uid(:spot)}></b></span></div>
+        <div id={uid(:spot)} data-parent-uid={uid(:spot)}><span key="spot" id={uid(:spot)} data-span-uid={uid(:spot)}><b id={uid(:spot)} data-child-uid={uid(:spot)}></b></span></div>
       end
     RBX
 
@@ -176,7 +176,7 @@ class RBXKeyedScopesTest < Minitest::Test
   def test_keyed_and_duplicate_keyed_html_siblings_get_distinct_own_ids
     namespace = evaluate(compile(<<~'RBX'))
       def self.row(item)
-        <li key={item[:key]} id={:row} data-uid={uid(:row)}>{item[:label]}</li>
+        <li key={item[:key]} id={uid(:row)} data-uid={uid(:row)}>{item[:label]}</li>
       end
 
       def self.view(items)
@@ -219,7 +219,7 @@ class RBXKeyedScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Row
         def self.render(label:)
-          <p id={:field}>{label}</p>
+          <p id={uid(:field)}>{label}</p>
         end
       end
 
@@ -270,7 +270,7 @@ class RBXKeyedScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Row
         def self.render(label:)
-          <p id={:field}>{label}</p>
+          <p id={uid(:field)}>{label}</p>
         end
       end
 
@@ -305,12 +305,12 @@ class RBXKeyedScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Leaf
         def self.render(text:)
-          <b id={:leaf}>{text}</b>
+          <b id={uid(:leaf)}>{text}</b>
         end
       end
 
       def self.row(item)
-        <div key={item[:key]} class="wrap"><Leaf text={item[:text]} /><span id={:inner}>{item[:text]}</span></div>
+        <div key={item[:key]} class="wrap"><Leaf text={item[:text]} /><span id={uid(:inner)}>{item[:text]}</span></div>
       end
 
       def self.view(items)
@@ -363,7 +363,7 @@ class RBXKeyedScopesTest < Minitest::Test
     client = <<~'RBX'
       class KeyedChild
         def render(text:)
-          <button id={:field}>{text}</button>
+          <button id={uid(:field)}>{text}</button>
         end
       end
     RBX
@@ -409,7 +409,7 @@ class RBXKeyedScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Item
         def self.render(label:)
-          <div class="item"><span id={:field} data-uid={uid(:field)}>{label}</span><label for={:field} aria-controls={:field}>x</label></div>
+          <div class="item"><span id={uid(:field)} data-uid={uid(:field)}>{label}</span><label for={uid(:field)} aria-controls={uid(:field)}>x</label></div>
         end
       end
 
@@ -439,8 +439,8 @@ class RBXKeyedScopesTest < Minitest::Test
       def self.view(groups)
         groups.map do |group|
           <section>
-            <div key="dup" class="wrap"><span id={:inner} data-uid={uid(:inner)}>{group[0]}</span></div>
-            <div key="dup" class="wrap"><span id={:inner} data-uid={uid(:inner)}>{group[1]}</span></div>
+            <div key="dup" class="wrap"><span id={uid(:inner)} data-uid={uid(:inner)}>{group[0]}</span></div>
+            <div key="dup" class="wrap"><span id={uid(:inner)} data-uid={uid(:inner)}>{group[1]}</span></div>
           </section>
         end
       end
@@ -462,7 +462,7 @@ class RBXKeyedScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Row
         def self.render(label:)
-          <p id={:field}>{label}</p>
+          <p id={uid(:field)}>{label}</p>
         end
       end
 
@@ -490,14 +490,14 @@ class RBXKeyedScopesTest < Minitest::Test
   def test_keyed_html_keeps_prerendered_caller_content_in_caller_scope_and_fresh_markup_in_key_scope
     namespace = evaluate(compile(<<~'RBX'))
       def self.label(text)
-        <span class="label" id={:label} data-uid={uid(:label)}>{text}</span>
+        <span class="label" id={uid(:label)} data-uid={uid(:label)}>{text}</span>
       end
 
       def self.view(items)
         caller_label = label("Caller")
         rows = items.map do |item|
           content = label(item[:label])
-          <li key={item[:id]}><i id={:fresh}></i>{content}</li>
+          <li key={item[:id]}><i id={uid(:fresh)}></i>{content}</li>
         end
         <main>
           <div class="caller">{caller_label}</div>
@@ -539,7 +539,7 @@ class RBXKeyedScopesTest < Minitest::Test
     client = <<~'RBX'
       class Badge
         def render(label:)
-          <span id={:badge} data-uid={uid(:badge)}>{label}</span>
+          <span id={uid(:badge)} data-uid={uid(:badge)}>{label}</span>
         end
       end
     RBX
@@ -551,7 +551,7 @@ class RBXKeyedScopesTest < Minitest::Test
       def self.view(items)
         content = badge("Same")
         rows = items.map do |item|
-          <li key={item[:id]}><i id={:fresh}></i>{content}</li>
+          <li key={item[:id]}><i id={uid(:fresh)}></i>{content}</li>
         end
         <ul>{rows}</ul>
       end
@@ -605,13 +605,13 @@ class RBXKeyedScopesTest < Minitest::Test
     client = <<~'RBX'
       class SharedCard
         def render(caption:, children:)
-          <article id={:card} data-uid={uid(:card)} data-caption={caption}>{children}</article>
+          <article id={uid(:card)} data-uid={uid(:card)} data-caption={caption}>{children}</article>
         end
       end
     RBX
     page = <<~'RBX'
       def self.label(text)
-        <span id={:label} data-uid={uid(:label)}>{text}</span>
+        <span id={uid(:label)} data-uid={uid(:label)}>{text}</span>
       end
 
       def self.card(text)
@@ -687,14 +687,14 @@ class RBXKeyedScopesTest < Minitest::Test
   def test_duplicate_keyed_html_updates_fresh_descendants_and_keeps_prerendered_content_in_caller_scope
     namespace = evaluate(compile(<<~'RBX'))
       def self.label(text)
-        <span class="label" id={:label} data-uid={uid(:label)}>{text}</span>
+        <span class="label" id={uid(:label)} data-uid={uid(:label)}>{text}</span>
       end
 
       def self.view(items)
         caller_label = label("Caller")
         rows = items.map do |item|
           content = label(item[:text])
-          <div key={item[:key]} class="wrap"><b id={:fresh} data-uid={uid(:fresh)}></b>{content}</div>
+          <div key={item[:key]} class="wrap"><b id={uid(:fresh)} data-uid={uid(:fresh)}></b>{content}</div>
         end
         <section><div class="caller">{caller_label}</div>{rows}</section>
       end
@@ -746,13 +746,13 @@ class RBXKeyedScopesTest < Minitest::Test
   def test_keyed_html_keeps_prerendered_nested_keyed_content_in_its_own_scope
     namespace = evaluate(compile(<<~'RBX'))
       def self.badge(key, label)
-        <span key={key} id={:badge} data-uid={uid(:badge)}>{label}</span>
+        <span key={key} id={uid(:badge)} data-uid={uid(:badge)}>{label}</span>
       end
 
       def self.view(items)
         content = badge("sub", "One")
         rows = items.map do |item|
-          <div key={item[:id]}><i id={:fresh}></i>{content}</div>
+          <div key={item[:id]}><i id={uid(:fresh)}></i>{content}</div>
         end
         <section>{rows}</section>
       end
@@ -786,7 +786,7 @@ class RBXKeyedScopesTest < Minitest::Test
   def test_reusing_same_prerendered_keyed_value_as_duplicate_siblings_keeps_created_scope_ids
     namespace = evaluate(compile(<<~'RBX'))
       def self.row(label)
-        <span key="dup" id={:row} data-uid={uid(:row)}>{label}</span>
+        <span key="dup" id={uid(:row)} data-uid={uid(:row)}>{label}</span>
       end
 
       def self.view
@@ -813,7 +813,7 @@ class RBXKeyedScopesTest < Minitest::Test
   def test_reusing_keyed_sibling_array_across_unkeyed_parent_groups_keeps_created_scope_ids
     namespace = evaluate(compile(<<~'RBX'))
       def self.row(label)
-        <span key="dup" id={:row} data-uid={uid(:row)}>{label}</span>
+        <span key="dup" id={uid(:row)} data-uid={uid(:row)}>{label}</span>
       end
 
       def self.view
@@ -840,7 +840,7 @@ class RBXKeyedScopesTest < Minitest::Test
   def test_reusing_keyed_sibling_array_across_keyed_parent_groups_keeps_created_scope_ids
     namespace = evaluate(compile(<<~'RBX'))
       def self.row(label)
-        <span key="dup" id={:row} data-uid={uid(:row)}>{label}</span>
+        <span key="dup" id={uid(:row)} data-uid={uid(:row)}>{label}</span>
       end
 
       def self.view
@@ -867,7 +867,7 @@ class RBXKeyedScopesTest < Minitest::Test
   def test_literal_text_resembling_scope_placeholders_stays_literal
     fragment = render(<<~'RBX')
       def self.view
-        <div id={:field} data-uid={uid(:field)}>__facet_scoped_id_0__ __facet_scoped_path_0__</div>
+        <div id={uid(:field)} data-uid={uid(:field)}>__facet_scoped_id_0__ __facet_scoped_path_0__</div>
       end
     RBX
 
@@ -885,7 +885,7 @@ class RBXKeyedScopesTest < Minitest::Test
   def test_repeated_renders_and_markup_calls_are_idempotent
     namespace = evaluate(compile(<<~'RBX'))
       def self.view(text)
-        <div id={:field} data-uid={uid(:field)} data-path={::HTML::Scope.current_path}>{text}</div>
+        <div id={uid(:field)} data-uid={uid(:field)} data-path={::HTML::Scope.current_path}>{text}</div>
       end
     RBX
 
@@ -902,7 +902,7 @@ class RBXKeyedScopesTest < Minitest::Test
     client = <<~'RBX'
       class SharedButton
         def render(label:)
-          <button id={:btn} data-uid={uid(:btn)}>{label}</button>
+          <button id={uid(:btn)} data-uid={uid(:btn)}>{label}</button>
         end
       end
     RBX

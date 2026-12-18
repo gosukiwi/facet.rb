@@ -9,10 +9,10 @@ class RBXScopesTest < Minitest::Test
     aria-flowto aria-details aria-errormessage aria-activedescendant
   ].freeze
 
-  def test_symbol_id_attribute_matches_uid_and_literal_id_stays_literal
+  def test_explicit_uid_id_attribute_matches_uid_and_literal_or_symbol_ids_stay_literal
     fragment = render(<<~'RBX')
       def self.view
-        <div id={:field} data-uid={uid(:field)}></div>
+        <div id={uid(:field)} data-uid={uid(:field)}></div>
       end
     RBX
 
@@ -26,40 +26,51 @@ class RBXScopesTest < Minitest::Test
       end
     RBX
     assert_equal '<div id="field"></div>', literal.markup
+
+    symbol = render(<<~'RBX')
+      def self.view
+        <div id={:field}></div>
+      end
+    RBX
+    assert_equal '<div id="field"></div>', symbol.markup
   end
 
-  def test_symbol_reference_attributes_resolve_case_insensitively_and_strings_stay_literal
+  def test_explicit_uid_works_on_reference_attributes_and_literal_or_symbol_attributes_stay_literal
     REFERENCE_ATTRIBUTES.each do |name|
-      mixed = name.chars.each_with_index.map do |char, index|
-        char.match?(/[a-z]/) && index.even? ? char.upcase : char
-      end.join
       fragment = render(<<~RBX)
         def self.view
-          <div #{mixed}={:target} data-uid={uid(:target)}></div>
+          <div #{name}={uid(:target)} data-uid={uid(:target)}></div>
         end
       RBX
       expected = fragment.markup[/\bdata-uid="([^"]+)"/, 1]
-      actual = fragment.markup[/\b#{Regexp.escape(name)}="([^"]*)"/i, 1]
+      actual = fragment.markup[/\b#{Regexp.escape(name)}="([^"]*)"/, 1]
       assert_equal expected, actual, name
       refute_equal "target", actual, name
 
       literal = render(<<~RBX)
         def self.view
-          <div #{mixed}="target"></div>
+          <div #{name}="target"></div>
         end
       RBX
-      assert_equal "<div #{mixed}=\"target\"></div>", literal.markup, name
+      assert_equal "<div #{name}=\"target\"></div>", literal.markup, name
+
+      symbol = render(<<~RBX)
+        def self.view
+          <div #{name}={:target}></div>
+        end
+      RBX
+      assert_equal "<div #{name}=\"target\"></div>", symbol.markup, name
     end
   end
 
-  def test_symbol_values_on_other_attributes_keep_their_string_rendering
+  def test_symbol_values_on_attributes_render_as_literal_strings
     fragment = render(<<~'RBX')
       def self.view
-        <div title={:name} data-value={:other}></div>
+        <div id={:field} title={:name} data-value={:other}></div>
       end
     RBX
 
-    assert_equal '<div title="name" data-value="other"></div>', fragment.markup
+    assert_equal '<div id="field" title="name" data-value="other"></div>', fragment.markup
   end
 
   def test_symbol_component_props_stay_symbols
@@ -81,7 +92,7 @@ class RBXScopesTest < Minitest::Test
   def test_uid_accepts_strings_and_symbols_and_rejects_invalid_arguments
     fragment = render(<<~'RBX')
       def self.view
-        <div id={:name} data-symbol={uid(:name)} data-string={uid("name")}></div>
+        <div id={uid(:name)} data-symbol={uid(:name)} data-string={uid("name")}></div>
       end
     RBX
 
@@ -140,7 +151,7 @@ class RBXScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module ServerMessage
         def self.render(field: uid(:field))
-          <p id={:field}>{field}</p>
+          <p id={uid(:field)}>{field}</p>
         end
       end
     RBX
@@ -155,7 +166,7 @@ class RBXScopesTest < Minitest::Test
     mail = evaluate(RBX.new(<<~'RBX', "mail.rbx").compile(mail: :template).server_source)
       module MailMessage
         def self.render(field: uid(:field))
-          <p id={:field}>{field}</p>
+          <p id={uid(:field)}>{field}</p>
         end
       end
     RBX
@@ -173,7 +184,7 @@ class RBXScopesTest < Minitest::Test
 
       module ServerFieldDefaults
         def self.render field = uid(:field)
-          <p id={:field}>{field}</p>
+          <p id={uid(:field)}>{field}</p>
         end
       end
 
@@ -192,7 +203,7 @@ class RBXScopesTest < Minitest::Test
     mail = evaluate(RBX.new(<<~'RBX', "mail.rbx").compile(mail: :template).server_source)
       module MailDefaults
         def self.render title = "Hi"
-          <p id={:field}>{title} {uid(:field)}</p>
+          <p id={uid(:field)}>{title} {uid(:field)}</p>
         end
       end
     RBX
@@ -208,11 +219,11 @@ class RBXScopesTest < Minitest::Test
         end
 
         def self.label(text:)
-          <label id={:field}>{text}</label>
+          <label id={uid(:field)}>{text}</label>
         end
 
         def self.render
-          <div id={:field} data-helper={helper}><.Label text="Mail" /></div>
+          <div id={uid(:field)} data-helper={helper}><.Label text="Mail" /></div>
         end
       end
     RBX
@@ -231,7 +242,7 @@ class RBXScopesTest < Minitest::Test
     source = <<~'RBX'
       class Counter
         def render
-          <div id={:field} data-uid={uid(:field)}></div>
+          <div id={uid(:field)} data-uid={uid(:field)}></div>
         end
       end
     RBX
@@ -250,7 +261,7 @@ class RBXScopesTest < Minitest::Test
       end
 
       def self.view
-        <div id={:field} data-helper={field_id}></div>
+        <div id={uid(:field)} data-helper={field_id}></div>
       end
     RBX
     compiled = compile(source)
@@ -268,7 +279,7 @@ class RBXScopesTest < Minitest::Test
     source = <<~'RBX'
       class Field
         def render
-          <div id={:field} data-uid={uid(:field)}></div>
+          <div id={uid(:field)} data-uid={uid(:field)}></div>
         end
       end
     RBX
@@ -285,11 +296,11 @@ class RBXScopesTest < Minitest::Test
     end
   end
 
-  def test_symbol_ids_in_mail_views_are_scoped_like_server_views
+  def test_explicit_uid_ids_in_mail_views_are_scoped_like_server_views
     source = <<~'RBX'
       module Message
         def self.render
-          <p id={:field} for={:field}>{uid(:field)}</p>
+          <p id={uid(:field)} for={uid(:field)}>{uid(:field)}</p>
         end
       end
     RBX
@@ -308,7 +319,7 @@ class RBXScopesTest < Minitest::Test
         attr_reader :ensured
 
         def render
-          <div id={:field} data-uid={uid(:field)}></div>
+          <div id={uid(:field)} data-uid={uid(:field)}></div>
         ensure
           @ensured = true
         end
@@ -331,7 +342,7 @@ class RBXScopesTest < Minitest::Test
     source = <<~'RBX'
       module Message
         def self.render(name: "World")
-          <p id={:field}>Hello {name} {uid(:field)}</p>
+          <p id={uid(:field)}>Hello {name} {uid(:field)}</p>
         end
       end
     RBX
@@ -403,14 +414,14 @@ class RBXScopesTest < Minitest::Test
     client = <<~'RBX'
       class Child
         def render
-          <button id={:child} data-uid={uid(:child)}>Child</button>
+          <button id={uid(:child)} data-uid={uid(:child)}>Child</button>
         end
       end
     RBX
     wrapper = <<~'RBX'
       class Wrapper
         def render(children:)
-          <section id={:wrapper} data-uid={uid(:wrapper)}>{children}</section>
+          <section id={uid(:wrapper)} data-uid={uid(:wrapper)}>{children}</section>
         end
       end
     RBX
@@ -480,7 +491,7 @@ class RBXScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Child
         def self.render
-          <span id={:field}></span>
+          <span id={uid(:field)}></span>
         end
       end
 
@@ -519,7 +530,7 @@ class RBXScopesTest < Minitest::Test
     source = <<~'RBX'
       module Child
         def self.render
-          <span id={:field}></span>
+          <span id={uid(:field)}></span>
         end
       end
 
@@ -561,7 +572,7 @@ class RBXScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Child
         def self.render
-          <span id={:field}></span>
+          <span id={uid(:field)}></span>
         end
       end
 

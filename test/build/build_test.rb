@@ -551,7 +551,7 @@ class BuildTest < Minitest::Test
       write(app, "client/scoped_field.client.rbx", <<~'RBX')
         class ScopedField
           def render
-            <div id={:field}><label for={:field} aria-controls={:field} data-uid={uid(:field)}>Name</label></div>
+            <div id={uid(:field)}><label for={uid(:field)} aria-controls={uid(:field)} data-uid={uid(:field)}>Name</label></div>
           end
         end
       RBX

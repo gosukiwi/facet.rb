@@ -68,7 +68,7 @@ Place an RBX template in the app's `mailers/` directory. Facet compiles these
 files recursively for the native server and for operation tests. Call a named
 module's `render` method with ordinary Ruby arguments and pass the fragment's
 `markup` to the message. RBX escapes interpolated HTML text and attributes.
-Scoped symbol IDs and `uid` also work in mail views.
+Explicit `uid` scoped IDs also work in mail views; symbols on attributes are ordinary strings and are not converted to scoped IDs.
 Templates can import other server RBX files with literal `require_relative`
 paths. Mail views support inline styles and plain HTML. The compiler rejects
 `.client.rbx` imports, CSS module imports, `JavaScriptImportMap`, and `FacetRuntime` throughout

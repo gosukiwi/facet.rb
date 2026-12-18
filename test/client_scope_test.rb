@@ -7,7 +7,7 @@ class ClientScopeTest < Minitest::Test
     source = <<~'RBX'
       class Field
         def render
-          <div id={:field}><label for={:field} aria-labelledby={:field} data-uid={uid(:name)}>Name</label></div>
+          <div id={uid(:field)}><label for={uid(:field)} aria-labelledby={uid(:field)} data-uid={uid(:name)}>Name</label></div>
         end
       end
     RBX
@@ -66,7 +66,7 @@ class ClientScopeTest < Minitest::Test
         end
 
         def render
-          <div id={:counter}><label for={:counter} aria-labelledby={:counter}>{@count}</label><button on_click={:increment}>+</button></div>
+          <div id={uid(:counter)}><label for={uid(:counter)} aria-labelledby={uid(:counter)}>{@count}</label><button on_click={:increment}>+</button></div>
         end
       end
     RBX
@@ -109,7 +109,7 @@ class ClientScopeTest < Minitest::Test
         end
 
         def render
-          <div id={:widget} data-uid={uid(:widget)}><label for={:widget}>{@count}</label><button on_click={:increment}>+</button></div>
+          <div id={uid(:widget)} data-uid={uid(:widget)}><label for={uid(:widget)}>{@count}</label><button on_click={:increment}>+</button></div>
         end
       end
     RBX
@@ -171,13 +171,13 @@ class ClientScopeTest < Minitest::Test
         end
 
         def render(caption:, children:)
-          <article id={:card} data-uid={uid(:card)} data-caption={caption}><label for={:card}>{@count}</label>{children}</article>
+          <article id={uid(:card)} data-uid={uid(:card)} data-caption={caption}><label for={uid(:card)}>{@count}</label>{children}</article>
         end
       end
     RBX
     page = <<~'RBX'
       def self.child_label(text)
-        <span id={:label} data-uid={uid(:label)}>{text}</span>
+        <span id={uid(:label)} data-uid={uid(:label)}>{text}</span>
       end
 
       def self.card(text)
@@ -243,7 +243,7 @@ class ClientScopeTest < Minitest::Test
     source = <<~'RBX'
       class SharedCounter
         def render(caption:)
-          <button id={:btn} data-uid={uid(:btn)}>{caption}</button>
+          <button id={uid(:btn)} data-uid={uid(:btn)}>{caption}</button>
         end
       end
     RBX
@@ -316,7 +316,7 @@ class ClientScopeTest < Minitest::Test
         end
 
         def render(count: 7)
-          <div id={:field} data-uid={uid(:field)} data-count={count}><label for={:field}>{@count}</label><button on_click={:increment}>+</button></div>
+          <div id={uid(:field)} data-uid={uid(:field)} data-count={count}><label for={uid(:field)}>{@count}</label><button on_click={:increment}>+</button></div>
         end
       end
     RBX
@@ -387,7 +387,7 @@ class ClientScopeTest < Minitest::Test
 
       class DerivedDefault
         def render(count: DefaultValues.count, field: DefaultValues.field_id)
-          <div id={field} data-uid={uid(:field)} data-count={count}><span id={:extra} data-uid={uid(:extra)}></span></div>
+          <div id={field} data-uid={uid(:field)} data-count={count}><span id={uid(:extra)} data-uid={uid(:extra)}></span></div>
         end
       end
     RBX
@@ -425,14 +425,14 @@ class ClientScopeTest < Minitest::Test
     inner_source = <<~'RBX'
       class InnerDefault
         def render(label: "Default inner")
-          <button id={:inner} data-uid={uid(:inner)}>{label}</button>
+          <button id={uid(:inner)} data-uid={uid(:inner)}>{label}</button>
         end
       end
     RBX
     outer_source = <<~'RBX'
       class OuterDefault
         def render(children:, heading: "Default outer")
-          <section id={:outer} data-uid={uid(:outer)}><h1>{heading}</h1>{children}</section>
+          <section id={uid(:outer)} data-uid={uid(:outer)}><h1>{heading}</h1>{children}</section>
         end
       end
     RBX
@@ -474,14 +474,14 @@ class ClientScopeTest < Minitest::Test
     inner_source = <<~'RBX'
       class Inner
         def render
-          <button id={:inner} data-uid={uid(:inner)}>Inner</button>
+          <button id={uid(:inner)} data-uid={uid(:inner)}>Inner</button>
         end
       end
     RBX
     outer_source = <<~'RBX'
       class Outer
         def render(children:)
-          <section id={:outer} data-uid={uid(:outer)}>{children}</section>
+          <section id={uid(:outer)} data-uid={uid(:outer)}>{children}</section>
         end
       end
     RBX
@@ -521,7 +521,7 @@ class ClientScopeTest < Minitest::Test
     end
   end
 
-  def test_client_component_symbol_props_revive_on_browser_and_match_scoped_server_ids
+  def test_client_component_explicit_uid_props_match_browser_scoped_ids
     source = <<~'RBX'
       class Field
         def render(field:)
@@ -531,7 +531,7 @@ class ClientScopeTest < Minitest::Test
     RBX
     page = <<~'RBX'
       def self.page
-        <Field field={:email} />
+        <Field field={uid(:email)} />
       end
     RBX
     Dir.mktmpdir do |directory|
@@ -564,9 +564,9 @@ class ClientScopeTest < Minitest::Test
     end
   end
 
-  def test_client_component_nested_hash_and_array_symbol_props_revive_on_browser
+  def test_client_component_nested_hash_and_array_props_serialize_as_plain_json
     source = <<~'RBX'
-      class SymbolPanel
+      class PropPanel
         def render(details:)
           <div data-details={details.inspect}></div>
         end
@@ -575,34 +575,40 @@ class ClientScopeTest < Minitest::Test
     page = <<~'RBX'
       def self.page
         details = {"list" => [:one, ["nested", :two]], "map" => {"key" => :three}, "text" => "plain"}
-        <SymbolPanel details={details} />
+        <PropPanel details={details} />
       end
     RBX
     Dir.mktmpdir do |directory|
-      compiled = RBX.new(source, "symbol_panel.client.rbx")
-                          .compile(client: "symbol_panel", browser_output: File.join(directory, "symbol_panel.rb"))
+      compiled = RBX.new(source, "prop_panel.client.rbx")
+                          .compile(client: "prop_panel", browser_output: File.join(directory, "prop_panel.rb"))
       namespace = Module.new
-      namespace.module_eval(compiled.server_source, "symbol_panel.client.rbx", 1)
+      namespace.module_eval(compiled.server_source, "prop_panel.client.rbx", 1)
       namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source, "page.rbx", 1)
       markup = namespace.page.markup
       scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
       props = client_props(markup)
       server_details = CGI.unescapeHTML(markup[/<div[^>]*\bdata-details="([^"]*)"/, 1])
-      assert_includes server_details, ":three"
-      assert_includes server_details, ":two"
+      assert_includes server_details, '"list" => [:one, ["nested", :two]]'
+      assert_includes server_details, '"map" => {"key" => :three}'
+      assert_includes props, '"list":["one",["nested","two"]]'
 
       browser = run_client(compiled.browser_component, <<~RUBY)
         handle = FacetClient.mount(#{props.dump}, #{scope.dump})
         puts JSON.generate(FacetClient.value(handle))
       RUBY
       browser_details = CGI.unescapeHTML(browser[/<div[^>]*\bdata-details="([^"]*)"/, 1])
-      assert_equal server_details, browser_details
+      assert_includes browser_details, '"list" => ["one", ["nested", "two"]]'
+      assert_includes browser_details, '"map" => {"key" => "three"}'
+      assert_includes browser_details, '"text" => "plain"'
     end
   end
 
-  def test_client_props_preserve_hashes_that_resemble_symbol_and_hash_sentinels
+  def test_client_props_are_plain_json_without_symbol_wrapper_helpers
+    refute_respond_to HTML, :encode_client_props
+    refute_respond_to HTML, :revive_client_props
+
     source = <<~'RBX'
-      class SentinelPanel
+      class LiteralPanel
         def render(details:)
           <div data-details={details.inspect}></div>
         end
@@ -611,54 +617,52 @@ class ClientScopeTest < Minitest::Test
     page = <<~'RBX'
       def self.page
         details = {
-          "collision_symbol" => {"__facet_client_symbol" => "literal"},
-          "collision_hash" => {"__facet_client_hash" => [["a", "b"]]},
+          "literal_hash" => {"__facet_client_symbol" => "literal"},
           "symbol" => :value
         }
-        <SentinelPanel details={details} />
+        <LiteralPanel details={details} />
       end
     RBX
     Dir.mktmpdir do |directory|
-      compiled = RBX.new(source, "sentinel_panel.client.rbx")
-                          .compile(client: "sentinel_panel", browser_output: File.join(directory, "sentinel_panel.rb"))
+      compiled = RBX.new(source, "literal_panel.client.rbx")
+                          .compile(client: "literal_panel", browser_output: File.join(directory, "literal_panel.rb"))
       namespace = Module.new
-      namespace.module_eval(compiled.server_source, "sentinel_panel.client.rbx", 1)
+      namespace.module_eval(compiled.server_source, "literal_panel.client.rbx", 1)
       namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source, "page.rbx", 1)
       markup = namespace.page.markup
       scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
       props = client_props(markup)
-      server_details = CGI.unescapeHTML(markup[/<div[^>]*\bdata-details="([^"]*)"/, 1])
+      assert_includes props, '"__facet_client_symbol":"literal"'
+      assert_includes props, '"symbol":"value"'
 
       browser = run_client(compiled.browser_component, <<~RUBY)
         handle = FacetClient.mount(#{props.dump}, #{scope.dump})
         puts JSON.generate(FacetClient.value(handle))
       RUBY
       browser_details = CGI.unescapeHTML(browser[/<div[^>]*\bdata-details="([^"]*)"/, 1])
-      assert_equal server_details, browser_details
       assert_includes browser_details, '"__facet_client_symbol" => "literal"'
-      assert_includes browser_details, '"__facet_client_hash" => [["a", "b"]]'
-      assert_includes browser_details, ":value"
+      assert_includes browser_details, '"symbol" => "value"'
     end
   end
 
-  def test_nested_client_tree_records_revive_symbol_props
+  def test_nested_client_tree_records_preserve_plain_props_and_scope
     inner_source = <<~'RBX'
       class Inner
         def render(field:)
-          <button id={field} data-uid={uid(field)}>Inner</button>
+          <button id={uid(:inner)} data-prop={field} data-uid={uid(:inner)}>Inner</button>
         end
       end
     RBX
     outer_source = <<~'RBX'
       class Outer
         def render(children:)
-          <section id={:outer}>{children}</section>
+          <section id={uid(:outer)}>{children}</section>
         end
       end
     RBX
     page_source = <<~'RBX'
       def self.page
-        <Outer><Inner field={:inner} /></Outer>
+        <Outer><Inner field={uid(:inner)} /></Outer>
       end
     RBX
     Dir.mktmpdir do |directory|
@@ -692,7 +696,7 @@ class ClientScopeTest < Minitest::Test
     source = <<~'RBX'
       class Field
         def render
-          <div id={:field} data-uid={uid(:field)}></div>
+          <div id={uid(:field)} data-uid={uid(:field)}></div>
         end
       end
     RBX

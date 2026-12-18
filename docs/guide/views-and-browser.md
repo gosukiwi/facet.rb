@@ -75,30 +75,34 @@ end
 
 ### Scoped IDs
 
-Use a symbol on an ID or ID-reference attribute to generate a scoped ID. `id={:email}` produces a scoped ID, while `id="email"` stays literal. Symbol values on `id`, `for`, `form`, `list`, `headers`, `popovertarget`, `commandfor`, and the ARIA ID-reference attributes (`aria-labelledby`, `aria-describedby`, `aria-controls`, `aria-owns`, `aria-flowto`, `aria-details`, `aria-errormessage`, and `aria-activedescendant`) resolve to the scoped ID of that name in the current render scope. String values on these attributes stay literal.
+Generate scoped IDs explicitly with `uid(name)` on any HTML attribute. Use it on `id` and ID-reference attributes such as `for`, `form`, `list`, `headers`, `popovertarget`, `commandfor`, and the ARIA ID-reference attributes (`aria-labelledby`, `aria-describedby`, `aria-controls`, `aria-owns`, `aria-flowto`, `aria-details`, `aria-errormessage`, and `aria-activedescendant`):
 
 ```rbx
 <form>
-  <label for={:email}>Email</label>
-  <input id={:email} aria-describedby={:hint} />
-  <p id={:hint}>We only use this address for receipts.</p>
+  <label for={uid(:email)}>Email</label>
+  <input id={uid(:email)} aria-describedby={uid(:hint)} />
+  <p id={uid(:hint)}>We only use this address for receipts.</p>
 </form>
 ```
 
-Symbols on other HTML attributes keep their normal string rendering (`title={:name}` renders `title="name"`). Symbols passed as component props are not converted. Pass `uid(:name)` or `uid("name")` when a component needs a scoped ID string as a prop:
+Literal strings stay literal. Symbol values on attributes are ordinary values and render as strings: `id={:field}` renders `id="field"`, `title={:name}` renders `title="name"`, and `id="email"` stays `email`. No attribute name scopes values implicitly.
+
+Component props are normal values too. Pass `uid(...)` as a prop when a component or client component needs a scoped ID string:
 
 ```rbx
 <Row id={uid("row-#{index}")} item={item} />
 ```
 
-`uid` accepts a Symbol or String. `uid(:name)`, `uid("name")`, and `id={:name}` produce the same string in the same scope. It works in server views, mail views, client components, local components, and RBX helper methods, including helpers called during a render. In plain Ruby helper files compiled by Spinel, especially module singleton helpers, call `HTML.uid` directly. Calling `uid` outside an active render scope raises an error. Scoped IDs are always opaque implementation strings; do not depend on their exact format.
+Symbols passed as props to server components remain ordinary Ruby symbols. For client components, props travel as plain JSON, so symbols and symbol hash keys become strings like other JSON values.
+
+`uid` accepts a Symbol or String, and `uid(:name)` equals `uid("name")` in the same scope. It works in server views, mail views, client components, local components, and RBX helper methods, including helpers called during a render. In plain Ruby helper files compiled by Spinel, especially module singleton helpers, call `HTML.uid` directly. Calling `uid` outside an active render scope raises an error. `uid` returns final opaque implementation strings immediately; do not depend on their exact format.
 
 View and markup-bearing methods, component and local component tags, keyed HTML elements, keyed component or local tags with a non-nil key, and client component roots create render scopes.
 
 - Repeated component or local component tags get distinct IDs, including tags inside loops.
 - Component tag props and children evaluate in the caller scope. Props and children written inline inside a keyed tag evaluate in the keyed scope, while pre-rendered fragments, variables, and client mounts keep the scope where they were created.
 - Keyed component, keyed local component, and keyed HTML siblings preserve their IDs and descendants when reordered. Changing a key creates a new scope. Keyed HTML elements add a scope for their own attributes and descendants; unkeyed HTML elements do not.
-- Direct Ruby calls in RBX or plain Ruby files, such as a component's `.render` or another helper call, do not create component or local invocation scopes. They inherit the active render scope, so pass `uid(:name)` explicitly when a custom ID is needed there.
+- Direct Ruby calls in RBX or plain Ruby files, such as a component's `.render` or another helper call, do not create component or local invocation scopes. They inherit the active render scope, so calls at the same site need explicit unique `uid` names when distinct IDs are required.
 - Duplicate sibling keys still omit key markers and warn in development, but IDs are always final when rendered: toggling a key between unique and duplicate does not rewrite IDs, and reused pre-rendered content keeps the IDs and scopes from where it was created.
 - Component tags at other call sites do not shift IDs.
 - Initial server and browser renders with the same state produce matching IDs.

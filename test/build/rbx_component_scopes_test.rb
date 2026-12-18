@@ -7,7 +7,7 @@ class RBXComponentScopesTest < Minitest::Test
     fragment = render(<<~'RBX')
       module Field
         def self.render(text:)
-          <div class="field"><label for={:input}>{text}</label><input id={:input} aria-describedby={:input} popovertarget={:input} /></div>
+          <div class="field"><label for={uid(:input)}>{text}</label><input id={uid(:input)} aria-describedby={uid(:input)} popovertarget={uid(:input)} /></div>
         end
       end
 
@@ -40,7 +40,7 @@ class RBXComponentScopesTest < Minitest::Test
   def test_local_component_calls_at_distinct_and_repeated_sites_get_distinct_scopes
     fragment = render(<<~'RBX')
       def self.badge(text:)
-        <div class="badge"><span id={:field}>{text}</span><label for={:field} aria-controls={:field} popovertarget={:field}>x</label></div>
+        <div class="badge"><span id={uid(:field)}>{text}</span><label for={uid(:field)} aria-controls={uid(:field)} popovertarget={uid(:field)}>x</label></div>
       end
 
       def self.row(text)
@@ -69,7 +69,7 @@ class RBXComponentScopesTest < Minitest::Test
     fragment = render(<<~'RBX')
       module Child
         def self.render
-          <span id={:field}></span>
+          <span id={uid(:field)}></span>
         end
       end
 
@@ -93,11 +93,11 @@ class RBXComponentScopesTest < Minitest::Test
     refute_equal ids[0], ids[1]
   end
 
-  def test_component_symbol_props_and_paired_children_keep_working_with_invocation_scopes
+  def test_component_props_and_paired_children_keep_working_with_invocation_scopes
     fragment = render(<<~'RBX')
       module Card
         def self.render(id:, children:)
-          <article id={id} data-prop={id.inspect} data-uid={uid(:field)}>{children}</article>
+          <article id={id} data-prop={id.inspect} data-own-uid={uid(:field)}>{children}</article>
         end
       end
 
@@ -109,23 +109,25 @@ class RBXComponentScopesTest < Minitest::Test
 
       def self.view
         <main>
-          <Card id={:field}><b>One</b></Card>
-          <Card id={:field}><b>Two</b></Card>
-          <Wrapper><Card id={:field}><i>Nested</i></Card></Wrapper>
-          <Wrapper><Card id={:field}><i>Nested</i></Card></Wrapper>
+          <Card id={:literal}><b>One</b></Card>
+          <Card id="two"><b>Two</b></Card>
+          <Wrapper><Card id="nested-a"><i>Nested</i></Card></Wrapper>
+          <Wrapper><Card id="nested-b"><i>Nested</i></Card></Wrapper>
         </main>
       end
     RBX
 
     cards = fragment.markup.scan(
-      /<article id="([^"]+)" data-prop="([^"]+)" data-uid="([^"]+)">/
+      /<article id="([^"]+)" data-prop="([^"]+)" data-own-uid="([^"]+)">/
     )
     assert_equal 4, cards.length, fragment.markup
-    cards.each do |id, prop, uid|
-      assert_equal ":field", prop
-      assert_equal uid, id
+    assert_equal %w[literal two nested-a nested-b], cards.map(&:first), fragment.markup
+    assert_equal ":literal", cards.first[1]
+    cards.each do |id, _prop, own_uid|
+      assert_match(/\Arbx_/, own_uid)
+      refute_equal id, own_uid
     end
-    assert_equal 4, cards.map(&:first).uniq.length, fragment.markup
+    assert_equal 4, cards.map(&:last).uniq.length, fragment.markup
     assert_includes fragment.markup, "<b>One</b>"
     assert_includes fragment.markup, "<b>Two</b>"
     assert_equal 2, fragment.markup.scan("<i>Nested</i>").length
@@ -135,7 +137,7 @@ class RBXComponentScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Item
         def self.render(label:)
-          <li id={:row} data-uid={uid(:row)}>{label}<span id={:nested}></span></li>
+          <li id={uid(:row)} data-uid={uid(:row)}>{label}<span id={uid(:nested)}></span></li>
         end
       end
 
@@ -169,7 +171,7 @@ class RBXComponentScopesTest < Minitest::Test
     fragment = render(<<~'RBX')
       module Leaf
         def self.render(text:)
-          <b id={:leaf}>{text}</b>
+          <b id={uid(:leaf)}>{text}</b>
         end
       end
 
@@ -199,7 +201,7 @@ class RBXComponentScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Item
         def self.render(label:)
-          <div class="item"><span id={:field}>{label}</span><label for={:field} aria-controls={:field}>x</label></div>
+          <div class="item"><span id={uid(:field)}>{label}</span><label for={uid(:field)} aria-controls={uid(:field)}>x</label></div>
         end
       end
 
@@ -228,13 +230,13 @@ class RBXComponentScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Stable
         def self.render
-          <span id={:field}></span>
+          <span id={uid(:field)}></span>
         end
       end
 
       module Extra
         def self.render
-          <i id={:field}></i>
+          <i id={uid(:field)}></i>
         end
       end
 
@@ -260,7 +262,7 @@ class RBXComponentScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Row
         def self.render(label:)
-          <p id={:field}>{label}</p>
+          <p id={uid(:field)}>{label}</p>
         end
       end
 
@@ -300,7 +302,7 @@ class RBXComponentScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Badge
         def self.render(text:)
-          <span id={:field}>{text}</span>
+          <span id={uid(:field)}>{text}</span>
         end
       end
 
@@ -321,7 +323,7 @@ class RBXComponentScopesTest < Minitest::Test
     source = <<~'RBX'
       class KeyedRoot
         def render
-          <div key="root" id={:field}><span id={:field}></span></div>
+          <div key="root" id={uid(:field)}><span id={uid(:field)}></span></div>
         end
       end
     RBX
@@ -341,12 +343,12 @@ class RBXComponentScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Child
         def self.render(label:)
-          <span id={:field} data-uid={uid(:field)}>{label}</span>
+          <span id={uid(:field)} data-uid={uid(:field)}>{label}</span>
         end
       end
 
       def self.view
-        <div id={:field} data-uid={uid(:field)}>{PlainHelper.render_two}</div>
+        <div id={uid(:field)} data-uid={uid(:field)}>{PlainHelper.render_two}</div>
       end
     RBX
     namespace.module_eval(<<~'RUBY', "plain_helper.rb", 1)
@@ -374,11 +376,11 @@ class RBXComponentScopesTest < Minitest::Test
   def test_implicit_keyword_shorthand_local_variable_passes_value_without_helper_call
     namespace = evaluate(compile(<<~'RBX'))
       def self.card
-        <span id={:field}></span>
+        <span id={uid(:field)}></span>
       end
 
       def self.wrap(card:)
-        <section id={:panel}>{card}</section>
+        <section id={uid(:panel)}>{card}</section>
       end
 
       def self.view
@@ -395,7 +397,7 @@ class RBXComponentScopesTest < Minitest::Test
   def test_local_component_tag_still_lowers_to_one_invocation_scope
     source = <<~'RBX'
       def self.badge(text:)
-        <span id={:field}>{text}</span>
+        <span id={uid(:field)}>{text}</span>
       end
 
       def self.view
@@ -506,15 +508,15 @@ class RBXComponentScopesTest < Minitest::Test
   def test_caller_prop_uses_caller_scope_while_component_own_uid_uses_child_scope
     fragment = render(<<~'RBX')
       module Field
-        def self.render(caller_id:, own:)
-          <div><input id={caller_id} /><input id={own} /></div>
+        def self.render(caller_id:)
+          <div><input id={caller_id} /><input id={uid(:field)} /></div>
         end
       end
 
       def self.view
         <div>
           <label for={uid(:field)}>Field</label>
-          <Field caller_id={uid(:field)} own={:field} />
+          <Field caller_id={uid(:field)} />
         </div>
       end
     RBX
@@ -536,13 +538,13 @@ class RBXComponentScopesTest < Minitest::Test
 
       module Child
         def self.render
-          <span class="child" id={:child} data-uid={uid(:child)}></span>
+          <span class="child" id={uid(:child)} data-uid={uid(:child)}></span>
         end
       end
 
       def self.view(items)
         rows = items.map do |item|
-          <Card key={item[:id]} label={item[:label]}><Child /><span class="plain" id={:child} data-uid={uid(:child)}>{item[:label]}</span></Card>
+          <Card key={item[:id]} label={item[:label]}><Child /><span class="plain" id={uid(:child)} data-uid={uid(:child)}>{item[:label]}</span></Card>
         end
         <ul>{rows}</ul>
       end
@@ -574,7 +576,7 @@ class RBXComponentScopesTest < Minitest::Test
   def test_keyed_local_component_tag_caller_children_follow_key_scope_across_reorders_and_changes
     namespace = evaluate(compile(<<~'RBX'))
       def self.child
-        <span class="child" id={:child} data-uid={uid(:child)}></span>
+        <span class="child" id={uid(:child)} data-uid={uid(:child)}></span>
       end
 
       def self.card(label:, children:)
@@ -583,7 +585,7 @@ class RBXComponentScopesTest < Minitest::Test
 
       def self.view(items)
         rows = items.map do |item|
-          <.Card key={item[:id]} label={item[:label]}><.Child /><span class="plain" id={:child} data-uid={uid(:child)}>{item[:label]}</span></.Card>
+          <.Card key={item[:id]} label={item[:label]}><.Child /><span class="plain" id={uid(:child)} data-uid={uid(:child)}>{item[:label]}</span></.Card>
         end
         <ul>{rows}</ul>
       end
@@ -616,7 +618,7 @@ class RBXComponentScopesTest < Minitest::Test
     client = <<~'RBX'
       class Badge
         def render(label:)
-          <span id={:badge} data-uid={uid(:badge)}>{label}</span>
+          <span id={uid(:badge)} data-uid={uid(:badge)}>{label}</span>
         end
       end
     RBX
@@ -711,12 +713,12 @@ class RBXComponentScopesTest < Minitest::Test
     namespace = evaluate(compile(<<~'RBX'))
       module Card
         def self.render(caption:, children:)
-          <article><p id={:slot}>{caption}</p><i id={:fresh}></i><div>{children}</div></article>
+          <article><p id={uid(:slot)}>{caption}</p><i id={uid(:fresh)}></i><div>{children}</div></article>
         end
       end
 
       def self.label(text)
-        <span class="label" id={:label} data-uid={uid(:label)}>{text}</span>
+        <span class="label" id={uid(:label)} data-uid={uid(:label)}>{text}</span>
       end
 
       def self.view(items)
@@ -779,11 +781,11 @@ class RBXComponentScopesTest < Minitest::Test
   def test_keyed_local_component_tag_keeps_prerendered_children_and_props_in_caller_scope
     namespace = evaluate(compile(<<~'RBX'))
       def self.label(text)
-        <span class="label" id={:label} data-uid={uid(:label)}>{text}</span>
+        <span class="label" id={uid(:label)} data-uid={uid(:label)}>{text}</span>
       end
 
       def self.card(caption:, children:)
-        <article><p id={:slot}>{caption}</p><div>{children}</div></article>
+        <article><p id={uid(:slot)}>{caption}</p><div>{children}</div></article>
       end
 
       def self.view(items)
@@ -842,13 +844,13 @@ class RBXComponentScopesTest < Minitest::Test
     client = <<~'RBX'
       class Panel
         def render(children:)
-          <section id={:panel}>{children}</section>
+          <section id={uid(:panel)}>{children}</section>
         end
       end
     RBX
     page = <<~'RBX'
       def self.label(text)
-        <span id={:label} data-uid={uid(:label)}>{text}</span>
+        <span id={uid(:label)} data-uid={uid(:label)}>{text}</span>
       end
 
       def self.view(items)
@@ -907,7 +909,7 @@ class RBXComponentScopesTest < Minitest::Test
   def test_unkeyed_html_and_component_tags_preserve_prerendered_caller_content_scope
     namespace = evaluate(compile(<<~'RBX'))
       def self.label(text)
-        <span class="label" id={:label} data-uid={uid(:label)}>{text}</span>
+        <span class="label" id={uid(:label)} data-uid={uid(:label)}>{text}</span>
       end
 
       module Box
