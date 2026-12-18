@@ -205,8 +205,9 @@ function mountEvents(root, signal) {
 
   function patchChildren(oldBox, newBox) {
     if (typeof activeMorphdom !== "function") return;
-    const morph = morphOptions(createNodeKey(oldBox), { detachDiscarded: true });
-    activeMorphdom(oldBox, newBox, { ...morph.options, childrenOnly: true });
+    const nodeKey = createNodeKey(oldBox, [oldBox, newBox]);
+    const morph = morphOptions(nodeKey, { detachDiscarded: true });
+    activeMorphdom(oldBox, newBox, { ...morph.options, childrenOnly: true, getNodeKey: nodeKey });
     morph.finish();
   }
 

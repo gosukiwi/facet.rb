@@ -74,14 +74,31 @@ export function createPortalContent({ root, componentSelector, hooks = {}, docum
     target.insertBefore(oldBox, oldNodes[0] ?? end);
     for (const node of oldNodes) oldBox.appendChild(node);
     const parked = suspend ? suspend() : undefined;
+    const restore = nodes => {
+      for (const node of nodes) {
+        if (oldBox.parentNode) oldBox.parentNode.insertBefore(node, oldBox);
+        else target.insertBefore(node, end);
+      }
+    };
+    let desired;
+    let failed = false;
     try {
       patchChildren?.(oldBox, newBox);
+      desired = [...oldBox.childNodes];
+      restore(desired);
+    } catch (error) {
+      failed = true;
+      desired = [...oldBox.childNodes];
+      restore(desired);
+      throw error;
     } finally {
+      if (oldBox.parentNode) oldBox.parentNode.removeChild(oldBox);
       if (resume) resume(parked);
+      if (failed) {
+        state.nodes = desired;
+        sync(state);
+      }
     }
-    const desired = [...oldBox.childNodes];
-    for (const node of desired) target.insertBefore(node, oldBox);
-    if (oldBox.parentNode) oldBox.parentNode.removeChild(oldBox);
     state.nodes = desired;
     state.mountedContent = content;
     sync(state);

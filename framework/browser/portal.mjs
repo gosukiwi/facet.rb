@@ -1,4 +1,5 @@
 import { containsNode, elementChildren, isElementNode, matchesSelector } from "./dom.mjs";
+import { createNodeKey } from "./dom_keys.mjs";
 import { ownsPortalPlaceholder, releaseOwner } from "./ownership.mjs";
 import { createPortalContent } from "./portal_content.mjs";
 import { describePortalTarget, resolvePortalTarget } from "./portal_target.mjs";
@@ -103,7 +104,14 @@ export function createPortalManager({
 
   function patchChildren(oldBox, newBox) {
     if (typeof hooks.patchChildren === "function") return hooks.patchChildren(oldBox, newBox);
-    if (typeof managerMorphdom === "function") return managerMorphdom(oldBox, newBox, { childrenOnly: true });
+    if (typeof managerMorphdom === "function") {
+      const getNodeKey = createNodeKey(oldBox, [oldBox, newBox]);
+      return managerMorphdom(oldBox, newBox, {
+        childrenOnly: true,
+        getNodeKey,
+        onNodeDiscarded: node => hooks.detachSubtree?.(node),
+      });
+    }
     return undefined;
   }
 

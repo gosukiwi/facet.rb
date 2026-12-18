@@ -116,9 +116,13 @@ export function nodeKey(node, root) {
   return computeNodeKey(node, root);
 }
 
-export function createNodeKey(root) {
+export function createNodeKey(root, excluded) {
   const context = { children: new WeakMap() };
-  return node => computeNodeKey(node, root, context);
+  const skip = excluded ? new Set(excluded) : null;
+  return node => {
+    if (skip?.has(node)) return undefined;
+    return computeNodeKey(node, root, context);
+  };
 }
 
 export function createRangeNodeKey(nodes) {

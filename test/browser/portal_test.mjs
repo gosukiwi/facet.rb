@@ -286,6 +286,108 @@ test("portal manager falls back to morphdom with childrenOnly when no patchChild
   assert.deepEqual(contentBetweenAnchors(target).map(node => node.textContent), ["After"]);
 });
 
+let morphdomImport = 0;
+
+async function loadRealMorphdom(doc) {
+  const previous = globalThis.document;
+  globalThis.document = doc;
+  try {
+    const url = new URL("../../node_modules/morphdom/dist/morphdom-esm.js", import.meta.url);
+    return (await import(`${url.href}?test=${++morphdomImport}`)).default;
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+}
+
+test("portal fallback replaces a top-level unkeyed div with a keyed node using real morphdom", async () => {
+  const doc = new FakeDocument();
+  const root = doc.createElement("div");
+  root.setAttribute("data-ruby-component", "owner");
+  doc.body.appendChild(root);
+  const target = addTarget(doc, ".real-morphdom");
+  const template = placeholder(doc, "real-morphdom", {
+    kind: "selector",
+    target: ".real-morphdom",
+    content: "<div>Old</div>",
+  });
+  root.appendChild(template);
+  const realMorphdom = await loadRealMorphdom(doc);
+  const calls = [];
+  const hooks = {
+    detached: [],
+    detachSubtree: node => hooks.detached.push(node),
+  };
+  const morphdom = (oldBox, newBox, options) => {
+    calls.push({ oldBox, newBox, options });
+    return realMorphdom(oldBox, newBox, options);
+  };
+  const manager = createPortalManager({ root, document: doc, morphdom, hooks });
+  manager.reconcile();
+  const oldDiv = contentBetweenAnchors(target)[0];
+  assert.equal(oldDiv.tagName, "DIV");
+
+  template.setAttribute(
+    "data-ruby-portal-content",
+    '<p data-ruby-key="replacement">New</p>',
+  );
+  manager.reconcile();
+
+  const patched = contentBetweenAnchors(target);
+  assert.equal(patched.length, 1);
+  assert.equal(patched[0].tagName, "P");
+  assert.equal(patched[0].textContent, "New");
+  assert.equal(patched.includes(oldDiv), false);
+  assert.equal(oldDiv.parentNode, null);
+  assert.equal(hooks.detached.includes(oldDiv), true);
+  const call = calls.at(-1);
+  assert.equal(call.options.childrenOnly, true);
+  assert.equal(typeof call.options.getNodeKey, "function");
+  assert.equal(call.options.getNodeKey(call.oldBox), undefined);
+  assert.equal(call.options.getNodeKey(call.newBox), undefined);
+});
+
+test("portal patch hook failure removes the temporary wrapper and resumes parked nested targets", () => {
+  const { doc, root, hooks, manager, mountPlaceholder } = fixture();
+  const outerTarget = addTarget(doc, ".throw-outer");
+  const nested =
+    "<template data-ruby-portal='nested' data-ruby-portal-kind='selector' " +
+    "data-ruby-portal-target='.inner' data-ruby-portal-content='<span>Inner</span>'>" +
+    "</template>";
+  const template = mountPlaceholder("outer", {
+    kind: "selector",
+    target: ".throw-outer",
+    content: "<div class='inner' data-ruby-key='inner'></div>" + nested,
+  });
+  manager.reconcile();
+  const [innerTarget, nestedTemplate] = contentBetweenAnchors(outerTarget);
+  assert.equal(contentBetweenAnchors(innerTarget).map(node => node.textContent).join(""), "Inner");
+
+  hooks.patchChildren = () => {
+    throw new Error("portal patch failed");
+  };
+  template.setAttribute(
+    "data-ruby-portal-content",
+    "<div class='inner' data-ruby-key='inner'></div>" +
+      nested +
+      "<span data-ruby-key='tail'>Tail</span>",
+  );
+  assert.throws(() => manager.reconcile(), /portal patch failed/);
+
+  assert.deepEqual(contentBetweenAnchors(outerTarget), [innerTarget, nestedTemplate]);
+  assert.equal(contentBetweenAnchors(outerTarget).some(node => node.nodeType === 1 && node.tagName === "DIV" && node !== innerTarget), false);
+  assert.equal(outerTarget.childNodes.filter(node => node.nodeType === 8).length, 2);
+  assert.equal(innerTarget.parentNode, outerTarget);
+  assert.equal(contentBetweenAnchors(innerTarget).map(node => node.textContent).join(""), "Inner");
+
+  usePatchChildren(hooks);
+  manager.reconcile();
+  const recovered = contentBetweenAnchors(outerTarget);
+  assert.deepEqual(recovered, [innerTarget, nestedTemplate, recovered[2]]);
+  assert.equal(recovered[2].textContent, "Tail");
+  assert.equal(portalOwner(recovered[2]), root);
+});
+
 test("portal text and comment top-level nodes patch, retarget, and unmount safely", () => {
   const doc = new FakeDocument();
   const root = doc.createElement("div");
