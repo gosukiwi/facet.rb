@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createNodeKey, nodeKey } from "../../framework/browser/dom_keys.mjs";
+import { createNodeKey, createRangeNodeKey, nodeKey } from "../../framework/browser/dom_keys.mjs";
 
 function element(name, attributes = {}, children = []) {
   const node = {
@@ -243,4 +243,66 @@ test("empty key markers remain keyed", () => {
   element("main", {}, [empty]);
 
   assert.ok(nodeKey(empty));
+});
+
+test("range keys give duplicate keyed occurrences distinct positional tokens", () => {
+  const first = element("p", {"data-ruby-key": "pair"});
+  const second = element("p", {"data-ruby-key": "pair"});
+  const id = element("p", {id: "target"});
+
+  const firstResolve = createRangeNodeKey([first, second, id]);
+  const firstToken = firstResolve(first);
+  const secondToken = firstResolve(second);
+  assert.ok(firstToken);
+  assert.ok(secondToken);
+  assert.notEqual(firstToken, secondToken);
+  assert.notEqual(firstResolve(id), firstToken);
+
+  const secondResolve = createRangeNodeKey([element("p", {id: "other"}), second, first]);
+  assert.equal(secondResolve(second), firstToken);
+  assert.equal(secondResolve(first), secondToken);
+});
+
+test("range keys match unkeyed positions while ignoring keyed siblings and non-elements", () => {
+  const text = { nodeType: 3, nodeName: "#text" };
+  const comment = { nodeType: 8, nodeName: "#comment" };
+  const oldFirst = element("p");
+  const oldSecond = element("p");
+  const oldResolve = createRangeNodeKey([text, oldFirst, element("span", {"data-ruby-key": "a"}), oldSecond]);
+
+  const newFirst = element("p");
+  const newSecond = element("p");
+  const newResolve = createRangeNodeKey([
+    element("span", {id: "anchor"}),
+    comment,
+    newFirst,
+    element("span", {"data-ruby-key": "changed"}),
+    newSecond,
+  ]);
+
+  assert.equal(oldResolve(text), undefined);
+  assert.equal(oldResolve(comment), undefined);
+  assert.equal(oldResolve(oldFirst), newResolve(newFirst));
+  assert.equal(oldResolve(oldSecond), newResolve(newSecond));
+});
+
+test("range keys use id and marker rules and exclude adapter internals", () => {
+  const first = element("p", {id: "same"});
+  const marked = element("p", {id: "same", "data-ruby-key": "one"});
+  const otherMarked = element("p", {id: "same", "data-ruby-key": "two"});
+  const resolve = createRangeNodeKey([first, marked, otherMarked]);
+  assert.ok(resolve(first));
+  assert.notEqual(resolve(first), resolve(marked));
+  assert.notEqual(resolve(marked), resolve(otherMarked));
+
+  const sameId = element("p", {id: "same"});
+  const sameIdResolve = createRangeNodeKey([sameId]);
+  assert.equal(sameIdResolve(sameId), resolve(first));
+
+  const adapter = element("div", {"data-ruby-adapter": "preview"}, [
+    element("p", {"data-ruby-key": "field"}),
+  ]);
+  const inside = adapter.children[0];
+  const adapterResolve = createRangeNodeKey([inside]);
+  assert.equal(adapterResolve(inside), undefined);
 });

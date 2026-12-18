@@ -73,33 +73,43 @@ function parentScopeFor(node, root, context) {
   return parent ? scopeFor(parent, root, context) : outerScope;
 }
 
-function keyToken(node, marker, root, context) {
-  const scope = parentScopeFor(node, root, context);
-  return encode("key", scope, marker, occurrenceIndex(node, marker, context));
+function keyToken(scope, marker, occurrence) {
+  return encode("key", scope, marker, occurrence);
 }
 
-function unkeyedToken(node, root, context) {
-  const scope = parentScopeFor(node, root, context);
-  return encode("slot", scope, unkeyedIndex(node, context), nodeNameFor(node));
+function idToken(id) {
+  return encode("id", id);
+}
+
+function unkeyedToken(scope, index, nodeName) {
+  return encode("slot", scope, index, nodeName);
+}
+
+function nodeKeyToken(node, marker, root, context) {
+  return keyToken(parentScopeFor(node, root, context), marker, occurrenceIndex(node, marker, context));
+}
+
+function nodeUnkeyedToken(node, root, context) {
+  return unkeyedToken(parentScopeFor(node, root, context), unkeyedIndex(node, context), nodeNameFor(node));
 }
 
 function scopeFor(element, root, context) {
   // The patch root anchors the scope so attached source nodes and detached target nodes agree.
   if (!element || element === root || !element.parentElement) return rootScope;
   const marker = markerFor(element);
-  if (marker !== undefined) return keyToken(element, marker, root, context);
+  if (marker !== undefined) return nodeKeyToken(element, marker, root, context);
   const id = idFor(element);
-  if (id) return encode("id", id);
-  return unkeyedToken(element, root, context);
+  if (id) return idToken(id);
+  return nodeUnkeyedToken(element, root, context);
 }
 
 function computeNodeKey(node, root, context) {
   if (!isElementNode(node) || insideAdapter(node)) return undefined;
   const marker = markerFor(node);
-  if (marker !== undefined) return keyToken(node, marker, root, context);
+  if (marker !== undefined) return nodeKeyToken(node, marker, root, context);
   const id = idFor(node);
-  if (id) return encode("id", id);
-  return unkeyedToken(node, root, context);
+  if (id) return idToken(id);
+  return nodeUnkeyedToken(node, root, context);
 }
 
 export function nodeKey(node, root) {
@@ -109,4 +119,31 @@ export function nodeKey(node, root) {
 export function createNodeKey(root) {
   const context = { children: new WeakMap() };
   return node => computeNodeKey(node, root, context);
+}
+
+export function createRangeNodeKey(nodes) {
+  const keys = new Map();
+  const markerCounts = new Map();
+  let unkeyedCount = 0;
+  for (const node of nodes) {
+    if (!isElementNode(node)) continue;
+    const marker = markerFor(node);
+    const id = idFor(node);
+    const adapterInternal = insideAdapter(node);
+    const keyed = !adapterInternal && (marker !== undefined || !!id);
+    if (!adapterInternal) {
+      if (marker !== undefined) {
+        keys.set(node, keyToken(rootScope, marker, markerCounts.get(marker) ?? 0));
+      } else if (id) {
+        keys.set(node, idToken(id));
+      } else {
+        keys.set(node, unkeyedToken(rootScope, unkeyedCount, nodeNameFor(node)));
+      }
+    }
+    if (marker !== undefined) {
+      markerCounts.set(marker, (markerCounts.get(marker) ?? 0) + 1);
+    }
+    if (!keyed) unkeyedCount++;
+  }
+  return node => keys.get(node);
 }
