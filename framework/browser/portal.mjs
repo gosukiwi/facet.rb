@@ -4,8 +4,6 @@ import { ownsPortalPlaceholder, releaseOwner } from "./ownership.mjs";
 import { createPortalContent } from "./portal_content.mjs";
 import { describePortalTarget, resolvePortalTarget } from "./portal_target.mjs";
 
-export { resolvePortalTarget };
-
 const portalTemplateSelector = "template[data-ruby-portal]";
 const defaultComponentSelector = "[data-ruby-component]";
 const activeManagers = new Set();

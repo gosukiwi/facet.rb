@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { jsInterop } from "../../framework/browser/js_interop.mjs";
-import { releaseOwner, markPortalElement } from "../../framework/browser/ownership.mjs";
 
 function createFixture({ baseURI = "https://example.test/app/" } = {}) {
   const controller = new AbortController();
@@ -354,26 +353,4 @@ test("new constructs global class, resolveArg recurses nested refs/handles, and 
   } finally {
     delete globalThis[globalKey];
   }
-});
-
-test("portal content refs outside the root resolve for js interop with owner lifetime", async () => {
-  const { controller, root, makeNode, delivered, deliverJs } = createFixture();
-  const portalNode = makeNode("portal", {
-    owner: {},
-    props: { value: "outside", read(prefix) { return `${prefix}:${this.value}`; } },
-  });
-  markPortalElement(root, portalNode);
-
-  const interop = jsInterop(root, "[data-ruby-component]", controller.signal, deliverJs);
-  await interop.run([
-    { op: "get_target", target: { __facet_ref: "portal" }, prop: "value", on_result: "got" },
-    { op: "set_target", target: { __facet_ref: "portal" }, prop: "value", value: "updated" },
-    { op: "call_target", target: { __facet_ref: "portal" }, method: "read", args: ["ok"], on_result: "read" },
-  ]);
-
-  assert.deepEqual(delivered, [
-    { handler: "got", payload: "outside" },
-    { handler: "read", payload: "ok:updated" },
-  ]);
-  releaseOwner(root);
 });

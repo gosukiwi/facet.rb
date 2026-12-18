@@ -176,16 +176,6 @@ test("portal placeholders claim by explicit authoring owner scope across prefix-
   assert.equal(componentScope(modalRoot), undefined);
 });
 
-test("releaseComponentScope clears a registered component scope", async () => {
-  const { releaseComponentScope } = await import("../../framework/browser/ownership.mjs");
-  assert.equal(typeof releaseComponentScope, "function");
-  const root = fakeElement("div", { "data-ruby-component": "owner" });
-  setComponentScope(root, "_owner");
-  assert.equal(componentScope(root), "_owner");
-  releaseComponentScope(root);
-  assert.equal(componentScope(root), undefined);
-});
-
 test("portal placeholder ownership falls back to DOM ancestry without component scopes", () => {
   const root = fakeElement("div", { "data-ruby-component": "owner" });
   const placeholder = fakeElement("template", { "data-ruby-portal": "outer" });

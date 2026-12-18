@@ -22,11 +22,6 @@ export function componentScope(root) {
   return root.getAttribute("data-ruby-scope") ?? undefined;
 }
 
-export function releaseComponentScope(root) {
-  if (!root) return;
-  componentScopes.delete(root);
-}
-
 export function ownsPortalPlaceholder(root, placeholder, selector = componentSelector, scope = componentScope(root)) {
   if (!root || !placeholder) return false;
   const marked = portalOwner(placeholder);

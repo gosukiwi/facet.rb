@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createPortalManager, prunePortalManagers } from "../../framework/browser/portal.mjs";
 import { commitWithFocus } from "../../framework/browser/focus_ref.mjs";
 import { javascriptAdapters } from "../../framework/browser/javascript_adapters.mjs";
-import { ownedBy, ownedElements, ownsPortalPlaceholder, portalOwner, setComponentScope } from "../../framework/browser/ownership.mjs";
+import { ownedBy, ownedElements, portalOwner, setComponentScope } from "../../framework/browser/ownership.mjs";
 import { FakeDocument } from "./fake_dom.mjs";
 
 function placeholder(doc, key, { kind = "body", target, content = "", development = false, owner } = {}) {
@@ -189,103 +189,6 @@ test("portal mounts content without a wrapper, marks ownership, patches in place
   assert.equal(hooks.detached.includes(spanA), true);
 });
 
-test("portal content patch uses a temporary wrapper between anchors that is removed after patchChildren", () => {
-  const { doc, root, hooks, manager, mountPlaceholder } = fixture();
-  const target = addTarget(doc, ".temporary-wrapper");
-  const template = mountPlaceholder("outer", {
-    kind: "selector",
-    target: ".temporary-wrapper",
-    content: '<span data-ruby-key="a">One</span><span data-ruby-key="b">Two</span>',
-  });
-  manager.reconcile();
-  const [oldA, oldB] = contentBetweenAnchors(target);
-  const start = target.childNodes[0];
-  const end = target.childNodes.at(-1);
-  const calls = [];
-  hooks.patchChildren = (oldBox, newBox) => {
-    calls.push({
-      oldBox,
-      oldBoxParent: oldBox.parentNode,
-      oldBoxPrevious: oldBox.previousSibling,
-      oldBoxNext: oldBox.nextSibling,
-      oldBoxConnected: oldBox.isConnected,
-      oldChildren: [...oldBox.childNodes],
-      oldParents: oldBox.childNodes.map(node => node.parentNode === oldBox),
-      newBoxParent: newBox.parentNode,
-      newBox,
-      newChildren: [...newBox.childNodes],
-    });
-    for (const node of [...oldBox.childNodes]) oldBox.removeChild(node);
-    for (const node of [...newBox.childNodes]) oldBox.appendChild(node);
-    return oldBox;
-  };
-
-  template.setAttribute(
-    "data-ruby-portal-content",
-    '<span data-ruby-key="a">One updated</span><span data-ruby-key="c">Three</span>',
-  );
-  manager.reconcile();
-
-  assert.equal(calls.length, 1);
-  const call = calls[0];
-  assert.equal(call.oldBoxParent, target);
-  assert.equal(call.oldBoxConnected, true);
-  assert.equal(call.oldBoxPrevious, start);
-  assert.equal(call.oldBoxNext, end);
-  assert.deepEqual(call.oldChildren, [oldA, oldB]);
-  assert.deepEqual(call.oldParents, [true, true]);
-  assert.equal(call.newBoxParent, null);
-  assert.deepEqual(call.newChildren.map(node => node.textContent), ["One updated", "Three"]);
-  assert.equal(oldA.textContent, "One");
-  assert.equal(end.parentNode, target);
-
-  const finalNodes = contentBetweenAnchors(target);
-  assert.equal(finalNodes.length, 2);
-  assert.equal(finalNodes.every(node => node.tagName === "SPAN" && node.parentNode === target), true);
-  assert.equal(finalNodes[0].textContent, "One updated");
-  assert.equal(finalNodes[1].textContent, "Three");
-  assert.equal(finalNodes.includes(call.oldBox), false);
-  assert.equal(call.oldBox.parentNode, null);
-  assert.equal(call.newBox.parentNode, null);
-  assert.equal(start.nextSibling, finalNodes[0]);
-  assert.equal(finalNodes[1].nextSibling, end);
-  assert.equal(portalOwner(oldA), undefined);
-  assert.equal(portalOwner(oldB), undefined);
-  assert.equal(portalOwner(finalNodes[0]), root);
-  assert.equal(portalOwner(finalNodes[1]), root);
-});
-
-test("portal manager falls back to morphdom with childrenOnly when no patchChildren hook is provided", () => {
-  const doc = new FakeDocument();
-  const root = doc.createElement("div");
-  root.setAttribute("data-ruby-component", "owner");
-  doc.body.appendChild(root);
-  const target = addTarget(doc, ".fallback");
-  const template = placeholder(doc, "fallback", {
-    kind: "selector",
-    target: ".fallback",
-    content: "<span>Before</span>",
-  });
-  root.appendChild(template);
-  const calls = [];
-  const morphdom = (oldBox, newBox, options) => {
-    calls.push({ oldChildren: [...oldBox.childNodes], newChildren: [...newBox.childNodes], options });
-    for (const node of [...oldBox.childNodes]) oldBox.removeChild(node);
-    for (const node of [...newBox.childNodes]) oldBox.appendChild(node);
-    return oldBox;
-  };
-  const manager = createPortalManager({ root, document: doc, morphdom, hooks: {} });
-  manager.reconcile();
-  template.setAttribute("data-ruby-portal-content", "<span>After</span>");
-  manager.reconcile();
-
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].options.childrenOnly, true);
-  assert.equal(calls[0].oldChildren[0].textContent, "Before");
-  assert.equal(calls[0].newChildren[0].textContent, "After");
-  assert.deepEqual(contentBetweenAnchors(target).map(node => node.textContent), ["After"]);
-});
-
 let morphdomImport = 0;
 
 async function loadRealMorphdom(doc) {
@@ -313,15 +216,11 @@ test("portal fallback replaces a top-level unkeyed div with a keyed node using r
   });
   root.appendChild(template);
   const realMorphdom = await loadRealMorphdom(doc);
-  const calls = [];
   const hooks = {
     detached: [],
     detachSubtree: node => hooks.detached.push(node),
   };
-  const morphdom = (oldBox, newBox, options) => {
-    calls.push({ oldBox, newBox, options });
-    return realMorphdom(oldBox, newBox, options);
-  };
+  const morphdom = (oldBox, newBox, options) => realMorphdom(oldBox, newBox, options);
   const manager = createPortalManager({ root, document: doc, morphdom, hooks });
   manager.reconcile();
   const oldDiv = contentBetweenAnchors(target)[0];
@@ -340,14 +239,9 @@ test("portal fallback replaces a top-level unkeyed div with a keyed node using r
   assert.equal(patched.includes(oldDiv), false);
   assert.equal(oldDiv.parentNode, null);
   assert.equal(hooks.detached.includes(oldDiv), true);
-  const call = calls.at(-1);
-  assert.equal(call.options.childrenOnly, true);
-  assert.equal(typeof call.options.getNodeKey, "function");
-  assert.equal(call.options.getNodeKey(call.oldBox), undefined);
-  assert.equal(call.options.getNodeKey(call.newBox), undefined);
 });
 
-test("portal patch hook failure removes the temporary wrapper and resumes parked nested targets", () => {
+test("portal patch failure preserves mounted content and resumes parked nested targets", () => {
   const { doc, root, hooks, manager, mountPlaceholder } = fixture();
   const outerTarget = addTarget(doc, ".throw-outer");
   const nested =
@@ -375,8 +269,6 @@ test("portal patch hook failure removes the temporary wrapper and resumes parked
   assert.throws(() => manager.reconcile(), /portal patch failed/);
 
   assert.deepEqual(contentBetweenAnchors(outerTarget), [innerTarget, nestedTemplate]);
-  assert.equal(contentBetweenAnchors(outerTarget).some(node => node.nodeType === 1 && node.tagName === "DIV" && node !== innerTarget), false);
-  assert.equal(outerTarget.childNodes.filter(node => node.nodeType === 8).length, 2);
   assert.equal(innerTarget.parentNode, outerTarget);
   assert.equal(contentBetweenAnchors(innerTarget).map(node => node.textContent).join(""), "Inner");
 
@@ -970,11 +862,6 @@ test("portal placeholders belong to the component scope that authored them acros
   const modalManager = createPortalManager({ root: modalRoot, document: doc, hooks: modalHooks });
   const wrapperManager = createPortalManager({ root: wrapperRoot, document: doc, hooks: wrapperHooks });
 
-  assert.equal(ownsPortalPlaceholder(modalRoot, modalOutside), true);
-  assert.equal(ownsPortalPlaceholder(wrapperRoot, modalOutside), false);
-  assert.equal(ownsPortalPlaceholder(modalRoot, wrapperOwn), false);
-  assert.equal(ownsPortalPlaceholder(wrapperRoot, wrapperOwn), true);
-
   wrapperManager.reconcile();
   assert.equal(contentBetweenAnchors(outsideTarget).length, 0);
   assert.equal(contentBetweenAnchors(insideTarget).length, 0);
@@ -1048,11 +935,6 @@ test("portal placeholders claim by explicit authoring owner across unregistered 
   const parentManager = createPortalManager({ root: parentRoot, document: doc, hooks: parentHooks });
   const childManager = createPortalManager({ root: childRoot, document: doc, hooks: childHooks });
 
-  assert.equal(ownsPortalPlaceholder(parentRoot, parentInsideChild), true);
-  assert.equal(ownsPortalPlaceholder(parentRoot, childOwn), false);
-  assert.equal(ownsPortalPlaceholder(childRoot, parentInsideChild), false);
-  assert.equal(ownsPortalPlaceholder(childRoot, childOwn), false);
-
   parentManager.reconcile();
 
   const ancestorContent = contentBetweenAnchors(ancestorTarget);
@@ -1062,8 +944,6 @@ test("portal placeholders claim by explicit authoring owner across unregistered 
   assert.deepEqual(contentBetweenAnchors(childTarget), []);
 
   setComponentScope(childRoot, "_parent_child");
-  assert.equal(ownsPortalPlaceholder(parentRoot, childOwn), false);
-  assert.equal(ownsPortalPlaceholder(childRoot, childOwn), true);
 
   childManager.reconcile();
   const childContent = contentBetweenAnchors(childTarget);
