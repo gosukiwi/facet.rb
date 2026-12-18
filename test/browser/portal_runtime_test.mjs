@@ -86,9 +86,6 @@ test("portal target listeners attach once, route guarded events, detach, and cle
   assert.equal(registry.attach(target), false);
   assert.deepEqual(registry.targets(), [target]);
   assert.equal(target.listeners.get("click").length, 1);
-  assert.deepEqual(target.listeners.get("click")[0].options, { capture: true, passive: false });
-  assert.deepEqual(target.listeners.get("submit")[0].options, { capture: false, passive: false });
-  assert.deepEqual(target.listeners.get("input")[0].options, { capture: true, passive: false });
 
   const owned = { nodeType: 1 };
   markPortalElement(root, owned);

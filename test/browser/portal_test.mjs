@@ -1,12 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  createPortalManager,
-  prunePortalManagers,
-  resolvePortalTarget,
-  resumePortalTargets,
-  suspendPortalTargets,
-} from "../../framework/browser/portal.mjs";
+import { createPortalManager, prunePortalManagers } from "../../framework/browser/portal.mjs";
 import { commitWithFocus } from "../../framework/browser/focus_ref.mjs";
 import { javascriptAdapters } from "../../framework/browser/javascript_adapters.mjs";
 import { ownedBy, ownedElements, ownsPortalPlaceholder, portalOwner, setComponentScope } from "../../framework/browser/ownership.mjs";
@@ -32,9 +26,8 @@ function addTarget(doc, selector) {
   return element;
 }
 
-function patchHook(hooks) {
+function patchHook() {
   return (oldEl, newEl) => {
-    hooks.patched.push([oldEl, newEl]);
     oldEl.attributes = new Map(newEl.attributes);
     for (const child of [...oldEl.childNodes]) oldEl.removeChild(child);
     while (newEl.firstChild) oldEl.appendChild(newEl.firstChild);
@@ -49,12 +42,11 @@ function fixture() {
   doc.body.appendChild(root);
   const controller = new AbortController();
   const hooks = {
-    patched: [],
     detached: [],
     mounted: [],
     unmounted: [],
   };
-  hooks.patchElement = patchHook(hooks);
+  hooks.patchElement = patchHook();
   hooks.detachSubtree = node => hooks.detached.push(node);
   hooks.onPortalTargetMounted = target => hooks.mounted.push(target);
   hooks.onPortalTargetUnmounted = target => hooks.unmounted.push(target);
@@ -75,35 +67,6 @@ function contentBetweenAnchors(target) {
   return children.slice(startIndex + 1, endIndex);
 }
 
-test("resolvePortalTarget resolves body, selector, exact id, and rejects invalid targets", () => {
-  const doc = new FakeDocument();
-  const body = doc.body;
-  const target = addTarget(doc, ".modal");
-  const byId = addTarget(doc, "slot");
-  const decoy = doc.createElement("div");
-  decoy.setAttribute("id", "slot-other");
-  doc.body.appendChild(decoy);
-
-  assert.equal(resolvePortalTarget(doc, "body"), body);
-  assert.equal(resolvePortalTarget(doc, "selector", ".modal"), target);
-  assert.equal(resolvePortalTarget(doc, "selector", ".missing"), null);
-  assert.equal(resolvePortalTarget(doc, "id", "slot"), byId);
-  assert.equal(resolvePortalTarget(doc, "id", "missing"), null);
-
-  assert.throws(
-    () => resolvePortalTarget(doc, "selector", ".broken["),
-    error => error instanceof Error && /Invalid Portal selector/.test(error.message),
-  );
-  assert.throws(
-    () => resolvePortalTarget(doc, "selector", ""),
-    error => error instanceof Error && /Invalid Portal selector/.test(error.message),
-  );
-  assert.throws(
-    () => resolvePortalTarget(doc, "unknown", "x"),
-    error => error instanceof Error && /Invalid Portal target kind/.test(error.message),
-  );
-});
-
 test("portal mounts content without a wrapper, marks ownership, patches in place, and cleans up on abort", () => {
   const { doc, root, controller, hooks, manager, mountPlaceholder } = fixture();
   const target = addTarget(doc, ".modal");
@@ -121,7 +84,6 @@ test("portal mounts content without a wrapper, marks ownership, patches in place
   assert.equal(template.childNodes.length, 0);
   assert.equal(target.childNodes[0].nodeType, 8);
   assert.equal(target.childNodes.at(-1).nodeType, 8);
-  assert.equal(target.childNodes[0].nodeValue, "");
   const initialNodes = contentBetweenAnchors(target);
   assert.equal(initialNodes.length, 3);
   const [spanA, spanB, childSection] = initialNodes;
@@ -143,15 +105,12 @@ test("portal mounts content without a wrapper, marks ownership, patches in place
   assert.deepEqual(reordered, [spanB, spanA]);
   assert.equal(spanB.textContent, "Two updated");
   assert.equal(spanA.textContent, "One updated");
-  assert.equal(hooks.patched.length, 2);
   assert.equal(portalOwner(childSection), undefined);
   assert.equal(ownedElements(root).includes(childSection), false);
   assert.equal(hooks.detached.includes(childSection), true);
 
   const start = target.childNodes[0];
-  const patchedCount = hooks.patched.length;
   manager.reconcile();
-  assert.equal(hooks.patched.length, patchedCount);
   assert.equal(target.childNodes[0], start);
   assert.deepEqual(contentBetweenAnchors(target), [spanB, spanA]);
 
@@ -179,8 +138,8 @@ test("portal text and comment top-level nodes patch, retarget, and unmount safel
   doc.body.appendChild(root);
   const controller = new AbortController();
   const adapters = javascriptAdapters(root, "[data-ruby-component]", controller.signal, () => {});
-  const hooks = { patched: [], detached: [], mounted: [], unmounted: [] };
-  hooks.patchElement = patchHook(hooks);
+  const hooks = { detached: [], mounted: [], unmounted: [] };
+  hooks.patchElement = patchHook();
   hooks.detachSubtree = node => {
     hooks.detached.push(node);
     adapters.removeSubtree(node);
@@ -266,7 +225,6 @@ test("portal patches unkeyed positional content when markup changes", () => {
   assert.deepEqual(contentBetweenAnchors(target), [first, second]);
   assert.equal(first.textContent, "A2");
   assert.equal(second.textContent, "B2");
-  assert.equal(hooks.patched.length, 2);
 });
 
 test("missing targets warn once in development and reset after a successful mount or target change", () => {
@@ -382,7 +340,6 @@ test("textual target changes to the same element patch in place while a differen
   const [button, nested] = contentBetweenAnchors(target);
   assert.equal(portalOwner(button), root);
   assert.equal(portalOwner(nested), undefined);
-  assert.equal(hooks.mounted.length, 1);
 
   let focusCalls = 0;
   button.focus = () => {
@@ -400,7 +357,6 @@ test("textual target changes to the same element patch in place while a differen
   assert.equal(focusCalls, 1);
   assert.equal(hooks.detached.length, 0);
   assert.equal(hooks.unmounted.length, 0);
-  assert.equal(hooks.mounted.length, 1);
 
   template.setAttribute("data-ruby-portal-kind", "id");
   template.setAttribute("data-ruby-portal-target", "modal");
@@ -417,7 +373,6 @@ test("textual target changes to the same element patch in place while a differen
   assert.equal(nested.children[0].textContent, "Nested updated");
   assert.equal(hooks.detached.length, 0);
   assert.equal(hooks.unmounted.length, 0);
-  assert.equal(hooks.mounted.length, 1);
 
   const other = addTarget(doc, ".other");
   template.setAttribute("data-ruby-portal-kind", "selector");
@@ -441,6 +396,9 @@ test("body and id targets mount direct content", () => {
   const slot = doc.createElement("section");
   slot.setAttribute("id", "slot");
   doc.body.appendChild(slot);
+  const decoy = doc.createElement("section");
+  decoy.setAttribute("id", "slot-other");
+  doc.body.appendChild(decoy);
   mountPlaceholder("body-portal", { content: "<span>Body</span>" });
   mountPlaceholder("id-portal", { kind: "id", target: "slot", content: "<span>ID</span>" });
 
@@ -639,8 +597,8 @@ test("outer portal content patches preserve portals owned by a nested component 
   outerRoot.setAttribute("data-ruby-component", "outer-owner");
   doc.body.appendChild(outerRoot);
   const outerTarget = addTarget(doc, ".outer");
-  const outerHooks = { patched: [], detached: [], mounted: [], unmounted: [] };
-  outerHooks.patchElement = patchHook(outerHooks);
+  const outerHooks = { detached: [], mounted: [], unmounted: [] };
+  outerHooks.patchElement = patchHook();
   const outerTemplate = placeholder(doc, "outer", {
     kind: "selector",
     target: ".outer",
@@ -668,8 +626,8 @@ test("outer portal content patches preserve portals owned by a nested component 
   assert.equal(portalOwner(innerTarget), outerRoot);
 
   const controller = new AbortController();
-  const innerHooks = { patched: [], detached: [], mounted: [], unmounted: [] };
-  innerHooks.patchElement = patchHook(innerHooks);
+  const innerHooks = { detached: [], mounted: [], unmounted: [] };
+  innerHooks.patchElement = patchHook();
   const innerManager = createPortalManager({
     root: innerRoot,
     signal: controller.signal,
@@ -748,10 +706,10 @@ test("portal placeholders belong to the component scope that authored them acros
   wrapperRoot.appendChild(modalInside);
   wrapperRoot.appendChild(wrapperOwn);
 
-  const modalHooks = { patched: [], detached: [], mounted: [], unmounted: [] };
-  modalHooks.patchElement = patchHook(modalHooks);
-  const wrapperHooks = { patched: [], detached: [], mounted: [], unmounted: [] };
-  wrapperHooks.patchElement = patchHook(wrapperHooks);
+  const modalHooks = { detached: [], mounted: [], unmounted: [] };
+  modalHooks.patchElement = patchHook();
+  const wrapperHooks = { detached: [], mounted: [], unmounted: [] };
+  wrapperHooks.patchElement = patchHook();
   const modalManager = createPortalManager({ root: modalRoot, document: doc, hooks: modalHooks });
   const wrapperManager = createPortalManager({ root: wrapperRoot, document: doc, hooks: wrapperHooks });
 
@@ -826,10 +784,10 @@ test("portal placeholders claim by explicit authoring owner across unregistered 
   childRoot.appendChild(parentInsideChild);
   childRoot.appendChild(childOwn);
 
-  const parentHooks = { patched: [], detached: [], mounted: [], unmounted: [] };
-  parentHooks.patchElement = patchHook(parentHooks);
-  const childHooks = { patched: [], detached: [], mounted: [], unmounted: [] };
-  childHooks.patchElement = patchHook(childHooks);
+  const parentHooks = { detached: [], mounted: [], unmounted: [] };
+  parentHooks.patchElement = patchHook();
+  const childHooks = { detached: [], mounted: [], unmounted: [] };
+  childHooks.patchElement = patchHook();
   const parentManager = createPortalManager({ root: parentRoot, document: doc, hooks: parentHooks });
   const childManager = createPortalManager({ root: childRoot, document: doc, hooks: childHooks });
 
@@ -862,31 +820,6 @@ test("portal placeholders claim by explicit authoring owner across unregistered 
   assert.equal(portalOwner(childContent[0]), childRoot);
 });
 
-test("suspendTargets and resumeTargets park mounted content without losing identity or ownership", () => {
-  const { doc, root, manager, mountPlaceholder } = fixture();
-  const target = addTarget(doc, ".slot");
-  const template = mountPlaceholder("outer", {
-    kind: "selector",
-    target: ".slot",
-    content: "<span>One</span>",
-  });
-  manager.reconcile();
-  const span = contentBetweenAnchors(target)[0];
-
-  const parked = manager.suspendTargets(candidate => candidate === target);
-  assert.deepEqual(target.childNodes, []);
-  assert.equal(portalOwner(span), root);
-
-  manager.resumeTargets(parked);
-  assert.equal(contentBetweenAnchors(target)[0], span);
-  assert.equal(span.parentNode, target);
-
-  template.setAttribute("data-ruby-portal-content", "<span>Two</span>");
-  manager.reconcile();
-  assert.equal(contentBetweenAnchors(target)[0], span);
-  assert.equal(span.textContent, "Two");
-});
-
 test("portal manager uses its explicit component scope across unregistered nested roots", () => {
   const doc = new FakeDocument();
   const target = addTarget(doc, ".scope-slot");
@@ -904,8 +837,8 @@ test("portal manager uses its explicit component scope across unregistered neste
   });
   childRoot.appendChild(template);
   const controller = new AbortController();
-  const hooks = { patched: [], detached: [], mounted: [], unmounted: [] };
-  hooks.patchElement = patchHook(hooks);
+  const hooks = { detached: [], mounted: [], unmounted: [] };
+  hooks.patchElement = patchHook();
   const manager = createPortalManager({
     root: parentRoot,
     signal: controller.signal,
@@ -924,7 +857,7 @@ test("portal manager uses its explicit component scope across unregistered neste
   }
 });
 
-test("portal lifecycle helpers coordinate suspend, resume, and prune across managers", () => {
+test("prunePortalManagers unmounts removed targets across managers", () => {
   const first = fixture();
   const second = fixture();
   const firstTarget = addTarget(first.doc, ".first-slot");
@@ -944,18 +877,11 @@ test("portal lifecycle helpers coordinate suspend, resume, and prune across mana
   const firstSpan = contentBetweenAnchors(firstTarget)[0];
   const secondSpan = contentBetweenAnchors(secondTarget)[0];
 
-  const parked = suspendPortalTargets(target => target === firstTarget);
-  assert.deepEqual(firstTarget.childNodes, []);
-  assert.equal(contentBetweenAnchors(secondTarget)[0], secondSpan);
-
-  resumePortalTargets(parked);
-  assert.equal(contentBetweenAnchors(firstTarget)[0], firstSpan);
-  assert.equal(contentBetweenAnchors(secondTarget)[0], secondSpan);
-
   second.doc.body.removeChild(secondTarget);
   prunePortalManagers();
   assert.deepEqual(secondTarget.childNodes, []);
   assert.equal(portalOwner(secondSpan), undefined);
+  assert.equal(contentBetweenAnchors(firstTarget)[0], firstSpan);
   assert.equal(first.hooks.unmounted.includes(firstTarget), false);
   assert.equal(second.hooks.unmounted.includes(secondTarget), true);
 

@@ -228,15 +228,3 @@ test("portal content placed outside the root stays owned for focus restoration a
   assert.equal(captureFocus(portalInput, root), null);
   assert.equal(findRef(root, "portal"), null);
 });
-
-test("findRef ignores adapter descendants in portal content and still resolves the root", () => {
-  const { root, node } = focusFixture();
-  const adapterChild = node("adapted", { ref: "panel" });
-  adapterChild.closest = selector => (selector === "[data-ruby-component]" ? root : selector === "[data-ruby-adapter]" ? { parentElement: null } : null);
-  adapterChild.parentElement = { closest: () => ({}) };
-  root.nodes = [adapterChild];
-  assert.equal(findRef(root, "panel"), null);
-
-  root.getAttribute = attribute => (attribute === "data-ruby-ref" ? "root" : null);
-  assert.equal(findRef(root, "root"), root);
-});

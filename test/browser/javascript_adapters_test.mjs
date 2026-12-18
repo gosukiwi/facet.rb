@@ -153,22 +153,12 @@ test("changing an adapter name destroys only that adapter and keeps descendant a
   assert.deepEqual(destroyed, ["outer", "inner"]);
 });
 
-test("removeSubtree destroys adapters across a torn down subtree", async () => {
+test("removeSubtree skips text and comment nodes and still destroys element subtrees", async () => {
   const { adapters, container, destroyed, mounted } = adapterTreeFixture();
   adapters.sync();
   await Promise.resolve();
   await Promise.resolve();
   assert.deepEqual(mounted, ["outer", "inner"]);
-
-  adapters.removeSubtree(container);
-  assert.deepEqual(destroyed, ["outer", "inner"]);
-});
-
-test("removeSubtree skips text and comment nodes and still destroys element subtrees", async () => {
-  const { adapters, container, destroyed } = adapterTreeFixture();
-  adapters.sync();
-  await Promise.resolve();
-  await Promise.resolve();
   assert.deepEqual(destroyed, []);
 
   assert.doesNotThrow(() => adapters.removeSubtree({ nodeType: 3 }));
