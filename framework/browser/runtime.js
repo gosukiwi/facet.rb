@@ -6,11 +6,14 @@ import { commitWithFocus } from "./focus_ref.mjs";
 import { jsInterop } from "./js_interop.mjs";
 import { mountPayload, mountProps, mountScope, keepsMount, preserveMount } from "./client_tree.mjs";
 import { createNodeKey } from "./dom_keys.mjs";
+import { ownedBy, portalOwner } from "./ownership.mjs";
+import { createPortalManager } from "./portal.mjs";
 import { routeStderr } from "./stderr.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
 const mounted = new WeakMap();
+const portalManagers = new Set();
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const componentSelector = "[data-ruby-component]";
@@ -63,7 +66,7 @@ function readOutput(ruby, pointer) {
 }
 
 function ownsNativeElement(root, element) {
-  return element.closest(componentSelector) === root && !element.closest(adapterSelector);
+  return ownedBy(root, element, componentSelector) && !element.closest(adapterSelector);
 }
 
 function bindingFor(root, event) {
@@ -80,6 +83,10 @@ function bindingFor(root, event) {
 function mountEvents(root, signal) {
   let previous;
   let connection;
+  let activeMorphdom;
+  const handledNativeEvents = new WeakSet();
+  const attachedPortalTargets = new Set();
+  const eventTypes = root.dataset.rubyEvents.split(" ").filter(Boolean);
   const prepareRequest = componentRequest(root, signal, deliver);
   const handleSubmit = enhancedForm({
     signal, owns: form => ownsNativeElement(root, form),
@@ -87,6 +94,22 @@ function mountEvents(root, signal) {
   });
   const adapters = javascriptAdapters(root, componentSelector, signal, dispatchPayload);
   const interop = jsInterop(root, componentSelector, signal, deliverJs);
+  const portals = createPortalManager({
+    root,
+    signal,
+    document: root.ownerDocument ?? (typeof document === "undefined" ? undefined : document),
+    hooks: {
+      patchElement,
+      detachSubtree,
+      onPortalTargetMounted: attachPortalTarget,
+      onPortalTargetUnmounted: detachPortalTarget,
+    },
+  });
+  portalManagers.add(portals);
+  signal.addEventListener("abort", () => portalManagers.delete(portals), { once: true });
+  signal.addEventListener("abort", () => {
+    for (const target of [...attachedPortalTargets]) detachPortalTarget(target);
+  }, { once: true });
   const enqueue = effectQueue(() => !signal.aborted && root.isConnected);
 
   function drainCommands() {
@@ -156,35 +179,93 @@ function mountEvents(root, signal) {
     commitWithFocus(root, signal, () => readOutput(ruby, ruby.focus(handle)), () => patch(markup, morphdom));
   }
 
-  function patch(markup, morphdom) {
-    if (markup === previous) return;
+  function morphOptions(nodeKey, { detachDiscarded = false } = {}) {
     const ownershipChanges = [];
-    const nodeKey = createNodeKey(root);
-    morphdom(root, markup, {
-      getNodeKey(node) {
-        return nodeKey(node);
+    return {
+      options: {
+        getNodeKey(node) {
+          return nodeKey(node);
+        },
+        onBeforeElUpdated(current, next) {
+          if (current === root) preserveMount(current, next);
+          adapters.prepare(current, next);
+          if (current.matches(adapterSelector) !== next.matches(adapterSelector)) ownershipChanges.push(current);
+          if (current !== root && (current.matches(componentSelector) || next.matches(componentSelector))) {
+            if (keepsMount(current, next)) return false;
+            detach(current);
+            queueMicrotask(() => discover(current));
+            return true;
+          }
+          return !current.isEqualNode(next);
+        },
+        onBeforeElChildrenUpdated(current, next) {
+          return !adapters.preservesChildren(current, next);
+        },
+        onNodeDiscarded(node) {
+          if (detachDiscarded) detachSubtree(node);
+          else adapters.remove(node);
+        },
       },
-      onBeforeElUpdated(current, next) {
-        if (current === root) preserveMount(current, next);
-        adapters.prepare(current, next);
-        if (current.matches(adapterSelector) !== next.matches(adapterSelector)) ownershipChanges.push(current);
-        if (current !== root && (current.matches(componentSelector) || next.matches(componentSelector))) {
-          if (keepsMount(current, next)) return false;
-          detach(current);
-          queueMicrotask(() => discover(current));
-          return true;
-        }
-        return !current.isEqualNode(next);
+      finish() {
+        ownershipChanges.forEach(discover);
       },
-      onBeforeElChildrenUpdated(current, next) {
-        return !adapters.preservesChildren(current, next);
-      },
-      onNodeDiscarded(node) {
-        adapters.remove(node);
-      },
-    });
-    previous = markup;
-    ownershipChanges.forEach(discover);
+    };
+  }
+
+  function patchElement(oldElement, newElement) {
+    if (typeof activeMorphdom !== "function") return newElement;
+    const morph = morphOptions(createNodeKey(oldElement), { detachDiscarded: true });
+    const result = activeMorphdom(oldElement, newElement, morph.options);
+    morph.finish();
+    return result;
+  }
+
+  function detachSubtree(node) {
+    if (!node) return;
+    adapters.remove(node);
+    for (const child of componentRoots(node)) detach(child);
+  }
+
+  function isExternalPortalTarget(target) {
+    if (!target || target === root) return false;
+    if (typeof root.contains === "function" && root.contains(target)) return false;
+    return typeof target.addEventListener === "function";
+  }
+
+  function attachPortalTarget(target) {
+    if (!isExternalPortalTarget(target) || attachedPortalTargets.has(target)) return;
+    for (const type of eventTypes) {
+      target.addEventListener(type, dispatchPortalTarget, { capture: type !== "submit", passive: false });
+    }
+    attachedPortalTargets.add(target);
+  }
+
+  function detachPortalTarget(target) {
+    if (!attachedPortalTargets.has(target)) return;
+    for (const type of eventTypes) {
+      target.removeEventListener(type, dispatchPortalTarget, { capture: type !== "submit" });
+    }
+    attachedPortalTargets.delete(target);
+  }
+
+  function patch(markup, morphdom) {
+    activeMorphdom = morphdom;
+    if (markup !== previous) {
+      const morph = morphOptions(createNodeKey(root));
+      const parked = [];
+      for (const manager of portalManagers) {
+        const token = manager.suspendTargets?.(target => target === root || root.contains?.(target));
+        if (token?.length) parked.push([manager, token]);
+      }
+      try {
+        morphdom(root, markup, morph.options);
+        previous = markup;
+        morph.finish();
+      } finally {
+        for (const [manager, token] of parked) manager.resumeTargets?.(token);
+      }
+    }
+    portals.reconcile(morphdom);
     adapters.sync();
   }
 
@@ -192,7 +273,23 @@ function mountEvents(root, signal) {
     turn(payload);
   }
 
+  function portalContentTouched(event) {
+    const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+    for (const node of path) {
+      if (node && node.nodeType === 1 && portalOwner(node) === root) return true;
+    }
+    return false;
+  }
+
+  function dispatchPortalTarget(event) {
+    if (handledNativeEvents.has(event)) return;
+    if (!portalContentTouched(event)) return;
+    dispatch(event);
+  }
+
   function dispatch(event) {
+    if (handledNativeEvents.has(event)) return;
+    handledNativeEvents.add(event);
     const submission = handleSubmit(event, !!connection);
     if (submission !== undefined) {
       submission?.catch(console.error);
@@ -236,7 +333,7 @@ function mountEvents(root, signal) {
     return connection;
   });
   ready.catch(console.error);
-  for (const type of root.dataset.rubyEvents.split(" ").filter(Boolean)) {
+  for (const type of eventTypes) {
     root.addEventListener(type, dispatch, { capture: type !== "submit", passive: false, signal });
   }
 
@@ -300,6 +397,7 @@ new MutationObserver((mutations) => {
     if (mutation.removedNodes.length) {
       const owner = mutation.target.closest(componentSelector);
       mounted.get(owner)?.sweepAdapters();
+      for (const manager of portalManagers) manager.prune();
     }
     for (const node of mutation.removedNodes) {
       for (const root of componentRoots(node)) {

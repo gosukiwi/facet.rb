@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { captureFocus, commitWithFocus, restoreFocus } from "../../framework/browser/focus_ref.mjs";
+import { captureFocus, commitWithFocus, findRef, restoreFocus } from "../../framework/browser/focus_ref.mjs";
+import { markPortalElement, releaseOwner } from "../../framework/browser/ownership.mjs";
 
 function fixture() {
   const root = { isConnected: true, nodes: [], getAttribute: () => null,
@@ -196,4 +197,44 @@ test("a failing patch cannot replay a focus command", () => {
   assert.throws(() => commitWithFocus(root, { aborted: false }, take, () => { throw Error("patch"); }));
   commitWithFocus(root, { aborted: false }, take, () => {});
   assert.equal(target.focused, undefined);
+});
+
+test("portal content placed outside the root stays owned for focus restoration and ref lookup", () => {
+  const { root, node } = focusFixture();
+  const otherRoot = { getAttribute: () => null, closest: () => null };
+  const portalInput = node("portal", {
+    tagName: "INPUT",
+    ref: "portal",
+    selectionStart: 1,
+    selectionEnd: 3,
+  });
+  portalInput.closest = () => otherRoot;
+  const nestedPortal = node("nested", { ref: "portal" });
+  nestedPortal.closest = () => otherRoot;
+  root.nodes = [nestedPortal];
+  markPortalElement(root, portalInput);
+
+  const captured = captureFocus(portalInput, root);
+  assert.ok(captured);
+  assert.equal(restoreFocus(captured, root), true);
+  assert.equal(portalInput.focused, true);
+  assert.deepEqual([portalInput.selectionStart, portalInput.selectionEnd], [1, 3]);
+  assert.equal(findRef(root, "portal"), portalInput);
+  assert.equal(captureFocus(nestedPortal, root), null);
+
+  releaseOwner(root);
+  assert.equal(captureFocus(portalInput, root), null);
+  assert.equal(findRef(root, "portal"), null);
+});
+
+test("findRef ignores adapter descendants in portal content and still resolves the root", () => {
+  const { root, node } = focusFixture();
+  const adapterChild = node("adapted", { ref: "panel" });
+  adapterChild.closest = selector => (selector === "[data-ruby-component]" ? root : selector === "[data-ruby-adapter]" ? { parentElement: null } : null);
+  adapterChild.parentElement = { closest: () => ({}) };
+  root.nodes = [adapterChild];
+  assert.equal(findRef(root, "panel"), null);
+
+  root.getAttribute = attribute => (attribute === "data-ruby-ref" ? "root" : null);
+  assert.equal(findRef(root, "root"), root);
 });

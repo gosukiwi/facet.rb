@@ -1,3 +1,5 @@
+import { ownedBy, ownedElements } from "./ownership.mjs";
+
 export const adapterSelector = "[data-ruby-adapter]";
 const nameAttribute = "data-ruby-adapter";
 const optionsAttribute = "data-ruby-adapter-options";
@@ -12,7 +14,7 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
   const active = new Map();
 
   function owned(container) {
-    return container.isConnected && container.closest(componentSelector) === root &&
+    return container.isConnected && ownedBy(root, container, componentSelector) &&
       !insideAdapter(container);
   }
 
@@ -22,13 +24,19 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
   }
 
   function remove(container) {
-    const state = active.get(container);
-    if (!state) return;
-    active.delete(container);
-    try {
-      state.instance?.destroy();
-    } catch (error) {
-      console.error(error);
+    const targets = [container];
+    if (container && typeof container.querySelectorAll === "function") {
+      for (const descendant of container.querySelectorAll(adapterSelector)) targets.push(descendant);
+    }
+    for (const target of targets) {
+      const state = active.get(target);
+      if (!state) continue;
+      active.delete(target);
+      try {
+        state.instance?.destroy();
+      } catch (error) {
+        console.error(error);
+      }
     }
   }
 
@@ -82,8 +90,13 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
   function sync() {
     if (signal.aborted) return;
     sweep();
-    const containers = [...root.querySelectorAll(adapterSelector)];
-    if (root.matches(adapterSelector)) containers.unshift(root);
+    const containers = new Set(root.querySelectorAll(adapterSelector));
+    for (const element of ownedElements(root)) {
+      if (typeof element.matches === "function" ? element.matches(adapterSelector) : element.getAttribute?.(nameAttribute) !== null) {
+        containers.add(element);
+      }
+    }
+    if (root.matches(adapterSelector)) containers.add(root);
     for (const container of containers) {
       if (!owned(container)) continue;
       const state = active.get(container);

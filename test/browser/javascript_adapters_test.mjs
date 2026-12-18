@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { javascriptAdapters } from "../../framework/browser/javascript_adapters.mjs";
+import { markPortalElement, unmarkPortalElement } from "../../framework/browser/ownership.mjs";
 
 function fixture(load) {
   const owner = {};
@@ -97,5 +98,40 @@ test("ignores a late import after its container disappears and mounts when it re
   await Promise.resolve();
   container.isConnected = false;
   adapters.sweep();
+  assert.deepEqual(calls, ["mount", "destroy"]);
+});
+
+test("sync discovers owned portal content adapters and destroys them when removed", async () => {
+  const otherOwner = {};
+  const attributes = new Map([
+    ["data-ruby-adapter", "preview"],
+    ["data-ruby-adapter-options", "{}"],
+  ]);
+  const container = {
+    isConnected: true,
+    closest: () => otherOwner,
+    getAttribute: name => attributes.get(name) ?? null,
+  };
+  const root = {
+    matches: () => false,
+    querySelectorAll: () => [],
+  };
+  markPortalElement(root, container);
+  const controller = new AbortController();
+  const calls = [];
+  const adapters = javascriptAdapters(root, "[data-ruby-component]", controller.signal, () => {}, async () => ({
+    mount() {
+      calls.push("mount");
+      return { update() {}, destroy() { calls.push("destroy"); } };
+    },
+  }));
+
+  adapters.sync();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(calls, ["mount"]);
+
+  unmarkPortalElement(root, container);
+  adapters.sync();
   assert.deepEqual(calls, ["mount", "destroy"]);
 });

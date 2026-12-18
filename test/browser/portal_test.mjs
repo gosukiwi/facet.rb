@@ -1,0 +1,382 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createPortalManager, resolvePortalTarget } from "../../framework/browser/portal.mjs";
+import { ownedBy, ownedElements, portalOwner } from "../../framework/browser/ownership.mjs";
+import { FakeDocument } from "./fake_dom.mjs";
+
+function placeholder(doc, key, { kind = "body", target, content = "", development = false } = {}) {
+  const template = doc.createElement("template");
+  template.setAttribute("data-ruby-portal", key);
+  template.setAttribute("data-ruby-portal-kind", kind);
+  if (target !== undefined) template.setAttribute("data-ruby-portal-target", target);
+  template.setAttribute("data-ruby-portal-content", content);
+  if (development) template.setAttribute("data-ruby-portal-development", "true");
+  return template;
+}
+
+function addTarget(doc, selector) {
+  const element = doc.createElement("div");
+  if (selector.startsWith(".")) element.setAttribute("class", selector.slice(1));
+  else if (selector.startsWith("#")) element.setAttribute("id", selector.slice(1));
+  else element.setAttribute("id", selector);
+  doc.body.appendChild(element);
+  return element;
+}
+
+function patchHook(hooks) {
+  return (oldEl, newEl) => {
+    hooks.patched.push([oldEl, newEl]);
+    oldEl.attributes = new Map(newEl.attributes);
+    for (const child of [...oldEl.childNodes]) oldEl.removeChild(child);
+    while (newEl.firstChild) oldEl.appendChild(newEl.firstChild);
+    return oldEl;
+  };
+}
+
+function fixture() {
+  const doc = new FakeDocument();
+  const root = doc.createElement("div");
+  root.setAttribute("data-ruby-component", "owner");
+  doc.body.appendChild(root);
+  const controller = new AbortController();
+  const hooks = {
+    patched: [],
+    detached: [],
+    mounted: [],
+    unmounted: [],
+  };
+  hooks.patchElement = patchHook(hooks);
+  hooks.detachSubtree = node => hooks.detached.push(node);
+  hooks.onPortalTargetMounted = target => hooks.mounted.push(target);
+  hooks.onPortalTargetUnmounted = target => hooks.unmounted.push(target);
+  const manager = createPortalManager({ root, signal: controller.signal, document: doc, hooks });
+  const mountPlaceholder = (key, options) => {
+    const template = placeholder(doc, key, options);
+    root.appendChild(template);
+    return template;
+  };
+  return { doc, root, controller, hooks, manager, mountPlaceholder };
+}
+
+function contentBetweenAnchors(target) {
+  const children = [...target.childNodes];
+  const start = children.find(node => node.nodeType === 8);
+  const startIndex = children.indexOf(start);
+  const endIndex = children.findIndex((node, index) => index > startIndex && node.nodeType === 8);
+  return children.slice(startIndex + 1, endIndex);
+}
+
+test("resolvePortalTarget resolves body, selector, exact id, and rejects invalid targets", () => {
+  const doc = new FakeDocument();
+  const body = doc.body;
+  const target = addTarget(doc, ".modal");
+  const byId = addTarget(doc, "slot");
+  const decoy = doc.createElement("div");
+  decoy.setAttribute("id", "slot-other");
+  doc.body.appendChild(decoy);
+
+  assert.equal(resolvePortalTarget(doc, "body"), body);
+  assert.equal(resolvePortalTarget(doc, "selector", ".modal"), target);
+  assert.equal(resolvePortalTarget(doc, "selector", ".missing"), null);
+  assert.equal(resolvePortalTarget(doc, "id", "slot"), byId);
+  assert.equal(resolvePortalTarget(doc, "id", "missing"), null);
+
+  assert.throws(
+    () => resolvePortalTarget(doc, "selector", ".broken["),
+    error => error instanceof Error && /Invalid Portal selector/.test(error.message),
+  );
+  assert.throws(
+    () => resolvePortalTarget(doc, "selector", ""),
+    error => error instanceof Error && /Invalid Portal selector/.test(error.message),
+  );
+  assert.throws(
+    () => resolvePortalTarget(doc, "unknown", "x"),
+    error => error instanceof Error && /Invalid Portal target kind/.test(error.message),
+  );
+});
+
+test("portal mounts content without a wrapper, marks ownership, patches in place, and cleans up on abort", () => {
+  const { doc, root, controller, hooks, manager, mountPlaceholder } = fixture();
+  const target = addTarget(doc, ".modal");
+  const template = mountPlaceholder("outer", {
+    kind: "selector",
+    target: ".modal",
+    content:
+      '<span data-ruby-key="a">One</span>' +
+      '<span data-ruby-key="b">Two</span>' +
+      '<section data-ruby-component="child"><b>Child</b></section>',
+  });
+
+  manager.reconcile();
+
+  assert.equal(template.childNodes.length, 0);
+  assert.equal(target.childNodes[0].nodeType, 8);
+  assert.equal(target.childNodes.at(-1).nodeType, 8);
+  assert.equal(target.childNodes[0].nodeValue, "");
+  const initialNodes = contentBetweenAnchors(target);
+  assert.equal(initialNodes.length, 3);
+  const [spanA, spanB, childSection] = initialNodes;
+  assert.equal(spanA.parentNode, target);
+  assert.equal(portalOwner(spanA), root);
+  assert.equal(ownedBy(root, spanA), true);
+  assert.equal(portalOwner(childSection), undefined);
+  assert.equal(portalOwner(childSection.children[0]), undefined);
+  assert.equal(ownedBy(root, childSection), false);
+  assert.deepEqual(hooks.mounted, [target]);
+
+  template.setAttribute(
+    "data-ruby-portal-content",
+    '<span data-ruby-key="b">Two updated</span><span data-ruby-key="a">One updated</span>',
+  );
+  manager.reconcile();
+
+  const reordered = contentBetweenAnchors(target);
+  assert.deepEqual(reordered, [spanB, spanA]);
+  assert.equal(spanB.textContent, "Two updated");
+  assert.equal(spanA.textContent, "One updated");
+  assert.equal(hooks.patched.length, 2);
+  assert.equal(portalOwner(childSection), undefined);
+  assert.equal(ownedElements(root).includes(childSection), false);
+  assert.equal(hooks.detached.includes(childSection), true);
+
+  const start = target.childNodes[0];
+  const patchedCount = hooks.patched.length;
+  manager.reconcile();
+  assert.equal(hooks.patched.length, patchedCount);
+  assert.equal(target.childNodes[0], start);
+  assert.deepEqual(contentBetweenAnchors(target), [spanB, spanA]);
+
+  template.setAttribute(
+    "data-ruby-portal-content",
+    '<span data-ruby-key="a">One updated</span>',
+  );
+  manager.reconcile();
+  assert.deepEqual(contentBetweenAnchors(target), [spanA]);
+  assert.equal(portalOwner(spanB), undefined);
+  assert.equal(hooks.detached.includes(spanB), true);
+
+  controller.abort();
+  assert.deepEqual(target.childNodes, []);
+  assert.equal(portalOwner(spanA), undefined);
+  assert.deepEqual(ownedElements(root), []);
+  assert.equal(hooks.unmounted.includes(target), true);
+  assert.equal(hooks.detached.includes(spanA), true);
+});
+
+test("portal patches unkeyed positional content when markup changes", () => {
+  const { doc, hooks, manager, mountPlaceholder } = fixture();
+  const target = addTarget(doc, ".slot");
+  const template = mountPlaceholder("outer", {
+    kind: "selector",
+    target: ".slot",
+    content: "<p>A</p><p>B</p>",
+  });
+  manager.reconcile();
+  const [first, second] = contentBetweenAnchors(target);
+
+  template.setAttribute("data-ruby-portal-content", "<p>A2</p><p>B2</p>");
+  manager.reconcile();
+
+  assert.deepEqual(contentBetweenAnchors(target), [first, second]);
+  assert.equal(first.textContent, "A2");
+  assert.equal(second.textContent, "B2");
+  assert.equal(hooks.patched.length, 2);
+});
+
+test("missing targets warn once in development and reset after a successful mount or target change", () => {
+  const { doc, root, manager, mountPlaceholder } = fixture();
+  const template = mountPlaceholder("missing", {
+    kind: "selector",
+    target: ".missing",
+    content: "<span>Hello</span>",
+    development: true,
+  });
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = message => warnings.push(message);
+  try {
+    manager.reconcile();
+    manager.reconcile();
+    assert.equal(warnings.length, 1);
+    assert.match(String(warnings[0]), /^Facet warning:/);
+    assert.equal(template.childNodes.length, 0);
+
+    const target = addTarget(doc, ".missing");
+    manager.reconcile();
+    assert.equal(warnings.length, 1);
+    assert.equal(contentBetweenAnchors(target).map(node => node.textContent).join(""), "Hello");
+    assert.equal(portalOwner(contentBetweenAnchors(target)[0]), root);
+
+    doc.body.removeChild(target);
+    manager.prune();
+    assert.deepEqual(contentBetweenAnchors(target), []);
+
+    manager.reconcile();
+    assert.equal(warnings.length, 2);
+
+    template.setAttribute("data-ruby-portal-target", ".other-missing");
+    manager.reconcile();
+    assert.equal(warnings.length, 3);
+
+    const other = addTarget(doc, ".other-missing");
+    manager.reconcile();
+    template.setAttribute("data-ruby-portal-target", ".third-missing");
+    manager.reconcile();
+    assert.equal(warnings.length, 4);
+    assert.deepEqual(contentBetweenAnchors(other), []);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test("missing targets never warn in production", () => {
+  const { manager, mountPlaceholder } = fixture();
+  mountPlaceholder("missing", { kind: "selector", target: ".missing", content: "Hello" });
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = message => warnings.push(message);
+  try {
+    manager.reconcile();
+    manager.reconcile();
+    assert.equal(warnings.length, 0);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test("target changes and replacement mounts fresh content and removes old anchors", () => {
+  const { doc, manager, mountPlaceholder } = fixture();
+  const first = addTarget(doc, ".first");
+  const second = addTarget(doc, ".second");
+  const template = mountPlaceholder("outer", {
+    kind: "selector",
+    target: ".first",
+    content: "<span>First</span>",
+  });
+  manager.reconcile();
+  const oldSpan = contentBetweenAnchors(first)[0];
+
+  template.setAttribute("data-ruby-portal-target", ".second");
+  template.setAttribute("data-ruby-portal-content", "<span>Second</span>");
+  manager.reconcile();
+
+  assert.deepEqual(first.childNodes, []);
+  assert.equal(portalOwner(oldSpan), undefined);
+  const newSpan = contentBetweenAnchors(second)[0];
+  assert.notEqual(newSpan, oldSpan);
+  assert.equal(newSpan.textContent, "Second");
+
+  const replacement = doc.createElement("div");
+  replacement.setAttribute("class", "second");
+  doc.body.removeChild(second);
+  doc.body.appendChild(replacement);
+  template.setAttribute("data-ruby-portal-content", "<span>Again</span>");
+  manager.reconcile();
+
+  assert.deepEqual(second.childNodes, []);
+  assert.equal(portalOwner(newSpan), undefined);
+  const recreated = contentBetweenAnchors(replacement)[0];
+  assert.equal(recreated.textContent, "Again");
+});
+
+test("body and id targets mount direct content", () => {
+  const { doc, root, manager, mountPlaceholder } = fixture();
+  const slot = doc.createElement("section");
+  slot.setAttribute("id", "slot");
+  doc.body.appendChild(slot);
+  mountPlaceholder("body-portal", { content: "<span>Body</span>" });
+  mountPlaceholder("id-portal", { kind: "id", target: "slot", content: "<span>ID</span>" });
+
+  manager.reconcile();
+
+  const bodyNodes = [...doc.body.childNodes];
+  const bodies = bodyNodes.filter(node => node.nodeType === 1 && node.textContent === "Body");
+  assert.equal(bodies.length, 1);
+  assert.equal(bodyNodes.filter(node => node.nodeType === 8).length >= 2, true);
+  assert.equal(portalOwner(bodies[0]), root);
+  const idSpan = contentBetweenAnchors(slot)[0];
+  assert.equal(idSpan.textContent, "ID");
+  assert.equal(portalOwner(idSpan), root);
+});
+
+test("nested portals unmount recursively and retry missing inner targets when outer content is unchanged", () => {
+  const { doc, manager, mountPlaceholder } = fixture();
+  const outer = addTarget(doc, ".outer");
+  const outerContent =
+    "<span>Outer</span>" +
+    "<template data-ruby-portal='nested' data-ruby-portal-kind='selector' " +
+    "data-ruby-portal-target='.inner' data-ruby-portal-content='Inner'>" +
+    "</template>";
+  mountPlaceholder("outer", { kind: "selector", target: ".outer", content: outerContent });
+
+  manager.reconcile();
+  const outerNodes = contentBetweenAnchors(outer);
+  assert.equal(outerNodes[0].textContent, "Outer");
+  const inner = addTarget(doc, ".inner");
+
+  manager.reconcile();
+  assert.equal(contentBetweenAnchors(outer)[0], outerNodes[0]);
+  const innerNodes = contentBetweenAnchors(inner);
+  assert.equal(innerNodes.map(node => node.textContent).join(""), "Inner");
+  const oldInnerNode = innerNodes[0];
+
+  doc.body.removeChild(outer);
+  manager.prune();
+  assert.deepEqual(inner.childNodes, []);
+  assert.equal(portalOwner(oldInnerNode), undefined);
+
+  doc.body.appendChild(outer);
+  manager.reconcile();
+  const freshOuterNodes = contentBetweenAnchors(outer);
+  assert.notEqual(freshOuterNodes[0], outerNodes[0]);
+  const freshInnerNodes = contentBetweenAnchors(inner);
+  assert.notEqual(freshInnerNodes[0], oldInnerNode);
+  assert.equal(freshInnerNodes.map(node => node.textContent).join(""), "Inner");
+});
+
+test("malformed selectors throw a clear error without missing-target warnings", () => {
+  const { manager, mountPlaceholder } = fixture();
+  mountPlaceholder("broken", {
+    kind: "selector",
+    target: ".broken[",
+    content: "Bad",
+    development: true,
+  });
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = message => warnings.push(message);
+  try {
+    assert.throws(
+      () => manager.reconcile(),
+      error => error instanceof Error && /Invalid Portal selector/.test(error.message),
+    );
+    assert.equal(warnings.length, 0);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test("suspendTargets and resumeTargets park mounted content without losing identity or ownership", () => {
+  const { doc, root, manager, mountPlaceholder } = fixture();
+  const target = addTarget(doc, ".slot");
+  const template = mountPlaceholder("outer", {
+    kind: "selector",
+    target: ".slot",
+    content: "<span>One</span>",
+  });
+  manager.reconcile();
+  const span = contentBetweenAnchors(target)[0];
+
+  const parked = manager.suspendTargets(candidate => candidate === target);
+  assert.deepEqual(target.childNodes, []);
+  assert.equal(portalOwner(span), root);
+
+  manager.resumeTargets(parked);
+  assert.equal(contentBetweenAnchors(target)[0], span);
+  assert.equal(span.parentNode, target);
+
+  template.setAttribute("data-ruby-portal-content", "<span>Two</span>");
+  manager.reconcile();
+  assert.equal(contentBetweenAnchors(target)[0], span);
+  assert.equal(span.textContent, "Two");
+});

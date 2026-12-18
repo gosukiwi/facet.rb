@@ -1,4 +1,5 @@
 import { insideAdapter } from "./javascript_adapters.mjs";
+import { ownedBy, ownedElements } from "./ownership.mjs";
 
 const componentSelector = "[data-ruby-component]";
 
@@ -9,10 +10,7 @@ function defaultActiveElement(root) {
 
 function ownedByRoot(root, element) {
   if (!root) return true;
-  if (element === root) return true;
-  if (typeof root.contains === "function") return root.contains(element);
-  if (typeof element.closest === "function") return element.closest(componentSelector) === root;
-  return false;
+  return ownedBy(root, element, componentSelector);
 }
 
 function isTextControl(element) {
@@ -62,9 +60,21 @@ export function restoreFocus(captured, root) {
 }
 
 export function findRef(root, name, selector = componentSelector) {
-  const candidates = [root, ...root.querySelectorAll("[data-ruby-ref]")].filter(
-    node => node.getAttribute("data-ruby-ref") === name && node.closest(selector) === root && !insideAdapter(node),
-  );
+  const nodes = [
+    root,
+    ...(typeof root.querySelectorAll === "function" ? root.querySelectorAll("[data-ruby-ref]") : []),
+    ...ownedElements(root),
+  ];
+  const candidates = [];
+  const seen = new Set();
+  for (const node of nodes) {
+    if (!node || seen.has(node)) continue;
+    seen.add(node);
+    if (node.getAttribute?.("data-ruby-ref") !== name) continue;
+    if (!ownedBy(root, node, selector)) continue;
+    if (insideAdapter(node)) continue;
+    candidates.push(node);
+  }
   return candidates.length === 1 ? candidates[0] : null;
 }
 
