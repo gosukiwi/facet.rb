@@ -4,6 +4,7 @@ import { createNodeKey, nodeKey } from "../../framework/browser/dom_keys.mjs";
 
 function element(name, attributes = {}, children = []) {
   const node = {
+    nodeType: 1,
     nodeName: name.toUpperCase(),
     parentElement: null,
     previousElementSibling: null,
@@ -243,3 +244,4 @@ test("empty key markers remain keyed", () => {
 
   assert.ok(nodeKey(empty));
 });
+

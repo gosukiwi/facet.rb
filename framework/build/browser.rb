@@ -111,7 +111,8 @@ module Facet
 
     def copy_runtime_scripts(browser)
       scripts = %w[enhanced_form.mjs component_request.mjs focus_ref.mjs javascript_adapters.mjs native_event.mjs
-                   js_interop.mjs client_tree.mjs dom_keys.mjs stderr.mjs]
+                   js_interop.mjs client_tree.mjs dom.mjs dom_keys.mjs ownership.mjs portal.mjs
+                   portal_target.mjs portal_content.mjs portal_runtime.mjs stderr.mjs]
       scripts.each { |script| FileUtils.cp(File.join(browser, script), @assets) }
       FileUtils.cp(File.join(browser, 'runtime.js'), File.join(@assets, 'facet.js'))
     end

@@ -47,7 +47,7 @@ An opaque string identifier for a name in the current **Render scope**, generate
 An **RBX** entry in a **Client component** that renders its content under a **Portal target** outside the component's normal DOM position. The owning component keeps its state, handlers, refs, and lifecycle behavior.
 
 **Portal target**:
-The document element where a **Portal** renders its content. The portal's `to` value chooses it; the default is the document body.
+An element in the document where a **Portal** renders its content. The portal's `to` value chooses it; the default is the document body.
 
 **Client component**:
 A class declared in a `.client.rbx` file that renders initial HTML on the server and handles browser events through compiled WebAssembly, with isolated Ruby state per mounted instance.

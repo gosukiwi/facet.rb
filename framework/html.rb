@@ -21,7 +21,9 @@ module HTML
 
     def markup
       check_mail!
-      @parts.map { |part| part.is_a?(ClientMount) ? part.markup : part }.join
+      @parts.map do |part|
+        part.is_a?(ClientMount) ? part.markup : part
+      end.join
     end
 
     def check_mail!; end
@@ -179,3 +181,4 @@ end
 require_relative 'html_client_tree'
 require_relative 'html_keys'
 require_relative 'html_scopes'
+require_relative 'html_portal'

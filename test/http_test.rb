@@ -264,6 +264,11 @@ class HTTPTest < Minitest::Test
       File.write(File.join(build, "assets", "client_tree.mjs"), "export const clientTree = true;\n")
       File.write(File.join(build, "assets", "stderr.mjs"), "export function routeStderr() {}\n")
       File.write(File.join(build, "assets", "dom_keys.mjs"), "export function nodeKey() {}\n")
+      File.write(File.join(build, "assets", "ownership.mjs"), "export function ownedBy() {}\n")
+      File.write(File.join(build, "assets", "portal.mjs"), "export function createPortalManager() {}\n")
+      File.write(File.join(build, "assets", "portal_runtime.mjs"), "export function createPortalTargetListeners() {}\n")
+      File.write(File.join(build, "assets", "portal_target.mjs"), "export function resolvePortalTarget() {}\n")
+      File.write(File.join(build, "assets", "portal_content.mjs"), "export function createPortalContent() {}\n")
 
       request = ->(path) { HTTP.read_request(StringIO.new("GET #{path} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"), build, ORIGIN, "fixture") }
       script = request.call("/assets/facet.js")
@@ -294,6 +299,26 @@ class HTTPTest < Minitest::Test
       assert_equal 200, keys.code
       assert_equal "text/javascript; charset=utf-8", keys.type
       assert_equal "export function nodeKey() {}\n", keys.body
+      ownership = request.call("/assets/ownership.mjs")
+      assert_equal 200, ownership.code
+      assert_equal "text/javascript; charset=utf-8", ownership.type
+      assert_equal "export function ownedBy() {}\n", ownership.body
+      portal = request.call("/assets/portal.mjs")
+      assert_equal 200, portal.code
+      assert_equal "text/javascript; charset=utf-8", portal.type
+      assert_equal "export function createPortalManager() {}\n", portal.body
+      portal_runtime = request.call("/assets/portal_runtime.mjs")
+      assert_equal 200, portal_runtime.code
+      assert_equal "text/javascript; charset=utf-8", portal_runtime.type
+      assert_equal "export function createPortalTargetListeners() {}\n", portal_runtime.body
+      portal_target = request.call("/assets/portal_target.mjs")
+      assert_equal 200, portal_target.code
+      assert_equal "text/javascript; charset=utf-8", portal_target.type
+      assert_equal "export function resolvePortalTarget() {}\n", portal_target.body
+      portal_content = request.call("/assets/portal_content.mjs")
+      assert_equal 200, portal_content.code
+      assert_equal "text/javascript; charset=utf-8", portal_content.type
+      assert_equal "export function createPortalContent() {}\n", portal_content.body
       assert_equal 404, request.call("/assets/ruby-jsx.js").code
 
       asset = HTTP.asset(build, "client/component.wasm")

@@ -64,7 +64,7 @@ module HTML
       return mount.props if children || !mount.children
 
       # Props are a JSON object with a value field. Append the fragment without decoding the other fields.
-      child_data = JSON.generate([true, mount.children.parts.join])
+      child_data = JSON.generate([true, visible(mount.children.parts)])
       "#{mount.props.delete_suffix('}')},\"children\":#{child_data}}"
     end
 
@@ -79,11 +79,17 @@ module HTML
       parts.each_with_object([]) do |part, output|
         if part.is_a?(ClientMount)
           output << reference(part)
-        elsif output.last.is_a?(String)
-          output.last << part
         else
-          output << part.dup
+          append_template_part(output, part)
         end
+      end
+    end
+
+    def append_template_part(output, string)
+      if output.last.is_a?(String)
+        output.last << string
+      else
+        output << string.dup
       end
     end
 
@@ -109,14 +115,18 @@ module HTML
     end
 
     def visible(parts)
-      parts.map do |part|
-        next part unless part.is_a?(ClientMount)
+      parts.map { |part| visible_part(part) }.join
+    end
 
-        index = @references[part]
-        next part.markup if index.nil?
+    def visible_part(part)
+      part.is_a?(ClientMount) ? visible_mount(part) : part
+    end
 
-        part.parts.first + HTML.attribute('data-ruby-mount', index) + visible(part.parts.drop(1))
-      end.join
+    def visible_mount(part)
+      index = @references[part]
+      return part.markup if index.nil?
+
+      part.parts.first + HTML.attribute('data-ruby-mount', index) + visible(part.parts.drop(1))
     end
   end
 end

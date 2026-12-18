@@ -160,6 +160,50 @@ The HTML includes the mount marker, event bindings and starting props.
 Send only data the user can see. The browser loads one WebAssembly instance
 per component type. Each copy on the page has its own Ruby object.
 
+### Portals
+
+Use `<Portal>` to render content somewhere else in the document, such as a modal root or a drawer element. It is a paired tag available only in client components (`*.client.rbx`), including local helpers in the same file. Using it in a server view, server component or mail view fails to compile. The tag accepts only an optional `to` attribute. A self-closing tag, `key` or any other attribute fails the build.
+
+The `to` attribute chooses the portal target:
+
+- Omit `to` or pass `to={nil}` to use `document.body`.
+- Pass a non-empty string CSS selector to use the first matching element in document order.
+- Pass a symbol such as `to={:drawer}` to use the scoped ID from `uid(:drawer)` in the enclosing scope. Declare the target explicitly with `uid`, as in `<aside id={uid(:drawer)}>`, not an implicit symbol ID.
+
+Other values, including an empty string, raise an error when the component renders. A malformed selector raises a clear error in the browser.
+
+Put the target element in the page or layout, for example `<div id="modal-root"></div>`. Then use portals inside a client component:
+
+```rbx
+class Modal
+  def render
+    <div>
+      <aside id={uid(:drawer)}>Drawer</aside>
+      <button on_click={:open}>Open</button>
+
+      <Portal>
+        <p>Default body portal</p>
+      </Portal>
+
+      <Portal to="#modal-root">
+        <section role="dialog">Dialog content</section>
+      </Portal>
+
+      <Portal to={:drawer}>
+        <p>Drawer content</p>
+      </Portal>
+    </div>
+  end
+end
+```
+
+- On the server, `<Portal>` emits an inert `<template>` placeholder. Portal content is not live until the browser mounts the component.
+- When mounted, portal content becomes direct children of the target between two invisible comment anchors. Facet adds no wrapper element. Later browser renders patch the content in place.
+- Facet resolves the target on each render. When the target changes, old content unmounts and new content mounts fresh. Removing a mounted target also unmounts the content and its nested components. Later renders retry.
+- Portal content keeps the owner component's state, event handlers, refs, focus behavior, component requests and JS interop. Nested client components keep their own state and lifecycle. Native events propagate through the real DOM position. A nested `<Portal>` works and unmounts with its outer portal.
+- If the target is missing, nothing mounts. Development builds (`facet dev`) warn once for that portal while it is missing; production builds stay silent. The next render retries. A successful mount or a change to `to` resets the warning.
+- Facet does not position portal content, add modal behavior or trap focus. Applications handle those with CSS and their own code. Attribute spreads and keys are not supported on `<Portal>`. Portals work only in client components; there are no server-only portals.
+
 ## Browser events and lifecycle
 
 Declare an event on an HTML element with a Ruby method symbol. The compiler generates calls to the named methods. Handlers can take an event or no arguments:

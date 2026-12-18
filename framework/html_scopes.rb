@@ -6,12 +6,13 @@ module HTML
   module ScopeSupport
     # One active render scope path and its per-frame occurrence counters.
     class Frame
-      attr_reader :path, :counters, :keyed_counters
+      attr_reader :path, :counters, :keyed_counters, :component_root
 
-      def initialize(path)
+      def initialize(path, component_root: nil, counters: nil, keyed_counters: nil)
         @path = path
-        @counters = {}
-        @keyed_counters = {}
+        @component_root = component_root
+        @counters = counters || {}
+        @keyed_counters = keyed_counters || {}
       end
     end
 
@@ -77,6 +78,21 @@ module HTML
 
     def self.path_tokens(path)
       path.to_s.split('_').reject(&:empty?).freeze
+    end
+
+    def self.method_frame(call_site)
+      path = [segment(:method, call_site, nil)].freeze
+      Frame.new(path, component_root: path_string(path))
+    end
+
+    def self.root_frame(previous, call_site)
+      return method_frame(call_site) if previous.nil?
+
+      root = previous.path && path_string(previous.path)
+      Frame.new(previous.path,
+                component_root: root,
+                counters: previous.counters,
+                keyed_counters: previous.keyed_counters)
     end
   end
   private_constant :ScopeSupport
@@ -151,13 +167,9 @@ module HTML
 
     def self.mail_scope_store(_value); end
 
-    def self.method_frame(call_site)
-      Frame.new([ScopeSupport.segment(:method, call_site, nil)].freeze)
-    end
-
     def self.push_method_scope(call_site)
       previous = current
-      self.current = method_frame(call_site) if previous.nil?
+      self.current = ScopeSupport.method_frame(call_site) if previous.nil?
       previous
     end
 
@@ -167,7 +179,7 @@ module HTML
 
     def self.with_root_scope(call_site)
       previous = current
-      self.current = method_frame(call_site) if previous.nil?
+      self.current = ScopeSupport.root_frame(previous, call_site)
       begin
         yield
       ensure
@@ -185,7 +197,8 @@ module HTML
     def self.with_segment(segment)
       previous = current
       parent = previous || Frame.new([].freeze)
-      self.current = Frame.new(((parent.path || []) + [segment]).freeze)
+      self.current = Frame.new(((parent.path || []) + [segment]).freeze,
+                               component_root: parent.component_root)
       begin
         yield
       ensure
@@ -220,9 +233,15 @@ module HTML
       ScopeSupport.path_string(frame.path)
     end
 
+    def self.component_root_path
+      current&.component_root
+    end
+
     def self.with_scope_path(path)
       previous = current
-      self.current = Frame.new(path.nil? ? nil : ScopeSupport.path_tokens(path))
+      tokens = path.nil? ? nil : ScopeSupport.path_tokens(path)
+      root = tokens.nil? ? nil : ScopeSupport.path_string(tokens)
+      self.current = Frame.new(tokens, component_root: root)
       begin
         yield
       ensure

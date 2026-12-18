@@ -516,6 +516,11 @@ class BuildTest < Minitest::Test
       assert_equal File.read(File.join(runtime, "browser/js_interop.mjs")), File.read(File.join(output, "assets/js_interop.mjs"))
       assert_equal File.read(File.join(runtime, "browser/client_tree.mjs")), File.read(File.join(output, "assets/client_tree.mjs"))
       assert_equal File.read(File.join(runtime, "browser/dom_keys.mjs")), File.read(File.join(output, "assets/dom_keys.mjs"))
+      assert_equal File.read(File.join(runtime, "browser/ownership.mjs")), File.read(File.join(output, "assets/ownership.mjs"))
+      assert_equal File.read(File.join(runtime, "browser/portal.mjs")), File.read(File.join(output, "assets/portal.mjs"))
+      assert_equal File.read(File.join(runtime, "browser/portal_runtime.mjs")), File.read(File.join(output, "assets/portal_runtime.mjs"))
+      assert_equal File.read(File.join(runtime, "browser/portal_target.mjs")), File.read(File.join(output, "assets/portal_target.mjs"))
+      assert_equal File.read(File.join(runtime, "browser/portal_content.mjs")), File.read(File.join(output, "assets/portal_content.mjs"))
       write(root, "app/build/posts.sqlite3", "data")
       artifacts = Dir.glob("**/*", base: output).select { |path| File.file?(File.join(output, path)) }
       before = artifacts.to_h { |path| [path, File.binread(File.join(output, path))] }

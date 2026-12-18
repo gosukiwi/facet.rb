@@ -1,3 +1,6 @@
+import { isElementNode, matchesSelector } from "./dom.mjs";
+import { ownedBy, ownedElements } from "./ownership.mjs";
+
 export const adapterSelector = "[data-ruby-adapter]";
 const nameAttribute = "data-ruby-adapter";
 const optionsAttribute = "data-ruby-adapter-options";
@@ -12,7 +15,7 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
   const active = new Map();
 
   function owned(container) {
-    return container.isConnected && container.closest(componentSelector) === root &&
+    return container.isConnected && ownedBy(root, container, componentSelector) &&
       !insideAdapter(container);
   }
 
@@ -21,7 +24,8 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
       container.getAttribute(nameAttribute) === state.name;
   }
 
-  function remove(container) {
+  function destroy(container) {
+    if (!container) return;
     const state = active.get(container);
     if (!state) return;
     active.delete(container);
@@ -32,9 +36,15 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
     }
   }
 
+  function removeSubtree(container) {
+    if (!container || !isElementNode(container)) return;
+    const targets = [container, ...container.querySelectorAll(adapterSelector)];
+    for (const target of targets) destroy(target);
+  }
+
   function sweep() {
     for (const [container, state] of active) {
-      if (!current(container, state)) remove(container);
+      if (!current(container, state)) destroy(container);
     }
   }
 
@@ -82,8 +92,11 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
   function sync() {
     if (signal.aborted) return;
     sweep();
-    const containers = [...root.querySelectorAll(adapterSelector)];
-    if (root.matches(adapterSelector)) containers.unshift(root);
+    const containers = new Set(root.querySelectorAll(adapterSelector));
+    for (const element of ownedElements(root)) {
+      if (matchesSelector(element, adapterSelector)) containers.add(element);
+    }
+    if (root.matches(adapterSelector)) containers.add(root);
     for (const container of containers) {
       if (!owned(container)) continue;
       const state = active.get(container);
@@ -101,16 +114,17 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
   }
 
   signal.addEventListener("abort", () => {
-    for (const container of active.keys()) remove(container);
+    for (const container of active.keys()) destroy(container);
   }, { once: true });
 
   return {
     sync,
     sweep,
-    remove,
+    destroy,
+    removeSubtree,
     prepare(container, next) {
       const state = active.get(container);
-      if (state && state.name !== next.getAttribute(nameAttribute)) remove(container);
+      if (state && state.name !== next.getAttribute(nameAttribute)) destroy(container);
     },
     preservesChildren(current, next) {
       const state = active.get(current);

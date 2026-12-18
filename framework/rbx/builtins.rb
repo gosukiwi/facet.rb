@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'builtins/link'
+require_relative 'portal'
 require_relative 'builtins/metadata'
 require_relative 'builtins/javascript_import_map'
 require_relative 'builtins/facet_runtime'
@@ -9,12 +10,14 @@ class RBX
   # Registers the markup tags handled directly by the RBX compiler.
   module Builtins
     include Link
+    include Portal
     include Metadata
     include JavaScriptImportMap
     include FacetRuntime
 
     REGISTRY = {
       'Link' => %i[builtin_link prepare_link],
+      'Portal' => [:builtin_portal, nil],
       'Metadata' => [:builtin_metadata, nil],
       'JavaScriptImportMap' => [:builtin_javascript_import_map, nil],
       'FacetRuntime' => %i[builtin_facet_runtime prepare_facet_runtime]
@@ -28,8 +31,7 @@ class RBX
     end
 
     def render_builtin(builtin, tag, context, preserve_whitespace)
-      reject_builtin_key(tag)
-      send(builtin.first, tag.attributes, tag.closed, context, preserve_whitespace)
+      send(builtin.first, tag, context, preserve_whitespace)
     end
 
     def reject_builtin_key(tag)

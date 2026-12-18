@@ -10,10 +10,11 @@ class RBX
         "#{@path}:#{line}: FacetRuntime is not allowed in mail views"
       end
 
-      def builtin_facet_runtime(attributes, closed, diagnostic, _preserve_whitespace)
+      def builtin_facet_runtime(tag, diagnostic, _preserve_whitespace)
+        reject_builtin_key(tag)
         error('FacetRuntime is not allowed in mail views') if @mail
         error('FacetRuntime requires a server view') if @client
-        error('FacetRuntime must be self-closing with no props') unless closed && attributes.empty?
+        error('FacetRuntime must be self-closing with no props') unless tag.closed && tag.attributes.empty?
         "HTML.facet_runtime(#{diagnostic.dump})"
       end
     end

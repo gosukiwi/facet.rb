@@ -13,12 +13,13 @@ class RBX
         [opening_line, padding]
       end
 
-      def builtin_link(attributes, closed, context, preserve_whitespace)
+      def builtin_link(tag, context, preserve_whitespace)
+        reject_builtin_key(tag)
         link_line, link_padding = context
-        validate_link_tag(attributes.map(&:first), closed, link_line)
+        validate_link_tag(tag.attributes.map(&:first), tag.closed, link_line)
         marker = builtin_link_marker(link_line)
 
-        entries = link_attributes(attributes)
+        entries = link_attributes(tag.attributes)
         opening = "::HTML.link_open({#{entries.join(', ')}})"
         opening = "#{marker}#{opening}" if marker
         pieces = [opening, *children('Link', preserve_whitespace), '</a>'.dump]
