@@ -29,7 +29,8 @@ export function portalOwner(element) {
 
 export function markPortalElement(root, element) {
   if (!root || !isElement(element)) return;
-  if (portalOwners.get(element) === root) return;
+  const existing = portalOwners.get(element);
+  if (existing) return;
   portalOwners.set(element, root);
   let elements = elementsByOwner.get(root);
   if (!elements) {
@@ -43,6 +44,8 @@ function markTree(root, node, selector) {
   if (!node) return;
   if (isElement(node)) {
     if (matchesSelector(node, selector)) return;
+    const owner = portalOwners.get(node);
+    if (owner && owner !== root) return;
     markPortalElement(root, node);
   }
   for (const child of elementChildren(node)) markTree(root, child, selector);

@@ -356,6 +356,203 @@ test("malformed selectors throw a clear error without missing-target warnings", 
   }
 });
 
+test("outer portal content patches preserve a nested portal targeting content inside it", () => {
+  const { doc, root, hooks, manager, mountPlaceholder } = fixture();
+  const outer = addTarget(doc, ".outer");
+  const nested = content =>
+    "<template data-ruby-portal='nested' data-ruby-portal-kind='selector' " +
+    `data-ruby-portal-target='.inner' data-ruby-portal-content='${content}'>` +
+    "</template>";
+  const template = mountPlaceholder("outer", {
+    kind: "selector",
+    target: ".outer",
+    content: "<div class='inner' data-ruby-key='inner'></div>" + nested("<span>Inner</span>"),
+  });
+
+  manager.reconcile();
+
+  const innerTarget = contentBetweenAnchors(outer).find(
+    node => node.nodeType === 1 && node.getAttribute("class") === "inner",
+  );
+  assert.ok(innerTarget);
+  const innerContent = contentBetweenAnchors(innerTarget)[0];
+  assert.equal(innerContent.textContent, "Inner");
+  assert.equal(portalOwner(innerTarget), root);
+  assert.equal(portalOwner(innerContent), root);
+
+  template.setAttribute(
+    "data-ruby-portal-content",
+    "<div class='inner' data-ruby-key='inner'></div>" +
+      nested("<span>Inner</span>") +
+      "<span data-ruby-key='tail'>Tail</span>",
+  );
+  manager.reconcile();
+
+  assert.equal(portalOwner(innerTarget), root);
+  assert.equal(portalOwner(innerContent), root);
+  assert.deepEqual(contentBetweenAnchors(innerTarget), [innerContent]);
+  assert.equal(innerContent.parentNode, innerTarget);
+  assert.equal(innerContent.textContent, "Inner");
+  assert.equal(innerTarget.childNodes.filter(node => node.nodeType === 8).length, 2);
+
+  template.setAttribute(
+    "data-ruby-portal-content",
+    "<div class='inner' data-ruby-key='inner'></div>" +
+      nested("<span>Inner updated</span>") +
+      "<span data-ruby-key='tail'>Tail 2</span>",
+  );
+  manager.reconcile();
+
+  assert.deepEqual(contentBetweenAnchors(innerTarget), [innerContent]);
+  assert.equal(innerContent.textContent, "Inner updated");
+  assert.equal(innerTarget.childNodes.filter(node => node.nodeType === 8).length, 2);
+  assert.equal(portalOwner(innerContent), root);
+
+  template.setAttribute(
+    "data-ruby-portal-content",
+    "<div class='inner' data-ruby-key='inner'></div><span data-ruby-key='tail'>Tail 3</span>",
+  );
+  manager.reconcile();
+
+  assert.deepEqual(innerTarget.childNodes, []);
+  assert.equal(portalOwner(innerContent), undefined);
+  assert.equal(hooks.unmounted.includes(innerTarget), true);
+
+  template.setAttribute(
+    "data-ruby-portal-content",
+    "<div class='inner' data-ruby-key='inner'></div>",
+  );
+  manager.reconcile();
+  assert.deepEqual(innerTarget.childNodes, []);
+  assert.equal(contentBetweenAnchors(outer).filter(node => node.nodeType === 8).length, 0);
+});
+
+test("outer portal patch removing a nested portal target unmounts it and allows a fresh mount", () => {
+  const { doc, root, hooks, manager, mountPlaceholder } = fixture();
+  const outer = addTarget(doc, ".outer");
+  const nested =
+    "<template data-ruby-portal='nested' data-ruby-portal-kind='selector' " +
+    "data-ruby-portal-target='.inner' data-ruby-portal-content='<span>Inner</span>'>" +
+    "</template>";
+  const template = mountPlaceholder("outer", {
+    kind: "selector",
+    target: ".outer",
+    content: "<div class='inner' data-ruby-key='inner'></div>" + nested,
+  });
+
+  manager.reconcile();
+  const oldTarget = contentBetweenAnchors(outer).find(
+    node => node.nodeType === 1 && node.getAttribute("class") === "inner",
+  );
+  const oldContent = contentBetweenAnchors(oldTarget)[0];
+  assert.equal(oldContent.textContent, "Inner");
+
+  template.setAttribute(
+    "data-ruby-portal-content",
+    "<span data-ruby-key='replacement'>No target</span>" + nested,
+  );
+  manager.reconcile();
+
+  assert.deepEqual(oldTarget.childNodes, []);
+  assert.equal(portalOwner(oldContent), undefined);
+  assert.equal(hooks.unmounted.includes(oldTarget), true);
+  assert.deepEqual(contentBetweenAnchors(outer).map(node => node.textContent).join(""), "No target");
+
+  template.setAttribute(
+    "data-ruby-portal-content",
+    "<div class='inner' data-ruby-key='inner'></div>" + nested,
+  );
+  manager.reconcile();
+
+  const newTarget = contentBetweenAnchors(outer).find(
+    node => node.nodeType === 1 && node.getAttribute("class") === "inner",
+  );
+  assert.ok(newTarget);
+  assert.notEqual(newTarget, oldTarget);
+  const newContent = contentBetweenAnchors(newTarget)[0];
+  assert.notEqual(newContent, oldContent);
+  assert.equal(newContent.textContent, "Inner");
+  assert.equal(portalOwner(newTarget), root);
+  assert.equal(portalOwner(newContent), root);
+});
+
+test("outer portal content patches preserve portals owned by a nested component manager", () => {
+  const doc = new FakeDocument();
+  const outerRoot = doc.createElement("div");
+  outerRoot.setAttribute("data-ruby-component", "outer-owner");
+  doc.body.appendChild(outerRoot);
+  const outerTarget = addTarget(doc, ".outer");
+  const outerHooks = { patched: [], detached: [], mounted: [], unmounted: [] };
+  outerHooks.patchElement = patchHook(outerHooks);
+  const outerTemplate = placeholder(doc, "outer", {
+    kind: "selector",
+    target: ".outer",
+    content:
+      "<section data-ruby-component='inner-owner'>" +
+      "<template data-ruby-portal='inner' data-ruby-portal-kind='selector' " +
+      "data-ruby-portal-target='.inner' data-ruby-portal-content='<span>Inner</span>'>" +
+      "</template>" +
+      "</section>" +
+      "<div class='inner' data-ruby-key='inner'></div>",
+  });
+  outerRoot.appendChild(outerTemplate);
+  const outerManager = createPortalManager({ root: outerRoot, document: doc, hooks: outerHooks });
+
+  outerManager.reconcile();
+  const innerRoot = contentBetweenAnchors(outerTarget).find(
+    node => node.nodeType === 1 && node.getAttribute("data-ruby-component") === "inner-owner",
+  );
+  const innerTarget = contentBetweenAnchors(outerTarget).find(
+    node => node.nodeType === 1 && node.getAttribute("class") === "inner",
+  );
+  assert.ok(innerRoot);
+  assert.ok(innerTarget);
+  assert.equal(portalOwner(innerRoot), undefined);
+  assert.equal(portalOwner(innerTarget), outerRoot);
+
+  const controller = new AbortController();
+  const innerHooks = { patched: [], detached: [], mounted: [], unmounted: [] };
+  innerHooks.patchElement = patchHook(innerHooks);
+  const innerManager = createPortalManager({
+    root: innerRoot,
+    signal: controller.signal,
+    document: doc,
+    hooks: innerHooks,
+  });
+  innerManager.reconcile();
+
+  const innerContent = contentBetweenAnchors(innerTarget)[0];
+  assert.equal(innerContent.textContent, "Inner");
+  assert.equal(portalOwner(innerContent), innerRoot);
+
+  outerTemplate.setAttribute(
+    "data-ruby-portal-content",
+    "<section data-ruby-component='inner-owner'>" +
+      "<template data-ruby-portal='inner' data-ruby-portal-kind='selector' " +
+      "data-ruby-portal-target='.inner' data-ruby-portal-content='<span>Inner</span>'>" +
+      "</template>" +
+      "</section>" +
+      "<div class='inner' data-ruby-key='inner'></div>" +
+      "<span data-ruby-key='tail'>Tail</span>",
+  );
+  outerManager.reconcile();
+
+  assert.deepEqual(contentBetweenAnchors(innerTarget), [innerContent]);
+  assert.equal(innerContent.parentNode, innerTarget);
+  assert.equal(innerContent.textContent, "Inner");
+  assert.equal(innerTarget.childNodes.filter(node => node.nodeType === 8).length, 2);
+  assert.equal(portalOwner(innerTarget), outerRoot);
+  assert.equal(portalOwner(innerContent), innerRoot);
+
+  innerManager.reconcile();
+  assert.deepEqual(contentBetweenAnchors(innerTarget), [innerContent]);
+  assert.equal(portalOwner(innerContent), innerRoot);
+
+  controller.abort();
+  assert.deepEqual(innerTarget.childNodes, []);
+  assert.equal(portalOwner(innerContent), undefined);
+});
+
 test("suspendTargets and resumeTargets park mounted content without losing identity or ownership", () => {
   const { doc, root, manager, mountPlaceholder } = fixture();
   const target = addTarget(doc, ".slot");

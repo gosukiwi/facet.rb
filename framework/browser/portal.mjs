@@ -9,6 +9,7 @@ import {
 
 const portalTemplateSelector = "template[data-ruby-portal]";
 const defaultComponentSelector = "[data-ruby-component]";
+const activeManagers = new Set();
 
 function isElementNode(node) {
   return !!node && (node.nodeType === 1 || (node.nodeType === undefined && typeof node.getAttribute === "function"));
@@ -305,34 +306,40 @@ export function createPortalManager({
       }
     }
 
-    for (const oldNode of oldNodes) {
-      if (!matchedOld.has(oldNode)) removeUnmatched(oldNode);
-    }
+    const nestedParked = suspendNestedTargets(state);
+    let desired;
+    try {
+      for (const oldNode of oldNodes) {
+        if (!matchedOld.has(oldNode)) removeUnmatched(oldNode);
+      }
 
-    const desired = [];
-    for (const newNode of newNodes) {
-      const oldNode = matches.get(newNode);
-      if (!oldNode) {
-        desired.push(newNode);
-        continue;
+      desired = [];
+      for (const newNode of newNodes) {
+        const oldNode = matches.get(newNode);
+        if (!oldNode) {
+          desired.push(newNode);
+          continue;
+        }
+        if (oldNode.nodeType === 3 || oldNode.nodeType === 8) {
+          if (oldNode.nodeValue !== newNode.nodeValue) oldNode.nodeValue = newNode.nodeValue;
+          desired.push(oldNode);
+          continue;
+        }
+        const patched = patchElement(oldNode, newNode);
+        if (patched && patched !== oldNode) {
+          hooks.detachSubtree?.(oldNode);
+          unmarkPortalTree(root, oldNode);
+          if (oldNode.parentNode) oldNode.parentNode.removeChild(oldNode);
+          desired.push(patched);
+        } else {
+          desired.push(oldNode);
+        }
       }
-      if (oldNode.nodeType === 3 || oldNode.nodeType === 8) {
-        if (oldNode.nodeValue !== newNode.nodeValue) oldNode.nodeValue = newNode.nodeValue;
-        desired.push(oldNode);
-        continue;
-      }
-      const patched = patchElement(oldNode, newNode);
-      if (patched && patched !== oldNode) {
-        hooks.detachSubtree?.(oldNode);
-        unmarkPortalTree(root, oldNode);
-        if (oldNode.parentNode) oldNode.parentNode.removeChild(oldNode);
-        desired.push(patched);
-      } else {
-        desired.push(oldNode);
-      }
-    }
 
-    positionNodes(target, { start, end }, desired);
+      positionNodes(target, { start, end }, desired);
+    } finally {
+      resumeNestedTargets(nestedParked);
+    }
     state.nodes = desired;
     state.mountedContent = content;
     syncStateOwnership(state);
@@ -478,15 +485,58 @@ export function createPortalManager({
     return parked;
   }
 
-  function resumeTargets(parked) {
-    for (const entry of parked ?? []) {
-      const { state, target, anchors, nodes } = entry;
-      if (state.target !== target || !state.mounted || state.anchors !== anchors) continue;
-      if (isDisconnected(target)) continue;
-      target.appendChild(anchors.start);
-      target.appendChild(anchors.end);
-      for (const node of nodes) target.insertBefore(node, anchors.end);
+  function targetInsideNodes(nodes, target) {
+    if (!target) return false;
+    return nodes.some(node => node === target || node.contains?.(target));
+  }
+
+  function suspendNestedTargets(state) {
+    const groups = [];
+    const own = suspendTargets((target, candidate) => candidate !== state && targetInsideNodes(state.nodes, target));
+    if (own.length) groups.push({ resume: resumeTargets, entries: own });
+    for (const manager of activeManagers) {
+      if (manager === coordinator) continue;
+      const entries = manager.suspendWithin(state.nodes);
+      if (entries?.length) groups.push({ resume: manager.resume, entries });
     }
+    return groups;
+  }
+
+  function resumeNestedTargets(groups) {
+    let remaining = [...(groups ?? [])];
+    let progressed = true;
+    while (remaining.length && progressed) {
+      progressed = false;
+      for (const group of remaining) {
+        if (group.resume(group.entries) > 0) progressed = true;
+      }
+    }
+  }
+
+  function resumeTargets(parked) {
+    let remaining = [...(parked ?? [])];
+    let progressed = true;
+    let restoredCount = 0;
+    while (remaining.length && progressed) {
+      progressed = false;
+      const pending = [];
+      for (const entry of remaining) {
+        const { state, target, anchors, nodes } = entry;
+        if (state.target !== target || !state.mounted || state.anchors !== anchors) continue;
+        if (anchors.start.parentNode === target && anchors.end.parentNode === target) continue;
+        if (isDisconnected(target)) {
+          pending.push(entry);
+          continue;
+        }
+        target.appendChild(anchors.start);
+        target.appendChild(anchors.end);
+        for (const node of nodes) target.insertBefore(node, anchors.end);
+        progressed = true;
+        restoredCount++;
+      }
+      remaining = pending;
+    }
+    return restoredCount;
   }
 
   function reconcile(activeMorphdom) {
@@ -521,6 +571,7 @@ export function createPortalManager({
   function unmountAll() {
     if (disposed) return;
     disposed = true;
+    activeManagers.delete(coordinator);
     for (const state of [...states.values()]) {
       if (states.has(state.key)) destroyState(state);
     }
@@ -531,6 +582,17 @@ export function createPortalManager({
     }
     releaseOwner(root);
   }
+
+  const coordinator = {
+    suspendWithin(nodes) {
+      if (disposed) return [];
+      return suspendTargets(target => targetInsideNodes(nodes, target));
+    },
+    resume(entries) {
+      return resumeTargets(entries);
+    },
+  };
+  activeManagers.add(coordinator);
 
   signal?.addEventListener("abort", unmountAll, { once: true });
 

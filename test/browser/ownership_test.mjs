@@ -96,6 +96,31 @@ test("portal ownership overrides another component ancestor and release keeps ne
   assert.deepEqual(ownedElements(owner), []);
 });
 
+test("markPortalElements preserves foreign portal ownership and does not claim its subtree", () => {
+  const owner = fakeElement("div", { "data-ruby-component": "owner" });
+  const foreignOwner = fakeElement("div", { "data-ruby-component": "foreign" });
+  const foreignPortal = fakeElement("div");
+  const foreignChild = fakeElement("span");
+  foreignPortal.children.push(foreignChild);
+  foreignChild.parentElement = foreignPortal;
+  const wrapper = fakeElement("div", {}, [foreignPortal]);
+  const ownNode = fakeElement("p");
+
+  markPortalElement(foreignOwner, foreignPortal);
+  markPortalElements(owner, [wrapper, ownNode]);
+
+  assert.equal(portalOwner(foreignPortal), foreignOwner);
+  assert.equal(portalOwner(foreignChild), undefined);
+  assert.equal(portalOwner(wrapper), owner);
+  assert.equal(portalOwner(ownNode), owner);
+  assert.deepEqual(ownedElements(owner), [wrapper, ownNode]);
+
+  markPortalElement(owner, foreignPortal);
+  assert.equal(portalOwner(foreignPortal), foreignOwner);
+  unmarkPortalElement(owner, foreignPortal);
+  assert.equal(portalOwner(foreignPortal), foreignOwner);
+});
+
 test("ownedBy uses closest component ownership and contains fallback for fake nodes", () => {
   const root = fakeElement("div", { "data-ruby-component": "root" });
   const direct = fakeElement("span");
