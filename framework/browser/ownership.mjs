@@ -42,44 +42,19 @@ export function componentScope(root) {
   return attribute ?? undefined;
 }
 
-function scopeIncludes(scope, key) {
-  if (typeof scope !== "string" || scope.length === 0 || typeof key !== "string") return false;
-  return key === scope || (key.startsWith(scope) && key.charAt(scope.length) === "_");
-}
-
-function parentElementOf(node) {
-  if (!node) return null;
-  if (node.parentElement) return node.parentElement;
-  return node.parentNode?.nodeType === 1 ? node.parentNode : null;
-}
-
-function nearestScopedRoot(element, key, selector) {
-  let current = parentElementOf(element);
-  while (current) {
-    if (matchesSelector(current, selector) && scopeIncludes(componentScope(current), key)) return current;
-    current = parentElementOf(current);
-  }
-  return null;
-}
-
-function hasScopedRoot(element, selector) {
-  let current = parentElementOf(element);
-  while (current) {
-    if (matchesSelector(current, selector) &&
-        typeof componentScope(current) === "string" && componentScope(current).length > 0) return true;
-    current = parentElementOf(current);
-  }
-  return false;
+export function releaseComponentScope(root) {
+  if (!root) return;
+  componentScopes.delete(root);
 }
 
 export function ownsPortalPlaceholder(root, placeholder, selector = componentSelector) {
   if (!root || !placeholder) return false;
   const marked = portalOwner(placeholder);
   if (marked) return marked === root;
-  const key = typeof placeholder.getAttribute === "function" ? placeholder.getAttribute("data-ruby-portal") : null;
-  const scoped = nearestScopedRoot(placeholder, key, selector);
-  if (scoped) return scoped === root;
-  if (hasScopedRoot(placeholder, selector)) return scopeIncludes(componentScope(root), key);
+  const author = typeof placeholder.getAttribute === "function"
+    ? placeholder.getAttribute("data-ruby-portal-owner")
+    : null;
+  if (typeof author === "string" && author.length > 0) return componentScope(root) === author;
   return ownedBy(root, placeholder, selector);
 }
 

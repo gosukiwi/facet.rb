@@ -2,15 +2,35 @@
 
 # Captures portal content under its own render scope and serializes an inert placeholder.
 module HTML
-  # An inert placeholder carrying a portal's scope path, target, and escaped content markup.
-  PortalMount = Data.define(:key, :kind, :target, :content, :development) do
+  # An inert placeholder carrying a portal's scope path, authoring owner, target, and escaped content markup.
+  PortalMount = Data.define(:key, :kind, :target, :content, :development, :owner) do
     def markup
-      attributes = HTML.attribute('data-ruby-portal', key) +
-                   HTML.attribute('data-ruby-portal-kind', kind)
-      attributes += HTML.attribute('data-ruby-portal-target', target) unless kind == 'body'
-      attributes += HTML.attribute('data-ruby-portal-content', content)
-      attributes += HTML.attribute('data-ruby-portal-development', 'true') if development
       "<template#{attributes}></template>"
+    end
+
+    private
+
+    def attributes
+      [
+        HTML.attribute('data-ruby-portal', key),
+        HTML.attribute('data-ruby-portal-kind', kind),
+        target_attribute,
+        owner_attribute,
+        HTML.attribute('data-ruby-portal-content', content),
+        development_attribute
+      ].join
+    end
+
+    def target_attribute
+      HTML.attribute('data-ruby-portal-target', target) unless kind == 'body'
+    end
+
+    def owner_attribute
+      HTML.attribute('data-ruby-portal-owner', owner) unless owner.nil?
+    end
+
+    def development_attribute
+      HTML.attribute('data-ruby-portal-development', 'true') if development
     end
   end
 
@@ -18,14 +38,17 @@ module HTML
     raise ArgumentError, 'portal requires a block' unless block
 
     kind, target = portal_target(to)
-    key = nil
-    content = nil
+    owner = Scope.current_path
+    key, content = portal_content(call_site, &block)
+    Fragment.new([PortalMount.new(key, kind, target, content, development ? true : false, owner)])
+  end
+
+  def self.portal_content(call_site)
     Scope.with_invocation(call_site, nil) do
       key = Scope.current_path
-      value = block.call
-      content = value.is_a?(Fragment) ? value.markup : child(value)
+      value = yield
+      [key, value.is_a?(Fragment) ? value.markup : child(value)]
     end
-    Fragment.new([PortalMount.new(key, kind, target, content, development ? true : false)])
   end
 
   def self.portal_target(to)
@@ -47,5 +70,5 @@ module HTML
               "got #{to.inspect} (#{to.class})"
     raise ArgumentError, message
   end
-  private_class_method :portal_target, :portal_selector, :portal_target_error
+  private_class_method :portal_content, :portal_target, :portal_selector, :portal_target_error
 end

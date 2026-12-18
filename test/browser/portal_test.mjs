@@ -5,11 +5,12 @@ import { commitWithFocus } from "../../framework/browser/focus_ref.mjs";
 import { ownedBy, ownedElements, ownsPortalPlaceholder, portalOwner, setComponentScope } from "../../framework/browser/ownership.mjs";
 import { FakeDocument } from "./fake_dom.mjs";
 
-function placeholder(doc, key, { kind = "body", target, content = "", development = false } = {}) {
+function placeholder(doc, key, { kind = "body", target, content = "", development = false, owner } = {}) {
   const template = doc.createElement("template");
   template.setAttribute("data-ruby-portal", key);
   template.setAttribute("data-ruby-portal-kind", kind);
   if (target !== undefined) template.setAttribute("data-ruby-portal-target", target);
+  if (owner !== undefined) template.setAttribute("data-ruby-portal-owner", owner);
   template.setAttribute("data-ruby-portal-content", content);
   if (development) template.setAttribute("data-ruby-portal-development", "true");
   return template;
@@ -645,16 +646,19 @@ test("portal placeholders belong to the component scope that authored them acros
     kind: "selector",
     target: ".modal-outside",
     content: "<span>Modal outside</span>",
+    owner: "_modal",
   });
   const modalInside = placeholder(doc, "_modal_inside", {
     kind: "selector",
     target: ".inside-wrapper",
     content: "<span>Modal inside</span>",
+    owner: "_modal",
   });
   const wrapperOwn = placeholder(doc, "_modal_wrapper_own", {
     kind: "selector",
     target: ".wrapper-own",
     content: "<span>Wrapper own</span>",
+    owner: "_modal_wrapper",
   });
   wrapperRoot.appendChild(modalOutside);
   wrapperRoot.appendChild(modalInside);
@@ -707,6 +711,71 @@ test("portal placeholders belong to the component scope that authored them acros
   modalManager.unmountAll();
   assert.equal(contentBetweenAnchors(outsideTarget).length, 0);
   assert.equal(contentBetweenAnchors(insideTarget).length, 0);
+});
+
+test("portal placeholders claim by explicit authoring owner across unregistered nested component roots", () => {
+  const doc = new FakeDocument();
+  const ancestorTarget = addTarget(doc, ".ancestor-slot");
+  const childTarget = addTarget(doc, ".child-slot");
+
+  const parentRoot = doc.createElement("section");
+  parentRoot.setAttribute("data-ruby-component", "parent");
+  doc.body.appendChild(parentRoot);
+  setComponentScope(parentRoot, "_parent");
+
+  const childRoot = doc.createElement("div");
+  childRoot.setAttribute("data-ruby-component", "child");
+  parentRoot.appendChild(childRoot);
+
+  const parentInsideChild = placeholder(doc, "_parent_inside_child", {
+    kind: "selector",
+    target: ".ancestor-slot",
+    content: "<span>From parent</span>",
+    owner: "_parent",
+  });
+  const childOwn = placeholder(doc, "_parent_child_own", {
+    kind: "selector",
+    target: ".child-slot",
+    content: "<span>From child</span>",
+    owner: "_parent_child",
+  });
+  childRoot.appendChild(parentInsideChild);
+  childRoot.appendChild(childOwn);
+
+  const parentHooks = { patched: [], detached: [], mounted: [], unmounted: [] };
+  parentHooks.patchElement = patchHook(parentHooks);
+  const childHooks = { patched: [], detached: [], mounted: [], unmounted: [] };
+  childHooks.patchElement = patchHook(childHooks);
+  const parentManager = createPortalManager({ root: parentRoot, document: doc, hooks: parentHooks });
+  const childManager = createPortalManager({ root: childRoot, document: doc, hooks: childHooks });
+
+  assert.equal(ownsPortalPlaceholder(parentRoot, parentInsideChild), true);
+  assert.equal(ownsPortalPlaceholder(parentRoot, childOwn), false);
+  assert.equal(ownsPortalPlaceholder(childRoot, parentInsideChild), false);
+  assert.equal(ownsPortalPlaceholder(childRoot, childOwn), false);
+
+  parentManager.reconcile();
+
+  const ancestorContent = contentBetweenAnchors(ancestorTarget);
+  assert.equal(ancestorContent.length, 1);
+  assert.equal(ancestorContent[0].textContent, "From parent");
+  assert.equal(portalOwner(ancestorContent[0]), parentRoot);
+  assert.deepEqual(contentBetweenAnchors(childTarget), []);
+
+  setComponentScope(childRoot, "_parent_child");
+  assert.equal(ownsPortalPlaceholder(parentRoot, childOwn), false);
+  assert.equal(ownsPortalPlaceholder(childRoot, childOwn), true);
+
+  childManager.reconcile();
+  const childContent = contentBetweenAnchors(childTarget);
+  assert.equal(childContent.length, 1);
+  assert.equal(childContent[0].textContent, "From child");
+  assert.equal(portalOwner(childContent[0]), childRoot);
+
+  parentManager.reconcile();
+  assert.deepEqual(contentBetweenAnchors(childTarget), [childContent[0]]);
+  assert.equal(contentBetweenAnchors(ancestorTarget)[0], ancestorContent[0]);
+  assert.equal(portalOwner(childContent[0]), childRoot);
 });
 
 test("suspendTargets and resumeTargets park mounted content without losing identity or ownership", () => {

@@ -124,18 +124,34 @@ test("markPortalElements preserves foreign portal ownership and does not claim i
   assert.equal(portalOwner(foreignPortal), foreignOwner);
 });
 
-test("component scopes attribute portal placeholders to the nearest authoring root", () => {
+test("portal placeholders claim by explicit authoring owner scope across prefix-related and unregistered roots", () => {
   const modalRoot = fakeElement("section", { "data-ruby-component": "modal" });
   const wrapperRoot = fakeElement("div", { "data-ruby-component": "wrapper" });
-  const modalPlaceholder = fakeElement("template", { "data-ruby-portal": "_modal_portal" });
-  const wrapperPlaceholder = fakeElement("template", { "data-ruby-portal": "_modal_wrapper_portal" });
-  const boundaryPlaceholder = fakeElement("template", { "data-ruby-portal": "_modalish_portal" });
+  const unregisteredRoot = fakeElement("div", { "data-ruby-component": "child" });
+  const modalPlaceholder = fakeElement("template", {
+    "data-ruby-portal": "_modal_portal",
+    "data-ruby-portal-owner": "_modal",
+  });
+  const wrapperPlaceholder = fakeElement("template", {
+    "data-ruby-portal": "_modal_wrapper_portal",
+    "data-ruby-portal-owner": "_modal_wrapper",
+  });
+  const boundaryPlaceholder = fakeElement("template", {
+    "data-ruby-portal": "_modalish_portal",
+    "data-ruby-portal-owner": "_modalish",
+  });
+  const unregisteredPlaceholder = fakeElement("template", {
+    "data-ruby-portal": "_modal_child_portal",
+    "data-ruby-portal-owner": "_modal_child",
+  });
   modalRoot.children.push(wrapperRoot);
   wrapperRoot.parentElement = modalRoot;
-  wrapperRoot.children.push(modalPlaceholder, wrapperPlaceholder, boundaryPlaceholder);
-  for (const placeholder of [modalPlaceholder, wrapperPlaceholder, boundaryPlaceholder]) {
-    placeholder.parentElement = wrapperRoot;
+  wrapperRoot.children.push(modalPlaceholder, wrapperPlaceholder, boundaryPlaceholder, unregisteredRoot);
+  for (const node of [modalPlaceholder, wrapperPlaceholder, boundaryPlaceholder, unregisteredRoot]) {
+    node.parentElement = wrapperRoot;
   }
+  unregisteredRoot.children.push(unregisteredPlaceholder);
+  unregisteredPlaceholder.parentElement = unregisteredRoot;
   setComponentScope(modalRoot, "_modal");
   setComponentScope(wrapperRoot, "_modal_wrapper");
 
@@ -147,9 +163,27 @@ test("component scopes attribute portal placeholders to the nearest authoring ro
   assert.equal(ownsPortalPlaceholder(wrapperRoot, wrapperPlaceholder), true);
   assert.equal(ownsPortalPlaceholder(modalRoot, boundaryPlaceholder), false);
   assert.equal(ownsPortalPlaceholder(wrapperRoot, boundaryPlaceholder), false);
+  assert.equal(ownsPortalPlaceholder(modalRoot, unregisteredPlaceholder), false);
+  assert.equal(ownsPortalPlaceholder(wrapperRoot, unregisteredPlaceholder), false);
+  assert.equal(ownsPortalPlaceholder(unregisteredRoot, unregisteredPlaceholder), false);
+
+  setComponentScope(unregisteredRoot, "_modal_child");
+  assert.equal(ownsPortalPlaceholder(modalRoot, unregisteredPlaceholder), false);
+  assert.equal(ownsPortalPlaceholder(wrapperRoot, unregisteredPlaceholder), false);
+  assert.equal(ownsPortalPlaceholder(unregisteredRoot, unregisteredPlaceholder), true);
 
   setComponentScope(modalRoot, null);
   assert.equal(componentScope(modalRoot), undefined);
+});
+
+test("releaseComponentScope clears a registered component scope", async () => {
+  const { releaseComponentScope } = await import("../../framework/browser/ownership.mjs");
+  assert.equal(typeof releaseComponentScope, "function");
+  const root = fakeElement("div", { "data-ruby-component": "owner" });
+  setComponentScope(root, "_owner");
+  assert.equal(componentScope(root), "_owner");
+  releaseComponentScope(root);
+  assert.equal(componentScope(root), undefined);
 });
 
 test("portal placeholder ownership falls back to DOM ancestry without component scopes", () => {

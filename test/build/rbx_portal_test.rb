@@ -157,6 +157,9 @@ class RBXPortalTest < Minitest::Test
     assert_equal 3, templates.length, markup
     refute_includes markup, "<span", markup
     refute templates.any? { |template| template.key?("data-ruby-portal-development") }
+    scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
+    refute_nil scope, markup
+    templates.each { |template| assert_equal scope, template["data-ruby-portal-owner"] }
 
     default, explicit_nil, selector = templates
     assert_equal "body", default["data-ruby-portal-kind"]
@@ -426,6 +429,40 @@ class RBXPortalTest < Minitest::Test
     refute_nil template, markup
     assert_equal ".slot", template["data-ruby-portal-target"]
     assert_equal "Outside", template["data-ruby-portal-content"]
+    modal_scope = markup[/<div\b[^>]*\bdata-ruby-scope="([^"]+)"/, 1]
+    refute_nil modal_scope, markup
+    assert_equal modal_scope, template["data-ruby-portal-owner"]
+  end
+
+  def test_nested_client_component_portal_owner_is_its_own_scope
+    child = <<~RBX
+      class Child
+        def render
+          <section><Portal to=".child">Child</Portal></section>
+        end
+      end
+    RBX
+    parent = <<~RBX
+      class Parent
+        def render
+          <div><Child /></div>
+        end
+      end
+    RBX
+
+    namespace = Module.new
+    namespace.module_eval(compile_client(child, client: "child", path: "child.client.rbx"), "child.client.rbx", 1)
+    namespace.module_eval(compile_client(parent, client: "parent", path: "parent.client.rbx"), "parent.client.rbx", 1)
+    markup = namespace.const_get(:Parent).render.markup
+    parent_scope = markup[/<div\b[^>]*\bdata-ruby-scope="([^"]+)"/, 1]
+    child_scope = markup[/<section\b[^>]*\bdata-ruby-scope="([^"]+)"/, 1]
+    template = portal_templates(markup).first
+
+    refute_nil parent_scope, markup
+    refute_nil child_scope, markup
+    refute_nil template, markup
+    refute_equal parent_scope, child_scope
+    assert_equal child_scope, template["data-ruby-portal-owner"]
   end
 
   def test_client_component_portal_children_with_nested_component_records_include_portal_markup
@@ -492,6 +529,7 @@ class RBXPortalTest < Minitest::Test
       browser_template = portal_templates(browser).first
 
       refute_nil browser_template, browser
+      assert_equal scope, server_template["data-ruby-portal-owner"]
       assert_equal server_template, browser_template
     end
   end
