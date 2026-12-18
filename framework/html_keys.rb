@@ -9,17 +9,15 @@ module HTML
 
   # Carries a keyed sibling's rendered value until its parent resolves duplicate keys and markers.
   class Keyed < Fragment
-    attr_accessor :value, :scope_path
-    attr_reader :key, :kind, :development, :call_site
+    attr_accessor :value
+    attr_reader :key, :kind, :development
 
-    def initialize(value, key, kind, development, call_site: nil, scope_path: nil) # rubocop:disable Metrics/ParameterLists
+    def initialize(value, key, kind, development)
       super('')
       @value = value
       @key = key
       @kind = kind
       @development = development
-      @call_site = call_site
-      @scope_path = scope_path
     end
 
     def markup
@@ -44,22 +42,19 @@ module HTML
   end
 
   # Resolves keyed direct siblings for each parent render.
-  module KeyedSupport # rubocop:disable Metrics/ModuleLength
+  module KeyedSupport
     def self.resolve_siblings(entries, development)
       duplicates = KeyedSupport.duplicate_keys(entries)
       KeyedSupport.warn_duplicate_keys(duplicates) if development && !duplicates.empty?
-      ordinals = {}
       entries.each_with_object([]) do |entry, output|
-        KeyedSupport.append_entry(output, entry, duplicates, ordinals, development)
+        KeyedSupport.append_entry(output, entry, duplicates, development)
       end
     end
 
-    def self.append_entry(output, entry, duplicates, ordinals, development)
+    def self.append_entry(output, entry, duplicates, development)
       return output << entry unless entry.is_a?(Keyed)
 
-      duplicate = duplicates.include?(entry.key)
-      ordinal = KeyedSupport.next_duplicate_ordinal(ordinals, entry) if duplicate
-      KeyedSupport.append_keyed_entry(output, entry, duplicate, development, ordinal)
+      KeyedSupport.append_keyed_entry(output, entry, duplicates.include?(entry.key), development)
     end
 
     def self.duplicate_keys(entries)
@@ -68,22 +63,10 @@ module HTML
       counts.filter_map { |key, count| key if count > 1 }
     end
 
-    def self.next_duplicate_ordinal(ordinals, entry)
-      ordinal = ordinals.fetch(entry.key, 0)
-      ordinals[entry.key] = ordinal + 1
-      ordinal
-    end
-
-    def self.append_keyed_entry(output, entry, duplicate, development, ordinal = nil)
-      replacement_path = KeyedSupport.duplicate_replacement(entry, ordinal) if duplicate
+    def self.append_keyed_entry(output, entry, duplicate, development)
       parts = KeyedSupport.materialize(entry.value, development || entry.development)
-      parts = Scope.remap_parts(parts, entry.scope_path, replacement_path) if replacement_path
       parts = KeyedSupport.mark_keyed(entry, parts) unless duplicate
       output.concat(parts)
-    end
-
-    def self.duplicate_replacement(entry, ordinal)
-      entry.scope_path && Scope.duplicate_scope_path(entry.scope_path, entry.key, ordinal)
     end
 
     def self.mark_keyed(entry, parts)

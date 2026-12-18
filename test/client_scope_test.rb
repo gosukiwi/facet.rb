@@ -239,7 +239,7 @@ class ClientScopeTest < Minitest::Test
     end
   end
 
-  def test_reused_keyed_client_siblings_under_separate_parent_groups_get_independent_mount_scopes
+  def test_reused_keyed_client_siblings_under_separate_parent_groups_keep_created_mount_scopes
     source = <<~'RBX'
       class SharedCounter
         def render(caption:)
@@ -265,7 +265,6 @@ class ClientScopeTest < Minitest::Test
       namespace.module_eval(RBX.new(page, "reused_page.rbx").compile.server_source, "reused_page.rbx", 1)
 
       markup = namespace.page.markup
-      refute_includes markup, "__facet_scoped_"
       buttons = markup.scan(/<button([^>]*)>([^<]+)<\/button>/)
       assert_equal 4, buttons.length, markup
       records = buttons.map do |attributes, caption|
@@ -278,8 +277,13 @@ class ClientScopeTest < Minitest::Test
         }
       end
       assert_equal %w[A B A B], records.map { |record| record["caption"] }, markup
-      assert_equal 4, records.map { |record| record["id"] }.uniq.length, markup
-      assert_equal 4, records.map { |record| record["scope"] }.uniq.length, markup
+      assert_equal 2, records.map { |record| record["id"] }.uniq.length, markup
+      assert_equal 2, records.map { |record| record["scope"] }.uniq.length, markup
+      assert_equal records[0], records[2], markup
+      assert_equal records[1], records[3], markup
+      refute_equal records[0]["id"], records[1]["id"], markup
+      refute_equal records[0]["scope"], records[1]["scope"], markup
+      refute_includes markup, 'data-ruby-key="dup"'
       records.each do |record|
         assert_equal record["id"], record["uid"], markup
         refute_nil record["scope"], markup
@@ -708,8 +712,8 @@ class ClientScopeTest < Minitest::Test
         require "json"
         require "facet/browser"
         abort "fiber storage loaded" if $LOADED_FEATURES.any? { |path| path.end_with?("html_scope_fiber.rb") }
-        uid = HTML::Scope.resolve_ids(HTML::Scope.with_root_scope("browser.rb:1") { HTML.uid(:field) })
-        again = HTML::Scope.resolve_ids(HTML::Scope.with_root_scope("browser.rb:1") { HTML.uid(:field) })
+        uid = HTML::Scope.with_root_scope("browser.rb:1") { HTML.uid(:field) }
+        again = HTML::Scope.with_root_scope("browser.rb:1") { HTML.uid(:field) }
         prefix = #{framework.dump} + File::SEPARATOR
         files = $LOADED_FEATURES.filter_map do |path|
           next unless path.end_with?(".rb")
@@ -723,6 +727,7 @@ class ClientScopeTest < Minitest::Test
     result = JSON.parse(output)
     uid = result.fetch("uid")
     refute_empty uid
+    assert_match(/\Arbx_/, uid)
     refute_equal "field", uid
     assert_equal uid, result.fetch("repeat")
 

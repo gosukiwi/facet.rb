@@ -118,9 +118,10 @@ class RBXScopesTest < Minitest::Test
         end
       end
     RBX
-    plain = HTML::Scope.resolve_ids(namespace.const_get(:Plain).render)
+    plain = namespace.const_get(:Plain).render
+    assert_match(/\Arbx_/, plain)
     refute_equal "field", plain
-    assert_equal plain, HTML::Scope.resolve_ids(namespace.const_get(:Plain).render)
+    assert_equal plain, namespace.const_get(:Plain).render
 
     mail = evaluate(RBX.new(<<~'RBX', "mail.rbx").compile(mail: :template).server_source)
       module PlainMail
@@ -129,9 +130,10 @@ class RBXScopesTest < Minitest::Test
         end
       end
     RBX
-    mail_id = HTML::Scope.resolve_ids(mail.const_get(:PlainMail).render)
+    mail_id = mail.const_get(:PlainMail).render
+    assert_match(/\Arbx_/, mail_id)
     refute_equal "field", mail_id
-    assert_equal mail_id, HTML::Scope.resolve_ids(mail.const_get(:PlainMail).render)
+    assert_equal mail_id, mail.const_get(:PlainMail).render
   end
 
   def test_render_default_arguments_use_uid_in_server_and_mail_views
@@ -358,61 +360,46 @@ class RBXScopesTest < Minitest::Test
 
     outer = nil
     path = nil
-    resolved_path = nil
-    resolved_outer = nil
     HTML::Scope.with_root_scope("fixture.rbx:1") do
       path = HTML::Scope.current_path
-      assert_match(/\A__facet_scoped_path_v2_[a-z0-9.]*__[0-9a-f]{8}__\z/, path)
-      resolved_path = HTML::Scope.resolve_ids(path)
-      assert_equal "_#{token}", resolved_path
+      assert_equal "_#{token}", path
       outer = HTML.uid(:field)
-      assert_match(/\A__facet_scoped_id_v2_[a-z0-9.]*__[0-9a-f]*__[0-9a-f]{8}__\z/, outer)
+      assert_match(/\Arbx_#{token}__[0-9a-f]+\z/, outer)
       assert_equal outer, HTML.uid("field")
-      resolved_outer = HTML::Scope.resolve_ids(outer)
-      HTML.with_scope_path(resolved_path) do
-        assert_equal resolved_path, HTML::Scope.resolve_ids(HTML::Scope.current_path)
-        assert_equal resolved_outer, HTML::Scope.resolve_ids(HTML.uid(:field))
+      HTML.with_scope_path(path) do
+        assert_equal path, HTML::Scope.current_path
+        assert_equal outer, HTML.uid(:field)
       end
       assert_equal outer, HTML.uid(:field)
     end
     assert_nil HTML::Scope.current_path
 
-    assert_equal resolved_outer, HTML::Scope.resolve_ids(HTML.with_root_scope("fixture.rbx:1") { HTML.uid(:field) })
-    refute_equal resolved_outer, HTML::Scope.resolve_ids(HTML.with_root_scope("fixture.rbx:2") { HTML.uid(:field) })
+    assert_equal outer, HTML.with_root_scope("fixture.rbx:1") { HTML.uid(:field) }
+    refute_equal outer, HTML.with_root_scope("fixture.rbx:2") { HTML.uid(:field) }
   end
 
-  def test_deferred_uid_and_path_placeholders_resolve_at_final_boundaries
-    placeholder = nil
-    path_placeholder = nil
-    resolved_id = nil
-    resolved_path = nil
-    HTML.with_root_scope("deferred.rbx:1") do
-      placeholder = HTML.uid(:field)
-      assert_match(/\A__facet_scoped_id_v2_[a-z0-9.]*__[0-9a-f]*__[0-9a-f]{8}__\z/, placeholder)
-      assert_equal placeholder, HTML.uid("field")
-      path_placeholder = HTML::Scope.current_path
-      assert_match(/\A__facet_scoped_path_v2_[a-z0-9.]*__[0-9a-f]{8}__\z/, path_placeholder)
+  def test_uid_and_current_path_return_final_values_immediately
+    HTML.with_root_scope("immediate.rbx:1") do
+      id = HTML.uid(:field)
+      path = HTML::Scope.current_path
+      assert_equal id, HTML.uid("field")
+      assert_match(/\Arbx_[0-9a-f]+__[0-9a-f]+\z/, id)
+      assert_match(/\A_[0-9a-f]{16}\z/, path)
+      assert id.start_with?("rbx#{path}__"), id
 
-      resolved_id = HTML::Scope.resolve_ids(placeholder)
-      resolved_path = HTML::Scope.resolve_ids(path_placeholder)
-      refute_includes resolved_id, "__facet_scoped_"
-      refute_includes resolved_path, "__facet_scoped_"
-      assert_match(/\Arbx_.+__[0-9a-f]+\z/, resolved_id)
-      assert_match(/\A_[0-9a-f]{16}\z/, resolved_path)
-
-      fragment = HTML.fragment(["<p id=\"#{placeholder}\" data-path=\"#{path_placeholder}\">#{placeholder}</p>"])
+      fragment = HTML.fragment(["<p id=\"#{id}\" data-path=\"#{path}\">#{id}</p>"])
       markup = fragment.markup
-      refute_includes markup, "__facet_scoped_"
-      assert_equal 2, markup.scan(resolved_id).length, markup
-      assert_includes markup, %(data-path="#{resolved_path}")
+      assert_equal 2, markup.scan(id).length, markup
+      assert_includes markup, %(data-path="#{path}")
+      assert_equal markup, fragment.markup
 
-      assert_equal resolved_id, HTML.child(placeholder)
-      assert_equal "&lt;b&gt;#{resolved_id}&lt;/b&gt;", HTML.child("<b>#{placeholder}</b>")
+      assert_equal id, HTML.child(id)
+      assert_equal "&lt;b&gt;#{id}&lt;/b&gt;", HTML.child("<b>#{id}</b>")
     end
     assert_nil HTML::Scope.current_path
   end
 
-  def test_deferred_placeholders_resolve_in_client_props_tree_and_scope_serialization
+  def test_client_props_tree_and_scope_serialization_contain_final_ids
     client = <<~'RBX'
       class Child
         def render
@@ -438,43 +425,39 @@ class RBXScopesTest < Minitest::Test
     namespace.module_eval(RBX.new(page, "page.rbx").compile.server_source, "page.rbx", 1)
 
     markup = namespace.page.markup
-    refute_includes markup, "__facet_scoped_", markup
     scope = markup[/\bdata-ruby-scope="([^"]+)"/, 1]
     refute_nil scope, markup
-    refute_includes scope, "__facet_scoped_"
     assert_match(/\A_[0-9a-f]{16}/, scope)
 
     props = CGI.unescapeHTML(markup[/\bdata-ruby-props="([^"]+)"/, 1])
-    refute_includes props, "__facet_scoped_"
     tree = CGI.unescapeHTML(markup[/\bdata-ruby-tree="([^"]+)"/, 1])
-    refute_includes tree, "__facet_scoped_"
     _children, records = JSON.parse(tree)
     assert_equal 1, records.length
     inner_fragment, _template, inner_props, _inner_children, inner_scope = records[0]
     refute_nil inner_scope
-    refute_includes inner_scope, "__facet_scoped_"
     assert_match(/\A_/, inner_scope)
-    refute_includes inner_props, "__facet_scoped_"
+    refute_nil props
+    refute_nil inner_props
     assert_includes inner_fragment, "data-ruby-component"
   end
 
-  def test_deferred_descendant_ids_and_paths_resolve_from_self_contained_scope_snapshots
-    value, scope_path = HTML.with_root_scope("snapshot.rbx:1") do
+  def test_descendant_ids_and_paths_are_final_inside_invocations
+    id = nil
+    path = nil
+    fragment = HTML.with_root_scope("snapshot.rbx:1") do
       HTML::Scope.with_invocation("snapshot.rbx:2", nil) do
-        placeholder = HTML.uid(:field)
-        path_placeholder = HTML::Scope.current_path
-        HTML::Fragment.new(["<span id=\"#{placeholder}\" data-path=\"#{path_placeholder}\"></span>"])
+        id = HTML.uid(:field)
+        path = HTML::Scope.current_path
+        HTML::Fragment.new(["<span id=\"#{id}\" data-path=\"#{path}\"></span>"])
       end
     end
-    fragment = value
-    assert_kind_of Array, scope_path
-    refute_empty scope_path
+    assert_kind_of HTML::Fragment, fragment
+    assert_match(/\Arbx_[0-9a-z_]+__[0-9a-f]+\z/, id)
+    assert_match(/\A_[0-9a-z_]+/, path)
+    assert id.start_with?("rbx#{path}__"), id
 
     markup = fragment.markup
-    refute_includes markup, "__facet_scoped_"
-    id = markup[/<span id="([^"]+)"/, 1]
-    assert_match(/\Arbx_[0-9a-z_]+__[0-9a-f]+\z/, id)
-    assert_includes markup, %(data-path="_)
+    assert_includes markup, %(<span id="#{id}" data-path="#{path}"></span>)
     assert_equal markup, fragment.markup
   end
 
@@ -487,6 +470,10 @@ class RBXScopesTest < Minitest::Test
     refute_respond_to HTML, :with_client_scope
     refute_respond_to HTML::Scope, :pending_invocation?
     refute_respond_to HTML::Scope, :with_client_scope
+    %i[resolve_ids remap_parts remap_mount remap_path path_placeholder
+       duplicate_scope_path id_placeholder].each do |name|
+      refute_respond_to HTML::Scope, name, name.to_s
+    end
   end
 
   def test_multiple_render_defaults_share_one_scope_and_occurrence_counters

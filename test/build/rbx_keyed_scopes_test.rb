@@ -215,7 +215,7 @@ class RBXKeyedScopesTest < Minitest::Test
     assert_includes duplicate_markup, 'data-ruby-key="unique"'
   end
 
-  def test_duplicate_keyed_components_get_distinct_scopes_and_change_when_duplicate_status_changes
+  def test_duplicate_keyed_component_scopes_stay_stable_when_duplicate_status_changes
     namespace = evaluate(compile(<<~'RBX'))
       module Row
         def self.render(label:)
@@ -253,7 +253,8 @@ class RBXKeyedScopesTest < Minitest::Test
       { key: "unique", label: "C" }
     ])
     assert_includes unique_markup, 'data-ruby-key="dup"'
-    refute_equal duplicate["A"], unique["A"]
+    assert_equal duplicate["A"], unique["A"]
+    assert_equal duplicate["C"], unique["C"]
 
     _, newly_duplicate = extract.call([
       { key: "dup", label: "A" },
@@ -261,7 +262,7 @@ class RBXKeyedScopesTest < Minitest::Test
       { key: "unique", label: "D" }
     ])
     assert_equal unique["A"], newly_duplicate["A"]
-    refute_equal unique["C"], newly_duplicate["C"]
+    assert_equal unique["C"], newly_duplicate["C"]
     refute_equal newly_duplicate["C"], newly_duplicate["D"]
   end
 
@@ -300,7 +301,7 @@ class RBXKeyedScopesTest < Minitest::Test
     refute_equal mixed["D1"], mixed["U1"]
   end
 
-  def test_duplicate_keyed_html_elements_get_distinct_descendant_scopes_and_fresh_duplicate_scopes
+  def test_duplicate_keyed_html_elements_get_distinct_descendant_scopes_and_stable_keyed_ids
     namespace = evaluate(compile(<<~'RBX'))
       module Leaf
         def self.render(text:)
@@ -345,7 +346,8 @@ class RBXKeyedScopesTest < Minitest::Test
       { key: "unique", text: "C" }
     ])
     assert_includes unique_markup, 'data-ruby-key="dup"'
-    refute_equal duplicate["A"], unique["A"]
+    assert_equal duplicate["A"], unique["A"]
+    assert_equal duplicate["C"], unique["C"]
 
     _, newly_duplicate = extract.call([
       { key: "dup", text: "A" },
@@ -353,7 +355,7 @@ class RBXKeyedScopesTest < Minitest::Test
       { key: "unique", text: "D" }
     ])
     assert_equal unique["A"], newly_duplicate["A"]
-    refute_equal unique["C"], newly_duplicate["C"]
+    assert_equal unique["C"], newly_duplicate["C"]
     refute_equal newly_duplicate["C"], newly_duplicate["D"]
   end
 
@@ -399,7 +401,7 @@ class RBXKeyedScopesTest < Minitest::Test
       { key: "unique", text: "C" }
     ]).markup
     unique_ids = unique.scan(/<button[^>]*\bid="([^"]+)"[^>]*>([^<]+)<\/button>/).to_h { |id, text| [text, id] }
-    refute_equal buttons["A"][0], unique_ids["A"]
+    assert_equal buttons["A"][0], unique_ids["A"]
     assert_includes unique, 'data-ruby-key="dup"'
   end
 
@@ -456,7 +458,7 @@ class RBXKeyedScopesTest < Minitest::Test
     end
   end
 
-  def test_duplicate_scopes_change_when_keys_toggle_between_duplicate_and_unique
+  def test_duplicate_scopes_stay_stable_when_keys_toggle_between_duplicate_and_unique
     namespace = evaluate(compile(<<~'RBX'))
       module Row
         def self.render(label:)
@@ -481,7 +483,8 @@ class RBXKeyedScopesTest < Minitest::Test
     duplicate_again = extract.call([{ key: "dup", label: "A" }, { key: "dup", label: "B" }])
 
     assert_equal duplicate, duplicate_again
-    refute_equal duplicate["A"], unique["A"]
+    assert_equal duplicate["A"], unique["A"]
+    refute_equal duplicate["A"], duplicate["B"]
   end
 
   def test_keyed_html_keeps_prerendered_caller_content_in_caller_scope_and_fresh_markup_in_key_scope
@@ -727,7 +730,8 @@ class RBXKeyedScopesTest < Minitest::Test
       { key: "unique", text: "C" }
     ])
     assert_includes unique_markup, 'data-ruby-key="dup"'
-    refute_equal duplicate["A"][0], unique["A"][0]
+    assert_equal duplicate["A"][0], unique["A"][0]
+    assert_equal duplicate["C"][0], unique["C"][0]
 
     _, newly_duplicate = extract.call([
       { key: "dup", text: "A" },
@@ -735,7 +739,7 @@ class RBXKeyedScopesTest < Minitest::Test
       { key: "unique", text: "D" }
     ])
     assert_equal unique["A"][0], newly_duplicate["A"][0]
-    refute_equal unique["C"][0], newly_duplicate["C"][0]
+    assert_equal unique["C"][0], newly_duplicate["C"][0]
     refute_equal newly_duplicate["C"][0], newly_duplicate["D"][0]
   end
 
@@ -779,7 +783,7 @@ class RBXKeyedScopesTest < Minitest::Test
     refute_equal first["row1"][0], changed["row3"][0]
   end
 
-  def test_reusing_same_prerendered_keyed_value_as_duplicate_siblings_gets_independent_scopes
+  def test_reusing_same_prerendered_keyed_value_as_duplicate_siblings_keeps_created_scope_ids
     namespace = evaluate(compile(<<~'RBX'))
       def self.row(label)
         <span key="dup" id={:row} data-uid={uid(:row)}>{label}</span>
@@ -799,14 +803,14 @@ class RBXKeyedScopesTest < Minitest::Test
     ids = rows.map { |attributes,| attributes[/\bid="([^"]+)"/, 1] }
     uids = rows.map { |attributes,| attributes[/\bdata-uid="([^"]+)"/, 1] }
     assert_equal ids, uids, markup
-    assert_equal 2, ids.uniq.length, markup
+    assert_equal 1, ids.uniq.length, markup
     rows.each do |attributes, _label|
       refute_includes attributes, 'data-ruby-key="dup"', markup
     end
     assert_equal markup, fragment.markup
   end
 
-  def test_reusing_keyed_sibling_array_across_unkeyed_parent_groups_gets_independent_scopes
+  def test_reusing_keyed_sibling_array_across_unkeyed_parent_groups_keeps_created_scope_ids
     namespace = evaluate(compile(<<~'RBX'))
       def self.row(label)
         <span key="dup" id={:row} data-uid={uid(:row)}>{label}</span>
@@ -828,10 +832,12 @@ class RBXKeyedScopesTest < Minitest::Test
     ids = sections.flatten(1).map { |attributes,| attributes[/\bid="([^"]+)"/, 1] }
     uids = sections.flatten(1).map { |attributes,| attributes[/\bdata-uid="([^"]+)"/, 1] }
     assert_equal ids, uids, markup
-    assert_equal 4, ids.uniq.length, markup
+    assert_equal 2, ids.uniq.length, markup
+    assert_equal sections[0].map { |attributes,| attributes[/\bid="([^"]+)"/, 1] },
+                 sections[1].map { |attributes,| attributes[/\bid="([^"]+)"/, 1] }, markup
   end
 
-  def test_reusing_keyed_sibling_array_across_keyed_parent_groups_gets_independent_scopes
+  def test_reusing_keyed_sibling_array_across_keyed_parent_groups_keeps_created_scope_ids
     namespace = evaluate(compile(<<~'RBX'))
       def self.row(label)
         <span key="dup" id={:row} data-uid={uid(:row)}>{label}</span>
@@ -853,7 +859,9 @@ class RBXKeyedScopesTest < Minitest::Test
     ids = sections.flatten(1).map { |attributes,| attributes[/\bid="([^"]+)"/, 1] }
     uids = sections.flatten(1).map { |attributes,| attributes[/\bdata-uid="([^"]+)"/, 1] }
     assert_equal ids, uids, markup
-    assert_equal 4, ids.uniq.length, markup
+    assert_equal 2, ids.uniq.length, markup
+    assert_equal sections[0].map { |attributes,| attributes[/\bid="([^"]+)"/, 1] },
+                 sections[1].map { |attributes,| attributes[/\bid="([^"]+)"/, 1] }, markup
   end
 
   def test_literal_text_resembling_scope_placeholders_stays_literal
@@ -865,8 +873,6 @@ class RBXKeyedScopesTest < Minitest::Test
 
     markup = fragment.markup
     assert_includes markup, ">__facet_scoped_id_0__ __facet_scoped_path_0__</div>", markup
-    assert_equal "__facet_scoped_id_0__ __facet_scoped_path_0__",
-                 HTML::Scope.resolve_ids("__facet_scoped_id_0__ __facet_scoped_path_0__")
 
     plain = render(<<~'RBX')
       def self.view
@@ -876,7 +882,7 @@ class RBXKeyedScopesTest < Minitest::Test
     assert_equal '<p title="__facet_scoped_id_0__">__facet_scoped_path_0__</p>', plain.markup
   end
 
-  def test_repeated_renders_and_markup_calls_do_not_accumulate_global_registries
+  def test_repeated_renders_and_markup_calls_are_idempotent
     namespace = evaluate(compile(<<~'RBX'))
       def self.view(text)
         <div id={:field} data-uid={uid(:field)} data-path={::HTML::Scope.current_path}>{text}</div>
@@ -886,19 +892,13 @@ class RBXKeyedScopesTest < Minitest::Test
     fragment = namespace.view("one")
     first = fragment.markup
     assert_equal first, fragment.markup
-    refute_includes first, "__facet_scoped_"
     assert_equal namespace.view("one").markup, first
 
     20.times { namespace.view("x").markup }
     assert_equal first, fragment.markup
-
-    %i[@id_entries @path_entries].each do |name|
-      entries = HTML::Scope.instance_variable_get(name)
-      assert(entries.nil? || entries.empty?, "#{name} retained #{entries&.length} entries")
-    end
   end
 
-  def test_reusing_keyed_value_with_client_mount_as_duplicate_siblings_gets_independent_mount_scopes
+  def test_reusing_keyed_value_with_client_mount_as_duplicate_siblings_keeps_created_mount_scopes
     client = <<~'RBX'
       class SharedButton
         def render(label:)
@@ -929,8 +929,8 @@ class RBXKeyedScopesTest < Minitest::Test
     uids = buttons.map { |attributes,| attributes[/\bdata-uid="([^"]+)"/, 1] }
     scopes = buttons.map { |attributes,| attributes[/\bdata-ruby-scope="([^"]+)"/, 1] }
     assert_equal ids, uids, markup
-    assert_equal 2, ids.uniq.length, markup
-    assert_equal 2, scopes.uniq.length, markup
-    refute_includes markup, "__facet_scoped_"
+    assert_equal 1, ids.uniq.length, markup
+    assert_equal 1, scopes.uniq.length, markup
+    refute_includes markup, 'data-ruby-key="dup"'
   end
 end

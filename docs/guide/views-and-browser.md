@@ -99,7 +99,7 @@ View and markup-bearing methods, component and local component tags, keyed HTML 
 - Component tag props and children evaluate in the caller scope. Props and children written inline inside a keyed tag evaluate in the keyed scope, while pre-rendered fragments, variables, and client mounts keep the scope where they were created.
 - Keyed component, keyed local component, and keyed HTML siblings preserve their IDs and descendants when reordered. Changing a key creates a new scope. Keyed HTML elements add a scope for their own attributes and descendants; unkeyed HTML elements do not.
 - Direct Ruby calls in RBX or plain Ruby files, such as a component's `.render` or another helper call, do not create component or local invocation scopes. They inherit the active render scope, so pass `uid(:name)` explicitly when a custom ID is needed there.
-- Duplicate sibling keys use fresh positional scopes for each sibling, following the sibling-key rules. Pre-rendered caller content is not rebound to a duplicate sibling's scope.
+- Duplicate sibling keys still omit key markers and warn in development, but IDs are always final when rendered: toggling a key between unique and duplicate does not rewrite IDs, and reused pre-rendered content keeps the IDs and scopes from where it was created.
 - Component tags at other call sites do not shift IDs.
 - Initial server and browser renders with the same state produce matching IDs.
 
