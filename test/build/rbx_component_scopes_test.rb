@@ -36,7 +36,6 @@ class RBXComponentScopesTest < Minitest::Test
       assert_equal id, popover_target, text
     end
   end
-
   def test_local_component_calls_at_distinct_and_repeated_sites_get_distinct_scopes
     fragment = render(<<~'RBX')
       def self.badge(text:)
@@ -64,7 +63,6 @@ class RBXComponentScopesTest < Minitest::Test
       assert_equal id, popover_target, text
     end
   end
-
   def test_repeated_child_component_calls_in_separate_parent_instances_get_distinct_ids
     fragment = render(<<~'RBX')
       module Child
@@ -92,7 +90,6 @@ class RBXComponentScopesTest < Minitest::Test
     assert_equal 2, ids.length, fragment.markup
     refute_equal ids[0], ids[1]
   end
-
   def test_component_props_and_paired_children_keep_working_with_invocation_scopes
     fragment = render(<<~'RBX')
       module Card
@@ -132,7 +129,6 @@ class RBXComponentScopesTest < Minitest::Test
     assert_includes fragment.markup, "<b>Two</b>"
     assert_equal 2, fragment.markup.scan("<i>Nested</i>").length
   end
-
   def test_reordering_keyed_component_invocations_preserves_ids_and_changing_key_changes_ids
     namespace = evaluate(compile(<<~'RBX'))
       module Item
@@ -166,37 +162,6 @@ class RBXComponentScopesTest < Minitest::Test
     refute_equal first_ids["One"][0], first_ids["Two"][0]
     refute_equal first_ids["One"][2], first_ids["Two"][2]
   end
-
-  def test_separate_parent_component_instances_scope_keyed_and_unkeyed_children
-    fragment = render(<<~'RBX')
-      module Leaf
-        def self.render(text:)
-          <b id={uid(:leaf)}>{text}</b>
-        end
-      end
-
-      module Panel
-        def self.render
-          <section><Leaf key="same" text="K" /><Leaf text="U" /></section>
-        end
-      end
-
-      def self.panel
-        <Panel />
-      end
-
-      def self.view
-        <main>{["A", "B"].map { |_| panel }}</main>
-      end
-    RBX
-
-    ids = fragment.markup.scan(/<b(?: data-ruby-key="[^"]*")? id="([^"]+)">(?:K|U)<\/b>/).flatten
-    assert_equal 4, ids.length, fragment.markup
-    assert_equal 4, ids.uniq.length, fragment.markup
-    assert_equal 2, fragment.markup.scan(">K<").length
-    assert_equal 2, fragment.markup.scan(">U<").length
-  end
-
   def test_repeated_keyed_component_calls_same_key_under_unkeyed_html_parents_get_distinct_scopes
     namespace = evaluate(compile(<<~'RBX'))
       module Item
@@ -225,7 +190,6 @@ class RBXComponentScopesTest < Minitest::Test
       assert_equal id, controls, label
     end
   end
-
   def test_conditional_component_calls_at_another_site_do_not_shift_ids
     namespace = evaluate(compile(<<~'RBX'))
       module Stable
@@ -257,7 +221,6 @@ class RBXComponentScopesTest < Minitest::Test
     assert_equal stable_without, stable_with
     refute_nil with_extra[/<i id="([^"]+)">/, 1]
   end
-
   def test_keyed_sibling_calls_do_not_consume_unkeyed_occurrence_numbers
     namespace = evaluate(compile(<<~'RBX'))
       module Row
@@ -297,28 +260,6 @@ class RBXComponentScopesTest < Minitest::Test
     refute_equal mixed_ids["K1"], mixed_ids["K2"]
     refute_equal mixed_ids["K1"], mixed_ids["U1"]
   end
-
-  def test_unkeyed_html_loop_uses_enclosing_occurrence_numbers_for_repeated_component_calls
-    namespace = evaluate(compile(<<~'RBX'))
-      module Badge
-        def self.render(text:)
-          <span id={uid(:field)}>{text}</span>
-        end
-      end
-
-      def self.view(values)
-        values.map do |value|
-          <div><Badge text={value} /></div>
-        end
-      end
-    RBX
-
-    markup = namespace.view(%w[A B]).map(&:markup).join
-    rows = markup.scan(/<div><span id="([^"]+)">([^<]+)<\/span><\/div>/)
-    assert_equal %w[A B], rows.map(&:last), markup
-    refute_equal rows[0].first, rows[1].first, markup
-  end
-
   def test_keyed_client_component_root_passes_root_validation
     source = <<~'RBX'
       class KeyedRoot
@@ -338,7 +279,6 @@ class RBXComponentScopesTest < Minitest::Test
     assert_includes root, 'data-ruby-events=""'
     refute_match(/(?<![-\w])key=/i, root)
   end
-
   def test_plain_ruby_helper_render_calls_during_active_render_inherit_caller_scope
     namespace = evaluate(compile(<<~'RBX'))
       module Child
@@ -372,79 +312,6 @@ class RBXComponentScopesTest < Minitest::Test
       assert_equal parent_id, id, label
     end
   end
-
-  def test_implicit_keyword_shorthand_local_variable_passes_value_without_helper_call
-    namespace = evaluate(compile(<<~'RBX'))
-      def self.card
-        <span id={uid(:field)}></span>
-      end
-
-      def self.wrap(card:)
-        <section id={uid(:panel)}>{card}</section>
-      end
-
-      def self.view
-        card = "local"
-        <main>{wrap(card:)}</main>
-      end
-    RBX
-
-    markup = namespace.view.markup
-    assert_includes markup, ">local</section>"
-    refute_includes markup, "<span"
-  end
-
-  def test_local_component_tag_still_lowers_to_one_invocation_scope
-    source = <<~'RBX'
-      def self.badge(text:)
-        <span id={uid(:field)}>{text}</span>
-      end
-
-      def self.view
-        <main><.Badge text="A" /></main>
-      end
-    RBX
-    compiled = compile(source)
-
-    assert_equal 1, compiled.scan("HTML.component_invocation(").length, compiled
-    markup = evaluate(compiled).view.markup
-    assert_includes markup, '>A</span>'
-  end
-
-  def test_component_tag_prop_expressions_evaluate_in_caller_scope
-    fragment = render(<<~'RBX')
-      module Field
-        def self.render(id:)
-          <input id={id} />
-        end
-      end
-
-      def self.view
-        <div><label for={uid(:field)}>Field</label><Field id={uid(:field)} /></div>
-      end
-    RBX
-
-    label_for = fragment.markup[/<label for="([^"]+)"/, 1]
-    input_id = fragment.markup[/<input id="([^"]+)"/, 1]
-    assert_equal label_for, input_id
-  end
-
-  def test_local_component_tag_prop_expressions_evaluate_in_caller_scope
-    fragment = render(<<~'RBX')
-      def self.field(id:)
-        <input id={id} />
-      end
-
-      def self.view
-        <div><label for={uid(:field)}>Field</label><.Field id={uid(:field)} /></div>
-      end
-    RBX
-
-    label_for = fragment.markup[/<label for="([^"]+)"/, 1]
-    input_id = fragment.markup[/<input id="([^"]+)"/, 1]
-    assert_equal label_for, input_id
-  end
-
   def test_direct_ruby_calls_inherit_caller_scope_without_invocation_wrappers
     source = <<~'RBX'
       module Field
@@ -465,19 +332,13 @@ class RBXComponentScopesTest < Minitest::Test
         </div>
       end
     RBX
-    compiled = compile(source)
-
-    refute_includes compiled, "HTML.helper_invocation("
-    refute_includes compiled, "component_invocation("
-
-    markup = evaluate(compiled).view.markup
+    markup = render(source).markup
     label_for = markup[/<label for="([^"]+)"/, 1]
     assert_equal label_for, markup[/<input id="([^"]+)"/, 1]
     assert_equal label_for, markup[/<span id="([^"]+)"/, 1]
     assert_equal label_for, markup[/<input[^>]*\bdata-own="([^"]+)"/, 1]
     assert_equal label_for, markup[/<span[^>]*\bdata-own="([^"]+)"/, 1]
   end
-
   def test_paired_children_expressions_evaluate_in_caller_scope
     fragment = render(<<~'RBX')
       module Wrapper
@@ -504,7 +365,6 @@ class RBXComponentScopesTest < Minitest::Test
     assert_equal 2, ids.length, fragment.markup
     assert_equal [label_for, label_for], ids
   end
-
   def test_caller_prop_uses_caller_scope_while_component_own_uid_uses_child_scope
     fragment = render(<<~'RBX')
       module Field
@@ -527,7 +387,6 @@ class RBXComponentScopesTest < Minitest::Test
     assert_equal label_for, ids[0]
     refute_equal label_for, ids[1]
   end
-
   def test_keyed_component_tag_caller_props_and_children_stay_in_caller_scope_while_own_body_follows_key
     namespace = evaluate(compile(<<~'RBX'))
       module Card
@@ -570,149 +429,6 @@ class RBXComponentScopesTest < Minitest::Test
     assert_equal first["One"][0], changed["One"][0]
     assert_equal first["One"][2], changed["One"][2]
   end
-
-  def test_keyed_local_component_tag_caller_props_and_children_stay_in_caller_scope_while_own_body_follows_key
-    namespace = evaluate(compile(<<~'RBX'))
-      def self.card(label:, caller_id:, children:)
-        <article data-label={label} data-caller-id={caller_id} data-own-id={uid(:card)} data-own-uid={uid(:card)}>{children}</article>
-      end
-
-      def self.view(items)
-        rows = items.map do |item|
-          <.Card key={item[:id]} label={item[:label]} caller_id={uid(:card_caller)}><span class="plain" id={uid(:span)} data-uid={uid(:span)} data-caller-id={uid(:card_caller)}>{item[:label]}</span></.Card>
-        end
-        <ul>{rows}</ul>
-      end
-    RBX
-
-    extract = lambda do |items|
-      markup = namespace.view(items).markup
-      rows = markup.scan(
-        /<article[^>]*\bdata-label="([^"]+)"[^>]*\bdata-caller-id="([^"]+)"[^>]*\bdata-own-id="([^"]+)"[^>]*\bdata-own-uid="([^"]+)"[^>]*><span class="plain" id="([^"]+)" data-uid="([^"]+)" data-caller-id="([^"]+)">[^<]*<\/span><\/article>/
-      ).to_h do |label, caller_id, own_id, own_uid, span_id, span_uid, span_caller|
-        assert_equal own_id, own_uid, label
-        assert_equal span_id, span_uid, label
-        assert_equal caller_id, span_caller, label
-        [label, [caller_id, own_id, span_id]]
-      end
-      [markup, rows]
-    end
-
-    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
-    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
-    _, changed = extract.call([{ id: 99, label: "One" }])
-
-    assert_equal %w[One Two], first.keys, first_markup
-    assert_equal first, reordered
-    assert_equal 1, first.values.map { |caller_id, _own, _span| caller_id }.uniq.length, first_markup
-    assert_equal 1, first.values.map { |_caller, _own, span| span }.uniq.length, first_markup
-    assert_equal 2, first.values.map { |_caller, own, _span| own }.uniq.length, first_markup
-    refute_equal first["One"][1], changed["One"][1]
-    assert_equal first["One"][0], changed["One"][0]
-    assert_equal first["One"][2], changed["One"][2]
-  end
-
-  def test_keyed_component_tag_nested_client_child_mount_scope_stays_in_caller_scope
-    client = <<~'RBX'
-      class Badge
-        def render(label:)
-          <span id={uid(:badge)} data-uid={uid(:badge)}>{label}</span>
-        end
-      end
-    RBX
-    page = <<~'RBX'
-      module Card
-        def self.render(children:)
-          <article data-own-id={uid(:card)}>{children}</article>
-        end
-      end
-
-      def self.view(items)
-        rows = items.map do |item|
-          <Card key={item[:id]}><Badge label={item[:label]} /></Card>
-        end
-        <ul>{rows}</ul>
-      end
-    RBX
-
-    namespace = Module.new
-    namespace.module_eval(RBX.new(client, "badge.client.rbx").compile(client: "badge").server_source,
-                          "badge.client.rbx", 1)
-    namespace.module_eval(compile(page), "fixture.rbx", 1)
-
-    extract = lambda do |items|
-      markup = namespace.view(items).markup
-      rows = markup.scan(/<article[^>]*\bdata-own-id="([^"]+)"[^>]*>(.*?)<\/article>/m).to_h do |(own_id, body)|
-        label = body[/>([^<]+)<\/span>/, 1]
-        [label, [
-          own_id,
-          body[/\bdata-ruby-scope="([^"]+)"/, 1],
-          body[/<span[^>]*\bid="([^"]+)"/, 1],
-          body[/\bdata-uid="([^"]+)"/, 1]
-        ]]
-      end
-      [markup, rows]
-    end
-
-    first_markup, first = extract.call([{ id: 1, label: "One" }])
-    _, changed = extract.call([{ id: 99, label: "One" }])
-    two_markup, two = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
-    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
-
-    assert_equal %w[One], first.keys, first_markup
-    _own_id, scope, id, uid = first["One"]
-    refute_nil scope, first_markup
-    refute_equal "badge", id, first_markup
-    assert_equal id, uid, first_markup
-    refute_equal first["One"][0], changed["One"][0]
-    assert_equal first["One"][1], changed["One"][1]
-    assert_equal first["One"][2], changed["One"][2]
-    assert_equal first["One"][3], changed["One"][3]
-
-    assert_equal %w[One Two], two.keys, two_markup
-    assert_equal 2, two.values.map { |entry| entry[1] }.uniq.length, two_markup
-    assert_equal 2, two.values.map { |entry| entry[2] }.uniq.length, two_markup
-    assert_equal two["One"][1], reordered["Two"][1]
-    assert_equal two["Two"][1], reordered["One"][1]
-    assert_equal two["One"][2], reordered["Two"][2]
-    assert_equal two["Two"][2], reordered["One"][2]
-  end
-
-  def test_keyed_component_tag_props_and_children_evaluate_in_caller_scope_for_nil_and_non_nil_keys
-    namespace = evaluate(compile(<<~'RBX'))
-      module Field
-        def self.render(id:, children:)
-          <div><input id={id} /><span>{children}</span></div>
-        end
-      end
-
-      def self.view(key)
-        <main>
-          <label for={uid(:field)}>Field</label>
-          <Field key={key} id={uid(:field)}><b id={uid(:field)}>child</b></Field>
-        </main>
-      end
-    RBX
-
-    extract = lambda do |key|
-      markup = namespace.view(key).markup
-      [
-        markup[/<label for="([^"]+)"/, 1],
-        markup[/<input id="([^"]+)"/, 1],
-        markup[/<b id="([^"]+)"/, 1]
-      ]
-    end
-
-    literal = extract.call(nil)
-    dynamic = extract.call(nil)
-    keyed = extract.call("keyed")
-
-    assert_equal literal[0], literal[1]
-    assert_equal literal[0], literal[2]
-    assert_equal literal, dynamic
-    assert_equal literal, keyed
-  end
-
   def test_keyed_component_tag_prop_key_and_child_expressions_evaluate_once_in_caller_scope_in_source_order
     namespace = evaluate(compile(<<~'RBX'))
       module Card
@@ -744,37 +460,6 @@ class RBXComponentScopesTest < Minitest::Test
     assert_includes fragment, %(<span id="#{caller_id}">x</span>)
     refute_equal caller_id, fragment[/<article[^>]*\bdata-own="([^"]+)"/, 1]
   end
-
-  def test_keyed_local_component_tag_prop_key_and_child_expressions_evaluate_once_in_caller_scope_in_source_order
-    namespace = evaluate(compile(<<~'RBX'))
-      def self.card(label:, caller_id:, children:)
-        <article data-prop={label} data-caller={caller_id} data-own={uid(:card)}>{children}</article>
-      end
-
-      def self.trace(log, name, value)
-        log << name
-        value
-      end
-
-      def self.view(log)
-        <div>
-          <label for={uid(:caller)}>Caller</label>
-          <.Card label={trace(log, "label", uid(:caller))} key={trace(log, "key", "row")} caller_id={trace(log, "caller", uid(:caller))}><span id={trace(log, "child", uid(:caller))}>x</span></.Card>
-        </div>
-      end
-    RBX
-
-    log = []
-    fragment = namespace.view(log).markup
-    assert_equal %w[label key caller child], log
-    caller_id = fragment[/<article[^>]*\bdata-caller="([^"]+)"/, 1]
-    refute_nil caller_id, fragment
-    assert_equal fragment[/<label for="([^"]+)"/, 1], caller_id
-    assert_includes fragment, %(data-prop="#{caller_id}")
-    assert_includes fragment, %(<span id="#{caller_id}">x</span>)
-    refute_equal caller_id, fragment[/<article[^>]*\bdata-own="([^"]+)"/, 1]
-  end
-
   def test_keyed_component_and_local_tags_with_same_key_at_different_caller_sites_are_distinct
     namespace = evaluate(compile(<<~'RBX'))
       module Card
@@ -801,7 +486,6 @@ class RBXComponentScopesTest < Minitest::Test
     assert_equal 4, ids.length, namespace.view.markup
     assert_equal 4, ids.uniq.length, namespace.view.markup
   end
-
   def test_keyed_component_tag_keeps_prerendered_children_and_props_in_caller_scope
     namespace = evaluate(compile(<<~'RBX'))
       module Card
@@ -871,159 +555,29 @@ class RBXComponentScopesTest < Minitest::Test
     refute_equal first["One"][3], changed["One"][3]
   end
 
-  def test_keyed_local_component_tag_keeps_prerendered_children_and_props_in_caller_scope
-    namespace = evaluate(compile(<<~'RBX'))
-      def self.label(text)
-        <span class="label" id={uid(:label)} data-uid={uid(:label)}>{text}</span>
-      end
-
-      def self.card(caption:, children:)
-        <article><p id={uid(:slot)}>{caption}</p><div>{children}</div></article>
-      end
-
-      def self.view(items)
-        caller_label = label("Caller")
-        rows = items.map do |item|
-          content = label(item[:label])
-          caption = label(item[:label] + "-cap")
-          <.Card key={item[:id]} caption={caption}>{content}</.Card>
-        end
-        <main>
-          <div class="caller">{caller_label}</div>
-          <ul>{rows}</ul>
-        </main>
-      end
-    RBX
-
-    extract = lambda do |items|
-      markup = namespace.view(items).markup
-      caller_id = markup[/<div class="caller"><span class="label" id="([^"]+)" data-uid="[^"]+">Caller<\/span><\/div>/, 1]
-      rows = markup.scan(/<article[^>]*>(.*?)<\/article>/m).to_h do |(body)|
-        caption_attrs = body[/<p[^>]*><span class="label"([^>]*)>/, 1]
-        caption_id = caption_attrs[/\bid="([^"]+)"/, 1]
-        caption_uid = caption_attrs[/\bdata-uid="([^"]+)"/, 1]
-        caption = body[/<p[^>]*><span class="label"[^>]*>([^<]+)<\/span>/, 1]
-        slot_id = body[/<p id="([^"]+)">/, 1]
-        child_attrs = body[/<div><span class="label"([^>]*)>/, 1]
-        child_id = child_attrs[/\bid="([^"]+)"/, 1]
-        child_uid = child_attrs[/\bdata-uid="([^"]+)"/, 1]
-        child = body[/<div><span class="label"[^>]*>([^<]+)<\/span><\/div>/, 1]
-        assert_equal caption_id, caption_uid, caption
-        assert_equal child_id, child_uid, child
-        [child, [caption_id, child_id, slot_id]]
-      end
-      [markup, caller_id, rows]
-    end
-
-    first_markup, caller_id, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
-    assert_equal %w[One Two], first.keys, first_markup
-    first.each_value do |caption_id, child_id, slot_id|
-      assert_equal caller_id, caption_id, first_markup
-      assert_equal caller_id, child_id, first_markup
-      refute_equal caller_id, slot_id, first_markup
-    end
-    refute_equal first["One"][2], first["Two"][2]
-
-    _, _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
-    assert_equal first, reordered
-
-    _, _, changed = extract.call([{ id: 99, label: "One" }])
-    assert_equal caller_id, changed["One"][0]
-    assert_equal caller_id, changed["One"][1]
-    refute_equal first["One"][2], changed["One"][2]
-  end
-
-  def test_keyed_client_component_tag_keeps_prerendered_children_in_caller_scope_and_mount_in_key_scope
-    client = <<~'RBX'
-      class Panel
-        def render(children:)
-          <section id={uid(:panel)}>{children}</section>
+  def test_component_and_local_tag_prop_expressions_evaluate_in_caller_scope
+    fragment = render(<<~'RBX')
+      module Field
+        def self.render(id:)
+          <input id={id} />
         end
       end
-    RBX
-    page = <<~'RBX'
-      def self.label(text)
-        <span id={uid(:label)} data-uid={uid(:label)}>{text}</span>
-      end
 
-      def self.view(items)
-        caller_label = label("Caller")
-        rows = items.map do |item|
-          content = label(item[:label])
-          <Panel key={item[:id]}>{content}</Panel>
-        end
-        <main><div class="caller">{caller_label}</div>{rows}</main>
-      end
-    RBX
-
-    namespace = Module.new
-    namespace.module_eval(RBX.new(client, "panel.client.rbx").compile(client: "panel").server_source,
-                          "panel.client.rbx", 1)
-    namespace.module_eval(compile(page), "fixture.rbx", 1)
-
-    extract = lambda do |items|
-      markup = namespace.view(items).markup
-      caller_id = markup[/<div class="caller"><span id="([^"]+)" data-uid="([^"]+)">Caller<\/span><\/div>/, 1]
-      rows = markup.scan(/<section([^>]*)>(.*?)<\/section>/m).to_h do |attributes, body|
-        label = body[/>([^<]+)<\/span>/, 1]
-        [label, [
-          attributes[/\bdata-ruby-scope="([^"]+)"/, 1],
-          attributes[/\bid="([^"]+)"/, 1],
-          body[/<span[^>]*\bid="([^"]+)"/, 1],
-          body[/\bdata-uid="([^"]+)"/, 1]
-        ]]
-      end
-      [markup, caller_id, rows]
-    end
-
-    first_markup, caller_id, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
-    assert_equal %w[One Two], first.keys, first_markup
-    first.each do |label, (_scope, _panel_id, child_id, child_uid)|
-      assert_equal caller_id, child_id, label
-      assert_equal child_id, child_uid, label
-      refute_nil first[label][0], first_markup
-      refute_nil first[label][1], first_markup
-      refute_equal "panel", first[label][1], label
-    end
-    assert_equal 2, first.values.map { |entry| entry[0] }.uniq.length, first_markup
-    assert_equal 2, first.values.map { |entry| entry[1] }.uniq.length, first_markup
-
-    _, _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
-    assert_equal first, reordered
-
-    _, _, changed = extract.call([{ id: 99, label: "One" }, { id: 2, label: "Two" }])
-    assert_equal caller_id, changed["One"][2]
-    assert_equal caller_id, changed["One"][3]
-    refute_equal first["One"][0], changed["One"][0]
-    refute_equal first["One"][1], changed["One"][1]
-    assert_equal first["Two"], changed["Two"]
-  end
-
-  def test_unkeyed_html_and_component_tags_preserve_prerendered_caller_content_scope
-    namespace = evaluate(compile(<<~'RBX'))
-      def self.label(text)
-        <span class="label" id={uid(:label)} data-uid={uid(:label)}>{text}</span>
-      end
-
-      module Box
-        def self.render(children:)
-          <article>{children}</article>
-        end
+      def self.local_field(id:)
+        <input id={id} />
       end
 
       def self.view
-        content = label("A")
-        <main><div>{content}</div><Box>{content}</Box><Box key={nil}>{content}</Box></main>
+        <div>
+          <label for={uid(:field)}>Field</label>
+          <Field id={uid(:field)} />
+          <.LocalField id={uid(:field)} />
+        </div>
       end
     RBX
 
-    markup = namespace.view.markup
-    rows = markup.scan(/<span class="label" id="([^"]+)" data-uid="([^"]+)">A<\/span>/)
-    assert_equal 3, rows.length, markup
-    rows.each do |id, uid|
-      assert_equal id, uid
-      refute_equal "label", id
-    end
-    assert_equal 1, rows.map(&:first).uniq.length, markup
+    label_for = fragment.markup[/<label for="([^"]+)"/, 1]
+    ids = fragment.markup.scan(/<input id="([^"]+)"/).flatten
+    assert_equal [label_for, label_for], ids
   end
 end

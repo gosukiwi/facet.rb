@@ -9,8 +9,7 @@ module HTML
 
   # Carries a keyed sibling's rendered value until its parent resolves duplicate keys and markers.
   class Keyed < Fragment
-    attr_accessor :value
-    attr_reader :key, :kind, :development
+    attr_reader :value, :key, :kind, :development
 
     def initialize(value, key, kind, development)
       super('')

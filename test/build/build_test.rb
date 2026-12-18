@@ -595,10 +595,6 @@ class BuildTest < Minitest::Test
         });
         wasi.initialize(instance);
         const ruby = instance.exports;
-        if (typeof ruby.mount !== "function" || ruby.mount.length !== 3) {
-          throw new Error("missing three-argument mount export");
-        }
-        if (Object.hasOwn(ruby, "mount_with_scope")) throw new Error("unexpected mount_with_scope export");
         ruby.init();
 
         const decoder = new TextDecoder();

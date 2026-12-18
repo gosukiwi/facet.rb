@@ -103,10 +103,6 @@ module HTML
       storage.store(frame)
     end
 
-    def self.segment(kind, call_site, value)
-      ScopeSupport.segment(kind, call_site, value)
-    end
-
     def self.method_frame(call_site)
       Frame.new([ScopeSupport.segment(:method, call_site, nil)].freeze)
     end
