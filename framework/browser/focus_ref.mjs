@@ -62,7 +62,7 @@ export function restoreFocus(captured, root) {
 export function findRef(root, name, selector = componentSelector) {
   const nodes = [
     root,
-    ...(typeof root.querySelectorAll === "function" ? root.querySelectorAll("[data-ruby-ref]") : []),
+    ...root.querySelectorAll("[data-ruby-ref]"),
     ...ownedElements(root),
   ];
   const candidates = [];
@@ -70,7 +70,7 @@ export function findRef(root, name, selector = componentSelector) {
   for (const node of nodes) {
     if (!node || seen.has(node)) continue;
     seen.add(node);
-    if (node.getAttribute?.("data-ruby-ref") !== name) continue;
+    if (node.getAttribute("data-ruby-ref") !== name) continue;
     if (!ownedBy(root, node, selector)) continue;
     if (insideAdapter(node)) continue;
     candidates.push(node);

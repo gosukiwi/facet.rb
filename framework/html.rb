@@ -22,10 +22,7 @@ module HTML
     def markup
       check_mail!
       @parts.map do |part|
-        case part
-        when ClientMount, PortalMount then part.markup
-        else part
-        end
+        part.is_a?(ClientMount) ? part.markup : part
       end.join
     end
 
@@ -59,7 +56,6 @@ module HTML
       when Keyed then append_keyed(value)
       when Fragment then append_fragment(value)
       when Array then value.each { |item| append(item) }
-      when PortalMount then @entries << value
       when nil then nil
       else @entries << HTML.escape(value.to_s)
       end
@@ -175,7 +171,6 @@ module HTML
     case value
     when Keyed then KeyedSupport.markup(value)
     when Fragment then value.markup
-    when PortalMount then value.markup
     when Array then value.map { |item| child(item) }.join
     when nil then ''
     else escape(value.to_s)

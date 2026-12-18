@@ -6,9 +6,10 @@ class RBX
     module Metadata
       private
 
-      def builtin_metadata(attributes, closed, _context, _preserve_whitespace)
-        error('components must be self-closing') unless closed
-        entries = attributes.map do |key, value|
+      def builtin_metadata(tag, _context, _preserve_whitespace)
+        reject_builtin_key(tag)
+        error('components must be self-closing') unless tag.closed
+        entries = tag.attributes.map do |key, value|
           error("invalid component prop #{key}") unless key.match?(/\A[a-z_]\w*\z/)
           "#{key.dump} => #{value}"
         end

@@ -6,15 +6,14 @@ import { commitWithFocus } from "./focus_ref.mjs";
 import { jsInterop } from "./js_interop.mjs";
 import { mountPayload, mountProps, mountScope, keepsMount, preserveMount } from "./client_tree.mjs";
 import { createNodeKey } from "./dom_keys.mjs";
-import { ownedBy, releaseComponentScope, setComponentScope } from "./ownership.mjs";
-import { createPortalManager } from "./portal.mjs";
+import { ownedBy } from "./ownership.mjs";
+import { createPortalManager, prunePortalManagers, resumePortalTargets, suspendPortalTargets } from "./portal.mjs";
 import { createPortalTargetListeners } from "./portal_runtime.mjs";
 import { routeStderr } from "./stderr.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
 
 const components = new Map();
 const mounted = new WeakMap();
-const portalManagers = new Set();
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const componentSelector = "[data-ruby-component]";
@@ -100,19 +99,7 @@ function mountEvents(root, signal) {
   });
   const adapters = javascriptAdapters(root, componentSelector, signal, dispatchPayload);
   const interop = jsInterop(root, componentSelector, signal, deliverJs);
-  const portals = createPortalManager({
-    root,
-    signal,
-    document: root.ownerDocument ?? (typeof document === "undefined" ? undefined : document),
-    hooks: {
-      patchElement,
-      detachSubtree,
-      onPortalTargetMounted: portalTargets.attach,
-      onPortalTargetUnmounted: portalTargets.detach,
-    },
-  });
-  portalManagers.add(portals);
-  signal.addEventListener("abort", () => portalManagers.delete(portals), { once: true });
+  let portals;
   signal.addEventListener("abort", () => portalTargets.clear(), { once: true });
   const enqueue = effectQueue(() => !signal.aborted && root.isConnected);
 
@@ -207,7 +194,7 @@ function mountEvents(root, signal) {
         },
         onNodeDiscarded(node) {
           if (detachDiscarded) detachSubtree(node);
-          else adapters.remove(node);
+          else adapters.destroy(node);
         },
       },
       finish() {
@@ -234,17 +221,13 @@ function mountEvents(root, signal) {
     activeMorphdom = morphdom;
     if (markup !== previous) {
       const morph = morphOptions(createNodeKey(root));
-      const parked = [];
-      for (const manager of portalManagers) {
-        const token = manager.suspendTargets?.(target => target === root || root.contains?.(target));
-        if (token?.length) parked.push([manager, token]);
-      }
+      const parked = suspendPortalTargets(target => target === root || root.contains(target));
       try {
         morphdom(root, markup, morph.options);
         previous = markup;
         morph.finish();
       } finally {
-        for (const [manager, token] of parked) manager.resumeTargets?.(token);
+        resumePortalTargets(parked);
       }
     }
     portals.reconcile(morphdom);
@@ -288,7 +271,20 @@ function mountEvents(root, signal) {
 
   const ready = Promise.all([componentFor(root), import("./morphdom.js")]).then(([ruby, library]) => {
     if (signal.aborted || !root.isConnected) return;
-    const handle = mountInstance(ruby, mountProps(root), mountScope(root));
+    const scope = mountScope(root);
+    portals = createPortalManager({
+      root,
+      signal,
+      scope,
+      document: root.ownerDocument ?? (typeof document === "undefined" ? undefined : document),
+      hooks: {
+        patchElement,
+        detachSubtree,
+        onPortalTargetMounted: portalTargets.attach,
+        onPortalTargetUnmounted: portalTargets.detach,
+      },
+    });
+    const handle = mountInstance(ruby, mountProps(root), scope);
     try {
       commit(readOutput(ruby, ruby.value(handle)), ruby, handle, library.default);
       connection = { ruby, handle, morphdom: library.default };
@@ -316,11 +312,6 @@ function mountEvents(root, signal) {
 
 function mount(root) {
   if (mounted.has(root) || !root.isConnected) return;
-  try {
-    setComponentScope(root, mountScope(root));
-  } catch {
-    // The ready path reports malformed mount trees after listeners are wired.
-  }
   const controller = new AbortController();
   const { ready, sweepAdapters, release } = mountEvents(root, controller.signal);
   mounted.set(root, {
@@ -338,7 +329,6 @@ function detach(root) {
   if (!state) return;
   mounted.delete(root);
   state.detach();
-  releaseComponentScope(root);
 }
 
 function componentRoots(node) {
@@ -367,11 +357,12 @@ function discover(node) {
 
 discover(document.documentElement);
 new MutationObserver((mutations) => {
+  let removed = false;
   for (const mutation of mutations) {
     if (mutation.removedNodes.length) {
+      removed = true;
       const owner = mutation.target.closest(componentSelector);
       mounted.get(owner)?.sweepAdapters();
-      for (const manager of portalManagers) manager.prune();
     }
     for (const node of mutation.removedNodes) {
       for (const root of componentRoots(node)) {
@@ -380,4 +371,5 @@ new MutationObserver((mutations) => {
     }
     for (const node of mutation.addedNodes) discover(node);
   }
+  if (removed) prunePortalManagers();
 }).observe(document.documentElement, { childList: true, subtree: true });

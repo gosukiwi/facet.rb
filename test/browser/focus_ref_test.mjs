@@ -5,9 +5,10 @@ import { markPortalElement, releaseOwner } from "../../framework/browser/ownersh
 
 function fixture() {
   const root = { isConnected: true, nodes: [], getAttribute: () => null,
-    closest() { return this; }, querySelectorAll() { return this.nodes; } };
+    closest() { return this; }, contains(node) { return node === this || this.nodes.includes(node); },
+    querySelectorAll() { return this.nodes; } };
   const node = (name, owner = root) => ({
-    getAttribute: () => name, closest: () => owner, focus() { this.focused = true; },
+    nodeType: 1, getAttribute: () => name, closest: () => owner, focus() { this.focused = true; },
   });
   return { root, node };
 }
@@ -61,6 +62,7 @@ function focusFixture() {
   };
   function node(name, options = {}) {
     const node = {
+      nodeType: 1,
       name,
       tagName: options.tagName ?? "",
       nodeName: options.tagName ?? "",

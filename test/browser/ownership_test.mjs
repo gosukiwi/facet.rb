@@ -194,7 +194,7 @@ test("portal placeholder ownership falls back to DOM ancestry without component 
   assert.equal(ownsPortalPlaceholder(root, placeholder), true);
 });
 
-test("ownedBy uses closest component ownership and contains fallback for fake nodes", () => {
+test("ownedBy uses closest component ownership and containment", () => {
   const root = fakeElement("div", { "data-ruby-component": "root" });
   const direct = fakeElement("span");
   root.children.push(direct);

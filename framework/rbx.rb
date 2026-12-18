@@ -11,7 +11,6 @@ require_relative 'rbx/source_edits'
 require_relative 'rbx/rewrites'
 require_relative 'rbx/markup_lexer'
 require_relative 'rbx/markup'
-require_relative 'rbx/portal'
 require_relative 'rbx/components'
 require_relative 'rbx/html_markup'
 require_relative 'rbx/html_attributes'
@@ -28,7 +27,6 @@ class RBX
   include SourceEdits
   include Rewrites
   include Markup
-  include Portal
   include Components
   include HTMLMarkup
   include HTMLAttributes

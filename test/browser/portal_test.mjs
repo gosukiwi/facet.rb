@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPortalManager, resolvePortalTarget } from "../../framework/browser/portal.mjs";
+import {
+  createPortalManager,
+  prunePortalManagers,
+  resolvePortalTarget,
+  resumePortalTargets,
+  suspendPortalTargets,
+} from "../../framework/browser/portal.mjs";
 import { commitWithFocus } from "../../framework/browser/focus_ref.mjs";
 import { ownedBy, ownedElements, ownsPortalPlaceholder, portalOwner, setComponentScope } from "../../framework/browser/ownership.mjs";
 import { FakeDocument } from "./fake_dom.mjs";
@@ -801,4 +807,80 @@ test("suspendTargets and resumeTargets park mounted content without losing ident
   manager.reconcile();
   assert.equal(contentBetweenAnchors(target)[0], span);
   assert.equal(span.textContent, "Two");
+});
+
+test("portal manager uses its explicit component scope across unregistered nested roots", () => {
+  const doc = new FakeDocument();
+  const target = addTarget(doc, ".scope-slot");
+  const parentRoot = doc.createElement("section");
+  parentRoot.setAttribute("data-ruby-component", "parent");
+  doc.body.appendChild(parentRoot);
+  const childRoot = doc.createElement("div");
+  childRoot.setAttribute("data-ruby-component", "child");
+  parentRoot.appendChild(childRoot);
+  const template = placeholder(doc, "_parent_scope_portal", {
+    kind: "selector",
+    target: ".scope-slot",
+    content: "<span>Scoped</span>",
+    owner: "_parent_scope",
+  });
+  childRoot.appendChild(template);
+  const controller = new AbortController();
+  const hooks = { patched: [], detached: [], mounted: [], unmounted: [] };
+  hooks.patchElement = patchHook(hooks);
+  const manager = createPortalManager({
+    root: parentRoot,
+    signal: controller.signal,
+    document: doc,
+    hooks,
+    scope: "_parent_scope",
+  });
+  try {
+    manager.reconcile();
+    const content = contentBetweenAnchors(target);
+    assert.equal(content.length, 1);
+    assert.equal(content[0].textContent, "Scoped");
+    assert.equal(portalOwner(content[0]), parentRoot);
+  } finally {
+    controller.abort();
+  }
+});
+
+test("portal lifecycle helpers coordinate suspend, resume, and prune across managers", () => {
+  const first = fixture();
+  const second = fixture();
+  const firstTarget = addTarget(first.doc, ".first-slot");
+  const secondTarget = addTarget(second.doc, ".second-slot");
+  first.mountPlaceholder("first-slot", {
+    kind: "selector",
+    target: ".first-slot",
+    content: "<span>First</span>",
+  });
+  second.mountPlaceholder("second-slot", {
+    kind: "selector",
+    target: ".second-slot",
+    content: "<span>Second</span>",
+  });
+  first.manager.reconcile();
+  second.manager.reconcile();
+  const firstSpan = contentBetweenAnchors(firstTarget)[0];
+  const secondSpan = contentBetweenAnchors(secondTarget)[0];
+
+  const parked = suspendPortalTargets(target => target === firstTarget);
+  assert.deepEqual(firstTarget.childNodes, []);
+  assert.equal(contentBetweenAnchors(secondTarget)[0], secondSpan);
+
+  resumePortalTargets(parked);
+  assert.equal(contentBetweenAnchors(firstTarget)[0], firstSpan);
+  assert.equal(contentBetweenAnchors(secondTarget)[0], secondSpan);
+
+  second.doc.body.removeChild(secondTarget);
+  prunePortalManagers();
+  assert.deepEqual(secondTarget.childNodes, []);
+  assert.equal(portalOwner(secondSpan), undefined);
+  assert.equal(first.hooks.unmounted.includes(firstTarget), false);
+  assert.equal(second.hooks.unmounted.includes(secondTarget), true);
+
+  first.controller.abort();
+  second.controller.abort();
 });

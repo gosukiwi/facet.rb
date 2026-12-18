@@ -2,8 +2,8 @@
 
 # Captures portal content under its own render scope and serializes an inert placeholder.
 module HTML
-  # An inert placeholder carrying a portal's scope path, authoring owner, target, and escaped content markup.
-  PortalMount = Data.define(:key, :kind, :target, :content, :development, :owner) do
+  # Builds the inert template carrying a portal's scope path, authoring owner, target, and escaped content markup.
+  PortalTemplate = Data.define(:key, :kind, :target, :content, :development, :owner) do
     def markup
       "<template#{attributes}></template>"
     end
@@ -33,6 +33,7 @@ module HTML
       HTML.attribute('data-ruby-portal-development', 'true') if development
     end
   end
+  private_constant :PortalTemplate
 
   def self.portal(call_site, to, development: false, &block)
     raise ArgumentError, 'portal requires a block' unless block
@@ -40,7 +41,8 @@ module HTML
     kind, target = portal_target(to)
     owner = Scope.current_path
     key, content = portal_content(call_site, &block)
-    Fragment.new([PortalMount.new(key, kind, target, content, development ? true : false, owner)])
+    placeholder = PortalTemplate.new(key, kind, target, content, development ? true : false, owner)
+    Fragment.new([placeholder.markup])
   end
 
   def self.portal_content(call_site)

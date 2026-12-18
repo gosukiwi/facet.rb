@@ -1,3 +1,4 @@
+import { isElementNode } from "./dom.mjs";
 import { insideAdapter } from "./javascript_adapters.mjs";
 
 const keyAttribute = "data-ruby-key";
@@ -10,23 +11,13 @@ function encode(type, ...parts) {
 const rootScope = encode("root");
 const outerScope = encode("outer");
 
-function isElementNode(node) {
-  if (!node) return false;
-  if (node.nodeType !== undefined) return node.nodeType === 1;
-  return typeof node.getAttribute === "function";
-}
-
-function attribute(node, name) {
-  return typeof node.getAttribute === "function" ? node.getAttribute(name) : null;
-}
-
 function markerFor(node) {
-  const marker = attribute(node, keyAttribute);
-  return marker === null || marker === undefined ? undefined : marker;
+  const marker = node.getAttribute(keyAttribute);
+  return marker === null ? undefined : marker;
 }
 
 function idFor(node) {
-  return attribute(node, "id") || node.id || undefined;
+  return node.getAttribute("id") || node.id || undefined;
 }
 
 function nodeNameFor(node) {

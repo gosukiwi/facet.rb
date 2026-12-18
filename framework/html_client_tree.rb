@@ -64,17 +64,8 @@ module HTML
       return mount.props if children || !mount.children
 
       # Props are a JSON object with a value field. Append the fragment without decoding the other fields.
-      child_data = JSON.generate([true, parts_markup(mount.children.parts)])
+      child_data = JSON.generate([true, visible(mount.children.parts)])
       "#{mount.props.delete_suffix('}')},\"children\":#{child_data}}"
-    end
-
-    def parts_markup(parts)
-      parts.map do |part|
-        case part
-        when ClientMount, PortalMount then part.markup
-        else part
-        end
-      end.join
     end
 
     def child_template(mount)
@@ -89,7 +80,7 @@ module HTML
         if part.is_a?(ClientMount)
           output << reference(part)
         else
-          append_template_part(output, part.is_a?(PortalMount) ? part.markup : part)
+          append_template_part(output, part)
         end
       end
     end
@@ -128,11 +119,7 @@ module HTML
     end
 
     def visible_part(part)
-      case part
-      when PortalMount then part.markup
-      when ClientMount then visible_mount(part)
-      else part
-      end
+      part.is_a?(ClientMount) ? visible_mount(part) : part
     end
 
     def visible_mount(part)

@@ -13,6 +13,9 @@ function createFixture({ baseURI = "https://example.test/app/" } = {}) {
     closest(selector) {
       return selector === "[data-ruby-component]" ? this : null;
     },
+    contains(node) {
+      return node === this || this.nodes.includes(node);
+    },
     querySelectorAll() {
       return this.nodes;
     },
@@ -20,6 +23,7 @@ function createFixture({ baseURI = "https://example.test/app/" } = {}) {
 
   function makeNode(refName, { owner = root, parentElement = null, props = {} } = {}) {
     return {
+      nodeType: 1,
       ...props,
       parentElement,
       getAttribute(attr) {

@@ -1,3 +1,4 @@
+import { matchesSelector } from "./dom.mjs";
 import { ownedBy, ownedElements } from "./ownership.mjs";
 
 export const adapterSelector = "[data-ruby-adapter]";
@@ -35,22 +36,15 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
     }
   }
 
-  function remove(container) {
-    destroy(container);
-  }
-
   function removeSubtree(container) {
     if (!container) return;
-    const targets = [container];
-    if (typeof container.querySelectorAll === "function") {
-      for (const descendant of container.querySelectorAll(adapterSelector)) targets.push(descendant);
-    }
+    const targets = [container, ...container.querySelectorAll(adapterSelector)];
     for (const target of targets) destroy(target);
   }
 
   function sweep() {
     for (const [container, state] of active) {
-      if (!current(container, state)) remove(container);
+      if (!current(container, state)) destroy(container);
     }
   }
 
@@ -100,9 +94,7 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
     sweep();
     const containers = new Set(root.querySelectorAll(adapterSelector));
     for (const element of ownedElements(root)) {
-      if (typeof element.matches === "function" ? element.matches(adapterSelector) : element.getAttribute?.(nameAttribute) !== null) {
-        containers.add(element);
-      }
+      if (matchesSelector(element, adapterSelector)) containers.add(element);
     }
     if (root.matches(adapterSelector)) containers.add(root);
     for (const container of containers) {
@@ -122,17 +114,17 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
   }
 
   signal.addEventListener("abort", () => {
-    for (const container of active.keys()) remove(container);
+    for (const container of active.keys()) destroy(container);
   }, { once: true });
 
   return {
     sync,
     sweep,
-    remove,
+    destroy,
     removeSubtree,
     prepare(container, next) {
       const state = active.get(container);
-      if (state && state.name !== next.getAttribute(nameAttribute)) remove(container);
+      if (state && state.name !== next.getAttribute(nameAttribute)) destroy(container);
     },
     preservesChildren(current, next) {
       const state = active.get(current);

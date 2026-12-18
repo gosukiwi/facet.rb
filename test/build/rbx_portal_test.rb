@@ -25,6 +25,38 @@ class RBXPortalTest < Minitest::Test
 
   public
 
+  def test_portal_dispatches_through_the_builtin_registry
+    assert RBX.new("", "modal.client.rbx").send(:builtin_handler, "Portal")
+  end
+
+  def test_portal_fragment_contains_trusted_markup_string_part
+    fragment = HTML.portal("modal.client.rbx:1", nil) { "Hi" }
+
+    assert_equal 1, fragment.parts.length
+    assert_instance_of String, fragment.parts.first
+    assert_equal fragment.markup, fragment.parts.first
+  end
+
+  def test_keyed_portal_template_keeps_key_marker
+    source = <<~RBX
+      class Modal
+        def slot
+          <Portal to=".slot">Hi</Portal>
+        end
+
+        def render
+          <main><.Slot key="card" /></main>
+        end
+      end
+    RBX
+
+    markup = evaluate(compile_client(source)).const_get(:Modal).render.markup
+    template = markup[/<template\b[^>]*>/]
+
+    assert_includes template, 'data-ruby-key="card"'
+    refute_includes template, 'data-ruby-key="card" data-ruby-key'
+  end
+
   def test_rejects_portal_in_server_views_with_source_location
     error = assert_raises(RuntimeError) do
       compile("def self.view\n  <div><Portal>Hi</Portal></div>\nend\n")

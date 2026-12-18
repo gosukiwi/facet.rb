@@ -1,38 +1,16 @@
+import { childNodesOf, elementChildren, isElementNode, matchesSelector, nodeNameOf } from "./dom.mjs";
 import {
   markPortalElements,
-  ownedBy,
   ownsPortalPlaceholder,
   portalOwner,
   releaseOwner,
   unmarkPortalElement,
-  unmarkPortalTree,
+  unmarkPortalElements,
 } from "./ownership.mjs";
 
 const portalTemplateSelector = "template[data-ruby-portal]";
 const defaultComponentSelector = "[data-ruby-component]";
 const activeManagers = new Set();
-
-function isElementNode(node) {
-  return !!node && (node.nodeType === 1 || (node.nodeType === undefined && typeof node.getAttribute === "function"));
-}
-
-function childNodesOf(node) {
-  return node?.childNodes ? Array.from(node.childNodes) : [];
-}
-
-function matchesSelector(node, selector) {
-  if (!node || typeof node.getAttribute !== "function") return false;
-  if (typeof node.matches === "function") return node.matches(selector);
-  if (selector === portalTemplateSelector) {
-    return nodeNameOf(node) === "TEMPLATE" && node.getAttribute("data-ruby-portal") !== null;
-  }
-  const attribute = selector.match(/^\[([^\]]+)\]$/);
-  return attribute ? node.getAttribute(attribute[1]) !== null : false;
-}
-
-function nodeNameOf(node) {
-  return String(node?.nodeName || node?.tagName || "").toUpperCase();
-}
 
 function describePortalTarget(kind, target) {
   if (kind === "body") return "document.body";
@@ -58,17 +36,7 @@ export function resolvePortalTarget(doc, kind, target) {
       if (typeof target !== "string" || target === "") {
         throw new Error(`Invalid Portal id target ${JSON.stringify(target ?? "")}: id must be a non-empty string`);
       }
-      if (typeof doc.getElementById === "function") {
-        const element = doc.getElementById(target);
-        if (element) return element;
-      }
-      if (typeof doc.querySelectorAll === "function") {
-        for (const element of doc.querySelectorAll("[id]")) {
-          const id = typeof element.getAttribute === "function" ? element.getAttribute("id") : element.id;
-          if (id === target) return element;
-        }
-      }
-      return null;
+      return doc.getElementById(target) ?? null;
     }
     default:
       throw new Error(`Invalid Portal target kind ${JSON.stringify(kind ?? "")}`);
@@ -76,27 +44,16 @@ export function resolvePortalTarget(doc, kind, target) {
 }
 
 function defaultParseContent(doc, target, markup) {
-  if (typeof doc.createRange === "function") {
-    const range = doc.createRange();
-    if (typeof range.selectNodeContents === "function") range.selectNodeContents(target);
-    else if (typeof range.setStart === "function") range.setStart(target, 0);
-    if (typeof range.createContextualFragment === "function") {
-      return range.createContextualFragment(markup);
-    }
-  }
-  if (typeof doc.createElement === "function") {
-    const template = doc.createElement("template");
-    template.innerHTML = markup;
-    return template.content ?? template;
-  }
-  throw new Error("Portal content cannot be parsed in this document");
+  const range = doc.createRange();
+  range.selectNodeContents(target);
+  return range.createContextualFragment(markup);
 }
 
 function keyedToken(node) {
   if (!isElementNode(node)) return null;
-  const attribute = typeof node.getAttribute === "function" ? node.getAttribute("data-ruby-key") : null;
-  if (attribute !== null && attribute !== undefined) return `key\u0000${attribute}`;
-  const id = typeof node.getAttribute === "function" ? node.getAttribute("id") : null;
+  const attribute = node.getAttribute("data-ruby-key");
+  if (attribute !== null) return `key\u0000${attribute}`;
+  const id = node.getAttribute("id");
   if (id) return `id\u0000${id}`;
   return null;
 }
@@ -109,10 +66,7 @@ function compatibleNodes(oldNode, newNode) {
 }
 
 function isDisconnected(node) {
-  if (!node) return true;
-  if (node.isConnected === false) return true;
-  if (node.isConnected === undefined && !node.parentNode) return true;
-  return false;
+  return !node || !node.isConnected;
 }
 
 export function createPortalManager({
@@ -122,6 +76,7 @@ export function createPortalManager({
   morphdom,
   hooks = {},
   componentSelector = defaultComponentSelector,
+  scope,
 } = {}) {
   if (!root) throw new Error("Portal manager requires a root element");
   const documentRef = doc ?? (typeof document === "undefined" ? undefined : document);
@@ -164,7 +119,7 @@ export function createPortalManager({
     if (!isElementNode(node)) return;
     if (matchesSelector(node, componentSelector)) return;
     if (portalOwner(node) === root) result.add(node);
-    for (const child of childNodesOf(node)) collectOwnedElements(child, result);
+    for (const child of elementChildren(node)) collectOwnedElements(child, result);
   }
 
   function syncStateOwnership(state) {
@@ -184,8 +139,8 @@ export function createPortalManager({
     for (const node of nodes) hooks.detachSubtree?.(node);
     for (const element of state.marked) unmarkPortalElement(root, element);
     state.marked.clear();
+    unmarkPortalElements(root, nodes);
     for (const node of nodes) {
-      unmarkPortalTree(root, node);
       if (node.parentNode) node.parentNode.removeChild(node);
     }
     if (state.anchors) {
@@ -241,7 +196,7 @@ export function createPortalManager({
 
   function removeUnmatched(oldNode) {
     hooks.detachSubtree?.(oldNode);
-    unmarkPortalTree(root, oldNode);
+    unmarkPortalElements(root, [oldNode]);
     if (oldNode.parentNode) oldNode.parentNode.removeChild(oldNode);
   }
 
@@ -329,7 +284,7 @@ export function createPortalManager({
         const patched = patchElement(oldNode, newNode);
         if (patched && patched !== oldNode) {
           hooks.detachSubtree?.(oldNode);
-          unmarkPortalTree(root, oldNode);
+          unmarkPortalElements(root, [oldNode]);
           if (oldNode.parentNode) oldNode.parentNode.removeChild(oldNode);
           desired.push(patched);
         } else {
@@ -372,7 +327,7 @@ export function createPortalManager({
     const visit = node => {
       if (!node || !isElementNode(node)) return;
       if (matchesSelector(node, portalTemplateSelector)) placeholders.push(node);
-      for (const child of childNodesOf(node)) visit(child);
+      for (const child of elementChildren(node)) visit(child);
     };
     for (const node of state.nodes) visit(node);
     return placeholders;
@@ -380,7 +335,7 @@ export function createPortalManager({
 
   function processContent(state, parentVisited, activeMorphdom) {
     for (const placeholder of placeholderChildren(state)) {
-      if (!ownsPortalPlaceholder(root, placeholder, componentSelector)) continue;
+      if (!ownsPortalPlaceholder(root, placeholder, componentSelector, scope)) continue;
       processPlaceholder(placeholder, state, parentVisited, activeMorphdom);
     }
   }
@@ -418,9 +373,7 @@ export function createPortalManager({
     const kind = placeholder.getAttribute("data-ruby-portal-kind");
     const targetValue = kind === "body" ? undefined : placeholder.getAttribute("data-ruby-portal-target");
     const content = placeholder.getAttribute("data-ruby-portal-content") ?? "";
-    const development = typeof placeholder.hasAttribute === "function"
-      ? placeholder.hasAttribute("data-ruby-portal-development")
-      : placeholder.getAttribute("data-ruby-portal-development") !== null;
+    const development = placeholder.hasAttribute("data-ruby-portal-development");
     const descriptor = `${kind}\u0000${kind === "body" ? "" : targetValue ?? ""}`;
     if (state.descriptor !== undefined && state.descriptor !== descriptor) {
       state.warnedMissing = false;
@@ -461,7 +414,7 @@ export function createPortalManager({
     for (const state of states.values()) {
       if (!state.mounted) continue;
       for (const top of state.nodes) {
-        if (top === node || top.contains?.(node)) return true;
+        if (top === node || top.contains(node)) return true;
       }
     }
     return false;
@@ -487,7 +440,7 @@ export function createPortalManager({
 
   function targetInsideNodes(nodes, target) {
     if (!target) return false;
-    return nodes.some(node => node === target || node.contains?.(target));
+    return nodes.some(node => node === target || node.contains(target));
   }
 
   function suspendNestedTargets(state) {
@@ -495,9 +448,9 @@ export function createPortalManager({
     const own = suspendTargets((target, candidate) => candidate !== state && targetInsideNodes(state.nodes, target));
     if (own.length) groups.push({ resume: resumeTargets, entries: own });
     for (const manager of activeManagers) {
-      if (manager === coordinator) continue;
-      const entries = manager.suspendWithin(state.nodes);
-      if (entries?.length) groups.push({ resume: manager.resume, entries });
+      if (manager === self) continue;
+      const entries = manager.suspendTargets(target => targetInsideNodes(state.nodes, target));
+      if (entries.length) groups.push({ resume: manager.resumeTargets, entries });
     }
     return groups;
   }
@@ -543,12 +496,10 @@ export function createPortalManager({
     if (disposed || signal?.aborted) return;
     managerMorphdom = activeMorphdom ?? managerMorphdom;
     const visited = new Set();
-    const candidates = typeof root.querySelectorAll === "function"
-      ? Array.from(root.querySelectorAll(portalTemplateSelector))
-      : [];
+    const candidates = Array.from(root.querySelectorAll(portalTemplateSelector));
     for (const placeholder of candidates) {
       if (insideMountedContent(placeholder)) continue;
-      if (!ownsPortalPlaceholder(root, placeholder, componentSelector)) continue;
+      if (!ownsPortalPlaceholder(root, placeholder, componentSelector, scope)) continue;
       processPlaceholder(placeholder, null, visited, managerMorphdom);
     }
     for (const state of [...states.values()]) {
@@ -571,7 +522,7 @@ export function createPortalManager({
   function unmountAll() {
     if (disposed) return;
     disposed = true;
-    activeManagers.delete(coordinator);
+    activeManagers.delete(self);
     for (const state of [...states.values()]) {
       if (states.has(state.key)) destroyState(state);
     }
@@ -583,18 +534,34 @@ export function createPortalManager({
     releaseOwner(root);
   }
 
-  const coordinator = {
-    suspendWithin(nodes) {
-      if (disposed) return [];
-      return suspendTargets(target => targetInsideNodes(nodes, target));
-    },
-    resume(entries) {
-      return resumeTargets(entries);
-    },
-  };
-  activeManagers.add(coordinator);
+  const self = { reconcile, prune, unmountAll, suspendTargets, resumeTargets };
+  activeManagers.add(self);
 
   signal?.addEventListener("abort", unmountAll, { once: true });
 
-  return { reconcile, prune, unmountAll, suspendTargets, resumeTargets };
+  return self;
+}
+
+export function suspendPortalTargets(shouldSuspend) {
+  const parked = [];
+  for (const manager of activeManagers) {
+    const entries = manager.suspendTargets(shouldSuspend);
+    if (entries.length) parked.push({ resume: manager.resumeTargets, entries });
+  }
+  return parked;
+}
+
+export function resumePortalTargets(parked) {
+  let remaining = [...(parked ?? [])];
+  let progressed = true;
+  while (remaining.length && progressed) {
+    progressed = false;
+    for (const group of remaining) {
+      if (group.resume(group.entries) > 0) progressed = true;
+    }
+  }
+}
+
+export function prunePortalManagers() {
+  for (const manager of activeManagers) manager.prune();
 }

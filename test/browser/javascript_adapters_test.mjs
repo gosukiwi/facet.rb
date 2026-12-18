@@ -19,6 +19,7 @@ function fixture(load) {
   const nested = { ...container, closest: () => otherOwner };
   const root = Object.assign(owner, {
     matches: () => false,
+    contains: node => node === owner || node.closest?.() === owner,
     querySelectorAll: () => [container, nested],
   });
   const controller = new AbortController();
@@ -105,7 +106,11 @@ function adapterTreeFixture() {
   const mounted = [];
   const destroyed = [];
   const controller = new AbortController();
-  const root = { matches: () => false, querySelectorAll: () => [] };
+  const root = {
+    matches: () => false,
+    contains: node => node === root || node.closest?.("[data-ruby-component]") === root,
+    querySelectorAll: () => [],
+  };
   const make = (name, query = () => []) => {
     const attributes = new Map([
       ["data-ruby-adapter", name],
@@ -165,12 +170,15 @@ test("sync discovers owned portal content adapters and destroys them when remove
     ["data-ruby-adapter-options", "{}"],
   ]);
   const container = {
+    nodeType: 1,
     isConnected: true,
     closest: () => otherOwner,
     getAttribute: name => attributes.get(name) ?? null,
+    matches: selector => selector === "[data-ruby-adapter]",
   };
   const root = {
     matches: () => false,
+    contains: node => node === root || node === container,
     querySelectorAll: () => [],
   };
   markPortalElement(root, container);
@@ -191,4 +199,33 @@ test("sync discovers owned portal content adapters and destroys them when remove
   unmarkPortalElement(root, container);
   adapters.sync();
   assert.deepEqual(calls, ["mount", "destroy"]);
+});
+
+test("sync ignores owned non-adapter containers without adapter attributes", () => {
+  const controller = new AbortController();
+  const owned = {
+    nodeType: 1,
+    isConnected: true,
+    closest: () => root,
+  };
+  const root = {
+    matches: () => false,
+    querySelectorAll: () => [],
+    contains: node => node === root || node === owned,
+  };
+  owned.closest = () => root;
+  markPortalElement(root, owned);
+  const errors = [];
+  const originalError = console.error;
+  console.error = error => errors.push(error);
+  try {
+    const adapters = javascriptAdapters(root, "[data-ruby-component]", controller.signal, () => {}, async () => ({
+      mount() { throw new Error("non-adapter container must not mount"); },
+    }));
+    adapters.sync();
+    assert.deepEqual(errors, []);
+  } finally {
+    console.error = originalError;
+    controller.abort();
+  }
 });
