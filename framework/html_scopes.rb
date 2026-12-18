@@ -213,30 +213,14 @@ module HTML
     Scope.with_root_scope(call_site, &block)
   end
 
-  def self.component_invocation(call_site, key, tag_name, development: false, phased: false, &block)
+  def self.component_invocation(call_site, key, tag_name, development: false, &block)
     normalized = normalize_rbx_key(tag_name, key)
     raise ArgumentError, 'component_invocation requires a block' unless block
-    return invoke_unkeyed_component(call_site, phased, &block) if normalized.nil?
+    return Scope.with_invocation(call_site, nil, &block) if normalized.nil?
 
-    invoke_keyed_component(call_site, normalized, development, phased, &block)
+    value = Scope.with_invocation(call_site, normalized, &block)
+    Keyed.new(value, normalized, :component, development ? true : false)
   end
-
-  def self.invoke_unkeyed_component(call_site, phased, &block)
-    prepared = block.call(:prepare, nil) if phased
-    Scope.with_invocation(call_site, nil) do
-      phased ? block.call(:render, prepared) : block.call
-    end
-  end
-  private_class_method :invoke_unkeyed_component
-
-  def self.invoke_keyed_component(call_site, normalized_key, development, phased, &block)
-    value = Scope.with_invocation(call_site, normalized_key) do
-      prepared = block.call(:prepare, nil) if phased
-      phased ? block.call(:render, prepared) : block.call
-    end
-    Keyed.new(value, normalized_key, :component, development ? true : false)
-  end
-  private_class_method :invoke_keyed_component
 
   def self.scoped_html_element(_tag_name, normalized_key, call_site, development, script_location, &parts)
     return fragment(parts.call, script_location, development: development) if normalized_key.nil?

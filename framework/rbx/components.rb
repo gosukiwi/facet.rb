@@ -27,59 +27,61 @@ class RBX
     end
 
     def component_call(tag, target, preserve_whitespace, closing_name: tag.name)
-      key_expression, arguments = component_arguments(tag, preserve_whitespace, closing_name)
-      component_invocation_call(tag, target, arguments, key_expression, closing_name)
+      invocation = component_arguments(tag, preserve_whitespace, closing_name)
+      component_invocation_call(tag, target, invocation, closing_name)
     end
 
     def component_arguments(tag, preserve_whitespace, closing_name)
-      arguments = []
-      key_expression = collect_component_props(tag, arguments)
-      add_component_children(tag, closing_name, preserve_whitespace, arguments) unless tag.closed
-      [key_expression, arguments]
+      invocation = { key_expression: 'nil', arguments: [], evaluations: [] }
+      collect_component_props(tag, invocation)
+      add_component_children(tag, closing_name, preserve_whitespace, invocation) unless tag.closed
+      invocation
     end
 
-    def collect_component_props(tag, arguments)
-      key_expression = 'nil'
+    def collect_component_props(tag, invocation)
       tag.attributes.each do |name, value|
+        local = append_component_evaluation(tag, invocation, value)
         if name.casecmp?('key')
-          key_expression = value
+          invocation[:key_expression] = local
         else
-          add_component_prop(name, value, arguments)
+          add_component_prop(name, local, invocation[:arguments])
         end
       end
-      key_expression
     end
 
-    def add_component_prop(name, value, arguments)
+    def append_component_evaluation(tag, invocation, expression)
+      evaluations = invocation[:evaluations]
+      local = "__facet_tag_arg_#{tag.offset}_#{evaluations.length}"
+      evaluations << [local, expression]
+      local
+    end
+
+    def add_component_prop(name, local, arguments)
       error("invalid component prop #{name}") unless name.match?(/\A[a-z_]\w*\z/)
-      arguments << [name, value]
+      arguments << [name, local]
     end
 
-    def add_component_children(tag, closing_name, preserve_whitespace, arguments)
+    def add_component_children(tag, closing_name, preserve_whitespace, invocation)
       error('paired components cannot specify children') if tag.attributes.any? { |name,| name == 'children' }
-      arguments << ['children', fragment(tag, children(closing_name, preserve_whitespace))]
+      local = append_component_evaluation(tag, invocation, fragment(tag, children(closing_name, preserve_whitespace)))
+      invocation[:arguments] << ['children', local]
     end
 
-    def component_invocation_call(tag, target, arguments, key_expression, closing_name)
+    def component_invocation_call(tag, target, invocation, closing_name)
+      source = component_invocation_source(tag, target, invocation, closing_name)
+      evaluations = invocation[:evaluations]
+      return source if evaluations.empty?
+
+      assignments = evaluations.map { |local, expression| "#{local} = #{expression}" }.join('; ')
+      "(#{assignments}; #{source})"
+    end
+
+    def component_invocation_source(tag, target, invocation, closing_name)
       call_site = "#{@path}:t#{tag.offset}"
       tag_name = component_key_name(tag, closing_name)
-      development = @development ? 'true' : 'false'
-      header = "HTML.component_invocation(#{call_site.dump}, #{key_expression}, #{tag_name.dump}, " \
-               "development: #{development}"
-      return "#{header}) { #{target}() }" if arguments.empty?
-
-      component_invocation_block(header, tag, target, arguments)
-    end
-
-    def component_invocation_block(header, tag, target, arguments)
-      phase = "__facet_phase_#{tag.offset}"
-      values = "__facet_values_#{tag.offset}"
-      prepared = arguments.map { |_name, expression| expression }.join(', ')
-      call_arguments = arguments.each_with_index.map do |(name, _expression), index|
-        "#{name}: #{values}[#{index}]"
-      end.join(', ')
-      "#{header}, phased: true) do |#{phase}, #{values}| " \
-        "if #{phase} == :prepare; [#{prepared}]; else; #{target}(#{call_arguments}); end; end"
+      call_arguments = invocation[:arguments].map { |name, local| "#{name}: #{local}" }.join(', ')
+      "HTML.component_invocation(#{call_site.dump}, #{invocation[:key_expression]}, #{tag_name.dump}, " \
+        "development: #{@development ? 'true' : 'false'}) { #{target}(#{call_arguments}) }"
     end
 
     def component_key_name(tag, closing_name)

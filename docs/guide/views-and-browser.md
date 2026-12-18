@@ -100,8 +100,8 @@ Symbols passed as props to server components remain ordinary Ruby symbols. For c
 View and markup-bearing methods, component and local component tags, keyed HTML elements, keyed component or local tags with a non-nil key, and client component roots create render scopes.
 
 - Repeated component or local component tags get distinct IDs, including tags inside loops.
-- Component tag props and children evaluate in the caller scope. Props and children written inline inside a keyed tag evaluate in the keyed scope, while pre-rendered fragments, variables, and client mounts keep the scope where they were created.
-- Keyed component, keyed local component, and keyed HTML siblings preserve their IDs and descendants when reordered. Changing a key creates a new scope. Keyed HTML elements add a scope for their own attributes and descendants; unkeyed HTML elements do not.
+- Component and local component tag props, children, and keys always evaluate in the caller scope, even when the tag has a non-nil key. Caller-supplied prop and child IDs therefore stay caller-scope; pre-rendered fragments, variables, and client mounts keep the scope where they were created.
+- A component or local component tag with a non-nil key uses a keyed invocation scope for the target's own render body and the descendants it renders there. Reordering unique keys preserves those body IDs and changing a key changes them. Keyed HTML elements use a keyed scope for their own opening attributes and contents; unkeyed HTML elements do not.
 - Direct Ruby calls in RBX or plain Ruby files, such as a component's `.render` or another helper call, do not create component or local invocation scopes. They inherit the active render scope, so calls at the same site need explicit unique `uid` names when distinct IDs are required.
 - Duplicate sibling keys still omit key markers and warn in development, but IDs are always final when rendered: toggling a key between unique and duplicate does not rewrite IDs, and reused pre-rendered content keeps the IDs and scopes from where it was created.
 - Component tags at other call sites do not shift IDs.

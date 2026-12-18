@@ -528,23 +528,17 @@ class RBXComponentScopesTest < Minitest::Test
     refute_equal label_for, ids[1]
   end
 
-  def test_keyed_component_tag_caller_children_follow_key_scope_across_reorders_and_changes
+  def test_keyed_component_tag_caller_props_and_children_stay_in_caller_scope_while_own_body_follows_key
     namespace = evaluate(compile(<<~'RBX'))
       module Card
-        def self.render(label:, children:)
-          <article data-label={label}>{children}</article>
-        end
-      end
-
-      module Child
-        def self.render
-          <span class="child" id={uid(:child)} data-uid={uid(:child)}></span>
+        def self.render(label:, caller_id:, children:)
+          <article data-label={label} data-caller-id={caller_id} data-own-id={uid(:card)} data-own-uid={uid(:card)}>{children}</article>
         end
       end
 
       def self.view(items)
         rows = items.map do |item|
-          <Card key={item[:id]} label={item[:label]}><Child /><span class="plain" id={uid(:child)} data-uid={uid(:child)}>{item[:label]}</span></Card>
+          <Card key={item[:id]} label={item[:label]} caller_id={uid(:card_caller)}><span class="plain" id={uid(:span)} data-uid={uid(:span)} data-caller-id={uid(:card_caller)}>{item[:label]}</span></Card>
         end
         <ul>{rows}</ul>
       end
@@ -553,11 +547,12 @@ class RBXComponentScopesTest < Minitest::Test
     extract = lambda do |items|
       markup = namespace.view(items).markup
       rows = markup.scan(
-        /<article[^>]*\bdata-label="([^"]+)"[^>]*><span class="child" id="([^"]+)" data-uid="([^"]+)"><\/span><span class="plain" id="([^"]+)" data-uid="([^"]+)">[^<]*<\/span><\/article>/
-      ).to_h do |label, child_id, child_uid, plain_id, plain_uid|
-        assert_equal child_id, child_uid, label
-        assert_equal plain_id, plain_uid, label
-        [label, [child_id, plain_id]]
+        /<article[^>]*\bdata-label="([^"]+)"[^>]*\bdata-caller-id="([^"]+)"[^>]*\bdata-own-id="([^"]+)"[^>]*\bdata-own-uid="([^"]+)"[^>]*><span class="plain" id="([^"]+)" data-uid="([^"]+)" data-caller-id="([^"]+)">[^<]*<\/span><\/article>/
+      ).to_h do |label, caller_id, own_id, own_uid, span_id, span_uid, span_caller|
+        assert_equal own_id, own_uid, label
+        assert_equal span_id, span_uid, label
+        assert_equal caller_id, span_caller, label
+        [label, [caller_id, own_id, span_id]]
       end
       [markup, rows]
     end
@@ -568,24 +563,23 @@ class RBXComponentScopesTest < Minitest::Test
 
     assert_equal %w[One Two], first.keys, first_markup
     assert_equal first, reordered
-    assert_equal 4, first.values.flatten.uniq.length, first_markup
-    refute_equal first["One"][0], changed["One"][0]
+    assert_equal 1, first.values.map { |caller_id, _own, _span| caller_id }.uniq.length, first_markup
+    assert_equal 1, first.values.map { |_caller, _own, span| span }.uniq.length, first_markup
+    assert_equal 2, first.values.map { |_caller, own, _span| own }.uniq.length, first_markup
     refute_equal first["One"][1], changed["One"][1]
+    assert_equal first["One"][0], changed["One"][0]
+    assert_equal first["One"][2], changed["One"][2]
   end
 
-  def test_keyed_local_component_tag_caller_children_follow_key_scope_across_reorders_and_changes
+  def test_keyed_local_component_tag_caller_props_and_children_stay_in_caller_scope_while_own_body_follows_key
     namespace = evaluate(compile(<<~'RBX'))
-      def self.child
-        <span class="child" id={uid(:child)} data-uid={uid(:child)}></span>
-      end
-
-      def self.card(label:, children:)
-        <article data-label={label}>{children}</article>
+      def self.card(label:, caller_id:, children:)
+        <article data-label={label} data-caller-id={caller_id} data-own-id={uid(:card)} data-own-uid={uid(:card)}>{children}</article>
       end
 
       def self.view(items)
         rows = items.map do |item|
-          <.Card key={item[:id]} label={item[:label]}><.Child /><span class="plain" id={uid(:child)} data-uid={uid(:child)}>{item[:label]}</span></.Card>
+          <.Card key={item[:id]} label={item[:label]} caller_id={uid(:card_caller)}><span class="plain" id={uid(:span)} data-uid={uid(:span)} data-caller-id={uid(:card_caller)}>{item[:label]}</span></.Card>
         end
         <ul>{rows}</ul>
       end
@@ -594,11 +588,12 @@ class RBXComponentScopesTest < Minitest::Test
     extract = lambda do |items|
       markup = namespace.view(items).markup
       rows = markup.scan(
-        /<article[^>]*\bdata-label="([^"]+)"[^>]*><span class="child" id="([^"]+)" data-uid="([^"]+)"><\/span><span class="plain" id="([^"]+)" data-uid="([^"]+)">[^<]*<\/span><\/article>/
-      ).to_h do |label, child_id, child_uid, plain_id, plain_uid|
-        assert_equal child_id, child_uid, label
-        assert_equal plain_id, plain_uid, label
-        [label, [child_id, plain_id]]
+        /<article[^>]*\bdata-label="([^"]+)"[^>]*\bdata-caller-id="([^"]+)"[^>]*\bdata-own-id="([^"]+)"[^>]*\bdata-own-uid="([^"]+)"[^>]*><span class="plain" id="([^"]+)" data-uid="([^"]+)" data-caller-id="([^"]+)">[^<]*<\/span><\/article>/
+      ).to_h do |label, caller_id, own_id, own_uid, span_id, span_uid, span_caller|
+        assert_equal own_id, own_uid, label
+        assert_equal span_id, span_uid, label
+        assert_equal caller_id, span_caller, label
+        [label, [caller_id, own_id, span_id]]
       end
       [markup, rows]
     end
@@ -609,12 +604,15 @@ class RBXComponentScopesTest < Minitest::Test
 
     assert_equal %w[One Two], first.keys, first_markup
     assert_equal first, reordered
-    assert_equal 4, first.values.flatten.uniq.length, first_markup
-    refute_equal first["One"][0], changed["One"][0]
+    assert_equal 1, first.values.map { |caller_id, _own, _span| caller_id }.uniq.length, first_markup
+    assert_equal 1, first.values.map { |_caller, _own, span| span }.uniq.length, first_markup
+    assert_equal 2, first.values.map { |_caller, own, _span| own }.uniq.length, first_markup
     refute_equal first["One"][1], changed["One"][1]
+    assert_equal first["One"][0], changed["One"][0]
+    assert_equal first["One"][2], changed["One"][2]
   end
 
-  def test_keyed_component_tag_nested_client_child_mount_scope_follows_key
+  def test_keyed_component_tag_nested_client_child_mount_scope_stays_in_caller_scope
     client = <<~'RBX'
       class Badge
         def render(label:)
@@ -625,7 +623,7 @@ class RBXComponentScopesTest < Minitest::Test
     page = <<~'RBX'
       module Card
         def self.render(children:)
-          <article>{children}</article>
+          <article data-own-id={uid(:card)}>{children}</article>
         end
       end
 
@@ -644,9 +642,10 @@ class RBXComponentScopesTest < Minitest::Test
 
     extract = lambda do |items|
       markup = namespace.view(items).markup
-      rows = markup.scan(/<article[^>]*>(.*?)<\/article>/m).to_h do |(body)|
+      rows = markup.scan(/<article[^>]*\bdata-own-id="([^"]+)"[^>]*>(.*?)<\/article>/m).to_h do |(own_id, body)|
         label = body[/>([^<]+)<\/span>/, 1]
         [label, [
+          own_id,
           body[/\bdata-ruby-scope="([^"]+)"/, 1],
           body[/<span[^>]*\bid="([^"]+)"/, 1],
           body[/\bdata-uid="([^"]+)"/, 1]
@@ -655,24 +654,31 @@ class RBXComponentScopesTest < Minitest::Test
       [markup, rows]
     end
 
-    first_markup, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
-    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
+    first_markup, first = extract.call([{ id: 1, label: "One" }])
     _, changed = extract.call([{ id: 99, label: "One" }])
+    two_markup, two = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
+    _, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
 
-    assert_equal %w[One Two], first.keys, first_markup
-    assert_equal first, reordered
-    first.each do |label, (scope, id, uid)|
-      refute_nil scope, label
-      refute_equal "badge", id, label
-      assert_equal id, uid, label
-    end
-    assert_equal 2, first.values.map(&:first).uniq.length, first_markup
-    assert_equal 2, first.values.map { |entry| entry[1] }.uniq.length, first_markup
+    assert_equal %w[One], first.keys, first_markup
+    _own_id, scope, id, uid = first["One"]
+    refute_nil scope, first_markup
+    refute_equal "badge", id, first_markup
+    assert_equal id, uid, first_markup
     refute_equal first["One"][0], changed["One"][0]
-    refute_equal first["One"][1], changed["One"][1]
+    assert_equal first["One"][1], changed["One"][1]
+    assert_equal first["One"][2], changed["One"][2]
+    assert_equal first["One"][3], changed["One"][3]
+
+    assert_equal %w[One Two], two.keys, two_markup
+    assert_equal 2, two.values.map { |entry| entry[1] }.uniq.length, two_markup
+    assert_equal 2, two.values.map { |entry| entry[2] }.uniq.length, two_markup
+    assert_equal two["One"][1], reordered["Two"][1]
+    assert_equal two["Two"][1], reordered["One"][1]
+    assert_equal two["One"][2], reordered["Two"][2]
+    assert_equal two["Two"][2], reordered["One"][2]
   end
 
-  def test_dynamic_keyed_component_tag_nil_key_evaluates_caller_props_and_children_in_caller_scope
+  def test_keyed_component_tag_props_and_children_evaluate_in_caller_scope_for_nil_and_non_nil_keys
     namespace = evaluate(compile(<<~'RBX'))
       module Field
         def self.render(id:, children:)
@@ -704,9 +710,96 @@ class RBXComponentScopesTest < Minitest::Test
     assert_equal literal[0], literal[1]
     assert_equal literal[0], literal[2]
     assert_equal literal, dynamic
-    refute_equal literal[0], keyed[1]
-    refute_equal literal[0], keyed[2]
-    assert_equal keyed[1], keyed[2]
+    assert_equal literal, keyed
+  end
+
+  def test_keyed_component_tag_prop_key_and_child_expressions_evaluate_once_in_caller_scope_in_source_order
+    namespace = evaluate(compile(<<~'RBX'))
+      module Card
+        def self.render(label:, caller_id:, children:)
+          <article data-prop={label} data-caller={caller_id} data-own={uid(:card)}>{children}</article>
+        end
+      end
+
+      def self.trace(log, name, value)
+        log << name
+        value
+      end
+
+      def self.view(log)
+        <div>
+          <label for={uid(:caller)}>Caller</label>
+          <Card label={trace(log, "label", uid(:caller))} key={trace(log, "key", "row")} caller_id={trace(log, "caller", uid(:caller))}><span id={trace(log, "child", uid(:caller))}>x</span></Card>
+        </div>
+      end
+    RBX
+
+    log = []
+    fragment = namespace.view(log).markup
+    assert_equal %w[label key caller child], log
+    caller_id = fragment[/<article[^>]*\bdata-caller="([^"]+)"/, 1]
+    refute_nil caller_id, fragment
+    assert_equal fragment[/<label for="([^"]+)"/, 1], caller_id
+    assert_includes fragment, %(data-prop="#{caller_id}")
+    assert_includes fragment, %(<span id="#{caller_id}">x</span>)
+    refute_equal caller_id, fragment[/<article[^>]*\bdata-own="([^"]+)"/, 1]
+  end
+
+  def test_keyed_local_component_tag_prop_key_and_child_expressions_evaluate_once_in_caller_scope_in_source_order
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.card(label:, caller_id:, children:)
+        <article data-prop={label} data-caller={caller_id} data-own={uid(:card)}>{children}</article>
+      end
+
+      def self.trace(log, name, value)
+        log << name
+        value
+      end
+
+      def self.view(log)
+        <div>
+          <label for={uid(:caller)}>Caller</label>
+          <.Card label={trace(log, "label", uid(:caller))} key={trace(log, "key", "row")} caller_id={trace(log, "caller", uid(:caller))}><span id={trace(log, "child", uid(:caller))}>x</span></.Card>
+        </div>
+      end
+    RBX
+
+    log = []
+    fragment = namespace.view(log).markup
+    assert_equal %w[label key caller child], log
+    caller_id = fragment[/<article[^>]*\bdata-caller="([^"]+)"/, 1]
+    refute_nil caller_id, fragment
+    assert_equal fragment[/<label for="([^"]+)"/, 1], caller_id
+    assert_includes fragment, %(data-prop="#{caller_id}")
+    assert_includes fragment, %(<span id="#{caller_id}">x</span>)
+    refute_equal caller_id, fragment[/<article[^>]*\bdata-own="([^"]+)"/, 1]
+  end
+
+  def test_keyed_component_and_local_tags_with_same_key_at_different_caller_sites_are_distinct
+    namespace = evaluate(compile(<<~'RBX'))
+      module Card
+        def self.render
+          <p class="module-card" id={uid(:card)}></p>
+        end
+      end
+
+      def self.local_card
+        <p class="local-card" id={uid(:card)}></p>
+      end
+
+      def self.view
+        <main>
+          <Card key="same" />
+          <Card key="same" />
+          <.LocalCard key="same" />
+          <.LocalCard key="same" />
+        </main>
+      end
+    RBX
+
+    ids = namespace.view.markup.scan(/<p class="(?:module|local)-card" id="([^"]+)"><\/p>/).flatten
+    assert_equal 4, ids.length, namespace.view.markup
+    assert_equal 4, ids.uniq.length, namespace.view.markup
   end
 
   def test_keyed_component_tag_keeps_prerendered_children_and_props_in_caller_scope
