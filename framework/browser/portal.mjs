@@ -1,72 +1,27 @@
-import { childNodesOf, containsNode, elementChildren, isElementNode, matchesSelector, nodeNameOf } from "./dom.mjs";
-import {
-  markPortalElements,
-  ownsPortalPlaceholder,
-  portalOwner,
-  releaseOwner,
-  unmarkPortalElement,
-  unmarkPortalElements,
-} from "./ownership.mjs";
+import { containsNode, elementChildren, isElementNode, matchesSelector } from "./dom.mjs";
+import { ownsPortalPlaceholder, releaseOwner } from "./ownership.mjs";
+import { createPortalContent } from "./portal_content.mjs";
+import { describePortalTarget, resolvePortalTarget } from "./portal_target.mjs";
+
+export { resolvePortalTarget };
 
 const portalTemplateSelector = "template[data-ruby-portal]";
 const defaultComponentSelector = "[data-ruby-component]";
 const activeManagers = new Set();
 
-function describePortalTarget(kind, target) {
-  if (kind === "body") return "document.body";
-  return `${kind} ${JSON.stringify(target ?? "")}`;
-}
-
-export function resolvePortalTarget(doc, kind, target) {
-  if (!doc) throw new Error("Portal requires a document");
-  switch (kind) {
-    case "body":
-      return doc.body ?? null;
-    case "selector": {
-      if (typeof target !== "string" || target.trim() === "") {
-        throw new Error(`Invalid Portal selector ${JSON.stringify(target ?? "")}: selector must be a non-empty string`);
-      }
-      try {
-        return doc.querySelector(target) ?? null;
-      } catch (error) {
-        throw new Error(`Invalid Portal selector ${JSON.stringify(target)}: ${error?.message ?? String(error)}`);
-      }
-    }
-    case "id": {
-      if (typeof target !== "string" || target === "") {
-        throw new Error(`Invalid Portal id target ${JSON.stringify(target ?? "")}: id must be a non-empty string`);
-      }
-      return doc.getElementById(target) ?? null;
-    }
-    default:
-      throw new Error(`Invalid Portal target kind ${JSON.stringify(kind ?? "")}`);
-  }
-}
-
-function defaultParseContent(doc, target, markup) {
-  const range = doc.createRange();
-  range.selectNodeContents(target);
-  return range.createContextualFragment(markup);
-}
-
-function keyedToken(node) {
-  if (!isElementNode(node)) return null;
-  const attribute = node.getAttribute("data-ruby-key");
-  if (attribute !== null) return `key\u0000${attribute}`;
-  const id = node.getAttribute("id");
-  if (id) return `id\u0000${id}`;
-  return null;
-}
-
-function compatibleNodes(oldNode, newNode) {
-  if (!oldNode || !newNode) return false;
-  if (oldNode.nodeType !== newNode.nodeType) return false;
-  if (oldNode.nodeType === 1) return nodeNameOf(oldNode) === nodeNameOf(newNode);
-  return oldNode.nodeType === 3 || oldNode.nodeType === 8;
-}
-
 function isDisconnected(node) {
   return !node || !node.isConnected;
+}
+
+function resumeGroups(groups) {
+  let remaining = [...(groups ?? [])];
+  let progressed = true;
+  while (remaining.length && progressed) {
+    progressed = false;
+    for (const group of remaining) {
+      if (group.resume(group.entries) > 0) progressed = true;
+    }
+  }
 }
 
 export function createPortalManager({
@@ -82,19 +37,12 @@ export function createPortalManager({
   const documentRef = doc ?? (typeof document === "undefined" ? undefined : document);
   const states = new Map();
   const targetCounts = new Map();
+  const contentOps = createPortalContent({ root, componentSelector, hooks, document: documentRef });
   let managerMorphdom = morphdom;
   let disposed = false;
 
   function resolveDocument() {
     return documentRef ?? root.ownerDocument ?? (typeof document === "undefined" ? undefined : document);
-  }
-
-  function parseContent(target, markup) {
-    const activeDocument = resolveDocument();
-    if (typeof hooks.parseContent === "function") {
-      return hooks.parseContent(markup, target, activeDocument);
-    }
-    return defaultParseContent(activeDocument, target, markup);
   }
 
   function acquireTarget(target) {
@@ -115,44 +63,9 @@ export function createPortalManager({
     }
   }
 
-  function collectOwnedElements(node, result) {
-    if (!isElementNode(node)) return;
-    if (matchesSelector(node, componentSelector)) return;
-    if (portalOwner(node) === root) result.add(node);
-    for (const child of elementChildren(node)) collectOwnedElements(child, result);
-  }
-
-  function syncStateOwnership(state) {
-    markPortalElements(root, state.nodes, componentSelector);
-    const current = new Set();
-    for (const node of state.nodes) collectOwnedElements(node, current);
-    for (const element of state.marked) {
-      if (!current.has(element)) unmarkPortalElement(root, element);
-    }
-    state.marked = current;
-  }
-
   function unmountContent(state) {
-    if (!state.mounted && !state.anchors && state.nodes.length === 0) return;
-    const target = state.target;
-    const nodes = [...state.nodes];
-    for (const node of nodes) hooks.detachSubtree?.(node);
-    for (const element of state.marked) unmarkPortalElement(root, element);
-    state.marked.clear();
-    unmarkPortalElements(root, nodes);
-    for (const node of nodes) {
-      if (node.parentNode) node.parentNode.removeChild(node);
-    }
-    if (state.anchors) {
-      for (const anchor of [state.anchors.start, state.anchors.end]) {
-        if (anchor?.parentNode) anchor.parentNode.removeChild(anchor);
-      }
-    }
-    state.anchors = null;
-    state.nodes = [];
-    state.mounted = false;
-    state.mountedContent = undefined;
-    releaseTarget(target);
+    const target = contentOps.unmount(state);
+    if (target) releaseTarget(target);
   }
 
   function destroyState(state) {
@@ -192,134 +105,6 @@ export function createPortalManager({
     if (typeof hooks.patchElement === "function") return hooks.patchElement(oldElement, newElement);
     if (typeof managerMorphdom === "function") return managerMorphdom(oldElement, newElement);
     return newElement;
-  }
-
-  function removeUnmatched(oldNode) {
-    hooks.detachSubtree?.(oldNode);
-    unmarkPortalElements(root, [oldNode]);
-    if (oldNode.parentNode) oldNode.parentNode.removeChild(oldNode);
-  }
-
-  function positionNodes(target, anchors, desired) {
-    let current = anchors.start.nextSibling;
-    for (const node of desired) {
-      if (node === current) {
-        current = current.nextSibling;
-        continue;
-      }
-      const reference = current && current !== anchors.end ? current : anchors.end;
-      target.insertBefore(node, reference);
-    }
-    while (current && current !== anchors.end) {
-      const next = current.nextSibling;
-      if (current.parentNode) current.parentNode.removeChild(current);
-      current = next;
-    }
-  }
-
-  function patchContent(state, content, activeMorphdom) {
-    managerMorphdom = activeMorphdom ?? managerMorphdom;
-    const target = state.target;
-    const { start, end } = state.anchors;
-    const parsed = parseContent(target, content);
-    const newNodes = Array.isArray(parsed) ? [...parsed] : childNodesOf(parsed);
-    const oldNodes = [...state.nodes];
-
-    const oldKeyed = new Map();
-    const oldUnkeyed = [];
-    for (const node of oldNodes) {
-      const token = keyedToken(node);
-      if (token) {
-        if (!oldKeyed.has(token)) oldKeyed.set(token, []);
-        oldKeyed.get(token).push(node);
-      } else {
-        oldUnkeyed.push(node);
-      }
-    }
-
-    const matches = new Map();
-    const matchedOld = new Set();
-    let unkeyedCursor = 0;
-    for (const node of newNodes) {
-      const token = keyedToken(node);
-      if (token) {
-        const candidates = oldKeyed.get(token);
-        if (!candidates) continue;
-        for (let index = 0; index < candidates.length; index++) {
-          const candidate = candidates[index];
-          if (!compatibleNodes(candidate, node)) continue;
-          matches.set(node, candidate);
-          matchedOld.add(candidate);
-          candidates.splice(index, 1);
-          break;
-        }
-      } else {
-        const candidate = oldUnkeyed[unkeyedCursor++];
-        if (candidate && !matchedOld.has(candidate) && compatibleNodes(candidate, node)) {
-          matches.set(node, candidate);
-          matchedOld.add(candidate);
-        }
-      }
-    }
-
-    const nestedParked = suspendNestedTargets(state);
-    let desired;
-    try {
-      for (const oldNode of oldNodes) {
-        if (!matchedOld.has(oldNode)) removeUnmatched(oldNode);
-      }
-
-      desired = [];
-      for (const newNode of newNodes) {
-        const oldNode = matches.get(newNode);
-        if (!oldNode) {
-          desired.push(newNode);
-          continue;
-        }
-        if (oldNode.nodeType === 3 || oldNode.nodeType === 8) {
-          if (oldNode.nodeValue !== newNode.nodeValue) oldNode.nodeValue = newNode.nodeValue;
-          desired.push(oldNode);
-          continue;
-        }
-        const patched = patchElement(oldNode, newNode);
-        if (patched && patched !== oldNode) {
-          hooks.detachSubtree?.(oldNode);
-          unmarkPortalElements(root, [oldNode]);
-          if (oldNode.parentNode) oldNode.parentNode.removeChild(oldNode);
-          desired.push(patched);
-        } else {
-          desired.push(oldNode);
-        }
-      }
-
-      positionNodes(target, { start, end }, desired);
-    } finally {
-      resumeNestedTargets(nestedParked);
-    }
-    state.nodes = desired;
-    state.mountedContent = content;
-    syncStateOwnership(state);
-  }
-
-  function mountContent(state, content, activeMorphdom) {
-    managerMorphdom = activeMorphdom ?? managerMorphdom;
-    const target = state.target;
-    const activeDocument = resolveDocument();
-    const anchors = {
-      start: activeDocument.createComment(""),
-      end: activeDocument.createComment(""),
-    };
-    target.appendChild(anchors.start);
-    target.appendChild(anchors.end);
-    const parsed = parseContent(target, content);
-    const nodes = Array.isArray(parsed) ? [...parsed] : childNodesOf(parsed);
-    for (const node of nodes) target.insertBefore(node, anchors.end);
-    state.anchors = anchors;
-    state.nodes = nodes;
-    state.mounted = true;
-    state.mountedContent = content;
-    syncStateOwnership(state);
-    acquireTarget(target);
   }
 
   function placeholderChildren(state) {
@@ -401,10 +186,18 @@ export function createPortalManager({
       return;
     }
     if (!state.mounted) {
-      mountContent(state, content, activeMorphdom);
+      managerMorphdom = activeMorphdom ?? managerMorphdom;
+      contentOps.mount(state, content, { parseContent: contentOps.parseContent, patchElement });
+      acquireTarget(target);
       state.warnedMissing = false;
     } else if (state.mountedContent !== content) {
-      patchContent(state, content, activeMorphdom);
+      managerMorphdom = activeMorphdom ?? managerMorphdom;
+      contentOps.patch(state, content, {
+        parseContent: contentOps.parseContent,
+        patchElement,
+        suspend: () => suspendNestedTargets(state),
+        resume: resumeGroups,
+      });
       state.warnedMissing = false;
     }
     processContent(state, visited, activeMorphdom);
@@ -453,17 +246,6 @@ export function createPortalManager({
       if (entries.length) groups.push({ resume: manager.resumeTargets, entries });
     }
     return groups;
-  }
-
-  function resumeNestedTargets(groups) {
-    let remaining = [...(groups ?? [])];
-    let progressed = true;
-    while (remaining.length && progressed) {
-      progressed = false;
-      for (const group of remaining) {
-        if (group.resume(group.entries) > 0) progressed = true;
-      }
-    }
   }
 
   function resumeTargets(parked) {
@@ -552,14 +334,7 @@ export function suspendPortalTargets(shouldSuspend) {
 }
 
 export function resumePortalTargets(parked) {
-  let remaining = [...(parked ?? [])];
-  let progressed = true;
-  while (remaining.length && progressed) {
-    progressed = false;
-    for (const group of remaining) {
-      if (group.resume(group.entries) > 0) progressed = true;
-    }
-  }
+  resumeGroups(parked);
 }
 
 export function prunePortalManagers() {

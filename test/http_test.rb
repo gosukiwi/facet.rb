@@ -267,6 +267,9 @@ class HTTPTest < Minitest::Test
       File.write(File.join(build, "assets", "ownership.mjs"), "export function ownedBy() {}\n")
       File.write(File.join(build, "assets", "portal.mjs"), "export function createPortalManager() {}\n")
       File.write(File.join(build, "assets", "portal_runtime.mjs"), "export function createPortalTargetListeners() {}\n")
+      File.write(File.join(build, "assets", "portal_target.mjs"), "export function resolvePortalTarget() {}\n")
+      File.write(File.join(build, "assets", "portal_content.mjs"), "export function createPortalContent() {}\n")
+      File.write(File.join(build, "assets", "range_patch.mjs"), "export function patchRange() {}\n")
 
       request = ->(path) { HTTP.read_request(StringIO.new("GET #{path} HTTP/1.1\r\nHost: #{HOST}\r\n\r\n"), build, ORIGIN, "fixture") }
       script = request.call("/assets/facet.js")
@@ -309,6 +312,18 @@ class HTTPTest < Minitest::Test
       assert_equal 200, portal_runtime.code
       assert_equal "text/javascript; charset=utf-8", portal_runtime.type
       assert_equal "export function createPortalTargetListeners() {}\n", portal_runtime.body
+      portal_target = request.call("/assets/portal_target.mjs")
+      assert_equal 200, portal_target.code
+      assert_equal "text/javascript; charset=utf-8", portal_target.type
+      assert_equal "export function resolvePortalTarget() {}\n", portal_target.body
+      portal_content = request.call("/assets/portal_content.mjs")
+      assert_equal 200, portal_content.code
+      assert_equal "text/javascript; charset=utf-8", portal_content.type
+      assert_equal "export function createPortalContent() {}\n", portal_content.body
+      range_patch = request.call("/assets/range_patch.mjs")
+      assert_equal 200, range_patch.code
+      assert_equal "text/javascript; charset=utf-8", range_patch.type
+      assert_equal "export function patchRange() {}\n", range_patch.body
       assert_equal 404, request.call("/assets/ruby-jsx.js").code
 
       asset = HTTP.asset(build, "client/component.wasm")
