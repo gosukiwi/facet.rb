@@ -203,12 +203,11 @@ function mountEvents(root, signal) {
     };
   }
 
-  function patchElement(oldElement, newElement) {
-    if (typeof activeMorphdom !== "function") return newElement;
-    const morph = morphOptions(createNodeKey(oldElement), { detachDiscarded: true });
-    const result = activeMorphdom(oldElement, newElement, morph.options);
+  function patchChildren(oldBox, newBox) {
+    if (typeof activeMorphdom !== "function") return;
+    const morph = morphOptions(createNodeKey(oldBox), { detachDiscarded: true });
+    activeMorphdom(oldBox, newBox, { ...morph.options, childrenOnly: true });
     morph.finish();
-    return result;
   }
 
   function detachSubtree(node) {
@@ -278,7 +277,7 @@ function mountEvents(root, signal) {
       scope,
       document: root.ownerDocument ?? (typeof document === "undefined" ? undefined : document),
       hooks: {
-        patchElement,
+        patchChildren,
         detachSubtree,
         onPortalTargetMounted: portalTargets.attach,
         onPortalTargetUnmounted: portalTargets.detach,

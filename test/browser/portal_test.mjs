@@ -26,13 +26,71 @@ function addTarget(doc, selector) {
   return element;
 }
 
-function patchHook() {
-  return (oldEl, newEl) => {
-    oldEl.attributes = new Map(newEl.attributes);
-    for (const child of [...oldEl.childNodes]) oldEl.removeChild(child);
-    while (newEl.firstChild) oldEl.appendChild(newEl.firstChild);
-    return oldEl;
+function keyOf(node) {
+  if (node.nodeType !== 1) return undefined;
+  const marker = node.getAttribute("data-ruby-key");
+  if (marker !== null) return `key:${marker}`;
+  const id = node.getAttribute("id");
+  return id ? `id:${id}` : undefined;
+}
+
+function compatibleNodes(oldNode, newNode) {
+  if (!oldNode || !newNode || oldNode.nodeType !== newNode.nodeType) return false;
+  if (oldNode.nodeType !== 1) return oldNode.nodeType === 3 || oldNode.nodeType === 8;
+  return oldNode.tagName === newNode.tagName;
+}
+
+function patchElementContents(oldEl, newEl) {
+  oldEl.attributes = new Map(newEl.attributes);
+  for (const child of [...oldEl.childNodes]) oldEl.removeChild(child);
+  while (newEl.firstChild) oldEl.appendChild(newEl.firstChild);
+  return oldEl;
+}
+
+function patchChildrenHook(onDiscard = () => {}) {
+  return (oldBox, newBox) => {
+    const oldChildren = [...oldBox.childNodes];
+    const unmatchedOld = new Set(oldChildren);
+    const matches = new Map();
+    for (const newNode of [...newBox.childNodes]) {
+      const key = keyOf(newNode);
+      const oldNode = [...unmatchedOld].find(old => {
+        if (key !== undefined) return keyOf(old) === key && compatibleNodes(old, newNode);
+        return keyOf(old) === undefined && compatibleNodes(old, newNode);
+      });
+      if (!oldNode) continue;
+      matches.set(newNode, oldNode);
+      unmatchedOld.delete(oldNode);
+    }
+    for (const oldNode of oldChildren) {
+      if (!unmatchedOld.has(oldNode)) continue;
+      onDiscard(oldNode);
+      oldBox.removeChild(oldNode);
+    }
+    const desired = [];
+    for (const newNode of [...newBox.childNodes]) {
+      const oldNode = matches.get(newNode);
+      if (!oldNode) {
+        newBox.removeChild(newNode);
+        desired.push(newNode);
+        continue;
+      }
+      if (oldNode.nodeType === 3 || oldNode.nodeType === 8) {
+        if (oldNode.nodeValue !== newNode.nodeValue) oldNode.nodeValue = newNode.nodeValue;
+      } else {
+        patchElementContents(oldNode, newNode);
+      }
+      desired.push(oldNode);
+    }
+    for (const node of [...oldBox.childNodes]) oldBox.removeChild(node);
+    for (const node of desired) oldBox.appendChild(node);
+    return oldBox;
   };
+}
+
+function usePatchChildren(hooks) {
+  hooks.patchChildren = patchChildrenHook(node => hooks.detachSubtree?.(node));
+  return hooks;
 }
 
 function fixture() {
@@ -46,8 +104,8 @@ function fixture() {
     mounted: [],
     unmounted: [],
   };
-  hooks.patchElement = patchHook();
   hooks.detachSubtree = node => hooks.detached.push(node);
+  usePatchChildren(hooks);
   hooks.onPortalTargetMounted = target => hooks.mounted.push(target);
   hooks.onPortalTargetUnmounted = target => hooks.unmounted.push(target);
   const manager = createPortalManager({ root, signal: controller.signal, document: doc, hooks });
@@ -131,6 +189,103 @@ test("portal mounts content without a wrapper, marks ownership, patches in place
   assert.equal(hooks.detached.includes(spanA), true);
 });
 
+test("portal content patch uses a temporary wrapper between anchors that is removed after patchChildren", () => {
+  const { doc, root, hooks, manager, mountPlaceholder } = fixture();
+  const target = addTarget(doc, ".temporary-wrapper");
+  const template = mountPlaceholder("outer", {
+    kind: "selector",
+    target: ".temporary-wrapper",
+    content: '<span data-ruby-key="a">One</span><span data-ruby-key="b">Two</span>',
+  });
+  manager.reconcile();
+  const [oldA, oldB] = contentBetweenAnchors(target);
+  const start = target.childNodes[0];
+  const end = target.childNodes.at(-1);
+  const calls = [];
+  hooks.patchChildren = (oldBox, newBox) => {
+    calls.push({
+      oldBox,
+      oldBoxParent: oldBox.parentNode,
+      oldBoxPrevious: oldBox.previousSibling,
+      oldBoxNext: oldBox.nextSibling,
+      oldBoxConnected: oldBox.isConnected,
+      oldChildren: [...oldBox.childNodes],
+      oldParents: oldBox.childNodes.map(node => node.parentNode === oldBox),
+      newBoxParent: newBox.parentNode,
+      newBox,
+      newChildren: [...newBox.childNodes],
+    });
+    for (const node of [...oldBox.childNodes]) oldBox.removeChild(node);
+    for (const node of [...newBox.childNodes]) oldBox.appendChild(node);
+    return oldBox;
+  };
+
+  template.setAttribute(
+    "data-ruby-portal-content",
+    '<span data-ruby-key="a">One updated</span><span data-ruby-key="c">Three</span>',
+  );
+  manager.reconcile();
+
+  assert.equal(calls.length, 1);
+  const call = calls[0];
+  assert.equal(call.oldBoxParent, target);
+  assert.equal(call.oldBoxConnected, true);
+  assert.equal(call.oldBoxPrevious, start);
+  assert.equal(call.oldBoxNext, end);
+  assert.deepEqual(call.oldChildren, [oldA, oldB]);
+  assert.deepEqual(call.oldParents, [true, true]);
+  assert.equal(call.newBoxParent, null);
+  assert.deepEqual(call.newChildren.map(node => node.textContent), ["One updated", "Three"]);
+  assert.equal(oldA.textContent, "One");
+  assert.equal(end.parentNode, target);
+
+  const finalNodes = contentBetweenAnchors(target);
+  assert.equal(finalNodes.length, 2);
+  assert.equal(finalNodes.every(node => node.tagName === "SPAN" && node.parentNode === target), true);
+  assert.equal(finalNodes[0].textContent, "One updated");
+  assert.equal(finalNodes[1].textContent, "Three");
+  assert.equal(finalNodes.includes(call.oldBox), false);
+  assert.equal(call.oldBox.parentNode, null);
+  assert.equal(call.newBox.parentNode, null);
+  assert.equal(start.nextSibling, finalNodes[0]);
+  assert.equal(finalNodes[1].nextSibling, end);
+  assert.equal(portalOwner(oldA), undefined);
+  assert.equal(portalOwner(oldB), undefined);
+  assert.equal(portalOwner(finalNodes[0]), root);
+  assert.equal(portalOwner(finalNodes[1]), root);
+});
+
+test("portal manager falls back to morphdom with childrenOnly when no patchChildren hook is provided", () => {
+  const doc = new FakeDocument();
+  const root = doc.createElement("div");
+  root.setAttribute("data-ruby-component", "owner");
+  doc.body.appendChild(root);
+  const target = addTarget(doc, ".fallback");
+  const template = placeholder(doc, "fallback", {
+    kind: "selector",
+    target: ".fallback",
+    content: "<span>Before</span>",
+  });
+  root.appendChild(template);
+  const calls = [];
+  const morphdom = (oldBox, newBox, options) => {
+    calls.push({ oldChildren: [...oldBox.childNodes], newChildren: [...newBox.childNodes], options });
+    for (const node of [...oldBox.childNodes]) oldBox.removeChild(node);
+    for (const node of [...newBox.childNodes]) oldBox.appendChild(node);
+    return oldBox;
+  };
+  const manager = createPortalManager({ root, document: doc, morphdom, hooks: {} });
+  manager.reconcile();
+  template.setAttribute("data-ruby-portal-content", "<span>After</span>");
+  manager.reconcile();
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.childrenOnly, true);
+  assert.equal(calls[0].oldChildren[0].textContent, "Before");
+  assert.equal(calls[0].newChildren[0].textContent, "After");
+  assert.deepEqual(contentBetweenAnchors(target).map(node => node.textContent), ["After"]);
+});
+
 test("portal text and comment top-level nodes patch, retarget, and unmount safely", () => {
   const doc = new FakeDocument();
   const root = doc.createElement("div");
@@ -139,11 +294,11 @@ test("portal text and comment top-level nodes patch, retarget, and unmount safel
   const controller = new AbortController();
   const adapters = javascriptAdapters(root, "[data-ruby-component]", controller.signal, () => {});
   const hooks = { detached: [], mounted: [], unmounted: [] };
-  hooks.patchElement = patchHook();
   hooks.detachSubtree = node => {
     hooks.detached.push(node);
     adapters.removeSubtree(node);
   };
+  usePatchChildren(hooks);
   hooks.onPortalTargetMounted = target => hooks.mounted.push(target);
   hooks.onPortalTargetUnmounted = target => hooks.unmounted.push(target);
   const manager = createPortalManager({ root, signal: controller.signal, document: doc, hooks });
@@ -598,7 +753,7 @@ test("outer portal content patches preserve portals owned by a nested component 
   doc.body.appendChild(outerRoot);
   const outerTarget = addTarget(doc, ".outer");
   const outerHooks = { detached: [], mounted: [], unmounted: [] };
-  outerHooks.patchElement = patchHook();
+  usePatchChildren(outerHooks);
   const outerTemplate = placeholder(doc, "outer", {
     kind: "selector",
     target: ".outer",
@@ -627,7 +782,7 @@ test("outer portal content patches preserve portals owned by a nested component 
 
   const controller = new AbortController();
   const innerHooks = { detached: [], mounted: [], unmounted: [] };
-  innerHooks.patchElement = patchHook();
+  usePatchChildren(innerHooks);
   const innerManager = createPortalManager({
     root: innerRoot,
     signal: controller.signal,
@@ -707,9 +862,9 @@ test("portal placeholders belong to the component scope that authored them acros
   wrapperRoot.appendChild(wrapperOwn);
 
   const modalHooks = { detached: [], mounted: [], unmounted: [] };
-  modalHooks.patchElement = patchHook();
+  usePatchChildren(modalHooks);
   const wrapperHooks = { detached: [], mounted: [], unmounted: [] };
-  wrapperHooks.patchElement = patchHook();
+  usePatchChildren(wrapperHooks);
   const modalManager = createPortalManager({ root: modalRoot, document: doc, hooks: modalHooks });
   const wrapperManager = createPortalManager({ root: wrapperRoot, document: doc, hooks: wrapperHooks });
 
@@ -785,9 +940,9 @@ test("portal placeholders claim by explicit authoring owner across unregistered 
   childRoot.appendChild(childOwn);
 
   const parentHooks = { detached: [], mounted: [], unmounted: [] };
-  parentHooks.patchElement = patchHook();
+  usePatchChildren(parentHooks);
   const childHooks = { detached: [], mounted: [], unmounted: [] };
-  childHooks.patchElement = patchHook();
+  usePatchChildren(childHooks);
   const parentManager = createPortalManager({ root: parentRoot, document: doc, hooks: parentHooks });
   const childManager = createPortalManager({ root: childRoot, document: doc, hooks: childHooks });
 
@@ -838,7 +993,7 @@ test("portal manager uses its explicit component scope across unregistered neste
   childRoot.appendChild(template);
   const controller = new AbortController();
   const hooks = { detached: [], mounted: [], unmounted: [] };
-  hooks.patchElement = patchHook();
+  usePatchChildren(hooks);
   const manager = createPortalManager({
     root: parentRoot,
     signal: controller.signal,

@@ -101,10 +101,10 @@ export function createPortalManager({
     if (state.parent) state.parent.children.add(state);
   }
 
-  function patchElement(oldElement, newElement) {
-    if (typeof hooks.patchElement === "function") return hooks.patchElement(oldElement, newElement);
-    if (typeof managerMorphdom === "function") return managerMorphdom(oldElement, newElement);
-    return newElement;
+  function patchChildren(oldBox, newBox) {
+    if (typeof hooks.patchChildren === "function") return hooks.patchChildren(oldBox, newBox);
+    if (typeof managerMorphdom === "function") return managerMorphdom(oldBox, newBox, { childrenOnly: true });
+    return undefined;
   }
 
   function placeholderChildren(state) {
@@ -187,14 +187,14 @@ export function createPortalManager({
     }
     if (!state.mounted) {
       managerMorphdom = activeMorphdom ?? managerMorphdom;
-      contentOps.mount(state, content, { parseContent: contentOps.parseContent, patchElement });
+      contentOps.mount(state, content, { parseContent: contentOps.parseContent });
       acquireTarget(target);
       state.warnedMissing = false;
     } else if (state.mountedContent !== content) {
       managerMorphdom = activeMorphdom ?? managerMorphdom;
       contentOps.patch(state, content, {
         parseContent: contentOps.parseContent,
-        patchElement,
+        patchChildren,
         suspend: () => suspendNestedTargets(state),
         resume: resumeGroups,
       });

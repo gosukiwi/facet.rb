@@ -5,7 +5,6 @@ import {
   unmarkPortalElement,
   unmarkPortalElements,
 } from "./ownership.mjs";
-import { patchRange } from "./range_patch.mjs";
 
 function defaultParseContent(doc, target, markup) {
   const range = doc.createRange();
@@ -62,29 +61,27 @@ export function createPortalContent({ root, componentSelector, hooks = {}, docum
     sync(state);
   }
 
-  function patch(state, content, { parseContent: parse = parseContent, patchElement, suspend, resume } = {}) {
+  function patch(state, content, { parseContent: parse = parseContent, patchChildren, suspend, resume } = {}) {
     const target = state.target;
-    const { start, end } = state.anchors;
+    const { end } = state.anchors;
+    const activeDocument = resolveDocument();
+    const oldBox = activeDocument.createElement("div");
+    const newBox = activeDocument.createElement("div");
     const parsed = parse(target, content);
     const newNodes = Array.isArray(parsed) ? [...parsed] : childNodesOf(parsed);
+    for (const node of newNodes) newBox.appendChild(node);
     const oldNodes = [...state.nodes];
+    target.insertBefore(oldBox, oldNodes[0] ?? end);
+    for (const node of oldNodes) oldBox.appendChild(node);
     const parked = suspend ? suspend() : undefined;
-    let desired;
     try {
-      desired = patchRange({
-        target,
-        anchors: { start, end },
-        oldNodes,
-        newNodes,
-        patchElement,
-        onDiscard: node => {
-          hooks.detachSubtree?.(node);
-          unmarkPortalElements(root, [node]);
-        },
-      });
+      patchChildren?.(oldBox, newBox);
     } finally {
       if (resume) resume(parked);
     }
+    const desired = [...oldBox.childNodes];
+    for (const node of desired) target.insertBefore(node, oldBox);
+    if (oldBox.parentNode) oldBox.parentNode.removeChild(oldBox);
     state.nodes = desired;
     state.mountedContent = content;
     sync(state);
