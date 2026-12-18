@@ -1,4 +1,5 @@
 require "minitest/autorun"
+require "cgi"
 require_relative "../../framework/build"
 
 class BuildTest < Minitest::Test
@@ -531,6 +532,115 @@ class BuildTest < Minitest::Test
       assert_equal "server second", File.read(File.join(output, "server"))
       assert_equal "wasm second", File.read(File.join(output, "assets/client/counter.wasm"))
       assert_equal "data", File.read(File.join(output, "posts.sqlite3"))
+    end
+  end
+
+  def test_browser_mount_passes_props_and_scope_through_the_single_wasi_host_export
+    skip "Set SPINEL_DIR and WASI_SDK to run the pinned browser scope test" unless ENV["SPINEL_DIR"] && ENV["WASI_SDK"]
+
+    Dir.mktmpdir("facet-scope-browser") do |directory|
+      app = File.realpath(directory)
+      framework = File.expand_path("../../framework", __dir__)
+      write(app, "spin.toml", <<~TOML)
+        [package]
+        name = "scope-browser-fixture"
+
+        [dependencies]
+        facet = { path = #{framework.dump} }
+      TOML
+      write(app, "client/scoped_field.client.rbx", <<~'RBX')
+        class ScopedField
+          def render
+            <div id={uid(:field)}><label for={uid(:field)} aria-controls={uid(:field)} data-uid={uid(:field)}>Name</label></div>
+          end
+        end
+      RBX
+      stage = File.join(app, "build")
+      FileUtils.mkdir_p(stage)
+      views = BuildViews.new(app, stage)
+      server_output = views.compile(File.join(app, "client/scoped_field.client.rbx"))
+      components = views.browser_components
+      assert_equal 1, components.length
+      Facet::Build.new(app, ENV.to_h).build_browser(stage, components)
+      header = File.read(File.join(stage, "generated/client/scoped_field/component.h"))
+      assert_match(/sp_int sp_FacetClient_s_mount\(sp_String \* lv_text\);/, header)
+
+      namespace = Module.new
+      namespace.module_eval(File.read(server_output), server_output, 1)
+      markup = namespace.const_get(:ScopedField).render.markup
+      props = CGI.unescapeHTML(markup[/\bdata-ruby-props="([^"]+)"/, 1])
+      scope = CGI.unescapeHTML(markup[/\bdata-ruby-scope="([^"]+)"/, 1])
+      server_id = markup[/<div[^>]*\bid="([^"]+)"/, 1]
+      server_label = markup[/<label[^>]*>/]
+      refute_nil props
+      refute_nil scope
+      refute_equal "field", server_id
+      assert_includes server_label, %(for="#{server_id}")
+      assert_includes server_label, %(aria-controls="#{server_id}")
+
+      wasm = File.join(stage, "assets/client/scoped_field.wasm")
+      shim = File.join(stage, "assets/wasi/index.js")
+      client_tree = File.join(stage, "assets/client_tree.mjs")
+      script = File.join(app, "mount_scope.mjs")
+      write(app, "mount_scope.mjs", <<~JS)
+        import { readFileSync } from "node:fs";
+        import { WASI, File, OpenFile, ConsoleStdout } from #{shim.dump};
+        import { mountPayload } from #{client_tree.dump};
+
+        const wasi = new WASI([], ["SPINEL_GC_SLAB=0"], [
+          new OpenFile(new File([])),
+          ConsoleStdout.lineBuffered((line) => console.error(line)),
+          ConsoleStdout.lineBuffered((line) => console.error(line)),
+        ], { debug: false });
+        const { instance } = await WebAssembly.instantiate(readFileSync(#{wasm.dump}), {
+          wasi_snapshot_preview1: wasi.wasiImport,
+        });
+        wasi.initialize(instance);
+        const ruby = instance.exports;
+        ruby.init();
+
+        const encoder = new TextEncoder();
+        const decoder = new TextDecoder();
+        function readOutput(pointer) {
+          return decoder.decode(new Uint8Array(ruby.memory.buffer, pointer, ruby.output_length()));
+        }
+        function render(props, scope) {
+          const bytes = encoder.encode(mountPayload(props, scope));
+          const buffer = ruby.allocate_mount_input(bytes.length);
+          if (!buffer) throw new RangeError("Could not allocate component mount input.");
+          try {
+            new Uint8Array(ruby.memory.buffer, buffer, bytes.length).set(bytes);
+            const handle = ruby.mount(buffer, bytes.length);
+            try {
+              return readOutput(ruby.value(handle));
+            } finally {
+              ruby.unmount(handle);
+            }
+          } finally {
+            ruby.release_mount_input(buffer);
+          }
+        }
+
+        const [props, scope, otherScope] = JSON.parse(process.argv[2]);
+        console.log(JSON.stringify({ markup: render(props, scope), other: render(props, otherScope) }));
+      JS
+
+      stdout, stderr, status = Open3.capture3("node", script, JSON.generate([props, scope, "_other_scope"]))
+      assert status.success?, [stdout, stderr].join
+      result = JSON.parse(stdout)
+      browser = result.fetch("markup")
+      browser_label = browser[/<label[^>]*>/]
+      assert_equal server_id, browser[/<div[^>]*\bid="([^"]+)"/, 1]
+      assert_includes browser_label, %(for="#{server_id}")
+      assert_includes browser_label, %(aria-controls="#{server_id}")
+      assert_equal server_label[/\bdata-uid="([^"]+)"/, 1], browser_label[/\bdata-uid="([^"]+)"/, 1]
+
+      other = result.fetch("other")
+      other_id = other[/<div[^>]*\bid="([^"]+)"/, 1]
+      refute_equal server_id, other_id
+      refute_equal "field", other_id
+      assert_includes other, %(for="#{other_id}")
+      assert_includes other, %(aria-controls="#{other_id}")
     end
   end
 

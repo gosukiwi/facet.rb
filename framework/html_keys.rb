@@ -46,32 +46,32 @@ module HTML
       duplicates = KeyedSupport.duplicate_keys(entries)
       KeyedSupport.warn_duplicate_keys(duplicates) if development && !duplicates.empty?
       entries.each_with_object([]) do |entry, output|
-        if entry.is_a?(Keyed)
-          KeyedSupport.append_keyed_entry(output, entry, duplicates.include?(entry.key), development)
-        else
-          output << entry
-        end
+        KeyedSupport.append_entry(output, entry, duplicates, development)
       end
     end
 
-    def self.duplicate_keys(entries)
-      counts = {}
-      entries.each do |entry|
-        next unless entry.is_a?(Keyed)
+    def self.append_entry(output, entry, duplicates, development)
+      return output << entry unless entry.is_a?(Keyed)
 
-        counts[entry.key] = counts.fetch(entry.key, 0) + 1
-      end
+      KeyedSupport.append_keyed_entry(output, entry, duplicates.include?(entry.key), development)
+    end
+
+    def self.duplicate_keys(entries)
+      counts = Hash.new(0)
+      entries.each { |entry| counts[entry.key] += 1 if entry.is_a?(Keyed) }
       counts.filter_map { |key, count| key if count > 1 }
     end
 
     def self.append_keyed_entry(output, entry, duplicate, development)
       parts = KeyedSupport.materialize(entry.value, development || entry.development)
-      unless duplicate
-        marker = HTML.attribute(KEY_ATTRIBUTE, entry.key)
-        position = entry.kind == :element ? :before_close : :after_name
-        parts = KeyMarker.new(marker, position).mark(parts)
-      end
+      parts = KeyedSupport.mark_keyed(entry, parts) unless duplicate
       output.concat(parts)
+    end
+
+    def self.mark_keyed(entry, parts)
+      marker = HTML.attribute(KEY_ATTRIBUTE, entry.key)
+      position = entry.kind == :element ? :before_close : :after_name
+      KeyMarker.new(marker, position).mark(parts)
     end
 
     def self.materialize(value, development)
@@ -151,21 +151,6 @@ module HTML
       when Array then value.each { |item| KeyedSupport.check_keyed_mail(item) }
       end
     end
-  end
-
-  # Wraps an HTML element fragment so its parent can resolve duplicate sibling keys.
-  def self.keyed_element(key, development, value)
-    return value if key.nil?
-
-    Keyed.new(value, key, :element, development ? true : false)
-  end
-
-  # Applies a component call's key to every top-level element rendered by the component.
-  def self.component_key(value, key, tag_name, development: false)
-    normalized = normalize_rbx_key(tag_name, key)
-    return value if normalized.nil?
-
-    Keyed.new(value, normalized, :component, development ? true : false)
   end
 
   def self.normalize_rbx_key(tag_name, value)

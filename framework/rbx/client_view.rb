@@ -10,11 +10,12 @@ class RBX
 
     Events = Data.define(:handlers, :request_start, :types)
 
-    def initialize(path, program, options, events)
+    def initialize(path, program, options, events, source_positions)
       @path = path
       @program = program
       @options = options
       @events = events
+      @source_positions = source_positions
     end
 
     def rewrite(output, roots, edits)
@@ -25,11 +26,15 @@ class RBX
       keywords = render_keywords(render)
       name = owner.constant_path.slice
       component = write_browser(output, edits, name, keywords, handlers)
-      edits << [output.bytesize, 0, server_entry(name, keywords, edits)]
+      append_server_entry(output, edits, name, keywords, render)
       component
     end
 
     private
+
+    def append_server_entry(output, edits, name, keywords, render)
+      edits << [output.bytesize, 0, server_entry(name, keywords, edits, root_call_site(render))]
+    end
 
     def render_method
       renders = @program.statements.body.grep(Prism::ClassNode).flat_map do |owner|
@@ -86,6 +91,10 @@ class RBX
       entry = browser_entry(name, keywords, @methods, handlers)
       File.write(target, apply_edits(output, edits + [[output.bytesize, 0, entry]]))
       Facet::BrowserComponent.new(@options.client, target, name)
+    end
+
+    def root_call_site(render)
+      @source_positions.node_call_site(render)
     end
 
     def mount_edits(render, roots)

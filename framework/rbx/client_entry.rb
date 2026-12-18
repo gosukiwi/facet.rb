@@ -12,7 +12,9 @@ class RBX
 
         def self.render(value: nil, **props)
           instance = value.nil? ? new : new(value)
-          instance.facet_initial_render(value, **props)
+          HTML.with_root_scope(%<call_site>s) do
+            instance.facet_initial_render(value, **props)
+          end
         end
 
         def facet_initial_render(%<parameters>s)
@@ -25,32 +27,30 @@ class RBX
 
       class %<owner>s
         def self.facet_mount(data)
-          props = JSON.parse(data)
+          payload = JSON.parse(data)
+          envelope = payload.is_a?(Hash) && payload.key?("props") && payload.key?("scope")
+          props = envelope ? payload.fetch("props") : payload
+          scope = envelope ? payload.fetch("scope") : nil
           props["children"] = HTML.unpack_client_children(props.fetch("children")) if props.key?("children")
           value = props.fetch("value")
           instance = value.nil? ? new : new(value)
-          instance.facet_attach(props)
+          instance.facet_attach(props, scope)
           %<mounted>s
           instance
         end
 
-        def facet_attach(props)
-          @facet_request = FacetClientRequest.new
+        def facet_attach(props, scope)
+          @request = FacetClientRequest.new
           @facet_focus = FacetClientFocus.new
-          @facet_js = FacetClientJs.new
+          @js = FacetClientJs.new
           @facet_props = props
+          @facet_scope = scope
         end
 
-        def request
-          @facet_request
-        end
-
-        def js
-          @facet_js
-        end
+        attr_reader :request, :js
 
         def ref(name)
-          FacetClientRef.new(@facet_focus, @facet_js, name)
+          FacetClientRef.new(@facet_focus, @js, name)
         end
 
         def facet_focus
@@ -58,7 +58,7 @@ class RBX
         end
 
         def facet_js
-          @facet_js.take_command
+          @js.take_command
         end
 
         def facet_dispatch(handler, event)
@@ -66,7 +66,9 @@ class RBX
         end
 
         def facet_html
-          render(%<props>s).markup
+          HTML.with_scope_path(@facet_scope) do
+            render(%<props>s).markup
+          end
         end
 
         def facet_unmount
@@ -77,16 +79,19 @@ class RBX
 
     private
 
-    def server_entry(owner, keywords, edits)
+    def server_entry(owner, keywords, edits, call_site)
       initial_value = initial_value_name(keywords)
-      parameters = [initial_value, *keywords.map { |prop| edited_source(prop.location, edits) }].join(', ')
+      parameters = [
+        initial_value,
+        *keywords.map { |prop| edited_source(prop.location, edits, insertions: false) }
+      ].join(', ')
       props = keywords.map { |prop| "#{prop.name}: #{prop.name}" }.join(', ')
-      format(SERVER, owner: owner, parameters: parameters, values: server_values(keywords, initial_value), props: props)
+      format(SERVER, owner: owner, parameters: parameters, values: server_values(keywords, initial_value), props: props,
+                     call_site: call_site.dump)
     end
 
-    def server_values(keywords, initial_value)
-      keywords.map { |prop| "#{prop.name.to_s.dump} => #{prop.name}" }
-              .prepend("\"value\" => #{initial_value}").join(', ')
+    def server_values(keywords, value)
+      keywords.map { |prop| "#{prop.name.to_s.dump} => #{prop.name}" }.prepend("\"value\" => #{value}").join(', ')
     end
 
     def initial_value_name(keywords)
@@ -97,10 +102,9 @@ class RBX
 
     def browser_entry(owner, keywords, methods, handlers)
       props = keywords.map { |prop| "#{prop.name}: @facet_props.fetch(#{prop.name.to_s.dump})" }.join(', ')
-      mounted = 'instance.mounted' if methods.key?(:mounted)
-      unmounted = 'unmounted' if methods.key?(:unmounted)
-      dispatch = browser_dispatch(methods, handlers)
-      format(BROWSER, owner: owner, props: props, mounted: mounted, unmounted: unmounted, dispatch: dispatch)
+      format(BROWSER, owner: owner, props: props, mounted: methods.key?(:mounted) ? 'instance.mounted' : nil,
+                      unmounted: methods.key?(:unmounted) ? 'unmounted' : nil,
+                      dispatch: browser_dispatch(methods, handlers))
     end
 
     def browser_dispatch(methods, handlers)
@@ -113,8 +117,7 @@ class RBX
     end
 
     def dispatch_handler_names(methods, handlers)
-      extra = methods.filter_map { |name, method| name.to_s if dispatchable_method?(name, method) }
-      (handlers.map(&:to_s) + extra).uniq
+      (handlers.map(&:to_s) + methods.filter_map { |n, m| n.to_s if dispatchable_method?(n, m) }).uniq
     end
 
     def dispatchable_method?(name, method)

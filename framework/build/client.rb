@@ -15,10 +15,16 @@ module Facet
 
         #: (String) -> Integer
         def self.mount(text)
-          handle = NEXT_HANDLE[0]
+          handle = NEXT_HANDLE.fetch(0)
           NEXT_HANDLE[0] = handle + 1
           INSTANCES[handle] = %<owner>s.facet_mount(text)
           handle
+        end
+
+        # CRuby test helper; not an exported WASM entry. Keeps props JSON text unchanged.
+        #: (String, ?String) -> Integer
+        def self.mount_scoped(text, scope = nil)
+          mount('{"props":' + text + ',"scope":' + JSON.generate(scope) + '}')
         end
 
         #: (Integer) -> String

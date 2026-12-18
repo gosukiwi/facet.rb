@@ -73,6 +73,41 @@ end
 - Unkeyed siblings match by position. Switching a sibling between keyed and unkeyed replaces it. Duplicate sibling keys are treated as unkeyed and warn in development builds (`facet dev`), not production builds.
 - Built-in tags (`Link`, `Metadata`, `FacetRuntime`, and `JavaScriptImportMap`) do not accept `key`. Component markup never receives a `key` prop, and no HTML `key` attribute is emitted. The explicit `data-ruby-key` attribute is reserved and rejected at build time. Key names and reserved attributes are matched case-insensitively.
 
+### Scoped IDs
+
+Generate scoped IDs explicitly with `uid(name)` in any HTML attribute expression. Use it on `id` and ID-reference attributes such as `for`, `form`, `list`, `headers`, `popovertarget`, `commandfor`, and the ARIA ID-reference attributes (`aria-labelledby`, `aria-describedby`, `aria-controls`, `aria-owns`, `aria-flowto`, `aria-details`, `aria-errormessage`, and `aria-activedescendant`):
+
+```rbx
+<form>
+  <label for={uid(:email)}>Email</label>
+  <input id={uid(:email)} aria-describedby={uid(:hint)} />
+  <p id={uid(:hint)}>We only use this address for receipts.</p>
+</form>
+```
+
+Literal strings stay literal. Symbol values on attributes are ordinary values and render as strings: `id={:field}` renders `id="field"`, `title={:name}` renders `title="name"`, and `id="email"` stays `email`. The attribute name does not scope its value.
+
+Component props are ordinary values. Pass `uid(...)` as a prop when a component or client component needs a scoped ID string:
+
+```rbx
+<Row id={uid("row-#{index}")} item={item} />
+```
+
+Server components receive symbol props as ordinary Ruby symbols. For client components, Facet sends props as plain JSON, so symbols and symbol hash keys become strings like other JSON values.
+
+`uid` accepts a Symbol or String, and `uid(:name)` equals `uid("name")` in the same scope. It works in server views, mail views, client components, local components, and RBX helper methods, including helpers called during a render. In plain Ruby helper files compiled by Spinel, call `HTML.uid` directly. This applies to module singleton helpers. Calling `uid` outside an active render scope raises an error. Each call returns an opaque string immediately; do not depend on its format.
+
+View and markup-bearing methods, component and local component tags, keyed HTML elements, keyed component or local tags with a non-nil key, and client component roots create render scopes.
+
+- Repeated component or local component tags get distinct IDs, including tags inside loops.
+- Component and local component tag props, children, and keys always evaluate in the caller scope, even when the tag has a non-nil key. Caller-supplied prop and child IDs stay in the caller scope. Pre-rendered fragments, variables, and client mounts keep the scope where they were created.
+- A component or local component tag with a non-nil key uses a keyed invocation scope for the target's own render body and the descendants it renders there. Reordering unique keys preserves those body IDs. Changing a key creates new body IDs. Keyed HTML elements use a keyed scope for their own opening attributes and contents; unkeyed HTML elements do not.
+- Direct Ruby calls in RBX or plain Ruby files, such as a component's `.render` or another helper call, do not create component or local invocation scopes. They inherit the active render scope, so calls at the same site need explicit unique `uid` names when distinct IDs are required.
+- Duplicate sibling keys omit key markers and warn in development. IDs are final when rendered. Toggling a key between unique and duplicate does not rewrite IDs, and reused pre-rendered content keeps its creation IDs and scopes.
+- Component tags at other call sites do not shift IDs.
+- Initial server and browser renders with the same state produce matching IDs.
+- Client mounts include their scope in the JSON mount payload. A direct mount without a scope disables scoped IDs. `uid` raises `uid requires an active render scope`, while components that do not use `uid` still render.
+
 ### Escaping
 
 RBX escapes interpolated text and attribute values. It preserves whitespace inside `<pre>` and escapes Ruby expressions there as it does in ordinary HTML. The bodies of `<script>` and `<style>` are literal source. For example, `<script>if (ready) { boot(); }</script>` keeps the JavaScript braces. Pass dynamic values through escaped HTML attributes and read them from JavaScript.

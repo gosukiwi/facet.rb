@@ -4,6 +4,7 @@ require 'prism'
 require 'strscan'
 require_relative 'browser_component'
 require_relative 'html'
+require_relative 'html_scope_fiber'
 require_relative 'rbx_styles'
 require_relative 'rbx/builtins'
 require_relative 'rbx/source_edits'
@@ -39,12 +40,21 @@ class RBX
   def initialize(source, path)
     @source = source
     @path = path
+    @source_positions = SourcePositions.new(source, path)
     @input = StringScanner.new(source)
     @line_number = 1
     @line_offset = 0
     @handlers = []
     @request_start_handlers = []
     @events = []
+  end
+
+  def call_site(offset)
+    @source_positions.call_site(offset)
+  end
+
+  def node_call_site(node)
+    @source_positions.node_call_site(node)
   end
 
   def compile(**keywords, &resolve_import)
@@ -82,7 +92,7 @@ class RBX
     @route_paths&.validate(program, @path, links: @builtin_link_locations)
     edits = Styles.new(@path, options.resolve_css).edits(program)
     edits.concat(import_edits(program, &resolve_import)) if resolve_import
-    edits.concat(mail_render_edits(program)) if options.mail == :template
+    edits.concat(scope_edits(program, mail: options.mail == :template))
     edits
   end
 
@@ -90,7 +100,7 @@ class RBX
     return unless options.client
 
     events = ClientView::Events.new(@handlers, @request_start_handlers, @events)
-    ClientView.new(@path, program, options, events)
+    ClientView.new(@path, program, options, events, @source_positions)
   end
 
   def expect(pattern)

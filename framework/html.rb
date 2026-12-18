@@ -144,7 +144,6 @@ module HTML
       return '' if value.nil? || value == false
       return " #{name}" if value == true
     end
-
     " #{name}=\"#{escape(value.to_s)}\""
   end
 
@@ -179,3 +178,4 @@ end
 
 require_relative 'html_client_tree'
 require_relative 'html_keys'
+require_relative 'html_scopes'

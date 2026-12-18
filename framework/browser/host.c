@@ -40,6 +40,7 @@ void release_mount_input(char *buffer) {
 
 __attribute__((export_name("mount")))
 int mount(const char *buffer, int length) {
+  if (length < 0) return -1;
   sp_String *text = sp_String_new_len(buffer, length);
   SP_GC_ROOT_STR(text);
   return sp_FacetClient_s_mount(text);

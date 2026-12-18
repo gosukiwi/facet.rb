@@ -3,7 +3,7 @@
 class RBX
   # Reads markup in the Ruby stream while keeping diagnostics on the original source lines.
   module Markup
-    Tag = Data.define(:name, :line, :attributes, :closed)
+    Tag = Data.define(:name, :line, :attributes, :closed, :offset)
     VOID = %w[area base br col embed hr img input link meta param source track wbr].freeze
     RAW_TEXT = %w[script style].freeze
 
@@ -12,6 +12,7 @@ class RBX
     def lower_markup
       output = +''
       roots = {}
+      @markup_spans = []
       lexer = MarkupLexer.new(@source) do |stream|
         lower_line(stream, output, roots) until @input.eos?
       end
@@ -35,10 +36,13 @@ class RBX
 
     def markup_line(output, roots)
       @markup_line = start_line = line
-      markup = root_markup(output.bytesize, roots)
-      markup = strip_builtin_markers(markup, output.bytesize) if @route_paths
+      start_offset = output.bytesize
+      markup = root_markup(start_offset, roots)
+      end_line = line
+      markup = strip_builtin_markers(markup, start_offset) if @route_paths
       output << markup
-      output << "\n" * (line - start_line - markup.count("\n"))
+      @markup_spans << [start_offset, output.bytesize]
+      output << "\n" * (end_line - start_line - markup.count("\n"))
       output << markup_tail
       markup
     end
@@ -58,32 +62,33 @@ class RBX
 
     def element(preserve_whitespace: false)
       @element_depth += 1
+      offset = @input.pos
       expect(/</)
-      return render_local_component(preserve_whitespace) if @input.scan(/\./)
+      return render_local_component(preserve_whitespace, offset) if @input.scan(/\./)
 
       name = expect(/[A-Za-z][\w-]*/)
-      named_element(name, preserve_whitespace)
+      named_element(name, preserve_whitespace, offset)
     ensure
       @element_depth -= 1
     end
 
-    def named_element(name, preserve_whitespace)
+    def named_element(name, preserve_whitespace, offset)
       builtin = builtin_handler(name)
       context = send(builtin.last) if builtin&.last
-      tag = read_tag(name)
+      tag = read_tag(name, offset)
       return render_builtin(builtin, tag, context, preserve_whitespace) if builtin
       return render_component(tag, preserve_whitespace) if component_tag?(name)
 
       render_html(tag, preserve_whitespace)
     end
 
-    def read_tag(name)
+    def read_tag(name, offset)
       script = script_tag?(name)
       tag_line = line
       error('literal script is not allowed in mail views') if script && @mail == :template
       attributes = read_attributes
       closed = expect(%r{\s*/?>}).end_with?('/>')
-      Tag.new(name, tag_line, attributes, closed)
+      Tag.new(name, tag_line, attributes, closed, offset)
     end
 
     def read_attributes

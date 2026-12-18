@@ -4,7 +4,7 @@ import { adapterSelector, insideAdapter, javascriptAdapters } from "./javascript
 import { dispatchNativeEvent, effectQueue, scheduleTurn } from "./native_event.mjs";
 import { commitWithFocus } from "./focus_ref.mjs";
 import { jsInterop } from "./js_interop.mjs";
-import { mountProps, keepsMount, preserveMount } from "./client_tree.mjs";
+import { mountPayload, mountProps, mountScope, keepsMount, preserveMount } from "./client_tree.mjs";
 import { createNodeKey } from "./dom_keys.mjs";
 import { routeStderr } from "./stderr.mjs";
 import { ConsoleStdout, File, OpenFile, WASI } from "./wasi/index.js";
@@ -45,8 +45,8 @@ function writeInput(ruby, value) {
   return bytes.length;
 }
 
-function mountInstance(ruby, props) {
-  const bytes = encoder.encode(props);
+function mountInstance(ruby, props, scope) {
+  const bytes = encoder.encode(mountPayload(props, scope));
   const buffer = ruby.allocate_mount_input(bytes.length);
   if (!buffer) throw new RangeError("Could not allocate component mount input.");
   try {
@@ -223,7 +223,7 @@ function mountEvents(root, signal) {
 
   const ready = Promise.all([componentFor(root), import("./morphdom.js")]).then(([ruby, library]) => {
     if (signal.aborted || !root.isConnected) return;
-    const handle = mountInstance(ruby, mountProps(root));
+    const handle = mountInstance(ruby, mountProps(root), mountScope(root));
     try {
       commit(readOutput(ruby, ruby.value(handle)), ruby, handle, library.default);
       connection = { ruby, handle, morphdom: library.default };

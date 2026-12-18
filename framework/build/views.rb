@@ -105,12 +105,20 @@ class BuildViews
   end
 
   def resolve_view_import(source, output, requested, line, mail:)
+    target = import_target(source, requested, line)
+    target = compile_import(target, source, line, requested, mail: mail) if target.end_with?('.rbx')
+    relative_path(target, output)
+  end
+
+  def import_target(source, requested, line)
     base = File.expand_path(requested, File.dirname(source))
     target = [base, "#{base}.rb"].find { |candidate| File.file?(candidate) }
     raise "#{source}:#{line}: cannot find require_relative #{requested.inspect}" unless target
 
-    target = File.realpath(target)
-    target = compile_import(target, source, line, requested, mail: mail) if target.end_with?('.rbx')
+    File.realpath(target)
+  end
+
+  def relative_path(target, output)
     Pathname.new(target).relative_path_from(Pathname.new(File.dirname(output))).to_s
   end
 

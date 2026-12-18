@@ -8,16 +8,41 @@ class RBX
       next nil not or redo rescue retry return self super then true undef unless until when while yield
     ].freeze
 
+    # Collects the key, keyword arguments, and pre-evaluated locals for one component call.
+    class ComponentArguments
+      attr_reader :key_expression, :arguments, :evaluations
+
+      def initialize
+        @key_expression = 'nil'
+        @arguments = []
+        @evaluations = []
+      end
+
+      def set_key(local) # rubocop:disable Naming/AccessorMethodName
+        @key_expression = local
+      end
+
+      def append_evaluation(tag, expression)
+        local = "__facet_tag_arg_#{tag.offset}_#{@evaluations.length}"
+        @evaluations << [local, expression]
+        local
+      end
+
+      def add_argument(name, local)
+        @arguments << [name, local]
+      end
+    end
+
     private
 
-    def render_local_component(preserve_whitespace)
+    def render_local_component(preserve_whitespace, offset)
       name = expect(%r{[^\s/>]+})
       error("invalid local component name #{name}") unless name.match?(/\A[A-Z][A-Za-z0-9]*\z/)
 
       method = name.gsub(/([A-Z]+)([A-Z][a-z])/, '\\1_\\2').gsub(/([a-z0-9])([A-Z])/, '\\1_\\2').downcase
       error("invalid local component name #{name}") if RUBY_KEYWORDS.include?(method)
 
-      render = component_call(read_tag(name), method, preserve_whitespace, closing_name: ".#{name}")
+      render = component_call(read_tag(name, offset), method, preserve_whitespace, closing_name: ".#{name}")
       @mail ? "HTML.mail_child(#{render})" : render
     end
 
@@ -27,35 +52,62 @@ class RBX
     end
 
     def component_call(tag, target, preserve_whitespace, closing_name: tag.name)
-      call = "#{target}(#{component_arguments(tag, preserve_whitespace, closing_name).join(', ')})"
-      key = tag.attributes.find { |name,| name.casecmp?('key') }
-      key ? keyed_component_call(call, key[1], component_key_name(tag, closing_name)) : call
+      invocation = component_arguments(tag, preserve_whitespace, closing_name)
+      component_invocation_call(tag, target, invocation, closing_name)
     end
 
-    def keyed_component_call(call, key, tag_name)
-      development = @development ? 'true' : 'false'
-      "HTML.component_key(#{call}, #{key}, #{tag_name.dump}, development: #{development})"
+    def component_arguments(tag, preserve_whitespace, closing_name)
+      invocation = ComponentArguments.new
+      collect_component_props(tag, invocation)
+      add_component_children(tag, closing_name, preserve_whitespace, invocation) unless tag.closed
+      invocation
+    end
+
+    def collect_component_props(tag, invocation)
+      tag.attributes.each do |name, value|
+        local = append_component_evaluation(tag, invocation, value)
+        if name.casecmp?('key')
+          invocation.set_key(local)
+        else
+          add_component_prop(name, local, invocation)
+        end
+      end
+    end
+
+    def append_component_evaluation(tag, invocation, expression)
+      invocation.append_evaluation(tag, expression)
+    end
+
+    def add_component_prop(name, local, invocation)
+      error("invalid component prop #{name}") unless name.match?(/\A[a-z_]\w*\z/)
+      invocation.add_argument(name, local)
+    end
+
+    def add_component_children(tag, closing_name, preserve_whitespace, invocation)
+      error('paired components cannot specify children') if tag.attributes.any? { |name,| name == 'children' }
+      local = append_component_evaluation(tag, invocation, fragment(tag, children(closing_name, preserve_whitespace)))
+      invocation.add_argument('children', local)
+    end
+
+    def component_invocation_call(tag, target, invocation, closing_name)
+      source = component_invocation_source(tag, target, invocation, closing_name)
+      evaluations = invocation.evaluations
+      return source if evaluations.empty?
+
+      assignments = evaluations.map { |local, expression| "#{local} = #{expression}" }.join('; ')
+      "(#{assignments}; #{source})"
+    end
+
+    def component_invocation_source(tag, target, invocation, closing_name)
+      site = call_site(tag.offset)
+      tag_name = component_key_name(tag, closing_name)
+      call_arguments = invocation.arguments.map { |name, local| "#{name}: #{local}" }.join(', ')
+      "HTML.component_invocation(#{site.dump}, #{invocation.key_expression}, #{tag_name.dump}, " \
+        "development: #{@development ? 'true' : 'false'}) { #{target}(#{call_arguments}) }"
     end
 
     def component_key_name(tag, closing_name)
       closing_name.start_with?('.') ? closing_name : tag.name
-    end
-
-    def component_arguments(tag, preserve_whitespace, closing_name)
-      args = tag.attributes.filter_map { |name, value| component_prop(name, value) unless name.casecmp?('key') }
-      args << component_children(tag, closing_name, preserve_whitespace) unless tag.closed
-      args
-    end
-
-    def component_prop(name, value)
-      error("invalid component prop #{name}") unless name.match?(/\A[a-z_]\w*\z/)
-      "#{name}: #{value}"
-    end
-
-    def component_children(tag, closing_name, preserve_whitespace)
-      error('paired components cannot specify children') if tag.attributes.any? { |key,| key == 'children' }
-      pieces = children(closing_name, preserve_whitespace)
-      "children: #{fragment(tag, pieces)}"
     end
 
     def mail_component(tag, render)

@@ -10,7 +10,7 @@ module HTML
       props['children'] = [false, children] if props.key?('children')
       children = nil
     end
-    ClientMount.new(JSON.generate(props), children)
+    ClientMount.new(JSON.generate(props), children, Scope.current_path)
   end
 
   def self.client_fragment(mount, fragment)
@@ -21,12 +21,13 @@ module HTML
   # A rendered client root stays distinct from HTML strings during assembly.
   class ClientMount
     attr_accessor :parts
-    attr_reader :props, :children
+    attr_reader :props, :children, :scope
 
-    def initialize(props, children)
-      @parts = []
+    def initialize(props, children, scope = nil, parts: [])
+      @parts = parts
       @props = props
       @children = children
+      @scope = scope
     end
 
     def markup
@@ -43,12 +44,21 @@ module HTML
 
     def markup(root)
       children = child_template(root)
+      scope = scope_attribute(root)
       props = HTML.attribute('data-ruby-props', props_json(root, children))
-      tree = children ? HTML.attribute('data-ruby-tree', JSON.generate([children, @records])) : ''
-      root.parts.first + props + tree + visible(root.parts.drop(1))
+      tree = tree_attribute(children)
+      root.parts.first + scope + props + tree + visible(root.parts.drop(1))
     end
 
     private
+
+    def scope_attribute(root)
+      root.scope ? HTML.attribute('data-ruby-scope', root.scope) : ''
+    end
+
+    def tree_attribute(children)
+      children ? HTML.attribute('data-ruby-tree', JSON.generate({ 'children' => children, 'records' => @records })) : ''
+    end
 
     def props_json(mount, children)
       return mount.props if children || !mount.children
@@ -84,8 +94,18 @@ module HTML
       @references[mount] = index
       @records << []
       children = child_template(mount)
-      @records[index] = [mount.parts.first, template(mount.parts.drop(1)), props_json(mount, children), children]
+      @records[index] = record(mount, children)
       index
+    end
+
+    def record(mount, children)
+      {
+        'opening' => mount.parts.first,
+        'body' => template(mount.parts.drop(1)),
+        'props' => props_json(mount, children),
+        'children' => children,
+        'scope' => mount.scope
+      }
     end
 
     def visible(parts)
