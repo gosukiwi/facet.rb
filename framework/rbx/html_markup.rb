@@ -34,10 +34,10 @@ class RBX
 
     def keyed_html_prefix(tag, key)
       diagnostic = script_diagnostic(tag)
-      call_site = "#{@path}:t#{tag.offset}"
+      site = call_site(tag.offset)
       development = @development ? 'true' : 'false'
       "HTML.scoped_html_element(#{tag.name.dump}, #{key[1]}, " \
-        "#{call_site.dump}, #{development}, #{diagnostic ? diagnostic.dump : 'nil'}) { ["
+        "#{site.dump}, #{development}, #{diagnostic ? diagnostic.dump : 'nil'}) { ["
     end
 
     def record_root_opening(opening, base_bytesize)

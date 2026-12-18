@@ -40,12 +40,21 @@ class RBX
   def initialize(source, path)
     @source = source
     @path = path
+    @source_positions = SourcePositions.new(source, path)
     @input = StringScanner.new(source)
     @line_number = 1
     @line_offset = 0
     @handlers = []
     @request_start_handlers = []
     @events = []
+  end
+
+  def call_site(offset)
+    @source_positions.call_site(offset)
+  end
+
+  def node_call_site(node)
+    @source_positions.node_call_site(node)
   end
 
   def compile(**keywords, &resolve_import)
@@ -91,7 +100,7 @@ class RBX
     return unless options.client
 
     events = ClientView::Events.new(@handlers, @request_start_handlers, @events)
-    ClientView.new(@path, program, options, events)
+    ClientView.new(@path, program, options, events, @source_positions)
   end
 
   def expect(pattern)

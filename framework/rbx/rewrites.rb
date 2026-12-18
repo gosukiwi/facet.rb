@@ -25,6 +25,7 @@ class RBX
     end
 
     def scope_edits(program, mail: false)
+      @markup_methods = markup_methods(program)
       edits = []
       collect_scope_edits(program, [], mail, edits)
       each_node(program) { |node| edits.concat(method_edits(node, mail)) if node.is_a?(Prism::DefNode) }
@@ -68,8 +69,26 @@ class RBX
       "(#{method_state_init(state_local, call_site, mail_flag)}; #{state_local}.evaluate_default { ("
     end
 
+    def markup_methods(program)
+      defs = []
+      each_node(program) { |node| defs << node if node.is_a?(Prism::DefNode) }
+      marked = {}.compare_by_identity
+      @markup_spans.each { |span_start, span_end| mark_span_owner(marked, defs, span_start, span_end) }
+      marked
+    end
+
+    def mark_span_owner(marked, defs, span_start, span_end)
+      owner = defs.select { |node| contains_span?(node, span_start, span_end) }
+                  .min_by { |node| node.location.end_offset - node.location.start_offset }
+      marked[owner] = true if owner
+    end
+
+    def contains_span?(node, span_start, span_end)
+      node.location.start_offset <= span_start && span_end <= node.location.end_offset
+    end
+
     def method_has_markup?(node)
-      @markup_lines.any? { |line| line.between?(node.location.start_line, node.location.end_line) }
+      @markup_methods.key?(node)
     end
 
     def render_method?(node) = node.name == :render || method_has_markup?(node)
@@ -77,7 +96,7 @@ class RBX
     def method_scope_state(node, mail)
       return unless render_method?(node)
 
-      [unique_local(node, '__facet_render_scope_state'), method_call_site(node), mail && node.name == :render]
+      [unique_local(node, '__facet_render_scope_state'), node_call_site(node), mail && node.name == :render]
     end
 
     def method_state_init(state_local, call_site, mail_flag)
@@ -87,16 +106,6 @@ class RBX
     def unique_local(node, base)
       base += '_' while node.locals.include?(base.to_sym)
       base
-    end
-
-    def method_call_site(node)
-      "#{@path}:#{(source_line_offsets[node.location.start_line - 1] || 0) + node.location.start_column}"
-    end
-
-    def source_line_offsets
-      @source_line_offsets ||= @source.bytes.each_with_index.with_object([0]) do |(byte, index), offsets|
-        offsets << index + 1 if byte == 10
-      end
     end
 
     def method_body_edits(node, start, finish)

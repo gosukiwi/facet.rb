@@ -664,6 +664,32 @@ class ClientScopeTest < Minitest::Test
     end
   end
 
+  def test_client_root_wrapper_and_direct_render_match_ids_with_markup_helper_method
+    source = <<~'RBX'
+      class HelperClient
+        def helper
+          <span id={uid(:helper)}></span>
+        end
+
+        def render
+          <div id={uid(:field)}></div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "helper_client.client.rbx")
+                          .compile(client: "helper_client", browser_output: File.join(directory, "helper_client.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "helper_client.client.rbx", 1)
+      owner = namespace.const_get(:HelperClient)
+      wrapper_id = owner.render.markup[/<div[^>]*\bid="([^"]+)"/, 1]
+      direct_id = owner.new.render.markup[/<div[^>]*\bid="([^"]+)"/, 1]
+      refute_equal "field", wrapper_id
+      refute_equal "field", direct_id
+      assert_equal wrapper_id, direct_id
+    end
+  end
+
   def test_unscoped_client_mount_without_uid_renders_from_direct_props_and_envelope
     source = <<~'RBX'
       class Plain

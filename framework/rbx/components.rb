@@ -77,10 +77,10 @@ class RBX
     end
 
     def component_invocation_source(tag, target, invocation, closing_name)
-      call_site = "#{@path}:t#{tag.offset}"
+      site = call_site(tag.offset)
       tag_name = component_key_name(tag, closing_name)
       call_arguments = invocation[:arguments].map { |name, local| "#{name}: #{local}" }.join(', ')
-      "HTML.component_invocation(#{call_site.dump}, #{invocation[:key_expression]}, #{tag_name.dump}, " \
+      "HTML.component_invocation(#{site.dump}, #{invocation[:key_expression]}, #{tag_name.dump}, " \
         "development: #{@development ? 'true' : 'false'}) { #{target}(#{call_arguments}) }"
     end
 

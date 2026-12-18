@@ -12,7 +12,7 @@ class RBX
     def lower_markup
       output = +''
       roots = {}
-      @markup_lines = []
+      @markup_spans = []
       lexer = MarkupLexer.new(@source) do |stream|
         lower_line(stream, output, roots) until @input.eos?
       end
@@ -36,11 +36,12 @@ class RBX
 
     def markup_line(output, roots)
       @markup_line = start_line = line
-      markup = root_markup(output.bytesize, roots)
+      start_offset = output.bytesize
+      markup = root_markup(start_offset, roots)
       end_line = line
-      @markup_lines.concat((start_line..end_line).to_a)
-      markup = strip_builtin_markers(markup, output.bytesize) if @route_paths
+      markup = strip_builtin_markers(markup, start_offset) if @route_paths
       output << markup
+      @markup_spans << [start_offset, output.bytesize]
       output << "\n" * (end_line - start_line - markup.count("\n"))
       output << markup_tail
       markup

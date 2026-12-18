@@ -10,11 +10,12 @@ class RBX
 
     Events = Data.define(:handlers, :request_start, :types)
 
-    def initialize(path, program, options, events)
+    def initialize(path, program, options, events, source_positions)
       @path = path
       @program = program
       @options = options
       @events = events
+      @source_positions = source_positions
     end
 
     def rewrite(output, roots, edits)
@@ -93,7 +94,7 @@ class RBX
     end
 
     def root_call_site(render)
-      "#{@path}:#{render.location.start_offset}"
+      @source_positions.node_call_site(render)
     end
 
     def mount_edits(render, roots)

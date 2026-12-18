@@ -1,6 +1,25 @@
 # frozen_string_literal: true
 
 class RBX
+  # Maps original-source offsets and Prism node locations to stable call-site strings.
+  class SourcePositions
+    def initialize(source, path)
+      @path = path
+      @line_starts = source.bytes.each_with_index.with_object([0]) do |(byte, index), offsets|
+        offsets << index + 1 if byte == 10
+      end
+    end
+
+    def call_site(offset)
+      "#{@path}:#{offset}"
+    end
+
+    def node_call_site(node)
+      location = node.location
+      call_site((@line_starts[location.start_line - 1] || 0) + location.start_column)
+    end
+  end
+
   # Applies byte-offset replacements without changing the compiled source encoding.
   module SourceEdits
     private

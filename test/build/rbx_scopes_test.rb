@@ -58,6 +58,27 @@ class RBXScopesTest < Minitest::Test
     error = assert_raises(RuntimeError) { namespace.outside }
     assert_includes error.message, "uid requires an active render scope"
   end
+  def test_nested_method_markup_does_not_make_enclosing_method_a_render_scope
+    namespace = evaluate(compile(<<~'RBX'))
+      module NestedMarkup
+        def self.outer(field: uid(:field))
+          def self.inner
+            <div id={uid(:field)} data-uid={uid(:field)}></div>
+          end
+        end
+      end
+    RBX
+    nested = namespace.const_get(:NestedMarkup)
+
+    error = assert_raises(RuntimeError) { nested.outer }
+    assert_includes error.message, "uid requires an active render scope"
+
+    nested.outer(field: "literal")
+    markup = nested.inner.markup
+    id = markup[/\bid="([^"]+)"/, 1]
+    refute_equal "field", id
+    assert_equal id, markup[/\bdata-uid="([^"]+)"/, 1]
+  end
   def test_uid_works_in_markupless_render_methods
     namespace = evaluate(compile(<<~'RBX'))
       module Plain
