@@ -10,7 +10,7 @@ function scopeFor(root) {
   if (source === undefined) return;
   const current = scopes.get(root);
   if (current?.source === source) return current;
-  const [children, records] = JSON.parse(source);
+  const { children, records } = JSON.parse(source);
   const scope = { source, children, records, id: String(nextScope++) };
   scopes.set(root, scope);
   return scope;
@@ -36,7 +36,7 @@ function renderTemplate(parts, scope) {
     if (typeof part === "string") {
       markup += part;
     } else {
-      const [opening, body] = scope.records[part];
+      const { opening, body } = scope.records[part];
       markup += `${opening} data-ruby-mount="${scope.id}:${part}"${renderTemplate(body, scope)}`;
     }
   }
@@ -48,7 +48,9 @@ export function mountProps(root) {
   const scope = reference?.scope ?? scopeFor(root);
   if (!scope) return root.dataset.rubyProps;
 
-  const [props, template] = reference ? scope.records[reference.index].slice(2) : [root.dataset.rubyProps, scope.children];
+  const { props, children: template } = reference
+    ? scope.records[reference.index]
+    : { props: root.dataset.rubyProps, children: scope.children };
   if (!template) return props;
   const children = JSON.stringify([true, renderTemplate(template, scope)]);
   // The server emits a JSON object with a value field and reserves children for the fragment.
@@ -58,7 +60,7 @@ export function mountProps(root) {
 export function mountScope(root) {
   const reference = referenceFor(root);
   if (reference) {
-    const scope = reference.scope.records[reference.index][4];
+    const { scope } = reference.scope.records[reference.index];
     return scope ?? null;
   }
   return root.dataset.rubyScope ?? null;

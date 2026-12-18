@@ -8,6 +8,31 @@ class RBX
       next nil not or redo rescue retry return self super then true undef unless until when while yield
     ].freeze
 
+    # Collects the key, keyword arguments, and pre-evaluated locals for one component call.
+    class ComponentArguments
+      attr_reader :key_expression, :arguments, :evaluations
+
+      def initialize
+        @key_expression = 'nil'
+        @arguments = []
+        @evaluations = []
+      end
+
+      def set_key(local) # rubocop:disable Naming/AccessorMethodName
+        @key_expression = local
+      end
+
+      def append_evaluation(tag, expression)
+        local = "__facet_tag_arg_#{tag.offset}_#{@evaluations.length}"
+        @evaluations << [local, expression]
+        local
+      end
+
+      def add_argument(name, local)
+        @arguments << [name, local]
+      end
+    end
+
     private
 
     def render_local_component(preserve_whitespace, offset)
@@ -32,7 +57,7 @@ class RBX
     end
 
     def component_arguments(tag, preserve_whitespace, closing_name)
-      invocation = { key_expression: 'nil', arguments: [], evaluations: [] }
+      invocation = ComponentArguments.new
       collect_component_props(tag, invocation)
       add_component_children(tag, closing_name, preserve_whitespace, invocation) unless tag.closed
       invocation
@@ -42,34 +67,31 @@ class RBX
       tag.attributes.each do |name, value|
         local = append_component_evaluation(tag, invocation, value)
         if name.casecmp?('key')
-          invocation[:key_expression] = local
+          invocation.set_key(local)
         else
-          add_component_prop(name, local, invocation[:arguments])
+          add_component_prop(name, local, invocation)
         end
       end
     end
 
     def append_component_evaluation(tag, invocation, expression)
-      evaluations = invocation[:evaluations]
-      local = "__facet_tag_arg_#{tag.offset}_#{evaluations.length}"
-      evaluations << [local, expression]
-      local
+      invocation.append_evaluation(tag, expression)
     end
 
-    def add_component_prop(name, local, arguments)
+    def add_component_prop(name, local, invocation)
       error("invalid component prop #{name}") unless name.match?(/\A[a-z_]\w*\z/)
-      arguments << [name, local]
+      invocation.add_argument(name, local)
     end
 
     def add_component_children(tag, closing_name, preserve_whitespace, invocation)
       error('paired components cannot specify children') if tag.attributes.any? { |name,| name == 'children' }
       local = append_component_evaluation(tag, invocation, fragment(tag, children(closing_name, preserve_whitespace)))
-      invocation[:arguments] << ['children', local]
+      invocation.add_argument('children', local)
     end
 
     def component_invocation_call(tag, target, invocation, closing_name)
       source = component_invocation_source(tag, target, invocation, closing_name)
-      evaluations = invocation[:evaluations]
+      evaluations = invocation.evaluations
       return source if evaluations.empty?
 
       assignments = evaluations.map { |local, expression| "#{local} = #{expression}" }.join('; ')
@@ -79,8 +101,8 @@ class RBX
     def component_invocation_source(tag, target, invocation, closing_name)
       site = call_site(tag.offset)
       tag_name = component_key_name(tag, closing_name)
-      call_arguments = invocation[:arguments].map { |name, local| "#{name}: #{local}" }.join(', ')
-      "HTML.component_invocation(#{site.dump}, #{invocation[:key_expression]}, #{tag_name.dump}, " \
+      call_arguments = invocation.arguments.map { |name, local| "#{name}: #{local}" }.join(', ')
+      "HTML.component_invocation(#{site.dump}, #{invocation.key_expression}, #{tag_name.dump}, " \
         "development: #{@development ? 'true' : 'false'}) { #{target}(#{call_arguments}) }"
     end
 

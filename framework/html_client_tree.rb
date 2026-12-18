@@ -57,7 +57,7 @@ module HTML
     end
 
     def tree_attribute(children)
-      children ? HTML.attribute('data-ruby-tree', JSON.generate([children, @records])) : ''
+      children ? HTML.attribute('data-ruby-tree', JSON.generate({ 'children' => children, 'records' => @records })) : ''
     end
 
     def props_json(mount, children)
@@ -94,9 +94,18 @@ module HTML
       @references[mount] = index
       @records << []
       children = child_template(mount)
-      @records[index] = [mount.parts.first, template(mount.parts.drop(1)), props_json(mount, children), children,
-                         mount.scope]
+      @records[index] = record(mount, children)
       index
+    end
+
+    def record(mount, children)
+      {
+        'opening' => mount.parts.first,
+        'body' => template(mount.parts.drop(1)),
+        'props' => props_json(mount, children),
+        'children' => children,
+        'scope' => mount.scope
+      }
     end
 
     def visible(parts)

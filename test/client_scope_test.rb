@@ -385,9 +385,10 @@ class ClientScopeTest < Minitest::Test
       namespace.module_eval(RBX.new(page_source, "default_nested_page.rbx").compile.server_source, "default_nested_page.rbx", 1)
       markup = namespace.page.markup
       assert_includes markup, "<h1>Default outer</h1>"
-      _children, records = JSON.parse(CGI.unescapeHTML(markup[/\bdata-ruby-tree="([^"]+)"/, 1]))
-      inner_props = records[0][2]
-      inner_scope = records[0][4]
+      tree = JSON.parse(CGI.unescapeHTML(markup[/\bdata-ruby-tree="([^"]+)"/, 1]))
+      record = tree.fetch("records").first
+      inner_props = record.fetch("props")
+      inner_scope = record.fetch("scope")
       server_inner_id = markup[/<button[^>]*\bid="([^"]+)"/, 1]
       server_inner_uid = markup[/<button[^>]*\bdata-uid="([^"]+)"/, 1]
       refute_equal "inner", server_inner_id

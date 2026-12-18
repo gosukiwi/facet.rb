@@ -56,13 +56,13 @@ test("preserveMount keeps the persisted scope across a local root patch", () => 
 test("mountScope reads root, nested record, and missing scopes", () => {
   assert.equal(mountScope({ dataset: { rubyScope: "_root" } }), "_root");
 
-  const records = [["<span", [], "{}", null, "_nested"]];
-  const parent = { dataset: { rubyTree: JSON.stringify([[], records]) } };
+  const records = [{ opening: "<span", body: [], props: "{}", children: null, scope: "_nested" }];
+  const parent = { dataset: { rubyTree: JSON.stringify({ children: [], records }) } };
   const root = { dataset: { rubyMount: "0" }, parentElement: parent };
   assert.equal(mountScope(root), "_nested");
 
-  const unscopedRecords = [["<span", [], "{}", null]];
-  const unscopedParent = { dataset: { rubyTree: JSON.stringify([[], unscopedRecords]) } };
+  const unscopedRecords = [{ opening: "<span", body: [], props: "{}", children: null }];
+  const unscopedParent = { dataset: { rubyTree: JSON.stringify({ children: [], records: unscopedRecords }) } };
   const nested = { dataset: { rubyMount: "0" }, parentElement: unscopedParent };
   assert.equal(mountScope({ dataset: {} }), null);
   assert.equal(mountScope(nested), null);
