@@ -497,6 +497,130 @@ class RBXPortalTest < Minitest::Test
     assert_equal child_scope, template["data-ruby-portal-owner"]
   end
 
+  def test_portal_in_local_helper_owner_is_component_root_and_keeps_helper_scope
+    source = <<~RBX
+      class Modal
+        def slot
+          <section>
+            <label id={uid(:target)}>Target</label>
+            <Portal to={:target}><span id={uid(:target)}>Hi</span></Portal>
+          </section>
+        end
+
+        def render
+          <div><.Slot /></div>
+        end
+      end
+    RBX
+
+    markup = evaluate(compile_client(source)).const_get(:Modal).render.markup
+    scope = markup[/<div\b[^>]*\bdata-ruby-scope="([^"]+)"/, 1]
+    label_id = markup[/<label id="([^"]+)"/, 1]
+    template = portal_templates(markup).first
+
+    refute_nil scope, markup
+    refute_nil label_id, markup
+    refute_nil template, markup
+    assert_equal scope, template["data-ruby-portal-owner"]
+    assert_equal label_id, template["data-ruby-portal-target"]
+    key = template["data-ruby-portal"]
+    refute_equal scope, key
+    assert key.start_with?("#{scope}_"), key
+    content_id = template["data-ruby-portal-content"][/<span id="([^"]+)"/, 1]
+    assert content_id.start_with?("rbx#{key}__"), content_id
+    refute_equal label_id, content_id
+  end
+
+  def test_portal_in_keyed_element_owner_is_component_root_and_keeps_keyed_scope
+    source = <<~RBX
+      class Modal
+        def section(item)
+          <section key={item[:id]}>
+            <label id={uid(:target)}>Target</label>
+            <Portal to={:target}><span id={uid(:field)}>{item[:label]}</span></Portal>
+          </section>
+        end
+
+        def render(items:)
+          <div>{items.map { |item| section(item) }}</div>
+        end
+      end
+    RBX
+
+    namespace = evaluate(compile_client(source))
+    modal = namespace.const_get(:Modal)
+    extract = lambda do |items|
+      markup = modal.render(items: items).markup
+      scope = markup[/<div\b[^>]*\bdata-ruby-scope="([^"]+)"/, 1]
+      sections = markup.scan(/<section\b[^>]*>(.*?)<\/section>/m).to_h do |body,|
+        template = portal_templates(body).first
+        label = template["data-ruby-portal-content"][/>([^<]+)<\/span>/, 1]
+        target_id = body[/<label id="([^"]+)"/, 1]
+        [label, { template: template, scope: scope, target_id: target_id }]
+      end
+      [scope, sections]
+    end
+
+    scope, first = extract.call([{ id: 1, label: "One" }, { id: 2, label: "Two" }])
+    reordered_scope, reordered = extract.call([{ id: 2, label: "Two" }, { id: 1, label: "One" }])
+
+    refute_nil scope
+    assert_equal scope, reordered_scope
+    assert_equal %w[One Two], first.keys
+    assert_equal first.transform_values { |entry| entry[:template] },
+                 reordered.transform_values { |entry| entry[:template] }
+    first.each_value do |entry|
+      template = entry[:template]
+      key = template["data-ruby-portal"]
+      assert_equal scope, template["data-ruby-portal-owner"]
+      assert_equal entry[:target_id], template["data-ruby-portal-target"]
+      assert_match(/_k[0-9a-f]{16}v[0-9a-z]+/, key)
+      assert key.start_with?(scope), key
+      content_id = template["data-ruby-portal-content"][/\A<span id="([^"]+)"/, 1]
+      assert content_id.start_with?("rbx#{key}__"), content_id
+    end
+  end
+
+  def test_nested_client_component_portals_use_their_own_roots_and_restore_outer_owner
+    child = <<~RBX
+      class Child
+        def slot
+          <Portal to=".child-helper">Child helper</Portal>
+        end
+
+        def render
+          <section><Portal to=".child">Child</Portal><.Slot /></section>
+        end
+      end
+    RBX
+    parent = <<~RBX
+      class Parent
+        def render
+          <div><Portal to=".outer-before">Before</Portal><Child /><Portal to=".outer-after">After</Portal></div>
+        end
+      end
+    RBX
+
+    namespace = Module.new
+    namespace.module_eval(compile_client(child, client: "child", path: "child.client.rbx"), "child.client.rbx", 1)
+    namespace.module_eval(compile_client(parent, client: "parent", path: "parent.client.rbx"), "parent.client.rbx", 1)
+    markup = namespace.const_get(:Parent).render.markup
+    parent_scope = markup[/<div\b[^>]*\bdata-ruby-scope="([^"]+)"/, 1]
+    child_scope = markup[/<section\b[^>]*\bdata-ruby-scope="([^"]+)"/, 1]
+    by_target = portal_templates(markup).to_h { |template| [template["data-ruby-portal-target"], template] }
+
+    refute_nil parent_scope, markup
+    refute_nil child_scope, markup
+    refute_equal parent_scope, child_scope
+    assert_equal parent_scope, by_target.fetch(".outer-before")["data-ruby-portal-owner"]
+    assert_equal parent_scope, by_target.fetch(".outer-after")["data-ruby-portal-owner"]
+    assert_equal child_scope, by_target.fetch(".child")["data-ruby-portal-owner"]
+    assert_equal child_scope, by_target.fetch(".child-helper")["data-ruby-portal-owner"]
+    child_helper_key = by_target.fetch(".child-helper")["data-ruby-portal"]
+    assert child_helper_key.start_with?("#{child_scope}_"), child_helper_key
+    refute_equal child_scope, child_helper_key
+  end
+
   def test_client_component_portal_children_with_nested_component_records_include_portal_markup
     badge = <<~RBX
       class Badge

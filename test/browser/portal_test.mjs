@@ -8,6 +8,7 @@ import {
   suspendPortalTargets,
 } from "../../framework/browser/portal.mjs";
 import { commitWithFocus } from "../../framework/browser/focus_ref.mjs";
+import { javascriptAdapters } from "../../framework/browser/javascript_adapters.mjs";
 import { ownedBy, ownedElements, ownsPortalPlaceholder, portalOwner, setComponentScope } from "../../framework/browser/ownership.mjs";
 import { FakeDocument } from "./fake_dom.mjs";
 
@@ -169,6 +170,83 @@ test("portal mounts content without a wrapper, marks ownership, patches in place
   assert.deepEqual(ownedElements(root), []);
   assert.equal(hooks.unmounted.includes(target), true);
   assert.equal(hooks.detached.includes(spanA), true);
+});
+
+test("portal text and comment top-level nodes patch, retarget, and unmount safely", () => {
+  const doc = new FakeDocument();
+  const root = doc.createElement("div");
+  root.setAttribute("data-ruby-component", "owner");
+  doc.body.appendChild(root);
+  const controller = new AbortController();
+  const adapters = javascriptAdapters(root, "[data-ruby-component]", controller.signal, () => {});
+  const hooks = { patched: [], detached: [], mounted: [], unmounted: [] };
+  hooks.patchElement = patchHook(hooks);
+  hooks.detachSubtree = node => {
+    hooks.detached.push(node);
+    adapters.removeSubtree(node);
+  };
+  hooks.onPortalTargetMounted = target => hooks.mounted.push(target);
+  hooks.onPortalTargetUnmounted = target => hooks.unmounted.push(target);
+  const manager = createPortalManager({ root, signal: controller.signal, document: doc, hooks });
+  const firstTarget = addTarget(doc, ".first-text");
+  const secondTarget = addTarget(doc, ".second-text");
+  const template = placeholder(doc, "outer", {
+    kind: "selector",
+    target: ".first-text",
+    content: "Hello<!-- note --><span data-ruby-key='x'>X</span>",
+  });
+  root.appendChild(template);
+  const contentNodes = target => target.childNodes.slice(1, -1);
+
+  manager.reconcile();
+  manager.reconcile();
+  const initial = contentNodes(firstTarget);
+  assert.equal(initial.length, 3);
+  assert.equal(initial[0].nodeType, 3);
+  assert.equal(initial[1].nodeType, 8);
+  const span = initial[2];
+  assert.equal(portalOwner(span), root);
+
+  template.setAttribute(
+    "data-ruby-portal-content",
+    "Hello 2<!-- note 2 --><span data-ruby-key='x'>X2</span>",
+  );
+  manager.reconcile();
+  assert.equal(contentNodes(firstTarget)[0].textContent, "Hello 2");
+  assert.equal(contentNodes(firstTarget)[1].nodeValue, " note 2 ");
+  assert.equal(span.textContent, "X2");
+  assert.equal(portalOwner(span), root);
+
+  template.setAttribute("data-ruby-portal-content", "<span data-ruby-key='x'>X3</span>");
+  manager.reconcile();
+  const single = contentNodes(firstTarget);
+  assert.deepEqual(single, [span]);
+  assert.equal(span.textContent, "X3");
+  assert.equal(portalOwner(span), root);
+
+  template.setAttribute(
+    "data-ruby-portal-content",
+    "Tail<!-- tail --><span data-ruby-key='x'>X4</span>",
+  );
+  manager.reconcile();
+  assert.equal(contentNodes(firstTarget)[0].textContent, "Tail");
+  assert.equal(contentNodes(firstTarget).length, 3);
+
+  template.setAttribute("data-ruby-portal-target", ".second-text");
+  template.setAttribute("data-ruby-portal-content", "Moved<!-- moved -->");
+  manager.reconcile();
+
+  assert.deepEqual(firstTarget.childNodes, []);
+  assert.equal(portalOwner(span), undefined);
+  assert.equal(hooks.unmounted.includes(firstTarget), true);
+  const moved = contentNodes(secondTarget);
+  assert.equal(moved.length, 2);
+  assert.equal(moved[0].textContent, "Moved");
+  assert.equal(moved[1].nodeType, 8);
+
+  assert.doesNotThrow(() => controller.abort());
+  assert.deepEqual(secondTarget.childNodes, []);
+  assert.equal(hooks.unmounted.includes(secondTarget), true);
 });
 
 test("portal patches unkeyed positional content when markup changes", () => {

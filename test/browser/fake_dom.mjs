@@ -56,13 +56,6 @@ class FakeNode {
   remove() {
     this.parentNode?.removeChild(this);
   }
-
-  contains(node) {
-    for (let current = node; current; current = current.parentNode) {
-      if (current === this) return true;
-    }
-    return false;
-  }
 }
 
 class FakeCharacterData extends FakeNode {
@@ -112,14 +105,18 @@ function decodeText(text) {
 export function parseHtml(doc, markup) {
   const fragment = doc.createDocumentFragment();
   const stack = [fragment];
-  const pattern = /<(\/?)([a-zA-Z0-9-]+)((?:\s+[a-zA-Z0-9:_-]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/g;
+  const pattern = /<!--([\s\S]*?)-->|<(\/?)([a-zA-Z0-9-]+)((?:\s+[a-zA-Z0-9:_-]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/g;
   let match;
   while ((match = pattern.exec(markup))) {
-    if (match[5] !== undefined) {
-      stack.at(-1).appendChild(doc.createTextNode(decodeText(match[5])));
+    if (match[1] !== undefined) {
+      stack.at(-1).appendChild(doc.createComment(match[1]));
       continue;
     }
-    const [, closing, tag, attributeSource, selfClosing] = match;
+    if (match[6] !== undefined) {
+      stack.at(-1).appendChild(doc.createTextNode(decodeText(match[6])));
+      continue;
+    }
+    const [, , closing, tag, attributeSource, selfClosing] = match;
     if (closing) {
       if (stack.length > 1) stack.pop();
       continue;
@@ -195,6 +192,13 @@ export class FakeElement extends FakeNode {
     return selector.split(",").some(part => matchesSimple(this, part));
   }
 
+  contains(node) {
+    for (let current = node; current; current = current.parentNode) {
+      if (current === this) return true;
+    }
+    return false;
+  }
+
   closest(selector) {
     for (let current = this; current; current = current.parentElement) {
       if (current.matches(selector)) return current;
@@ -251,6 +255,13 @@ export class FakeDocument extends FakeNode {
 
   appendChild(node) {
     return super.appendChild(node);
+  }
+
+  contains(node) {
+    for (let current = node; current; current = current.parentNode) {
+      if (current === this) return true;
+    }
+    return false;
   }
 
   get isConnected() {

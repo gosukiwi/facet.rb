@@ -39,7 +39,7 @@ module HTML
     raise ArgumentError, 'portal requires a block' unless block
 
     kind, target = portal_target(to)
-    owner = Scope.current_path
+    owner = Scope.component_root_path || Scope.current_path
     key, content = portal_content(call_site, &block)
     placeholder = PortalTemplate.new(key, kind, target, content, development ? true : false, owner)
     Fragment.new([placeholder.markup])

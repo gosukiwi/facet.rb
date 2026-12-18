@@ -117,6 +117,7 @@ function adapterTreeFixture() {
       ["data-ruby-adapter-options", "{}"],
     ]);
     return {
+      nodeType: 1,
       isConnected: true,
       parentElement: null,
       getAttribute: attribute => attributes.get(attribute) ?? null,
@@ -158,6 +159,21 @@ test("removeSubtree destroys adapters across a torn down subtree", async () => {
   await Promise.resolve();
   await Promise.resolve();
   assert.deepEqual(mounted, ["outer", "inner"]);
+
+  adapters.removeSubtree(container);
+  assert.deepEqual(destroyed, ["outer", "inner"]);
+});
+
+test("removeSubtree skips text and comment nodes and still destroys element subtrees", async () => {
+  const { adapters, container, destroyed } = adapterTreeFixture();
+  adapters.sync();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(destroyed, []);
+
+  assert.doesNotThrow(() => adapters.removeSubtree({ nodeType: 3 }));
+  assert.doesNotThrow(() => adapters.removeSubtree({ nodeType: 8 }));
+  assert.deepEqual(destroyed, []);
 
   adapters.removeSubtree(container);
   assert.deepEqual(destroyed, ["outer", "inner"]);

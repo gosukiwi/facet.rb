@@ -1,4 +1,4 @@
-import { matchesSelector } from "./dom.mjs";
+import { isElementNode, matchesSelector } from "./dom.mjs";
 import { ownedBy, ownedElements } from "./ownership.mjs";
 
 export const adapterSelector = "[data-ruby-adapter]";
@@ -37,7 +37,7 @@ export function javascriptAdapters(root, componentSelector, signal, dispatch,
   }
 
   function removeSubtree(container) {
-    if (!container) return;
+    if (!container || !isElementNode(container)) return;
     const targets = [container, ...container.querySelectorAll(adapterSelector)];
     for (const target of targets) destroy(target);
   }

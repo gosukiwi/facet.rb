@@ -1,4 +1,4 @@
-import { childNodesOf, elementChildren, isElementNode, matchesSelector, nodeNameOf } from "./dom.mjs";
+import { childNodesOf, containsNode, elementChildren, isElementNode, matchesSelector, nodeNameOf } from "./dom.mjs";
 import {
   markPortalElements,
   ownsPortalPlaceholder,
@@ -414,7 +414,7 @@ export function createPortalManager({
     for (const state of states.values()) {
       if (!state.mounted) continue;
       for (const top of state.nodes) {
-        if (top === node || top.contains(node)) return true;
+        if (containsNode(top, node)) return true;
       }
     }
     return false;
@@ -440,7 +440,7 @@ export function createPortalManager({
 
   function targetInsideNodes(nodes, target) {
     if (!target) return false;
-    return nodes.some(node => node === target || node.contains(target));
+    return nodes.some(node => containsNode(node, target));
   }
 
   function suspendNestedTargets(state) {
