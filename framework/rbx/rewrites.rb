@@ -50,8 +50,8 @@ class RBX
     end
 
     def record_default_edits(parameter, ancestors, mail, edits)
-      def_node = ancestors.reverse_each.find { |node| node.is_a?(Prism::DefNode) }
-      return unless def_node
+      def_node = ancestors[-2]
+      return unless ancestors[-1].is_a?(Prism::ParametersNode) && def_node.is_a?(Prism::DefNode)
 
       wrappers = method_wrappers(def_node, mail)
       return if wrappers.empty?

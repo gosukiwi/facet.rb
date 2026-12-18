@@ -263,4 +263,50 @@ class RBXScopesTest < Minitest::Test
       assert_equal before, namespace.const_get(:View).render.markup
     end
   end
+
+  def test_lambda_defaults_do_not_use_or_leak_enclosing_render_scope
+    namespace = evaluate(compile(<<~'RBX'))
+      module Lazy
+        def self.render
+          ->(field = uid(:field)) { field }
+        end
+
+        def self.outside
+          uid(:field)
+        end
+      end
+    RBX
+    lazy = namespace.const_get(:Lazy)
+    callback = lazy.render
+
+    error = assert_raises(RuntimeError) { callback.call }
+    assert_includes error.message, "uid requires an active render scope"
+
+    outside = assert_raises(RuntimeError) { lazy.outside }
+    assert_includes outside.message, "uid requires an active render scope"
+  end
+
+  def test_rescued_block_default_exception_does_not_restore_render_scope_prematurely
+    namespace = evaluate(compile(<<~'RBX'))
+      module Recover
+        def self.fail_default
+          raise "boom"
+        end
+
+        def self.render
+          begin
+            loop do |value = fail_default|
+              break value
+            end
+          rescue RuntimeError
+          end
+          <p id={uid(:field)}>{uid(:field)}</p>
+        end
+      end
+    RBX
+    markup = namespace.const_get(:Recover).render.markup
+    id = markup[/<p id="([^"]+)"/, 1]
+    refute_nil id
+    assert_equal id, markup[/<p[^>]*>([^<]+)</, 1]
+  end
 end
