@@ -81,7 +81,10 @@ class RBX
 
     def server_entry(owner, keywords, edits, call_site)
       initial_value = initial_value_name(keywords)
-      parameters = [initial_value, *keywords.map { |prop| edited_source(prop.location, edits) }].join(', ')
+      parameters = [
+        initial_value,
+        *keywords.map { |prop| edited_source(prop.location, edits, insertions: false) }
+      ].join(', ')
       props = keywords.map { |prop| "#{prop.name}: #{prop.name}" }.join(', ')
       format(SERVER, owner: owner, parameters: parameters, values: server_values(keywords, initial_value), props: props,
                      call_site: call_site.dump)
@@ -114,8 +117,7 @@ class RBX
     end
 
     def dispatch_handler_names(methods, handlers)
-      extra = methods.filter_map { |name, method| name.to_s if dispatchable_method?(name, method) }
-      (handlers.map(&:to_s) + extra).uniq
+      (handlers.map(&:to_s) + methods.filter_map { |n, m| n.to_s if dispatchable_method?(n, m) }).uniq
     end
 
     def dispatchable_method?(name, method)

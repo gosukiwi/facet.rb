@@ -55,7 +55,7 @@ class RBX
       def_node = ancestors[-2]
       return unless ancestors[-1].is_a?(Prism::ParametersNode) && def_node.is_a?(Prism::DefNode)
 
-      state = method_scope_state(def_node, mail, default_expression: true)
+      state = method_scope_state(def_node, mail)
       return unless state
 
       state_local, call_site, mail_flag = state
@@ -74,8 +74,7 @@ class RBX
 
     def render_method?(node) = node.name == :render || method_has_markup?(node)
 
-    def method_scope_state(node, mail, default_expression: false)
-      return if default_expression && @client && node.name == :render
+    def method_scope_state(node, mail)
       return unless render_method?(node)
 
       [unique_local(node, '__facet_render_scope_state'), method_call_site(node), mail && node.name == :render]

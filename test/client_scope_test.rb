@@ -602,6 +602,68 @@ class ClientScopeTest < Minitest::Test
   end
 
 
+  def test_direct_instance_render_uses_default_uid_scope_for_parenthesized_keyword_props
+    source = <<~'RBX'
+      class Derived
+        def render(field: uid(:field), count: 3)
+          <div id={field} data-uid={uid(:field)} data-count={count}></div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "derived.client.rbx")
+                          .compile(client: "derived", browser_output: File.join(directory, "derived.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "derived.client.rbx", 1)
+
+      markup = namespace.const_get(:Derived).new.render.markup
+      div = markup[/<div[^>]*>/]
+      default_id = div[/\bid="([^"]+)"/, 1]
+      default_uid = div[/\bdata-uid="([^"]+)"/, 1]
+      refute_nil default_id, markup
+      refute_equal "field", default_id
+      assert_equal default_uid, default_id
+      assert_includes div, 'data-count="3"'
+
+      explicit = namespace.const_get(:Derived).new.render(field: "explicit", count: 9).markup
+      explicit_div = explicit[/<div[^>]*>/]
+      assert_includes explicit_div, 'id="explicit"'
+      assert_equal default_uid, explicit_div[/\bdata-uid="([^"]+)"/, 1]
+      assert_includes explicit_div, 'data-count="9"'
+    end
+  end
+
+  def test_direct_instance_render_uses_default_uid_scope_for_unparenthesized_keyword_props
+    source = <<~'RBX'
+      class Derived
+        def render field: uid(:field), count: 3
+          <div id={field} data-uid={uid(:field)} data-count={count}></div>
+        end
+      end
+    RBX
+    Dir.mktmpdir do |directory|
+      compiled = RBX.new(source, "derived.client.rbx")
+                          .compile(client: "derived", browser_output: File.join(directory, "derived.rb"))
+      namespace = Module.new
+      namespace.module_eval(compiled.server_source, "derived.client.rbx", 1)
+
+      markup = namespace.const_get(:Derived).new.render.markup
+      div = markup[/<div[^>]*>/]
+      default_id = div[/\bid="([^"]+)"/, 1]
+      default_uid = div[/\bdata-uid="([^"]+)"/, 1]
+      refute_nil default_id, markup
+      refute_equal "field", default_id
+      assert_equal default_uid, default_id
+      assert_includes div, 'data-count="3"'
+
+      explicit = namespace.const_get(:Derived).new.render(field: "explicit", count: 9).markup
+      explicit_div = explicit[/<div[^>]*>/]
+      assert_includes explicit_div, 'id="explicit"'
+      assert_equal default_uid, explicit_div[/\bdata-uid="([^"]+)"/, 1]
+      assert_includes explicit_div, 'data-count="9"'
+    end
+  end
+
   def test_unscoped_client_mount_without_uid_renders_from_direct_props_and_envelope
     source = <<~'RBX'
       class Plain

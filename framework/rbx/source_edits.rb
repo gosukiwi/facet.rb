@@ -15,14 +15,21 @@ class RBX
       bytes.force_encoding(output.encoding)
     end
 
-    def edited_source(location, edits)
+    def edited_source(location, edits, insertions: true)
       start = location.start_offset
       replacements = edits.filter_map do |offset, length, replacement|
-        within = offset >= start && offset + length <= location.end_offset
-        boundary_insertion = length.zero? && offset == location.end_offset
-        [offset - start, length, replacement] if within && !boundary_insertion
+        next if !insertions && length.zero?
+
+        source_edit(location, start, offset, length, replacement)
       end
       apply_edits(location.slice, replacements)
+    end
+
+    def source_edit(location, start, offset, length, replacement)
+      return unless offset >= start && offset + length <= location.end_offset
+      return if length.zero? && offset == location.end_offset
+
+      [offset - start, length, replacement]
     end
 
     def each_node(program)
