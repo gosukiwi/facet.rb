@@ -79,6 +79,7 @@ module HTML
       when nil then []
       when Keyed then KeyedSupport.resolve_siblings([value], development)
       when Fragment then KeyedSupport.fragment_parts(value)
+      when PortalMount then [value]
       when Array then KeyedSupport.materialize_array(value, development)
       else [HTML.escape(value.to_s)]
       end
@@ -100,6 +101,7 @@ module HTML
       when nil then nil
       when Keyed then entries << value
       when Fragment then entries.concat(KeyedSupport.fragment_parts(value))
+      when PortalMount then entries << value
       when Array then value.each { |item| KeyedSupport.collect_entries(item, entries) }
       else entries << HTML.escape(value.to_s)
       end
@@ -415,6 +417,7 @@ module HTML
     private
 
     def mark_part(part)
+      part = part.markup if part.is_a?(PortalMount)
       if mark_mount?(part)
         mark_mount(part)
       elsif part.is_a?(String)
