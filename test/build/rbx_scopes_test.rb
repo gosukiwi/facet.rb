@@ -309,4 +309,122 @@ class RBXScopesTest < Minitest::Test
     refute_nil id
     assert_equal id, markup[/<p[^>]*>([^<]+)</, 1]
   end
+
+  def test_method_state_creates_root_frame_reuses_active_frame_and_restores_scope
+    state = HTML::Scope::MethodState.new("root_method.rb:1")
+    state.enter
+    state.enter
+    id = HTML.uid(:field)
+    assert_match(/\Arbx_/, id)
+    state.leave
+    state.leave
+    error = assert_raises(RuntimeError) { HTML.uid(:field) }
+    assert_includes error.message, "uid requires an active render scope"
+
+    HTML::Scope.with_invocation("outer.rb:1", nil) do
+      outer_frame = HTML::Scope.current
+      outer_id = HTML.uid(:field)
+      nested = HTML::Scope::MethodState.new("nested_method.rb:1")
+      nested.enter
+      assert_same outer_frame, HTML::Scope.current
+      assert_equal outer_id, HTML.uid(:field)
+      nested.leave
+      assert_same outer_frame, HTML::Scope.current
+      assert_equal outer_id, HTML.uid(:field)
+    end
+    assert_raises(RuntimeError) { HTML.uid(:field) }
+  end
+
+  def test_method_state_evaluate_default_keeps_shared_frame_on_success_and_restores_on_exception
+    state = HTML::Scope::MethodState.new("default_method.rb:1")
+    occurrences = []
+    state.evaluate_default do
+      occurrences << HTML::Scope.with_invocation("child.rb:1", nil) { HTML::Scope.current_path }
+    end
+    occurrences << HTML::Scope.with_invocation("child.rb:1", nil) { HTML::Scope.current_path }
+    assert_equal 2, occurrences.uniq.length
+    assert_equal 2, occurrences.length
+    value = HTML.uid(:field)
+    assert_match(/\Arbx_/, value)
+    state.leave
+    assert_raises(RuntimeError) { HTML.uid(:field) }
+
+    HTML::Scope.with_root_scope("outer_view.rb:1") do
+      outer_frame = HTML::Scope.current
+      outer_id = HTML.uid(:field)
+      failing = HTML::Scope::MethodState.new("failing_default.rb:1")
+      error = assert_raises(RuntimeError) { failing.evaluate_default { raise "boom" } }
+      assert_equal "boom", error.message
+      assert_same outer_frame, HTML::Scope.current
+      assert_equal outer_id, HTML.uid(:field)
+      failing.leave
+      assert_same outer_frame, HTML::Scope.current
+    end
+    assert_raises(RuntimeError) { HTML.uid(:field) }
+  end
+
+  def test_method_state_mail_scope_restores_previous_flag_on_leave_and_default_exception
+    assert_nil HTML::Scope.mail_scope_current
+    state = HTML::Scope::MethodState.new("mail_method.rb:1", mail: true)
+    state.enter
+    assert HTML::Scope.mail_scope_current
+    nested = HTML::Scope::MethodState.new("nested_mail_method.rb:1", mail: true)
+    nested.enter
+    nested.leave
+    assert HTML::Scope.mail_scope_current
+    state.leave
+    assert_nil HTML::Scope.mail_scope_current
+
+    failing = HTML::Scope::MethodState.new("failing_mail_method.rb:1", mail: true)
+    error = assert_raises(RuntimeError) do
+      failing.evaluate_default do
+        assert HTML::Scope.mail_scope_current
+        raise "boom"
+      end
+    end
+    assert_equal "boom", error.message
+    assert_nil HTML::Scope.mail_scope_current
+    failing.leave
+    assert_nil HTML::Scope.mail_scope_current
+    assert_raises(RuntimeError) { HTML.uid(:field) }
+  end
+
+  def test_mail_render_default_exception_restores_mail_and_render_scope
+    mail = evaluate(RBX.new(<<~'RBX', "mail.rbx").compile(mail: :template).server_source)
+      module BoomMail
+        def self.fail_default
+          raise "boom"
+        end
+
+        def self.render(value: fail_default)
+          <p id={uid(:field)}>{value}</p>
+        end
+      end
+    RBX
+    assert_raises(RuntimeError) { mail.const_get(:BoomMail).render }
+    refute HTML::Scope.mail_scope_current
+    error = assert_raises(RuntimeError) { HTML.uid(:field) }
+    assert_includes error.message, "uid requires an active render scope"
+  end
+
+  def test_recursive_render_method_reuses_active_frame_and_restores_root_scope
+    namespace = evaluate(compile(<<~'RBX'))
+      module Recursive
+        def self.render(depth: 0)
+          id = uid(:field)
+          if depth > 0
+            <div data-own={id}>{render(depth: depth - 1)}</div>
+          else
+            <span>{id}</span>
+          end
+        end
+      end
+    RBX
+    markup = namespace.const_get(:Recursive).render(depth: 2).markup
+    ids = markup.scan(/\bdata-own="([^"]+)"|<span>([^<]+)<\/span>/).flatten.compact
+    assert_equal 3, ids.length, markup
+    assert_equal 1, ids.uniq.length, markup
+    error = assert_raises(RuntimeError) { HTML.uid(:field) }
+    assert_includes error.message, "uid requires an active render scope"
+  end
 end

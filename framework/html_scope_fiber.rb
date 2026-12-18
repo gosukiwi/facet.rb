@@ -16,5 +16,13 @@ module HTML
     end
 
     self.storage = FiberStorage.new
+
+    def self.mail_scope_current
+      ::Fiber[:facet_mail_render]
+    end
+
+    def self.mail_scope_store(value)
+      ::Fiber[:facet_mail_render] = value
+    end
   end
 end

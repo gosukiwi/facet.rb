@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class RBX
-  # Resolves imports, uid calls, and render/mail scope wrappers without moving source locations.
+  # Resolves imports, uid calls, and method/default scope transactions without moving source locations.
   module Rewrites
     private
 
@@ -32,10 +32,12 @@ class RBX
     end
 
     def method_edits(node, mail)
-      wrappers = method_wrappers(node, mail)
-      return [] if wrappers.empty?
+      state = method_scope_state(node, mail)
+      return [] unless state
 
-      method_body_edits(node, "; #{scope_setup(wrappers)}; begin; ", "; end; ensure; #{scope_restore(wrappers)} ")
+      state_local, call_site, mail_flag = state
+      start = "; #{method_state_init(state_local, call_site, mail_flag)}; #{state_local}.enter; begin; "
+      method_body_edits(node, start, "; end; ensure; #{state_local}.leave; ")
     end
 
     def collect_scope_edits(node, ancestors, mail, edits)
@@ -53,21 +55,17 @@ class RBX
       def_node = ancestors[-2]
       return unless ancestors[-1].is_a?(Prism::ParametersNode) && def_node.is_a?(Prism::DefNode)
 
-      wrappers = method_wrappers(def_node, mail, default_expression: true)
-      return if wrappers.empty?
+      state = method_scope_state(def_node, mail, default_expression: true)
+      return unless state
 
-      ok_local, result_local = %w[ok result].map { |name| unique_local(def_node, "__facet_default_scope_#{name}") }
+      state_local, call_site, mail_flag = state
       location = parameter.value.location
-      edits.push([location.start_offset, 0, default_scope_start(wrappers, ok_local, result_local)],
-                 [location.end_offset, 0, default_scope_finish(wrappers, ok_local, result_local)])
+      edits.push([location.start_offset, 0, default_scope_start(state_local, call_site, mail_flag)],
+                 [location.end_offset, 0, ') })'])
     end
 
-    def default_scope_start(wrappers, ok_local, result_local)
-      "(begin;#{scope_setup(wrappers)};#{ok_local}=false;#{result_local}=nil;begin;#{result_local}="
-    end
-
-    def default_scope_finish(wrappers, ok_local, result_local)
-      "; #{ok_local} = true; ensure; unless #{ok_local}; #{scope_restore(wrappers)}; end; end; #{result_local}; end)"
+    def default_scope_start(state_local, call_site, mail_flag)
+      "(#{method_state_init(state_local, call_site, mail_flag)}; #{state_local}.evaluate_default { ("
     end
 
     def method_has_markup?(node)
@@ -76,31 +74,15 @@ class RBX
 
     def render_method?(node) = node.name == :render || method_has_markup?(node)
 
-    def method_wrappers(node, mail, default_expression: false)
-      render = render_method?(node)
-      return [] if default_expression && @client && node.name == :render
+    def method_scope_state(node, mail, default_expression: false)
+      return if default_expression && @client && node.name == :render
+      return unless render_method?(node)
 
-      wrappers = render ? [[:render, unique_local(node, '__facet_render_scope_state'), method_call_site(node)]] : []
-      wrappers << [:mail, unique_local(node, '__facet_mail_render_state'), nil] if mail && node.name == :render
-      wrappers
+      [unique_local(node, '__facet_render_scope_state'), method_call_site(node), mail && node.name == :render]
     end
 
-    def scope_setup(wrappers) = wrappers.map { |wrapper| scope_enter(*wrapper) }.join('; ')
-
-    def scope_enter(kind, state, call_site)
-      if kind == :mail
-        "#{state} ||= []; if #{state}.empty?; #{state} << ::Fiber[:facet_mail_render]; " \
-          '::Fiber[:facet_mail_render] = true; end'
-      else
-        "#{state} ||= []; if #{state}.empty?; #{state} << ::HTML::Scope.push_method_scope(#{call_site.dump}); end"
-      end
-    end
-
-    def scope_restore(wrappers)
-      wrappers.map do |kind, state,|
-        expression = kind == :mail ? '::Fiber[:facet_mail_render] = ' : '::HTML::Scope.restore_scope('
-        "#{expression}#{state}.pop#{kind == :mail ? '' : ')'} unless #{state}.empty?"
-      end.join('; ')
+    def method_state_init(state_local, call_site, mail_flag)
+      "#{state_local} ||= ::HTML::Scope::MethodState.new(#{call_site.dump}, mail: #{mail_flag})"
     end
 
     def unique_local(node, base)

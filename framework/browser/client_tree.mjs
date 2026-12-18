@@ -1,14 +1,8 @@
 const scopes = new WeakMap();
-const encoder = new TextEncoder();
 let nextScope = 0;
 
-export function encodeMountInput(props, scope) {
-  const propsBytes = encoder.encode(props);
-  const scopeBytes = encoder.encode(scope ?? "");
-  const bytes = new Uint8Array(propsBytes.length + scopeBytes.length);
-  bytes.set(propsBytes, 0);
-  bytes.set(scopeBytes, propsBytes.length);
-  return { bytes, length: bytes.length, propsLength: propsBytes.length, scopeLength: scopeBytes.length };
+export function mountPayload(props, scope) {
+  return `{"props":${props},"scope":${JSON.stringify(scope ?? null)}}`;
 }
 
 function scopeFor(root) {

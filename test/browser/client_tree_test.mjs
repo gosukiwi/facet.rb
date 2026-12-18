@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mountScope, preserveMount } from "../../framework/browser/client_tree.mjs";
+import { mountPayload, mountScope, preserveMount } from "../../framework/browser/client_tree.mjs";
+
+test("mountPayload keeps raw props JSON and escapes the scope", () => {
+  assert.equal(
+    mountPayload('{"value":9007199254740993,"text":"hé"}', 'a"b\n'),
+    '{"props":{"value":9007199254740993,"text":"hé"},"scope":"a\\"b\\n"}',
+  );
+  assert.equal(mountPayload('{"value":null}', null), '{"props":{"value":null},"scope":null}');
+});
 
 function attributes(values) {
   return {

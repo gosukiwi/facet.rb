@@ -562,6 +562,8 @@ class BuildTest < Minitest::Test
       components = views.browser_components
       assert_equal 1, components.length
       Facet::Build.new(app, ENV.to_h).build_browser(stage, components)
+      header = File.read(File.join(stage, "generated/client/scoped_field/component.h"))
+      assert_match(/sp_int sp_FacetClient_s_mount\(sp_String \* lv_text\);/, header)
 
       namespace = Module.new
       namespace.module_eval(File.read(server_output), server_output, 1)
@@ -583,7 +585,7 @@ class BuildTest < Minitest::Test
       write(app, "mount_scope.mjs", <<~JS)
         import { readFileSync } from "node:fs";
         import { WASI, File, OpenFile, ConsoleStdout } from #{shim.dump};
-        import { encodeMountInput } from #{client_tree.dump};
+        import { mountPayload } from #{client_tree.dump};
 
         const wasi = new WASI([], ["SPINEL_GC_SLAB=0"], [
           new OpenFile(new File([])),
@@ -597,17 +599,18 @@ class BuildTest < Minitest::Test
         const ruby = instance.exports;
         ruby.init();
 
+        const encoder = new TextEncoder();
         const decoder = new TextDecoder();
         function readOutput(pointer) {
           return decoder.decode(new Uint8Array(ruby.memory.buffer, pointer, ruby.output_length()));
         }
         function render(props, scope) {
-          const input = encodeMountInput(props, scope);
-          const buffer = ruby.allocate_mount_input(input.length);
+          const bytes = encoder.encode(mountPayload(props, scope));
+          const buffer = ruby.allocate_mount_input(bytes.length);
           if (!buffer) throw new RangeError("Could not allocate component mount input.");
           try {
-            new Uint8Array(ruby.memory.buffer, buffer, input.length).set(input.bytes);
-            const handle = ruby.mount(buffer, input.length, input.scopeLength);
+            new Uint8Array(ruby.memory.buffer, buffer, bytes.length).set(bytes);
+            const handle = ruby.mount(buffer, bytes.length);
             try {
               return readOutput(ruby.value(handle));
             } finally {

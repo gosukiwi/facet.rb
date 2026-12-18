@@ -13,15 +13,18 @@ module Facet
         INSTANCES = {}
         NEXT_HANDLE = [0]
 
-        # The optional positional signature keeps the exported Spinel C entry as
-        # sp_FacetClient_s_mount(String, String) for host.c while CRuby callers
-        # may omit scope.
-        #: (String, ?String) -> Integer
-        def self.mount(text, scope = nil)
+        #: (String) -> Integer
+        def self.mount(text)
           handle = NEXT_HANDLE.fetch(0)
           NEXT_HANDLE[0] = handle + 1
-          INSTANCES[handle] = %<owner>s.facet_mount(text, scope)
+          INSTANCES[handle] = %<owner>s.facet_mount(text)
           handle
+        end
+
+        # CRuby test helper; not an exported WASM entry. Keeps props JSON text unchanged.
+        #: (String, ?String) -> Integer
+        def self.mount_scoped(text, scope = nil)
+          mount('{"props":' + text + ',"scope":' + JSON.generate(scope) + '}')
         end
 
         #: (Integer) -> String

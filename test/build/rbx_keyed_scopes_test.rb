@@ -40,6 +40,29 @@ class RBXKeyedScopesTest < Minitest::Test
     refute_equal first_ids["One"][1], first_ids["Two"][1]
     refute_equal first_ids["One"], changed_ids["One"]
   end
+  def test_keyed_html_key_expression_evaluates_once_in_caller_scope
+    namespace = evaluate(compile(<<~'RBX'))
+      def self.trace(log, name, value)
+        log << name
+        value
+      end
+
+      def self.view(log)
+        <div>
+          <label for={uid(:caller)}>Caller</label>
+          <span key={trace(log, "key", uid(:caller))} id={uid(:inner)} data-key-value={uid(:caller)}>x</span>
+        </div>
+      end
+    RBX
+
+    log = []
+    markup = namespace.view(log).markup
+    assert_equal ["key"], log
+    caller_id = markup[/<label for="([^"]+)"/, 1]
+    span = markup[/<span[^>]*>/]
+    assert_includes span, %(data-ruby-key="#{caller_id}")
+    refute_equal caller_id, span[/\bid="([^"]+)"/, 1]
+  end
   def test_duplicate_keyed_children_of_keyed_html_sections_keep_ids_stable_across_section_reorders
     namespace = evaluate(compile(<<~'RBX'))
       def self.view(items)

@@ -26,8 +26,11 @@ class RBX
     BROWSER = <<~'RUBY'
 
       class %<owner>s
-        def self.facet_mount(data, scope)
-          props = JSON.parse(data)
+        def self.facet_mount(data)
+          payload = JSON.parse(data)
+          envelope = payload.is_a?(Hash) && payload.key?("props") && payload.key?("scope")
+          props = envelope ? payload.fetch("props") : payload
+          scope = envelope ? payload.fetch("scope") : nil
           props["children"] = HTML.unpack_client_children(props.fetch("children")) if props.key?("children")
           value = props.fetch("value")
           instance = value.nil? ? new : new(value)
@@ -37,23 +40,17 @@ class RBX
         end
 
         def facet_attach(props, scope)
-          @facet_request = FacetClientRequest.new
+          @request = FacetClientRequest.new
           @facet_focus = FacetClientFocus.new
-          @facet_js = FacetClientJs.new
+          @js = FacetClientJs.new
           @facet_props = props
           @facet_scope = scope
         end
 
-        def request
-          @facet_request
-        end
-
-        def js
-          @facet_js
-        end
+        attr_reader :request, :js
 
         def ref(name)
-          FacetClientRef.new(@facet_focus, @facet_js, name)
+          FacetClientRef.new(@facet_focus, @js, name)
         end
 
         def facet_focus
@@ -61,7 +58,7 @@ class RBX
         end
 
         def facet_js
-          @facet_js.take_command
+          @js.take_command
         end
 
         def facet_dispatch(handler, event)

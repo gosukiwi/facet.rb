@@ -103,6 +103,54 @@ module HTML
       storage.store(frame)
     end
 
+    # Owns the render and mail scope lifecycle for one generated method invocation.
+    class MethodState
+      def initialize(call_site, mail: false)
+        @call_site = call_site
+        @mail = mail
+        @entered = false
+        @previous_frame = nil
+        @previous_mail = nil
+      end
+
+      def enter
+        return self if @entered
+
+        @previous_frame = Scope.push_method_scope(@call_site)
+        if @mail
+          @previous_mail = Scope.mail_scope_current
+          Scope.mail_scope_store(true)
+        end
+        @entered = true
+        self
+      end
+
+      def leave
+        return unless @entered
+
+        Scope.mail_scope_store(@previous_mail) if @mail
+        Scope.restore_scope(@previous_frame)
+        @entered = false
+        nil
+      end
+
+      def evaluate_default
+        enter unless @entered
+        completed = false
+        value = yield
+        completed = true
+        value
+      ensure
+        leave unless completed
+      end
+    end
+
+    def self.mail_scope_current
+      false
+    end
+
+    def self.mail_scope_store(_value); end
+
     def self.method_frame(call_site)
       Frame.new([ScopeSupport.segment(:method, call_site, nil)].freeze)
     end
@@ -137,7 +185,7 @@ module HTML
     def self.with_segment(segment)
       previous = current
       parent = previous || Frame.new([].freeze)
-      self.current = Frame.new((parent.path + [segment]).freeze)
+      self.current = Frame.new(((parent.path || []) + [segment]).freeze)
       begin
         yield
       ensure
@@ -157,12 +205,6 @@ module HTML
     end
     private_class_method :spawn_segment
 
-    def self.keyed_segment(call_site, normalized_key)
-      parent = current || Frame.new([].freeze)
-      ScopeSupport.keyed_segment_token(call_site, normalized_key,
-                                       keyed_occurrence(parent, call_site, normalized_key))
-    end
-
     def self.keyed_occurrence(parent, call_site, normalized_key)
       position = [call_site, normalized_key]
       occurrence = parent.keyed_counters.fetch(position, 0)
@@ -173,14 +215,14 @@ module HTML
 
     def self.current_path
       frame = current
-      return unless frame
+      return unless frame&.path
 
       ScopeSupport.path_string(frame.path)
     end
 
     def self.with_scope_path(path)
       previous = current
-      self.current = Frame.new(ScopeSupport.path_tokens(path))
+      self.current = Frame.new(path.nil? ? nil : ScopeSupport.path_tokens(path))
       begin
         yield
       ensure
@@ -191,7 +233,7 @@ module HTML
     def self.uid(name)
       string = ScopeSupport.uid_name(name)
       frame = current
-      raise 'uid requires an active render scope' unless frame
+      raise 'uid requires an active render scope' unless frame&.path
 
       "rbx#{ScopeSupport.path_string(frame.path)}__#{ScopeSupport.hex_encode(string)}"
     end
@@ -218,14 +260,15 @@ module HTML
     Keyed.new(value, normalized, :component, development ? true : false)
   end
 
-  def self.scoped_html_element(_tag_name, normalized_key, call_site, development, script_location, &parts)
-    return fragment(parts.call, script_location, development: development) if normalized_key.nil?
+  def self.scoped_html_element(tag_name, key, call_site, development, diagnostic, &parts)
+    normalized = normalize_rbx_key(tag_name, key)
+    raise ArgumentError, 'scoped_html_element requires a block' unless parts
+    return fragment(parts.call, diagnostic, development: development) if normalized.nil?
 
-    own_segment = Scope.keyed_segment(call_site, normalized_key)
-    value = Scope.with_segment(own_segment) do
-      fragment(parts.call, script_location, development: development)
+    value = Scope.with_invocation(call_site, normalized) do
+      fragment(parts.call, diagnostic, development: development)
     end
-    Keyed.new(value, normalized_key, :element, development ? true : false)
+    Keyed.new(value, normalized, :element, development ? true : false)
   end
 end
 

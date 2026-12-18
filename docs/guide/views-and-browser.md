@@ -106,6 +106,7 @@ View and markup-bearing methods, component and local component tags, keyed HTML 
 - Duplicate sibling keys still omit key markers and warn in development, but IDs are always final when rendered: toggling a key between unique and duplicate does not rewrite IDs, and reused pre-rendered content keeps the IDs and scopes from where it was created.
 - Component tags at other call sites do not shift IDs.
 - Initial server and browser renders with the same state produce matching IDs.
+- Client mounts carry their scope in the JSON mount payload. A direct mount without a scope disables scoped IDs: `uid` raises `uid requires an active render scope`, while components that do not use `uid` still render.
 
 ### Escaping
 

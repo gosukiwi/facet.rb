@@ -36,8 +36,7 @@ class RBX
       diagnostic = script_diagnostic(tag)
       call_site = "#{@path}:t#{tag.offset}"
       development = @development ? 'true' : 'false'
-      "HTML.scoped_html_element(#{tag.name.dump}, " \
-        "HTML.normalize_rbx_key(#{tag.name.dump}, #{key[1]}), " \
+      "HTML.scoped_html_element(#{tag.name.dump}, #{key[1]}, " \
         "#{call_site.dump}, #{development}, #{diagnostic ? diagnostic.dump : 'nil'}) { ["
     end
 

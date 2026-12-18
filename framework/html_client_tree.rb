@@ -20,8 +20,8 @@ module HTML
 
   # A rendered client root stays distinct from HTML strings during assembly.
   class ClientMount
-    attr_accessor :parts, :scope
-    attr_reader :props, :children
+    attr_accessor :parts
+    attr_reader :props, :children, :scope
 
     def initialize(props, children, scope = nil, parts: [])
       @parts = parts
